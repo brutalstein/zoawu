@@ -1,14 +1,30 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { CONTRACT_SCHEMA_VERSION, PlanIdeaSchema, type Project, type Task } from "@zoawu/contracts";
 import {
+  CONTRACT_SCHEMA_VERSION,
+  GATE_CAPABILITY,
+  LanguageSchema,
+  type BibleEntryBody,
+  type BibleKind,
+  type Project,
+  type Task,
+} from "@zoawu/contracts";
+import {
+  cameraPath,
+  cameraProblems,
   OrchestratorError,
   PolicyViolationError,
+  cuesOf,
   StudioPlanner,
+  subtitleProblems,
   synthesizeSounds,
+  syncProblems,
+  wordFile,
   writeFileAtomicSync,
   ZoawuEngine,
+  type CameraPath,
+  type Level,
 } from "@zoawu/core";
 import {
   discoverBlenderExecutable,
@@ -31,6 +47,8 @@ import {
 } from "@zoawu/providers";
 
 const SOUND_DIR = "Assets/Zoawu/Audio";
+/** Unity loads what is in a Resources folder by name, so the scene does not change with the words. */
+const WORDS_DIR = "Assets/Zoawu/Resources/Words";
 
 export interface LocalRuntimeServices {
   /** "mock" never touches Blender or an engine; its results are labelled as such. */
@@ -146,6 +164,9 @@ async function runTask(
 
   if (task.capability === "asset.generate_and_import") {
     const assetId = String(task.payload.asset_id ?? "prop_door_a");
+    // Planned props read their recipe from the bible. A one-off forge from Create carries it.
+    const propId = task.reads.find((id) => id.startsWith("prop."));
+    const forge = propId ? readEntry(services, task, propId, "prop").forge : task.payload.forge;
     const semanticRole = String(task.payload.semantic_role ?? "interactable_door");
     const maxTriangles =
       typeof task.payload.max_triangles === "number" ? task.payload.max_triangles : 25_000;
@@ -162,7 +183,7 @@ async function runTask(
         maxCostMicros: task.policy.max_cost_micros,
       },
       project.project_id,
-      task.payload,
+      { ...task.payload, forge },
     );
 
     const reserve = (idempotencyKey: string) =>
@@ -190,7 +211,7 @@ async function runTask(
           triangle_count:
             typeof task.payload.triangle_count === "number" ? task.payload.triangle_count : 12,
           simulate: task.payload.simulate,
-          forge: task.payload.forge,
+          forge,
         },
       });
 
@@ -273,7 +294,7 @@ async function runTask(
           ? services.engine.artifacts.put(normalized.preview).sha256
           : undefined,
         lods,
-        recipe: task.payload.forge as Record<string, unknown> | undefined,
+        recipe: forge as Record<string, unknown> | undefined,
         provenance: {
           source_uri_or_job: handle.providerJobId,
           provider_id: adapter.manifest.id,
@@ -333,7 +354,7 @@ async function runTask(
 
   if (task.capability === "design.style_bible") {
     const relative = "Assets/Zoawu/style-bible.json";
-    const { colors, lighting_kelvin } = task.payload;
+    const { colors, lighting_kelvin } = readEntry(services, task, "look.main", "look");
     writeFileAtomicSync(
       pathBroker.resolveRelative(relative),
       `${JSON.stringify({ colors, lighting_kelvin }, null, 2)}\n`,
@@ -343,7 +364,7 @@ async function runTask(
 
   if (task.capability === "audio.synthesize") {
     const folder = pathBroker.resolveRelative(SOUND_DIR);
-    const sounds = synthesizeSounds(PlanIdeaSchema.shape.ambience.parse(task.payload.ambience));
+    const sounds = synthesizeSounds(readEntry(services, task, "sound.main", "sound").ambience);
     // The background sound of an earlier plan must not stay. Unity's .meta files do, so references hold.
     if (!sounds.has("ambience")) for (const f of ["ambience.wav", "ambience.wav.meta"]) rmSync(path.join(folder, f), { force: true });
     const outputs = [...sounds].map(([name, bytes]) => {
@@ -356,12 +377,69 @@ async function runTask(
     });
   }
 
+  if (task.capability === "text.subtitles") {
+    const words = wordsOf(services, task);
+    const problems = subtitleProblems(words.scenes.flatMap((scene) => scene.cues));
+    if (problems.length > 0) throw new OrchestratorError("SUBTITLES_UNREADABLE", problems.join(" "));
+    // The game offers every language it finds, so a dropped one has to go.
+    const kept = new Set((task.payload.languages as string[]).flatMap((l) => [`${l}.json`, `${l}.json.meta`]));
+    const folder = pathBroker.resolveRelative(WORDS_DIR);
+    for (const file of existsSync(folder) ? readdirSync(folder) : []) {
+      if (/^[a-z]{2}\.json(\.meta)?$/.test(file) && !kept.has(file)) rmSync(path.join(folder, file), { force: true });
+    }
+    const relative = `${WORDS_DIR}/${words.language}.json`;
+    writeFileAtomicSync(pathBroker.resolveRelative(relative), `${JSON.stringify(words, null, 2)}\n`);
+    const count = words.scenes.reduce((n, scene) => n + scene.cues.length, 0);
+    return finishWithFiles(services, task, workerId, [relative], `Wrote ${count} subtitles in ${words.name}.`, {
+      language: words.language,
+    });
+  }
+
+  if (task.capability === GATE_CAPABILITY) {
+    const label = String(task.payload.sync ?? "Sync point");
+    const problems = syncProblems(services.engine, task);
+    if (task.payload.approved_plan && !services.planner.getLatestGdd(task.project_id)?.approved_by_user) {
+      problems.push("The plan is not approved.");
+    }
+    if (problems.length > 0) throw new OrchestratorError("SYNC_BLOCKED", `${label}: ${problems.join(" ")}`);
+    const completed = services.engine.completeTask({
+      taskId: task.task_id,
+      workerId,
+      result: { mode: "sync", sync: label, entries: task.read_revisions },
+      evidence: {
+        input_hashes: [],
+        output_hashes: [],
+        engine_or_provider_version: "zoawu-core@0.1.0",
+        policy_decision: "allowed",
+        cost_micros: 0,
+        passed: true,
+        summary: `${label} passed on ${Object.keys(task.read_revisions).length} bible entries.`,
+      },
+    });
+    return { task: completed.task, evidenceId: completed.evidence.evidence_id };
+  }
+
+  if (task.capability === "cinematic.stage_camera") {
+    try {
+      const paths = (task.payload.scenes as Array<"intro" | "ending">).map((scene) => filmScene(services, task, scene));
+      const outputs = paths.map((path) => {
+        const file = `Assets/Zoawu/Cinematics/${path.scene}-camera.json`;
+        writeFileAtomicSync(pathBroker.resolveRelative(file), `${JSON.stringify(path)}\n`);
+        return file;
+      });
+      const shots = paths.reduce((n, path) => n + path.shots.length, 0);
+      return finishWithFiles(services, task, workerId, outputs, `Staged ${shots} shots in ${paths.length} unbroken takes.`);
+    } catch (err) {
+      return failFrom(services, task, workerId, err);
+    }
+  }
+
   const nativeEngine = services.engineFor(project);
   const sliceStep = sliceStepOf(task);
-  if (task.capability === "level.graybox_room" && task.payload.level) {
+  if (task.capability === "level.graybox_room") {
     writeFileAtomicSync(
       pathBroker.resolveRelative("Assets/Zoawu/game-plan.json"),
-      `${JSON.stringify(task.payload.level, null, 2)}\n`,
+      `${JSON.stringify(readEntry(services, task, "room.main", "room").level, null, 2)}\n`,
     );
   }
   if (sliceStep && nativeEngine.buildSlice) {
@@ -373,13 +451,19 @@ async function runTask(
       }));
       const summary =
         sliceStep === "package"
-          ? "Unity packaged the game and it played itself from intro to ending."
+          ? `Unity packaged the game and it played itself from intro to ending${built.subtitles ? `, with every subtitle on time in ${built.subtitles.length} language(s)` : ""}${built.camera ? `. The camera went ${built.camera.unbroken_s} s without a cut and skipping the opening left the same world` : ""}.`
           : `Unity wrote ${built.outputs.join(", ")}.`;
       const recording = built.recording && {
         file: built.recording,
         hash: services.engine.artifacts.put(readFileSync(pathBroker.resolveRelative(built.recording))).sha256,
       };
-      return finishWithFiles(services, task, workerId, built.outputs, summary, { mode: built.mode, frames, recording });
+      return finishWithFiles(services, task, workerId, built.outputs, summary, {
+        mode: built.mode,
+        frames,
+        recording,
+        subtitles: built.subtitles,
+        camera: built.camera,
+      });
     } catch (err) {
       return failFrom(services, task, workerId, err);
     }
@@ -494,6 +578,55 @@ async function runTask(
     },
   });
   return { task: completed.task, evidenceId: completed.evidence.evidence_id };
+}
+
+/** A bible entry exactly as it stood when the step started (ADR-0003). */
+function readEntry<K extends BibleKind>(
+  services: LocalRuntimeServices,
+  task: Task,
+  entryId: string,
+  kind: K,
+): Extract<BibleEntryBody, { kind: K }> {
+  const revision = task.read_revisions[entryId];
+  const body = revision === undefined ? undefined : services.engine.bible.get(task.project_id, entryId, revision)?.body;
+  if (body?.kind !== kind) {
+    throw new OrchestratorError("BIBLE_ENTRY_MISSING", `The production bible has no ${kind} '${entryId}' for this step.`);
+  }
+  return body as Extract<BibleEntryBody, { kind: K }>;
+}
+
+/** Every word of the game in the step's language, the lines cut into subtitles at the time on their sheet. */
+function wordsOf(services: LocalRuntimeServices, task: Task) {
+  const language = LanguageSchema.parse(task.payload.language);
+  const scenes = task.reads
+    .filter((id) => id.startsWith("timing."))
+    .map((id) => ({
+      id: id.slice("timing.".length),
+      cues: readEntry(services, task, id, "timing").rows
+        .filter((row) => task.reads.includes(row.ref))
+        .flatMap((row) => {
+          const { text, speaker } = readEntry(services, task, row.ref, "line");
+          const line = row.ref.split(".")[2]!;
+          return cuesOf(text, row.at_s, row.length_s).map((cue) => ({ line, speaker: speaker ?? "", ...cue }));
+        }),
+    }));
+  const goals = task.reads
+    .filter((id) => id.startsWith("goal."))
+    .map((id) => ({ id: id.split(".")[1]!, text: readEntry(services, task, id, "label").text }));
+  return wordFile(language, Boolean(task.payload.main), goals, scenes);
+}
+
+/** One take of the camera through the room, at the times on the sheet. */
+function filmScene(services: LocalRuntimeServices, task: Task, scene: "intro" | "ending"): CameraPath {
+  const timing = readEntry(services, task, `timing.${scene}`, "timing");
+  const shots = timing.rows
+    .filter((row) => row.ref.startsWith("shot."))
+    .map((row) => ({ ...readEntry(services, task, row.ref, "shot"), id: row.ref, at_s: row.at_s, length_s: row.length_s }));
+  const level = readEntry(services, task, "room.main", "room").level as unknown as Level;
+  const path = cameraPath(level, scene, timing.length_s, shots);
+  const problems = cameraProblems(level, path);
+  if (problems.length > 0) throw new Error(problems.join(" "));
+  return path;
 }
 
 function sliceStepOf(task: Task): SliceStep | undefined {

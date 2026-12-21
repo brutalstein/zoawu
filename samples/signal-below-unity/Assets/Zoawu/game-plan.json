@@ -1,7 +1,5 @@
 {
   "title": "Signal Below",
-  "intro": "Sector 01 is running on its last battery. The door will not open without power.",
-  "ending": "Sector 01 cleared. The signal is back.",
   "time_limit_s": 0,
   "brightness": 1,
   "width": 8,
@@ -25,6 +23,7 @@
         0.8,
         0.5
       ],
+      "height": 1.5,
       "goal": 0
     },
     {
@@ -38,6 +37,7 @@
         1,
         0.7
       ],
+      "height": 0.7,
       "goal": -1
     },
     {
@@ -51,6 +51,7 @@
         0.18,
         0.12
       ],
+      "height": 0.02,
       "goal": 1
     },
     {
@@ -64,6 +65,7 @@
         0.6,
         0.6
       ],
+      "height": 0.9,
       "goal": -1
     },
     {
@@ -77,6 +79,7 @@
         0.6,
         0.6
       ],
+      "height": 0.9,
       "goal": -1
     },
     {
@@ -90,6 +93,7 @@
         1,
         0.7
       ],
+      "height": 0.7,
       "goal": -1
     },
     {
@@ -103,6 +107,7 @@
         2,
         0.42
       ],
+      "height": 0.5,
       "goal": -1
     }
   ],
@@ -134,14 +139,12 @@
   ],
   "goals": [
     {
-      "label": "Restore backup power",
-      "done": "Backup power is online.",
+      "id": "g1",
       "collect": false,
       "count": 1
     },
     {
-      "label": "Take the access keycard",
-      "done": "Keycard in hand.",
+      "id": "g2",
       "collect": true,
       "count": 1
     }
@@ -175,16 +178,5 @@
       "x": 0,
       "z": 5.4
     }
-  ],
-  "text": {
-    "goals": "Goals",
-    "time_left": "Time left",
-    "skip": "Press Space to skip",
-    "locked": "The door is locked. Finish the goals first.",
-    "open_door": "Open the door",
-    "unlocked": "The exit door can be opened now.",
-    "leave": "Go through the door.",
-    "time_up": "Time is up. Press R to try again.",
-    "again": "Press R to play again or Esc to quit"
-  }
+  ]
 }

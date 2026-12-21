@@ -810,6 +810,250 @@ dd {
   text-anchor: middle;
 }
 
+/* ---------- script ---------- */
+.view-switch {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+}
+.game .stage-title {
+  right: 190px;
+}
+/* Writing needs width more than it needs the brief. */
+.script-view {
+  grid-template-columns: minmax(0, 1fr) 352px;
+}
+.script-view .settings {
+  display: none;
+}
+.script-view .stage {
+  background: var(--surface);
+}
+.script-view .stage > form {
+  height: 100%;
+  padding: 16px 20px 40px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hover) transparent;
+}
+.script-view .view-switch {
+  right: 24px;
+}
+.script {
+  display: grid;
+  gap: 40px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+.scene {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.scene > * {
+  width: 100%;
+}
+.scene > .btn {
+  width: auto;
+}
+.scene header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 34px;
+}
+.scene:first-child header {
+  padding-right: 170px;
+}
+.scene h2 {
+  font-size: 18px;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.scene header span {
+  color: var(--muted);
+}
+.scene summary {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--muted);
+  cursor: pointer;
+}
+.scene summary:hover {
+  color: var(--text);
+}
+.scene .notes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 14px 0 6px;
+}
+.script .field > span,
+.character .field > span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.script textarea,
+.character textarea {
+  field-sizing: content;
+  min-height: 56px;
+  resize: none;
+}
+.script textarea[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.line {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.line-head {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 220px) 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.line time {
+  color: var(--muted);
+  font-size: 13px;
+}
+.line.current time {
+  color: var(--accent);
+  font-weight: 600;
+}
+.line-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.line-tools .btn {
+  padding: 0 9px;
+  background: none;
+  color: var(--muted);
+}
+.line-tools .btn:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--text);
+}
+.line-tools .btn:disabled {
+  opacity: 0.35;
+}
+/* One row that reads like a sentence: what the camera shows, how, and why. */
+.shot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-left: 42px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.shot svg {
+  width: 18px;
+  height: 18px;
+  margin-right: 2px;
+}
+.shot select,
+.shot input:not([type="range"], [type="color"]) {
+  min-height: 30px;
+  padding: 0 8px;
+  background: var(--raised);
+  border-color: transparent;
+  color: var(--text);
+}
+.shot select:first-of-type {
+  max-width: 220px;
+}
+.shot.stays select {
+  background: none;
+  color: var(--muted);
+}
+.shot .at-least {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.shot .at-least input {
+  width: 58px;
+}
+.shot .why {
+  flex: 1 1 100%;
+  margin-left: 26px;
+}
+.line-texts {
+  display: grid;
+  grid-template-columns: repeat(var(--languages), minmax(0, 1fr));
+  gap: 12px;
+  padding-left: 42px;
+}
+.line-texts > .field {
+  align-content: start;
+}
+.line-texts textarea {
+  font-size: 15px;
+}
+.line-texts small:empty {
+  display: none;
+}
+.field small.warn {
+  color: var(--warn);
+}
+.field small.bad {
+  color: var(--bad);
+}
+.hint.warn {
+  color: var(--warn);
+}
+.character {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.character .wide {
+  grid-column: 1 / -1;
+}
+/* 16:9, with the text as large as the game draws it at medium: 28 of 900 pixels. */
+.screen {
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-control);
+  container-type: size;
+  overflow: hidden;
+}
+.screen > * {
+  grid-area: 1 / 1;
+}
+.previs {
+  width: 100%;
+  height: 100%;
+}
+.previs canvas {
+  display: block;
+}
+.screen p {
+  z-index: 1;
+  margin-bottom: 5.3cqh;
+  padding: 1.2cqh 2.5cqh 1.4cqh;
+  border-radius: 0.9cqh;
+  background: rgb(5 6 8 / 0.72);
+  color: #fff;
+  font-size: 5.2cqh;
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre;
+}
+.screen strong {
+  display: block;
+  font-size: 3.9cqh;
+}
+
 /* ---------- pages ---------- */
 .page {
   display: grid;
@@ -1038,6 +1282,43 @@ dd {
 .frames audio {
   width: min(100%, 420px);
 }
+.bible {
+  display: grid;
+  gap: 10px;
+}
+/* Narrow screens scroll the table, not the page. */
+.bible .table {
+  overflow-x: auto;
+}
+.bible table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.bible th,
+.bible td {
+  padding: 7px 12px 7px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.bible thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.bible tbody th {
+  font-weight: 400;
+  white-space: nowrap;
+}
+.bible .num {
+  font-variant-numeric: tabular-nums;
+}
+.bible td:last-child {
+  min-width: 200px;
+}
+.bible .old {
+  color: var(--warn);
+}
 .files,
 .files ul {
   display: grid;
@@ -1196,6 +1477,10 @@ dialog .actions {
     grid-template: minmax(0, 1fr) minmax(0, 1fr) / 324px minmax(0, 1fr);
     grid-template-areas: "settings stage" "settings inspector";
   }
+  .script-view {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) 320px;
+    grid-template-areas: "stage inspector";
+  }
   .settings {
     grid-area: settings;
   }
@@ -1244,6 +1529,29 @@ dialog .actions {
     order: -1;
     flex: none;
     height: 54dvh;
+  }
+  .script-view .stage {
+    height: auto;
+    overflow: visible;
+  }
+  .script-view .stage > form {
+    height: auto;
+    padding: 14px;
+  }
+  .view-switch {
+    top: 12px;
+    right: 12px;
+  }
+  .line-texts,
+  .scene .notes {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
+  .shot {
+    padding-left: 0;
+  }
+  .shot .why {
+    margin-left: 0;
   }
   .panel {
     flex: none;

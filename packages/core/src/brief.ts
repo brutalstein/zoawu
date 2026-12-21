@@ -1,6 +1,7 @@
-import type { ForgeKit, ForgeSpec, PlanIdea } from "@zoawu/contracts";
+import type { ForgeKit, ForgeSpec, Language, PlanIdea } from "@zoawu/contracts";
 import { fitRoom } from "./layout.js";
 import { interpretPrompt } from "./prompt.js";
+import { goalText, writeScript } from "./script.js";
 
 export interface Draft {
   idea: PlanIdea;
@@ -10,7 +11,6 @@ export interface Draft {
   missing: string[];
 }
 
-type Language = PlanIdea["language"];
 type Action = PlanIdea["objectives"][number]["action"];
 type Colors = PlanIdea["colors"];
 
@@ -21,24 +21,26 @@ const fold = (text: string) =>
 const DEFAULT_COLORS: Colors = { background: "#05070A", wall: "#66727A", accent: "#FFC27A", signal: "#26E673" };
 interface Setting {
   match: RegExp;
-  /** "the submarine" / "Denizaltından", for the ending line. */
-  en: string;
-  tr: string;
+  place: Record<Language, string>;
+  /** Turkish for "out of the place", for the ending line. */
+  from: string;
+  /** Who speaks on the radio there. */
+  voice: Record<Language, string>;
   colors: Colors;
   kelvin: number;
   side?: PlanIdea["room_m"][0];
   ambience?: PlanIdea["ambience"];
 }
 const SETTINGS: Setting[] = [
-  { match: /submarine|denizalti/, en: "the submarine", tr: "Denizaltından", kelvin: 8500, ambience: "water", colors: { background: "#03090B", wall: "#4E6A6B", accent: "#FF9A4D", signal: "#4FE0D8" } },
-  { match: /space|orbital|uzay|yorunge/, en: "the station", tr: "İstasyondan", kelvin: 9000, colors: { background: "#04060C", wall: "#8A949C", accent: "#7CC4FF", signal: "#4FE08E" } },
-  { match: /\blab|laborat/, en: "the laboratory", tr: "Laboratuvardan", kelvin: 7000, colors: { background: "#080B0D", wall: "#AEB8B8", accent: "#DDF3FF", signal: "#4FE08E" } },
-  { match: /bunker|siginak/, en: "the bunker", tr: "Sığınaktan", kelvin: 4200, colors: { background: "#070805", wall: "#6A7058", accent: "#FFD08A", signal: "#9BE05A" } },
-  { match: /reactor|nuclear|reaktor|nukleer/, en: "the reactor", tr: "Reaktörden", kelvin: 5000, ambience: "machines", colors: { background: "#080806", wall: "#74766B", accent: "#FFD24A", signal: "#7CFF6B" } },
-  { match: /factory|warehouse|hangar|fabrika|depo(?!l)/, en: "the building", tr: "Binadan", kelvin: 4600, side: 10, ambience: "machines", colors: { background: "#090806", wall: "#7A6E60", accent: "#FFB45E", signal: "#4FE08E" } },
-  { match: /\bmine\b|\bmaden/, en: "the mine", tr: "Madenden", kelvin: 3200, ambience: "wind", colors: { background: "#080503", wall: "#6B563F", accent: "#FFA64D", signal: "#FFD24A" } },
-  { match: /prison|\bjail|hapishane|cezaevi/, en: "the prison", tr: "Hapishaneden", kelvin: 6000, ambience: "wind", colors: { background: "#060708", wall: "#7C8080", accent: "#F2E3B0", signal: "#58A8FF" } },
-  { match: /\bship\b|\bgemi/, en: "the ship", tr: "Gemiden", kelvin: 6500, ambience: "machines", colors: { background: "#05070A", wall: "#7B6A62", accent: "#FFC27A", signal: "#58A8FF" } },
+  { match: /submarine|denizalti/, place: { en: "The submarine", tr: "Denizaltı" }, from: "Denizaltından", voice: { en: "Captain", tr: "Kaptan" }, kelvin: 8500, ambience: "water", colors: { background: "#03090B", wall: "#4E6A6B", accent: "#FF9A4D", signal: "#4FE0D8" } },
+  { match: /space|orbital|uzay|yorunge/, place: { en: "The station", tr: "İstasyon" }, from: "İstasyondan", voice: { en: "Mission Control", tr: "Görev Kontrol" }, kelvin: 9000, colors: { background: "#04060C", wall: "#8A949C", accent: "#7CC4FF", signal: "#4FE08E" } },
+  { match: /\blab|laborat|research|arastirma/, place: { en: "The laboratory", tr: "Laboratuvar" }, from: "Laboratuvardan", voice: { en: "Security", tr: "Güvenlik" }, kelvin: 7000, colors: { background: "#080B0D", wall: "#AEB8B8", accent: "#DDF3FF", signal: "#4FE08E" } },
+  { match: /bunker|siginak/, place: { en: "The bunker", tr: "Sığınak" }, from: "Sığınaktan", voice: { en: "Command", tr: "Komuta" }, kelvin: 4200, colors: { background: "#070805", wall: "#6A7058", accent: "#FFD08A", signal: "#9BE05A" } },
+  { match: /reactor|nuclear|reaktor|nukleer/, place: { en: "The reactor", tr: "Reaktör" }, from: "Reaktörden", voice: { en: "Control Room", tr: "Kontrol Odası" }, kelvin: 5000, ambience: "machines", colors: { background: "#080806", wall: "#74766B", accent: "#FFD24A", signal: "#7CFF6B" } },
+  { match: /factory|warehouse|hangar|fabrika|depo(?!l)/, place: { en: "The building", tr: "Bina" }, from: "Binadan", voice: { en: "Supervisor", tr: "Amir" }, kelvin: 4600, side: 10, ambience: "machines", colors: { background: "#090806", wall: "#7A6E60", accent: "#FFB45E", signal: "#4FE08E" } },
+  { match: /\bmine\b|\bmaden/, place: { en: "The mine", tr: "Maden" }, from: "Madenden", voice: { en: "Foreman", tr: "Ustabaşı" }, kelvin: 3200, ambience: "wind", colors: { background: "#080503", wall: "#6B563F", accent: "#FFA64D", signal: "#FFD24A" } },
+  { match: /prison|\bjail|hapishane|cezaevi/, place: { en: "The prison", tr: "Hapishane" }, from: "Hapishaneden", voice: { en: "Stranger", tr: "Yabancı" }, kelvin: 6000, ambience: "wind", colors: { background: "#060708", wall: "#7C8080", accent: "#F2E3B0", signal: "#58A8FF" } },
+  { match: /\bship\b|\bgemi/, place: { en: "The ship", tr: "Gemi" }, from: "Gemiden", voice: { en: "Bridge", tr: "Köprüüstü" }, kelvin: 6500, ambience: "machines", colors: { background: "#05070A", wall: "#7B6A62", accent: "#FFC27A", signal: "#58A8FF" } },
 ];
 
 /** What the brief says about sound goes before what fits the place. */
@@ -62,10 +64,10 @@ const MISSING: Array<[RegExp, string]> = [
   [/weapon|\bguns?\b|shoot|\bfight|combat|silah|ates et|savas|dovus/, "weapons and combat"],
   [/multiplayer|co-?op|online|cok oyunculu|cevrimici/, "multiplayer"],
   [/\bcars?\b|vehicle|\bdriv(e|ing)|\bracing|araba|arac(?!ilig)|yaris/, "vehicles"],
-  [/\bnpc|dialogue|characters?\b|diyalog|karakter/, "characters and dialogue"],
+  [/\bnpc|characters?\b|karakter/, "characters you can see"],
   [/open world|\bcity|forest|outdoor|acik dunya|sehir|orman/, "outdoor or open-world places"],
   [/second room|several rooms|many rooms|\b[2-9] rooms|levels\b|birden (cok|fazla) oda|\b[2-9] oda|bolumler/, "more than one room"],
-  [/music|voice|soundtrack|muzik|seslendirme|\bkonusma/, "music and voices"],
+  [/music|soundtrack|voice.?over|voice act|muzik|seslendirme/, "music and spoken voices"],
   [/\bjump|platform|zipla/, "jumping and platforms"],
 ];
 
@@ -85,51 +87,6 @@ const COLLECT =
   /^(collect|find|grab|take|get|pick|gather|retriev|recover|steal|bring|topla|getir|bul(?!un)|al(sin|in|ip|arak|mali|ir|mak)?$|cal(sin|mak|ip)$)/;
 const ACTIVATE =
   /^(activat|restor|restart|reboot|repair|fix|turn|switch|hack|start|open|clos|shut|use$|calistir|baslat|onar|tamir|kapat|etkinlestir|cevir|yak(sin|ip|mak)?$|ac(sin|ip|mali|ar|arak|mak)?$)/;
-
-/** One, several, done. */
-type Phrases = Record<Language, [string, string, string]>;
-const PHRASES: Record<string, Phrases> = {
-  "power_terminal:activate": {
-    en: ["Restart the power terminal", "Restart {n} power terminals", "The power is back."],
-    tr: ["Güç terminalini çalıştır", "{n} güç terminalini çalıştır", "Güç geri geldi."],
-  },
-  "valve_pipe:activate": {
-    en: ["Turn the valve", "Turn {n} valves", "The pressure is under control."],
-    tr: ["Vanayı çevir", "{n} vanayı çevir", "Basınç kontrol altında."],
-  },
-  "bulkhead_light:activate": {
-    en: ["Switch on the lamp", "Switch on {n} lamps", "The lamps are on."],
-    tr: ["Lambayı yak", "{n} lambayı yak", "Lambalar yandı."],
-  },
-  "access_keycard:collect": {
-    en: ["Take the access keycard", "Collect {n} access keycards", "You have what the door needs."],
-    tr: ["Erişim kartını al", "{n} erişim kartını topla", "Kapının istediği kart sende."],
-  },
-  "fuel_barrel:collect": {
-    en: ["Collect the fuel barrel", "Collect {n} fuel barrels", "All the fuel is accounted for."],
-    tr: ["Yakıt varilini al", "{n} yakıt varilini topla", "Yakıtın hepsi tamam."],
-  },
-  "supply_crate:collect": {
-    en: ["Collect the supply crate", "Collect {n} supply crates", "The supplies are yours."],
-    tr: ["Erzak sandığını al", "{n} erzak sandığını topla", "Erzak artık sende."],
-  },
-  "supply_crate:activate": {
-    en: ["Open the supply crate", "Open {n} supply crates", "The crates are open."],
-    tr: ["Erzak sandığını aç", "{n} erzak sandığını aç", "Sandıklar açıldı."],
-  },
-};
-
-/** The wording for a goal, for example after its count changes. Undefined when the kit cannot do that. */
-export function goalText(kit: string, action: Action, count: number, language: Language) {
-  const phrase = PHRASES[`${kit}:${action}`]?.[language];
-  return phrase && { label: (count > 1 ? phrase[1] : phrase[0]).replace("{n}", String(count)), done: phrase[2] };
-}
-
-/** What each kit can be used for as a goal, in the order Studio offers it. */
-export const GOAL_KINDS = Object.keys(PHRASES).map((key) => {
-  const [kit, action] = key.split(":") as [string, Action];
-  return { kit, action };
-});
 
 interface Clause {
   text: string;
@@ -282,16 +239,15 @@ export function draftPlan(brief: string, kits: ForgeKit[], projectName: string):
         ? [12, 12]
         : [side, side];
 
-  const objectives = goals.slice(0, 5).map((goal) => ({
+  const objectives = goals.slice(0, 5).map((goal, i) => ({
+    id: `g${i + 1}`,
     ...goal,
-    ...goalText(goal.forge.kit, goal.action, goal.count, language)!,
+    label: goalText(goal.forge.kit, goal.action, goal.count)!.label,
   }));
   const premise = brief.split(/(?<=[.!?])\s/)[0]?.trim() ?? "";
   const usable =
     /^.{12,140}[.!?]$/.test(premise) &&
     !fold(premise).match(/\w+/g)?.some((w) => COLLECT.test(w) || ACTIVATE.test(w) || /^(game|oyun|make|build|yap|player)/.test(w));
-  const place_en = setting?.en ?? "the room";
-  const place_tr = setting?.tr ?? "Odadan";
 
   const wanted: PlanIdea = {
     title: (QUOTED.exec(brief)?.[1] ?? TITLE.exec(brief)?.[1] ?? projectName).trim().slice(0, 60),
@@ -303,8 +259,19 @@ export function draftPlan(brief: string, kits: ForgeKit[], projectName: string):
     ambience: AMBIENCES.find(([rule]) => rule.test(folded))?.[1] ?? setting?.ambience ?? "station",
     room_m,
     time_limit_s,
-    intro: usable ? premise : language === "tr" ? "Kapı kilitli. Çıkmanın bir yolunu bul." : "The door is locked. Find a way out.",
-    ending: language === "tr" ? `${place_tr} çıkmayı başardın.` : `You made it out of ${place_en}.`,
+    script: writeScript({
+      folded,
+      premise: usable ? premise : "",
+      language,
+      place: setting?.place ?? { en: "The room", tr: "Oda" },
+      voice: setting?.voice ?? { en: "Control", tr: "Merkez" },
+      ending: {
+        en: `You made it out of ${(setting?.place.en ?? "The room").replace(/^The/, "the")}.`,
+        tr: `${setting?.from ?? "Odadan"} çıkmayı başardın.`,
+      },
+      objectives,
+      time_limit_s,
+    }),
     door,
     objectives,
     props: props.slice(0, 8),
@@ -330,23 +297,67 @@ export const SIGNAL_BELOW: { brief: string; idea: PlanIdea } = {
     ambience: "station",
     room_m: [8, 8],
     time_limit_s: 0,
-    intro: "Sector 01 is running on its last battery. The door will not open without power.",
-    ending: "Sector 01 cleared. The signal is back.",
+    script: {
+      characters: [
+        { id: "control", name: { en: "Control", tr: "Merkez" }, role: "The last operator on the surface. Heard on the radio, never seen." },
+      ],
+      scenes: [
+        {
+          when: { on: "intro" },
+          purpose: "The player learns that the room is dying and that power comes first.",
+          place: "Sector 01, an underground research room",
+          first_state: "The room runs on its last battery and the door is dead.",
+          last_state: "The player knows what to do and has control.",
+          lines: [
+            { id: "l1", speaker: "control", text: { en: "Sector 01 is running on its last battery.", tr: "Sektör 01 son bataryasıyla çalışıyor." }, shot: { subject: "room", size: "wide", move: "push_in", lens_mm: 24, focus: "deep", at_least_s: 0, why: "One dying room, and nobody else in it." } },
+            { id: "l2", speaker: "control", text: { en: "The door will not open without power.", tr: "Güç gelmeden kapı açılmaz." }, shot: { subject: "door", size: "wide", move: "drift", lens_mm: 28, focus: "deep", at_least_s: 0, why: "The only way out is dead." } },
+            { id: "l3", speaker: "control", text: { en: "Start the terminal, then find the keycard.", tr: "Terminali çalıştır, sonra erişim kartını bul." }, shot: { subject: "goal.g1", size: "medium", move: "push_in", lens_mm: 35, focus: "subject", at_least_s: 0, why: "This is what brings it back." } },
+          ],
+        },
+        {
+          when: { on: "goal", goal: "g1" },
+          purpose: "The first sign that the plan works.",
+          place: "Sector 01, at the power terminal",
+          first_state: "The terminal is dark.",
+          last_state: "The terminal runs and the door has power.",
+          lines: [{ id: "l1", speaker: "control", text: { en: "Backup power is online.", tr: "Yedek güç devrede." } }],
+        },
+        {
+          when: { on: "goal", goal: "g2" },
+          purpose: "The player holds the last thing the door asks for.",
+          place: "Sector 01, at the crate",
+          first_state: "The keycard lies on a crate.",
+          last_state: "The player has the keycard.",
+          lines: [{ id: "l1", speaker: "control", text: { en: "Keycard in hand. Now get out.", tr: "Kart sende. Şimdi çık oradan." } }],
+        },
+        {
+          when: { on: "ending" },
+          purpose: "Relief: the player is out and the signal lives.",
+          place: "Behind the exit door",
+          first_state: "The door is open and the player walks through it.",
+          last_state: "Sector 01 is empty and the signal is back.",
+          lines: [
+            { id: "l1", speaker: "control", text: { en: "Sector 01 is clear.", tr: "Sektör 01 boşaltıldı." } },
+            { id: "l2", speaker: "control", text: { en: "The signal is back.", tr: "Sinyal geri geldi." } },
+          ],
+        },
+      ],
+    },
     door: { kit: "security_door" },
     objectives: [
       {
+        id: "g1",
         forge: { kit: "power_terminal" },
         action: "activate",
         count: 1,
-        label: "Restore backup power",
-        done: "Backup power is online.",
+        label: { en: "Restore backup power", tr: "Yedek gücü geri getir" },
       },
       {
+        id: "g2",
         forge: { kit: "access_keycard" },
         action: "collect",
         count: 1,
-        label: "Take the access keycard",
-        done: "Keycard in hand.",
+        label: { en: "Take the access keycard", tr: "Erişim kartını al" },
       },
     ],
     props: [

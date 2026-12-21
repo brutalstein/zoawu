@@ -1,4 +1,5 @@
 import type { ForgeKit, ForgeSpec, GamePlan, PlanIdea } from "@zoawu/contracts";
+import { router } from "./route.js";
 
 /** Unity axes: x to the right, z towards the exit door. The room is centered on the origin. */
 export interface Point {
@@ -12,14 +13,14 @@ export interface LevelObject extends Point {
   solid: boolean;
   /** Width along its own x axis and depth, in meters. Studio draws the floor plan from these. */
   size: [number, number];
+  /** What the camera has to frame, or get past. */
+  height: number;
   /** Index into `goals`, or -1 for dressing. */
   goal: number;
 }
 /** Everything the engine needs to build and play the room. Written to `Assets/Zoawu/game-plan.json`. */
 export interface Level {
   title: string;
-  intro: string;
-  ending: string;
   time_limit_s: number;
   brightness: number;
   width: number;
@@ -30,37 +31,12 @@ export interface Level {
   spawn: Point;
   objects: LevelObject[];
   lamps: Array<Point & { y: number; yaw: number }>;
-  goals: Array<{ label: string; done: string; collect: boolean; count: number }>;
+  /** What they are called is in the word files, by ID. */
+  goals: Array<{ id: string; collect: boolean; count: number }>;
   /** The critical path: where to walk, in order, to do every goal and leave. */
   stops: Array<{ object: number; route: Point[] }>;
   exit_route: Point[];
-  text: Record<string, string>;
 }
-
-const TEXT = {
-  en: {
-    goals: "Goals",
-    time_left: "Time left",
-    skip: "Press Space to skip",
-    locked: "The door is locked. Finish the goals first.",
-    open_door: "Open the door",
-    unlocked: "The exit door can be opened now.",
-    leave: "Go through the door.",
-    time_up: "Time is up. Press R to try again.",
-    again: "Press R to play again or Esc to quit",
-  },
-  tr: {
-    goals: "Hedefler",
-    time_left: "Kalan süre",
-    skip: "Geçmek için Boşluk tuşuna bas",
-    locked: "Kapı kilitli. Önce hedefleri tamamla.",
-    open_door: "Kapıyı aç",
-    unlocked: "Çıkış kapısı artık açılabilir.",
-    leave: "Kapıdan geç.",
-    time_up: "Süre doldu. Yeniden denemek için R tuşuna bas.",
-    again: "Yeniden oynamak için R, çıkmak için Esc",
-  },
-};
 
 /** The door has to fill the 1.4 m doorway. */
 export const DOOR_SIZE: [number, number, number] = [1.4, 0.16, 2.4];
@@ -68,7 +44,6 @@ const MOUNT_Y: Record<string, number> = { valve_pipe: 0.5, bulkhead_light: 1.7 }
 const PANEL_FACE = 0.24;
 /** Player radius plus the controller's skin and a little slack. */
 const BODY = 0.45;
-const CELL = 0.2;
 const REACH = 1.7;
 
 /**
@@ -158,55 +133,7 @@ export function layOut(plan: GamePlan, kits: ForgeKit[]): { level: Level; proble
     Math.abs(z) > depth / 2 - PANEL_FACE - BODY ||
     taken.some((r) => r.solid && x > r.x0 - BODY && x < r.x1 + BODY && z > r.z0 - BODY && z < r.z1 + BODY);
 
-  function findRoute(from: Point, to: Point, reach: number): Point[] | undefined {
-    const columns = Math.round(width / CELL) + 1;
-    const rows = Math.round(depth / CELL) + 1;
-    const at = (cell: number): Point => ({
-      x: round((cell % columns) * CELL - width / 2),
-      z: round(Math.floor(cell / columns) * CELL - depth / 2),
-    });
-    const start = Math.round((from.z + depth / 2) / CELL) * columns + Math.round((from.x + width / 2) / CELL);
-    const cameFrom = new Map<number, number>([[start, -1]]);
-    const queue = [start];
-    for (const cell of queue) {
-      const here = at(cell);
-      if (Math.hypot(here.x - to.x, here.z - to.z) <= reach) {
-        const path: Point[] = [];
-        for (let c = cell; c !== -1; c = cameFrom.get(c) ?? -1) path.unshift(at(c));
-        return straighten([from, ...path.slice(1)]);
-      }
-      const column = cell % columns;
-      const row = Math.floor(cell / columns);
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        if (column + dx < 0 || column + dx >= columns || row + dz < 0 || row + dz >= rows) continue;
-        const next = cell + dx + dz * columns;
-        const spot = at(next);
-        if (cameFrom.has(next) || isBlocked(spot.x, spot.z)) continue;
-        cameFrom.set(next, cell);
-        queue.push(next);
-      }
-    }
-    return undefined;
-  }
-
-  /** Drops the steps between two points that have a clear line between them. */
-  function straighten(path: Point[]): Point[] {
-    const clear = (a: Point, b: Point) => {
-      const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.05);
-      for (let i = 1; i < steps; i++) {
-        if (isBlocked(a.x + ((b.x - a.x) * i) / steps, a.z + ((b.z - a.z) * i) / steps)) return false;
-      }
-      return true;
-    };
-    const out: Point[] = [];
-    for (let i = 0; i < path.length - 1; ) {
-      let next = path.length - 1;
-      while (next > i + 1 && !clear(path[i]!, path[next]!)) next--;
-      out.push(path[next]!);
-      i = next;
-    }
-    return out;
-  }
+  const { findRoute } = router(width, depth, isBlocked);
 
   /** Every goal in order, then the door. Undefined when something cannot be reached. */
   function criticalPath(): { stops: Level["stops"]; exit: Point[] } | undefined {
@@ -254,10 +181,10 @@ export function layOut(plan: GamePlan, kits: ForgeKit[]): { level: Level; proble
       if (taken.some((r) => overlaps(rect, r, 0.12)) || keepClear.some((r) => overlaps(rect, r, 0))) continue;
       const kept = [objects.length, stops.length, taken.length] as const;
       taken.push({ ...rect, height: mount + h, solid });
-      objects.push({ asset_id: base.asset_id, x, y: mount, z, yaw, solid, size: [w, d], goal: small ? -1 : goal });
+      objects.push({ asset_id: base.asset_id, x, y: mount, z, yaw, solid, size: [w, d], height: h, goal: small ? -1 : goal });
       if (small) {
-        const [sw, sd] = sizeOf(asset.forge, kits);
-        objects.push({ asset_id: asset.asset_id, x, y: round(h + 0.02), z, yaw: yaw + 20, solid: false, size: [sw, sd], goal });
+        const [sw, sd, sh] = sizeOf(asset.forge, kits);
+        objects.push({ asset_id: asset.asset_id, x, y: round(h + 0.02), z, yaw: yaw + 20, solid: false, size: [sw, sd], height: sh, goal });
       }
       if (goal >= 0) stops.push({ object: objects.length - 1, route: [] });
       if (criticalPath()) return true;
@@ -274,7 +201,7 @@ export function layOut(plan: GamePlan, kits: ForgeKit[]): { level: Level; proble
   plan.objectives.forEach((item, goal) => {
     for (let n = 0; n < item.count; n++, index++) {
       const anchor = { x: (index % 2 ? 1 : -1) * (width / 2), z: -depth / 2 + (depth * (index + 1)) / (total + 1) };
-      if (!place(item, anchor, goal)) problems.push(`No reachable place for "${item.label}". Try a larger room.`);
+      if (!place(item, anchor, goal)) problems.push(`No reachable place for "${item.label[plan.language]}". Try a larger room.`);
     }
   });
   const corners: Array<[number, number]> = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -313,8 +240,6 @@ export function layOut(plan: GamePlan, kits: ForgeKit[]): { level: Level; proble
     problems: [...new Set(problems)],
     level: {
       title: plan.title,
-      intro: plan.intro,
-      ending: plan.ending,
       time_limit_s: plan.time_limit_s,
       brightness: plan.brightness,
       width,
@@ -326,14 +251,12 @@ export function layOut(plan: GamePlan, kits: ForgeKit[]): { level: Level; proble
       objects,
       lamps,
       goals: plan.objectives.map((o) => ({
-        label: o.label,
-        done: o.done,
+        id: o.id,
         collect: o.action === "collect",
         count: o.count,
       })),
       stops: path?.stops ?? [],
       exit_route: path?.exit ?? [],
-      text: TEXT[plan.language],
     },
   };
 }

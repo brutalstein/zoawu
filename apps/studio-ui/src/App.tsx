@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObjec
 import {
   formatMicros,
   studioApi,
+  type BibleEntryItem,
   type BudgetSummary,
   type GddItem,
   type JobEventItem,
@@ -40,6 +41,7 @@ interface ProjectData {
   assets: AssetRevision[];
   tasks: TaskItem[];
   events: JobEventItem[];
+  bible: BibleEntryItem[];
 }
 
 export function App() {
@@ -73,11 +75,12 @@ export function App() {
   const refresh = useCallback(async () => {
     if (!projectId) return;
     try {
-      const [project, assets, tasks, events] = await Promise.all([
+      const [project, assets, tasks, events, bible] = await Promise.all([
         studioApi.getProject(projectId),
         studioApi.listAssets(projectId),
         studioApi.listTasks(projectId),
         studioApi.listEvents(0, projectId),
+        studioApi.listBible(projectId),
       ]);
       setData({
         id: projectId,
@@ -86,6 +89,7 @@ export function App() {
         assets: assets.assets,
         tasks: tasks.tasks,
         events: events.events,
+        bible: bible.entries,
       });
     } catch (error) {
       setNotice(`Cannot reach the local service. ${error instanceof Error ? error.message : String(error)}`);
@@ -198,6 +202,7 @@ export function App() {
             onPlan={() => go("game")}
             assets={ready.assets}
             events={ready.events}
+            bible={ready.bible}
             refresh={refresh}
             notify={setNotice}
           />

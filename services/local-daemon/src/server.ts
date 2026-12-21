@@ -251,6 +251,13 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
+      const bibleMatch = /^\/v1\/projects\/([^/]+)\/bible$/.exec(url.pathname);
+      if (method === "GET" && bibleMatch?.[1]) {
+        engine.getProject(bibleMatch[1]);
+        sendJson(res, 200, { entries: engine.bible.list(bibleMatch[1]) });
+        return;
+      }
+
       if (method === "GET" && url.pathname === "/v1/local-models") {
         sendJson(res, 200, { models: await services.localLlm.listModels() });
         return;

@@ -64,7 +64,7 @@ export function Thumb({ asset, size }: { asset: AssetRevision; size: number }) {
 export function Segments<T extends string | number>(props: {
   label?: string;
   labelledBy?: string;
-  options: Array<readonly [T, string]>;
+  options: ReadonlyArray<readonly [T, string]>;
   value: T;
   onChange: (value: T) => void;
 }) {

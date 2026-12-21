@@ -28,3 +28,8 @@ samples/*/.zoawu-checkpoints/
 samples/*/Assets/Imported/*_LOD*
 samples/*/*.csproj
 samples/*/*.sln
+# CC0 sets are fetched and prepared by scripts/emberwatch, see library.json
+samples/*/.library/
+samples/*/Assets/Library/
+samples/*/Assets/Library.meta
+samples/*/Portraits/

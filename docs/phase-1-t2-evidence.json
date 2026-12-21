@@ -1,7 +1,7 @@
 {
-  "schema_version": 2,
+  "schema_version": 4,
   "proof": "Phase 1 live T2 vertical slice: Signal Below, run through the Zoawu pipeline",
-  "recorded_at": "2026-12-21T21:51:25.536Z",
+  "recorded_at": "2026-12-21T23:43:48.328Z",
   "engine": {
     "id": "unity",
     "version": "6000.4.8f1",
@@ -13,9 +13,429 @@
     "executable": "blender.exe",
     "mode": "real"
   },
+  "production_bible": [
+    {
+      "entry": "character.control",
+      "revision": 1
+    },
+    {
+      "entry": "goal.g1.en",
+      "revision": 1
+    },
+    {
+      "entry": "goal.g1.tr",
+      "revision": 1
+    },
+    {
+      "entry": "goal.g2.en",
+      "revision": 1
+    },
+    {
+      "entry": "goal.g2.tr",
+      "revision": 1
+    },
+    {
+      "entry": "look.main",
+      "revision": 1
+    },
+    {
+      "entry": "prop.access_keycard_01",
+      "revision": 1
+    },
+    {
+      "entry": "prop.bulkhead_light_01",
+      "revision": 1
+    },
+    {
+      "entry": "prop.fuel_barrel_01",
+      "revision": 1
+    },
+    {
+      "entry": "prop.power_terminal_01",
+      "revision": 1
+    },
+    {
+      "entry": "prop.security_door_01",
+      "revision": 1
+    },
+    {
+      "entry": "prop.supply_crate_01",
+      "revision": 1
+    },
+    {
+      "entry": "prop.valve_pipe_01",
+      "revision": 1
+    },
+    {
+      "entry": "prop.wall_panel_01",
+      "revision": 1
+    },
+    {
+      "entry": "room.main",
+      "revision": 1
+    },
+    {
+      "entry": "scene.ending",
+      "revision": 1
+    },
+    {
+      "entry": "scene.goal_g1",
+      "revision": 1
+    },
+    {
+      "entry": "scene.goal_g2",
+      "revision": 1
+    },
+    {
+      "entry": "scene.intro",
+      "revision": 2
+    },
+    {
+      "entry": "script.ending.l1.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.ending.l1.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.ending.l2.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.ending.l2.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.goal_g1.l1.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.goal_g1.l1.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.goal_g2.l1.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.goal_g2.l1.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l1.en",
+      "revision": 2
+    },
+    {
+      "entry": "script.intro.l1.tr",
+      "revision": 2
+    },
+    {
+      "entry": "script.intro.l10.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l10.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l11.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l11.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l12.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l12.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l2.en",
+      "revision": 2
+    },
+    {
+      "entry": "script.intro.l2.tr",
+      "revision": 2
+    },
+    {
+      "entry": "script.intro.l3.en",
+      "revision": 2
+    },
+    {
+      "entry": "script.intro.l3.tr",
+      "revision": 2
+    },
+    {
+      "entry": "script.intro.l4.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l4.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l5.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l5.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l6.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l6.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l7.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l7.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l8.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l8.tr",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l9.en",
+      "revision": 1
+    },
+    {
+      "entry": "script.intro.l9.tr",
+      "revision": 1
+    },
+    {
+      "entry": "shot.ending.l1",
+      "revision": 1
+    },
+    {
+      "entry": "shot.intro.handover",
+      "revision": 1
+    },
+    {
+      "entry": "shot.intro.l1",
+      "revision": 2
+    },
+    {
+      "entry": "shot.intro.l11",
+      "revision": 1
+    },
+    {
+      "entry": "shot.intro.l2",
+      "revision": 1
+    },
+    {
+      "entry": "shot.intro.l3",
+      "revision": 2
+    },
+    {
+      "entry": "shot.intro.l4",
+      "revision": 1
+    },
+    {
+      "entry": "shot.intro.l6",
+      "revision": 1
+    },
+    {
+      "entry": "shot.intro.l7",
+      "revision": 1
+    },
+    {
+      "entry": "shot.intro.l8",
+      "revision": 1
+    },
+    {
+      "entry": "shot.intro.l9",
+      "revision": 1
+    },
+    {
+      "entry": "sound.main",
+      "revision": 1
+    },
+    {
+      "entry": "timing.ending",
+      "revision": 1
+    },
+    {
+      "entry": "timing.goal_g1",
+      "revision": 1
+    },
+    {
+      "entry": "timing.goal_g2",
+      "revision": 1
+    },
+    {
+      "entry": "timing.intro",
+      "revision": 2
+    }
+  ],
+  "opening": {
+    "length_s": 61.53,
+    "shots": [
+      {
+        "id": "shot.intro.l1",
+        "name": "intro-1-room",
+        "subject": "room",
+        "at_s": 0,
+        "length_s": 11,
+        "photo_at_s": 6.6
+      },
+      {
+        "id": "shot.intro.l3",
+        "name": "intro-2-door",
+        "subject": "door",
+        "at_s": 11,
+        "length_s": 9,
+        "photo_at_s": 16.88
+      },
+      {
+        "id": "shot.intro.l4",
+        "name": "intro-3-door",
+        "subject": "door",
+        "at_s": 20,
+        "length_s": 5.4,
+        "photo_at_s": 23.72
+      },
+      {
+        "id": "shot.intro.l6",
+        "name": "intro-4-room",
+        "subject": "room",
+        "at_s": 25.4,
+        "length_s": 8,
+        "photo_at_s": 31.27
+      },
+      {
+        "id": "shot.intro.l7",
+        "name": "intro-5-goal-g1",
+        "subject": "goal.g1",
+        "at_s": 33.4,
+        "length_s": 6,
+        "photo_at_s": 37.82
+      },
+      {
+        "id": "shot.intro.l8",
+        "name": "intro-6-goal-g1",
+        "subject": "goal.g1",
+        "at_s": 39.4,
+        "length_s": 7,
+        "photo_at_s": 44.3
+      },
+      {
+        "id": "shot.intro.l9",
+        "name": "intro-7-goal-g2",
+        "subject": "goal.g2",
+        "at_s": 46.4,
+        "length_s": 9,
+        "photo_at_s": 52.94
+      },
+      {
+        "id": "shot.intro.l11",
+        "name": "intro-8-door",
+        "subject": "door",
+        "at_s": 55.4,
+        "length_s": 3.65,
+        "photo_at_s": 58.27
+      },
+      {
+        "id": "shot.intro.handover",
+        "name": "intro-9-player",
+        "subject": "player",
+        "at_s": 59.05,
+        "length_s": 2.48,
+        "photo_at_s": 61.37
+      }
+    ]
+  },
+  "script_change": {
+    "lines": 12,
+    "kept_steps": [
+      "style_bible",
+      "sound",
+      "game_code",
+      "asset_security_door_01",
+      "asset_wall_panel_01",
+      "asset_bulkhead_light_01",
+      "asset_power_terminal_01",
+      "asset_access_keycard_01",
+      "asset_fuel_barrel_01",
+      "asset_supply_crate_01",
+      "asset_valve_pipe_01",
+      "look_lock",
+      "level_graybox"
+    ],
+    "redone_steps": [
+      "script_lock",
+      "subtitles_en",
+      "subtitles_tr",
+      "camera",
+      "cinematics",
+      "previs_lock",
+      "content_lock",
+      "qa_compile_smoke",
+      "release_gate"
+    ],
+    "seconds": 292.5
+  },
+  "words": [
+    {
+      "language": "en",
+      "cues": 18
+    },
+    {
+      "language": "tr",
+      "cues": 18
+    }
+  ],
+  "subtitles": [
+    {
+      "language": "en",
+      "size": "medium",
+      "shown": 18,
+      "planned": 18,
+      "worst_delay_ms": 3,
+      "problems": []
+    },
+    {
+      "language": "tr",
+      "size": "large",
+      "shown": 18,
+      "planned": 18,
+      "worst_delay_ms": 4,
+      "problems": []
+    }
+  ],
+  "camera": {
+    "frames": 5846,
+    "handovers": 3,
+    "unbroken_s": 61.52,
+    "worst_step_cm": 0.62,
+    "worst_turn_deg": 0.58,
+    "slowest_frame_ms": 17,
+    "same_world": [
+      "Watched",
+      "Reloaded",
+      "Skipped"
+    ],
+    "things": 97,
+    "problems": []
+  },
   "steps": [
     {
-      "step": "design.style_bible",
+      "step": "style_bible",
       "department": "Art Director",
       "started_s": 0,
       "finished_s": 0,
@@ -24,10 +444,10 @@
       ]
     },
     {
-      "step": "audio.synthesize",
+      "step": "sound",
       "department": "Sound Designer",
       "started_s": 0,
-      "finished_s": 0.4,
+      "finished_s": 0.5,
       "outputs": [
         "Assets/Zoawu/Audio/ambience.wav",
         "Assets/Zoawu/Audio/step_1.wav",
@@ -49,119 +469,184 @@
       ]
     },
     {
-      "step": "engine.prepare_project",
+      "step": "game_code",
       "department": "Gameplay Engineer",
       "started_s": 0,
-      "finished_s": 13.5,
+      "finished_s": 13.8,
       "outputs": [
         "Library/ScriptAssemblies/Assembly-CSharp.dll"
       ]
     },
     {
-      "step": "security_door_01",
+      "step": "asset_security_door_01",
       "department": "3D/Environment Artist",
       "started_s": 0,
-      "finished_s": 17.2,
+      "finished_s": 17.1,
       "outputs": [
         "Assets/Imported/security_door_01.glb"
       ]
     },
     {
-      "step": "wall_panel_01",
+      "step": "asset_wall_panel_01",
       "department": "3D/Environment Artist",
       "started_s": 0,
-      "finished_s": 17,
+      "finished_s": 16.1,
       "outputs": [
         "Assets/Imported/wall_panel_01.glb"
       ]
     },
     {
-      "step": "bulkhead_light_01",
+      "step": "asset_bulkhead_light_01",
       "department": "3D/Environment Artist",
       "started_s": 0,
-      "finished_s": 16.4,
+      "finished_s": 16.1,
       "outputs": [
         "Assets/Imported/bulkhead_light_01.glb"
       ]
     },
     {
-      "step": "power_terminal_01",
+      "step": "asset_power_terminal_01",
       "department": "3D/Environment Artist",
       "started_s": 0,
-      "finished_s": 14.6,
+      "finished_s": 17.1,
       "outputs": [
         "Assets/Imported/power_terminal_01.glb"
       ]
     },
     {
-      "step": "access_keycard_01",
+      "step": "asset_access_keycard_01",
       "department": "3D/Environment Artist",
-      "started_s": 14.6,
-      "finished_s": 27.8,
+      "started_s": 16.1,
+      "finished_s": 28.6,
       "outputs": [
         "Assets/Imported/access_keycard_01.glb"
       ]
     },
     {
-      "step": "fuel_barrel_01",
+      "step": "asset_fuel_barrel_01",
       "department": "3D/Environment Artist",
-      "started_s": 16.4,
-      "finished_s": 30.2,
+      "started_s": 16.1,
+      "finished_s": 29.8,
       "outputs": [
         "Assets/Imported/fuel_barrel_01.glb"
       ]
     },
     {
-      "step": "supply_crate_01",
+      "step": "asset_supply_crate_01",
       "department": "3D/Environment Artist",
-      "started_s": 17,
-      "finished_s": 31.2,
+      "started_s": 17.1,
+      "finished_s": 30.9,
       "outputs": [
         "Assets/Imported/supply_crate_01.glb"
       ]
     },
     {
-      "step": "valve_pipe_01",
+      "step": "asset_valve_pipe_01",
       "department": "3D/Environment Artist",
-      "started_s": 17.2,
-      "finished_s": 31.7,
+      "started_s": 17.1,
+      "finished_s": 31.2,
       "outputs": [
         "Assets/Imported/valve_pipe_01.glb"
       ]
     },
     {
-      "step": "level.graybox_room",
+      "step": "script_lock",
+      "department": "Studio Director",
+      "started_s": 214.8,
+      "finished_s": 214.8,
+      "outputs": [
+        null
+      ]
+    },
+    {
+      "step": "look_lock",
+      "department": "Studio Director",
+      "started_s": 0,
+      "finished_s": 0.9,
+      "outputs": [
+        null
+      ]
+    },
+    {
+      "step": "subtitles_en",
+      "department": "Subtitles",
+      "started_s": 214.8,
+      "finished_s": 214.8,
+      "outputs": [
+        "Assets/Zoawu/Resources/Words/en.json"
+      ]
+    },
+    {
+      "step": "subtitles_tr",
+      "department": "Subtitles",
+      "started_s": 214.8,
+      "finished_s": 214.8,
+      "outputs": [
+        "Assets/Zoawu/Resources/Words/tr.json"
+      ]
+    },
+    {
+      "step": "level_graybox",
       "department": "Level Designer",
-      "started_s": 31.7,
-      "finished_s": 43.1,
+      "started_s": 31.2,
+      "finished_s": 42.8,
       "outputs": [
         "Assets/Zoawu/Scenes/Room.unity"
       ]
     },
     {
-      "step": "cinematic.author_sequence",
+      "step": "camera",
+      "department": "Camera",
+      "started_s": 214.8,
+      "finished_s": 214.8,
+      "outputs": [
+        "Assets/Zoawu/Cinematics/intro-camera.json",
+        "Assets/Zoawu/Cinematics/ending-camera.json"
+      ]
+    },
+    {
+      "step": "cinematics",
       "department": "Cinematic Director",
-      "started_s": 43.1,
-      "finished_s": 51.8,
+      "started_s": 214.8,
+      "finished_s": 224,
       "outputs": [
         "Assets/Zoawu/Cinematics/Intro.playable",
+        "Assets/Zoawu/Cinematics/Ending.playable",
         "Assets/Zoawu/Scenes/Room.unity"
       ]
     },
     {
-      "step": "engine.compile_check",
+      "step": "previs_lock",
+      "department": "Studio Director",
+      "started_s": 224,
+      "finished_s": 224,
+      "outputs": [
+        null
+      ]
+    },
+    {
+      "step": "content_lock",
+      "department": "Studio Director",
+      "started_s": 224,
+      "finished_s": 224,
+      "outputs": [
+        null
+      ]
+    },
+    {
+      "step": "qa_compile_smoke",
       "department": "QA Engineer",
-      "started_s": 51.8,
-      "finished_s": 79,
+      "started_s": 224,
+      "finished_s": 345.4,
       "outputs": [
         "Builds/Win64/Game.exe"
       ]
     },
     {
-      "step": "release.export_bundle",
+      "step": "release_gate",
       "department": "Release Manager",
-      "started_s": 79.1,
-      "finished_s": 177.8,
+      "started_s": 345.5,
+      "finished_s": 507.2,
       "outputs": [
         "Release/audit.json",
         "Release/NOTICES.txt",
@@ -216,7 +701,7 @@
     {
       "asset_id": "fuel_barrel_01",
       "relative_path": "Assets/Imported/fuel_barrel_01.glb",
-      "sha256": "6d34544805bd3a042ba003661cf73a3777647a465fef42750629d63439e18756",
+      "sha256": "7bea7cfffb94e1accb9c79218aa00e92fffbe7ffbc8a63906472acee3fd04c9a",
       "license": "cc0",
       "commercial_use": "allowed",
       "recipe": {
@@ -348,25 +833,53 @@
     "reached_ending": true,
     "rendered_frames": [
       {
-        "file": "Builds/frames/intro.png",
-        "hash": "3f96b96f37855ae2743448025bcf7a46dcff3c1a8b9281157d38320c36a370f5"
+        "file": "Builds/frames/intro-1-room.png",
+        "hash": "a65eefda4b7b62777cd62118a7458068d6fdd5cf00154361ef7b4a5246483bfe"
       },
       {
-        "file": "Builds/frames/intro-door.png",
-        "hash": "610c8d9b6cde72152f2bd1420136b6f70a3fdfbfc34d4d36aaa3f77908cab5e6"
+        "file": "Builds/frames/intro-2-door.png",
+        "hash": "f28da03cfcfdf930aa6aec4ee5655e66f4d1d690a74a42fcffdb61522ce1fc87"
+      },
+      {
+        "file": "Builds/frames/intro-3-door.png",
+        "hash": "39421b29cbdf09049bcd07afc85f7d9a9a4ff654daab3a848a72c07b0e6f2fd5"
+      },
+      {
+        "file": "Builds/frames/intro-4-room.png",
+        "hash": "b5318ae38ad11a492f95a28c9fca08e88b70fa797bb4ec902249fac6301d8d35"
+      },
+      {
+        "file": "Builds/frames/intro-5-goal-g1.png",
+        "hash": "cffbd36e1edd68b9228d6173b06053f4364b9f2f788bb0249732446e21601dbd"
+      },
+      {
+        "file": "Builds/frames/intro-6-goal-g1.png",
+        "hash": "9d1a220da64d292148b806cca91b21a7f1b8d728e5b43c34da6a78a0aef7df3f"
+      },
+      {
+        "file": "Builds/frames/intro-7-goal-g2.png",
+        "hash": "c5abbf5b8c95988c04fb9131392431e75dbf24d96a737cf3376d296f2c0d29d4"
+      },
+      {
+        "file": "Builds/frames/intro-8-door.png",
+        "hash": "6f12446a567e1434cb9d269bdac950109fc4702c7137b59776e0824d0e1fc4d3"
       },
       {
         "file": "Builds/frames/play.png",
-        "hash": "f4177b6f38f123dbd88f130dc1c107c6f12a5db551008e07f89f224cb0757d21"
+        "hash": "fd58e4cb50a05878b2c40cc59997e917b0b8e61255cbff4084c6a01d498da206"
       },
       {
         "file": "Builds/frames/ending.png",
-        "hash": "cc36eab2606f0d7606f3d0c8dc13e4e56b9132976a94cbdf2b52843b78d603c0"
+        "hash": "064a50b4546d3b17f8eb2bc55b63518765e750d341b39237aebb0f680955efd3"
+      },
+      {
+        "file": "Builds/frames/tr/intro-8-door.png",
+        "hash": "b64f75c893ff1f81ecf4c728e539407cb4a69c1b5b73ceeea4b56ef6298b6cdd"
       }
     ],
     "recorded_sound": {
       "file": "Builds/frames/playthrough.wav",
-      "hash": "0fdcfdec881969a1112e310ca7a5401ce6b0ac072970b88a6613bf422e47d739"
+      "hash": "5d446c33382034c63ce8e7fbbe47b1bf065d89217c094dd16c9ff7bf767dbf45"
     }
   },
   "release": {
@@ -374,11 +887,11 @@
     "files": [
       {
         "file": "Release/Signal-Below-Source.zip",
-        "bytes": 16647181
+        "bytes": 16762358
       },
       {
         "file": "Release/Signal-Below-Win64.zip",
-        "bytes": 75029383
+        "bytes": 75097582
       }
     ]
   }

@@ -1,3 +1,5 @@
+import type { CameraProof } from "./camera-proof.js";
+import type { SubtitleProof } from "./subtitle-proof.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,7 +22,7 @@ export interface EngineImportResult {
   validation: GlbInspectionResult;
 }
 
-/** scene: the playable room. sequence: the intro timeline. package: Windows build, played to its ending. */
+/** scene: the playable room. sequence: the timelines of its scenes. package: Windows build, played to its ending. */
 export type SliceStep = "prepare" | "scene" | "sequence" | "package";
 
 export interface SliceStepResult {
@@ -31,6 +33,10 @@ export interface SliceStepResult {
   frames: string[];
   /** What the packaged game sounded like, as a WAV file. */
   recording?: string;
+  /** What the packaged game showed in each language, measured against the word files. */
+  subtitles?: SubtitleProof[];
+  /** What its camera did in every frame, and whether skipping a scene leaves the same world. */
+  camera?: CameraProof;
 }
 
 export interface EnginePort {

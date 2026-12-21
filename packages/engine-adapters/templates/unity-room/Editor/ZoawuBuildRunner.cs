@@ -13,14 +13,14 @@ namespace Zoawu.Editor
 {
     /// <summary>
     /// Headless Unity Editor steps that build a one-room game from its plan. The Zoawu pipeline
-    /// runs them in order: BuildScene, AuthorIntro, PackageWindows.
+    /// runs them in order: BuildScene, AuthorCinematics, PackageWindows.
     /// </summary>
     public static class ZoawuBuildRunner
     {
         private const string ScenePath = "Assets/Zoawu/Scenes/Room.unity";
         private const string BuildOutputPath = "Builds/Win64/Game.exe";
 
-        private const string SequencePath = "Assets/Zoawu/Cinematics/Intro.playable";
+        private const string CinematicsFolder = "Assets/Zoawu/Cinematics";
         private const string StylePath = "Assets/Zoawu/style-bible.json";
         private const string PlanPath = "Assets/Zoawu/game-plan.json";
         private const string SoundFolder = "Assets/Zoawu/Audio";
@@ -29,7 +29,7 @@ namespace Zoawu.Editor
         [Serializable]
         private class Plan
         {
-            public string title, intro, ending, door_asset, wall_asset, lamp_asset;
+            public string title, door_asset, wall_asset, lamp_asset;
             public float time_limit_s, brightness, width, depth;
             public Spot spawn;
             public PlanObject[] objects;
@@ -37,7 +37,6 @@ namespace Zoawu.Editor
             public Goal[] goals;
             public PlanStop[] stops;
             public Spot[] exit_route;
-            public ScreenText text;
         }
 
         [Serializable]
@@ -62,10 +61,35 @@ namespace Zoawu.Editor
             public Spot[] route;
         }
 
-        private static Plan ReadPlan()
+        /// <summary>One take, as the camera department staged it. Field names follow the camera step's files.</summary>
+        [Serializable]
+        private class CameraPath
         {
-            if (!File.Exists(PlanPath)) throw new InvalidOperationException($"{PlanPath} is missing.");
-            return JsonUtility.FromJson<Plan>(File.ReadAllText(PlanPath));
+            public string scene;
+            public float length_s;
+            public PathShot[] shots;
+            public PathKey[] keys;
+        }
+
+        [Serializable]
+        private class PathShot
+        {
+            public string name, subject;
+            public float at_s, length_s, photo_at_s;
+        }
+
+        [Serializable]
+        private class PathKey
+        {
+            public float t, x, y, z, yaw, pitch, lens_mm, focus_m, f_stop;
+        }
+
+        private static Plan ReadPlan() => ReadJson<Plan>(PlanPath);
+
+        private static T ReadJson<T>(string path)
+        {
+            if (!File.Exists(path)) throw new InvalidOperationException($"{path} is missing.");
+            return JsonUtility.FromJson<T>(File.ReadAllText(path));
         }
 
         /// <summary>Written by the pipeline's style bible step. The defaults apply when it is missing.</summary>
@@ -91,15 +115,17 @@ namespace Zoawu.Editor
             VerifySceneInvariants();
         });
 
-        public static void AuthorIntro() => Run(nameof(AuthorIntro), CreateIntroSequence);
+        public static void AuthorCinematics() => Run(nameof(AuthorCinematics), CreateCinematics);
 
         public static void PackageWindows() => Run(nameof(PackageWindows), () =>
         {
             EditorSceneManager.OpenScene(ScenePath);
             VerifySceneInvariants();
-            if (GameObject.Find("IntroRig").GetComponent<PlayableDirector>().playableAsset == null)
+            VerifyWords();
+            RoomGame game = GameObject.Find("RoomGame").GetComponent<RoomGame>();
+            if (game.intro == null || game.ending == null || game.intro.director.playableAsset == null || game.ending.director.playableAsset == null)
             {
-                throw new InvalidOperationException("The intro sequence is not in the scene.");
+                throw new InvalidOperationException("The opening or the ending is not in the scene.");
             }
             PackageWindowsPlayer();
         });
@@ -170,8 +196,19 @@ namespace Zoawu.Editor
             CreateBlock("Room_Wall_North_R", new Vector3(0.7f + flank / 2, 1.7f, d / 2), new Vector3(flank, 3.4f, 0.2f), wallMat);
             CreateBlock("Room_Wall_North_Top", new Vector3(0, 2.9f, d / 2), new Vector3(1.4f, 1.0f, 0.2f), wallMat);
 
-            // Exit chamber behind the door
-            CreateBlock("Exit_Floor", new Vector3(0, -0.1f, d / 2 + 1.5f), new Vector3(3.0f, 0.2f, 3.0f), floorMat);
+            // Exit chamber behind the door, 3 m by 3 m. The way out has to lead somewhere.
+            float exit = d / 2 + 1.5f;
+            CreateBlock("Exit_Floor", new Vector3(0, -0.1f, exit), new Vector3(3.0f, 0.2f, 3.0f), floorMat);
+            CreateBlock("Exit_Ceiling", new Vector3(0, 3.5f, exit), new Vector3(3.0f, 0.2f, 3.0f), wallMat);
+            CreateBlock("Exit_Wall_West", new Vector3(-1.5f, 1.7f, exit), new Vector3(0.2f, 3.4f, 3.0f), wallMat);
+            CreateBlock("Exit_Wall_East", new Vector3(1.5f, 1.7f, exit), new Vector3(0.2f, 3.4f, 3.0f), wallMat);
+            CreateBlock("Exit_Wall_North", new Vector3(0, 1.7f, exit + 1.5f), new Vector3(3.0f, 3.4f, 0.2f), wallMat);
+            foreach (float along in new[] { -0.75f, 0.75f })
+            {
+                PlaceProp(plan.wall_asset, "Panel_Exit", new Vector3(-1.33f, 0f, exit + along), 90f).transform.localScale = new Vector3(0.75f, 1f, 1f);
+                PlaceProp(plan.wall_asset, "Panel_Exit", new Vector3(1.33f, 0f, exit + along), -90f).transform.localScale = new Vector3(0.75f, 1f, 1f);
+                PlaceProp(plan.wall_asset, "Panel_Exit", new Vector3(along, 0f, exit + 1.33f), 180f).transform.localScale = new Vector3(0.75f, 1f, 1f);
+            }
 
             // Panels clad the shell. They have no colliders; the blocks behind them do.
             for (float along = -d / 2 + 1f; along < d / 2; along += 2f)
@@ -198,6 +235,7 @@ namespace Zoawu.Editor
             mainLight.shadows = LightShadows.Soft;
             Color lampColor = ParseColor(style.colors.accent);
             foreach (Spot lamp in plan.lamps) PlaceLamp(plan.lamp_asset, lamp, lampColor);
+            PlaceLamp(plan.lamp_asset, new Spot { y = 2.2f, z = exit + 1.16f, yaw = 180f }, lampColor);
 
             // Rendered once at startup, so metals reflect the room instead of black.
             ReflectionProbe probe = new GameObject("Room_Reflections").AddComponent<ReflectionProbe>();
@@ -246,31 +284,24 @@ namespace Zoawu.Editor
             GameObject camPivot = new GameObject("CameraPivot");
             camPivot.transform.SetParent(player.transform, false);
             camPivot.transform.localPosition = new Vector3(0f, 0.65f, 0f);
-            Camera playerCam = camPivot.AddComponent<Camera>();
-            playerCam.clearFlags = CameraClearFlags.SolidColor;
-            playerCam.backgroundColor = ParseColor(style.colors.background);
-            playerCam.nearClipPlane = 0.05f;
-            playerCam.tag = "MainCamera";
-            camPivot.AddComponent<AudioListener>();
             fpc.cameraPivot = camPivot.transform;
 
-            // The intro timeline animates the camera inside this rig. AuthorIntro fills the director.
-            GameObject introRig = new GameObject("IntroRig");
-            introRig.AddComponent<Animator>();
-            PlayableDirector director = introRig.AddComponent<PlayableDirector>();
-            director.playOnAwake = false;
-            GameObject cineCamGo = new GameObject("CinematicCamera_Intro");
-            cineCamGo.transform.SetParent(introRig.transform, false);
-            Camera cineCam = cineCamGo.AddComponent<Camera>();
-            cineCam.clearFlags = CameraClearFlags.SolidColor;
-            cineCam.backgroundColor = playerCam.backgroundColor;
-            cineCam.enabled = false;
+            // The one camera of the game. It leaves the player's eyes for a scene and comes back to them.
+            GameObject cameraObject = new GameObject("Camera") { tag = "MainCamera" };
+            cameraObject.transform.SetParent(camPivot.transform, false);
+            Camera camera = cameraObject.AddComponent<Camera>();
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = ParseColor(style.colors.background);
+            camera.nearClipPlane = 0.05f;
+            cameraObject.AddComponent<AudioListener>();
+            CameraOperator view = cameraObject.AddComponent<CameraOperator>();
+            view.eyes = camPivot.transform;
+            view.depthOfField = Shader.Find("Hidden/Zoawu/DepthOfField")
+                ?? throw new InvalidOperationException("The depth of field shader did not import.");
 
             RoomGame game = new GameObject("RoomGame").AddComponent<RoomGame>();
             game.player = fpc;
-            game.gameplayCamera = playerCam;
-            game.cinematicCamera = cineCam;
-            game.introDirector = director;
+            game.view = view;
             game.door = door.transform;
             game.exitZone = exitZone.transform;
             game.goals = plan.goals;
@@ -278,10 +309,8 @@ namespace Zoawu.Editor
             game.exitRoute = plan.exit_route.Select(p => p.Position).ToArray();
             game.doneColor = ParseColor(style.colors.signal);
             game.title = plan.title;
-            game.intro = plan.intro;
-            game.ending = plan.ending;
             game.timeLimit = plan.time_limit_s;
-            game.text = plan.text;
+            game.accentColor = lampColor;
             game.ambience = AssetDatabase.LoadAssetAtPath<AudioClip>($"{SoundFolder}/ambience.wav");
             game.steps = Enumerable.Range(1, 4).Select(i => LoadSound($"step_{i}")).ToArray();
             game.goalDone = LoadSound("goal_done");
@@ -300,60 +329,96 @@ namespace Zoawu.Editor
             Debug.Log($"[Zoawu] Saved scene: {ScenePath}");
         }
 
-        /// <summary>Two shots on one camera track: push in on the first goal, cut, then dolly to the door.</summary>
-        private static void CreateIntroSequence()
+        /// <summary>A rig with a timeline for every scene the camera department staged.</summary>
+        private static void CreateCinematics()
         {
             Scene scene = EditorSceneManager.OpenScene(ScenePath);
-            Plan plan = ReadPlan();
             RoomGame game = GameObject.Find("RoomGame").GetComponent<RoomGame>();
-            Transform first = game.stops[0].target;
-            Vector3 goal = BoundsOf(first.gameObject).center;
-            // Out from the wall it stands at, and to the side that has more room.
-            Vector3 front = new Vector3(-Mathf.Sign(goal.x), 0f, 0f);
-            Vector3 side = new Vector3(0f, 0f, goal.z > 0f ? -1f : 1f);
-            Vector3 door = game.door.position + Vector3.up * 1.0f;
-            float back = -plan.depth / 2f;
-            PlayableDirector director = GameObject.Find("IntroRig").GetComponent<PlayableDirector>();
-
-            Directory.CreateDirectory(Path.GetDirectoryName(SequencePath) ?? "Assets/Zoawu/Cinematics");
             AssetDatabase.Refresh();
-            AssetDatabase.DeleteAsset(SequencePath);
-            TimelineAsset timeline = ScriptableObject.CreateInstance<TimelineAsset>();
-            AssetDatabase.CreateAsset(timeline, SequencePath);
-            AnimationTrack track = timeline.CreateTrack<AnimationTrack>(null, "Camera");
-            AddShot(timeline, track, "Goal", 0f, 2.4f, goal + front * 2.2f + side * 1.5f + Vector3.up * 0.9f, goal + front * 1.4f + side * 0.8f + Vector3.up * 0.5f, goal);
-            AddShot(timeline, track, "Door", 2.4f, 3.2f, new Vector3(-plan.width * 0.3f, 2.4f, back + 1.4f), new Vector3(0f, 1.75f, back + 1.8f), door);
-
-            director.playableAsset = timeline;
-            director.SetGenericBinding(track, director.GetComponent<Animator>());
-            EditorUtility.SetDirty(timeline);
-            EditorUtility.SetDirty(director);
+            game.intro = CreateCinematic("intro");
+            game.ending = CreateCinematic("ending");
+            // The proof of the ending has one name, however many shots it has.
+            game.ending.shotMarks = game.ending.shotMarks.Skip(game.ending.shotMarks.Length - 1).ToArray();
+            game.ending.shotFrames = new[] { "ending.png" };
+            EditorUtility.SetDirty(game);
             EditorSceneManager.MarkSceneDirty(scene);
             AssetDatabase.SaveAssets();
             EditorSceneManager.SaveScene(scene);
         }
 
-        private static void AddShot(TimelineAsset timeline, AnimationTrack track, string name, float start, float length, Vector3 from, Vector3 to, Vector3 lookAt)
+        private static Cinematic CreateCinematic(string id)
         {
-            const string cameraPath = "CinematicCamera_Intro";
-            AnimationClip motion = new AnimationClip { name = $"Shot_{name}" };
-            Quaternion fromRot = Quaternion.LookRotation(lookAt - from);
-            Quaternion toRot = Quaternion.LookRotation(lookAt - to);
-            for (int axis = 0; axis < 3; axis++)
+            CameraPath path = ReadJson<CameraPath>($"{CinematicsFolder}/{id}-camera.json");
+            string name = char.ToUpperInvariant(id[0]) + id.Substring(1);
+            UnityEngine.Object.DestroyImmediate(GameObject.Find($"Cinematic_{name}"));
+
+            GameObject rig = new GameObject($"Cinematic_{name}");
+            Animator animator = rig.AddComponent<Animator>();
+            GameObject lens = new GameObject("Lens");
+            lens.transform.SetParent(rig.transform, false);
+
+            string assetPath = $"{CinematicsFolder}/{name}.playable";
+            AssetDatabase.DeleteAsset(assetPath);
+            TimelineAsset timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, assetPath);
+            AnimationTrack track = timeline.CreateTrack<AnimationTrack>(null, "Camera");
+            AnimationClip motion = MotionOf(path, lens.name);
+            AssetDatabase.AddObjectToAsset(motion, timeline);
+            TimelineClip take = track.CreateClip(motion);
+            take.displayName = $"{name}, one take";
+            take.start = 0;
+            take.duration = path.length_s;
+
+            PlayableDirector director = rig.AddComponent<PlayableDirector>();
+            director.playOnAwake = false;
+            director.extrapolationMode = DirectorWrapMode.Hold;
+            director.playableAsset = timeline;
+            director.SetGenericBinding(track, animator);
+
+            Cinematic cinematic = rig.AddComponent<Cinematic>();
+            cinematic.scene = id;
+            cinematic.director = director;
+            cinematic.lens = lens.AddComponent<Lens>();
+            PathShot[] seen = path.shots.Where(s => s.subject != "player").ToArray();
+            cinematic.shotMarks = seen.Select(s => s.photo_at_s).ToArray();
+            cinematic.shotFrames = seen.Select(s => $"{s.name}.png").ToArray();
+            EditorUtility.SetDirty(timeline);
+            return cinematic;
+        }
+
+        /// <summary>The path as curves that pass through every key without a corner.</summary>
+        private static AnimationClip MotionOf(CameraPath path, string lens)
+        {
+            PathKey[] keys = path.keys;
+            Quaternion[] turns = keys.Select(k => Quaternion.Euler(k.pitch, k.yaw, 0f)).ToArray();
+            for (int i = 1; i < turns.Length; i++)
             {
-                motion.SetCurve(cameraPath, typeof(Transform), "localPosition." + "xyz"[axis], AnimationCurve.EaseInOut(0f, from[axis], length, to[axis]));
+                // The same turn has two signs. A change between them would spin the camera around.
+                if (Quaternion.Dot(turns[i - 1], turns[i]) < 0f) turns[i] = new Quaternion(-turns[i].x, -turns[i].y, -turns[i].z, -turns[i].w);
             }
+            AnimationClip motion = new AnimationClip { name = $"{path.scene}_take" };
+            void Curve(Type type, string property, Func<int, float> value)
+            {
+                float Slope(int a, int b) => (value(b) - value(a)) / (keys[b].t - keys[a].t);
+                AnimationCurve curve = new AnimationCurve(keys.Select((k, i) =>
+                {
+                    float slope = Slope(Mathf.Max(0, i - 1), Mathf.Min(keys.Length - 1, i + 1));
+                    return new Keyframe(k.t, value(i), slope, slope);
+                }).ToArray());
+                motion.SetCurve(lens, type, property, curve);
+            }
+            Curve(typeof(Transform), "localPosition.x", i => keys[i].x);
+            Curve(typeof(Transform), "localPosition.y", i => keys[i].y);
+            Curve(typeof(Transform), "localPosition.z", i => keys[i].z);
             for (int axis = 0; axis < 4; axis++)
             {
-                motion.SetCurve(cameraPath, typeof(Transform), "localRotation." + "xyzw"[axis], AnimationCurve.EaseInOut(0f, fromRot[axis], length, toRot[axis]));
+                int a = axis;
+                Curve(typeof(Transform), "localRotation." + "xyzw"[a], i => turns[i][a]);
             }
-            motion.EnsureQuaternionContinuity();
-            AssetDatabase.AddObjectToAsset(motion, timeline);
-
-            TimelineClip shot = track.CreateClip(motion);
-            shot.displayName = name;
-            shot.start = start;
-            shot.duration = length;
+            Curve(typeof(Lens), nameof(Lens.focalLength), i => keys[i].lens_mm);
+            Curve(typeof(Lens), nameof(Lens.focusDistance), i => keys[i].focus_m);
+            Curve(typeof(Lens), nameof(Lens.aperture), i => keys[i].f_stop);
+            return motion;
         }
 
         private static GameObject CreateBlock(string name, Vector3 pos, Vector3 scale, Material mat)
@@ -425,7 +490,7 @@ namespace Zoawu.Editor
         private static void VerifySceneInvariants()
         {
             RoomGame game = GameObject.Find("RoomGame")?.GetComponent<RoomGame>();
-            if (game == null || game.player == null || game.door == null || game.exitZone == null || game.introDirector == null)
+            if (game == null || game.player == null || game.door == null || game.exitZone == null || game.view == null)
             {
                 throw new InvalidOperationException("The room is missing its player, door, exit or game logic.");
             }
@@ -435,6 +500,25 @@ namespace Zoawu.Editor
             }
             foreach (Transform t in game.stops.Select(s => s.target).Append(game.door)) BoundsOf(t.gameObject);
             Debug.Log($"[Zoawu] Verified '{game.title}': {game.stops.Length} goal objects, door and exit.");
+        }
+
+        /// <summary>Every language names every goal and says every scene the others say.</summary>
+        private static void VerifyWords()
+        {
+            RoomGame game = GameObject.Find("RoomGame").GetComponent<RoomGame>();
+            Words[] all = Words.LoadAll();
+            foreach (Words words in all)
+            {
+                foreach (Goal goal in game.goals)
+                {
+                    if (words.goals.All(g => g.id != goal.id)) throw new InvalidOperationException($"The goal '{goal.id}' has no name in {words.name}.");
+                }
+                foreach (string scene in all[0].scenes.Select(s => s.id).Append("intro").Append("ending"))
+                {
+                    if (words.Cues(scene).Length == 0) throw new InvalidOperationException($"The scene '{scene}' has no words in {words.name}.");
+                }
+            }
+            Debug.Log($"[Zoawu] Verified the words in {string.Join(", ", all.Select(w => w.name))}.");
         }
 
         private static void PackageWindowsPlayer()

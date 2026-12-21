@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
+import { SafePathBroker, writeFileAtomicSync, type CameraPath, type WordFile } from "@zoawu/core";
 import type {
   EngineImportResult,
   EnginePort,
@@ -12,6 +12,8 @@ import type {
   SliceStepResult,
 } from "./adapters.js";
 import { inspectGlbBuffer, type GlbBudgetRules } from "./glb-validator.js";
+import { proveCamera, type CameraProof, type CameraRecord } from "./camera-proof.js";
+import { proveSubtitles, type SubtitleProof, type SubtitleRecord } from "./subtitle-proof.js";
 import { defaultCommandRunner, type CommandRunner } from "./unreal-adapter.js";
 import { filesUnder, writeZip } from "./zip.js";
 
@@ -29,10 +31,12 @@ const SLICE_TEMPLATE_DIR = path.resolve(
   "unity-room",
 );
 const SLICE_SCENE = "Assets/Zoawu/Scenes/Room.unity";
-const SLICE_SEQUENCE = "Assets/Zoawu/Cinematics/Intro.playable";
+const SLICE_SEQUENCES = ["Assets/Zoawu/Cinematics/Intro.playable", "Assets/Zoawu/Cinematics/Ending.playable"];
 const SLICE_BUILD = "Builds/Win64/Game.exe";
 const SLICE_CODE = "Library/ScriptAssemblies/Assembly-CSharp.dll";
-const SLICE_FRAMES = ["intro.png", "intro-door.png", "play.png", "ending.png"];
+const WORDS_DIR = "Assets/Zoawu/Resources/Words";
+const FRAMES_DIR = "Builds/frames";
+const OPENING = "Assets/Zoawu/Cinematics/intro-camera.json";
 
 /** Third-party packages the generated project uses. Unity's own modules come with the editor. */
 const PACKAGE_LICENSES: Record<string, string> = {
@@ -431,7 +435,8 @@ export class RealUnityEngineAdapter implements EnginePort {
     }
   }
 
-  async buildSlice(step: SliceStep, pathBroker: SafePathBroker): Promise<SliceStepResult> {
+  /** `inFull` plays a packaged game in all its languages and measures its camera, not only once to its ending. */
+  async buildSlice(step: SliceStep, pathBroker: SafePathBroker, inFull = true): Promise<SliceStepResult> {
     const root = pathBroker.canonicalRoot;
     if (step === "prepare" || step === "scene") {
       this.resolveInstallationForProject(root);
@@ -443,7 +448,7 @@ export class RealUnityEngineAdapter implements EnginePort {
     const { method, outputs } = {
       prepare: { method: undefined, outputs: [SLICE_CODE] }, // opening the project compiles it
       scene: { method: "BuildScene", outputs: [SLICE_SCENE] },
-      sequence: { method: "AuthorIntro", outputs: [SLICE_SEQUENCE, SLICE_SCENE] },
+      sequence: { method: "AuthorCinematics", outputs: [...SLICE_SEQUENCES, SLICE_SCENE] },
       package: { method: "PackageWindows", outputs: [SLICE_BUILD] },
     }[step];
     const errors = await this.runEditor(
@@ -454,7 +459,7 @@ export class RealUnityEngineAdapter implements EnginePort {
     if (errors.length > 0) throw new Error(errors.join("; "));
     const missing = outputs.filter((file) => !existsSync(pathBroker.resolveRelative(file)));
     if (missing.length > 0) throw new Error(`Unity finished without writing ${missing.join(", ")}.`);
-    return { mode: "real", outputs, frames: [], ...(step === "package" && (await this.playSlice(pathBroker))) };
+    return { mode: "real", outputs, frames: [], ...(step === "package" && (await this.playSlice(pathBroker, inFull))) };
   }
 
   async exportRelease(
@@ -512,7 +517,7 @@ NOTICES.txt lists where every asset came from and its license.
       const copy = new SafePathBroker(path.join(away, name));
       // The compiler writes the folder's path, and with it the user's name, into the game's DLL.
       writeFileSync(copy.resolveRelative("Assets/csc.rsp"), `-pathmap:"${copy.canonicalRoot}"=${name}\n`);
-      await this.buildSlice("package", copy);
+      await this.buildSlice("package", copy, false);
       await writeZip(
         pathBroker.resolveRelative(game),
         [
@@ -529,36 +534,106 @@ NOTICES.txt lists where every asset came from and its license.
     return [source, game];
   }
 
-  /** The packaged game plays itself and exits with 0 only if it reaches the ending. */
-  private async playSlice(pathBroker: SafePathBroker): Promise<{ frames: string[]; recording?: string }> {
-    const shots = pathBroker.resolveRelative("Builds/frames");
-    rmSync(shots, { recursive: true, force: true });
-    mkdirSync(shots, { recursive: true });
-    const playLog = path.join(pathBroker.canonicalRoot, "Logs", "zoawu-playthrough.log");
+  /** The languages the game ships in, the one it starts in first. Rooms built before games had a script have none. */
+  private readWords(pathBroker: SafePathBroker): WordFile[] {
+    const folder = pathBroker.resolveRelative(WORDS_DIR);
+    if (!existsSync(folder)) return [];
+    return readdirSync(folder)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => JSON.parse(readFileSync(path.join(folder, name), "utf8")) as WordFile)
+      .sort((a, b) => Number(b.main) - Number(a.main) || a.language.localeCompare(b.language));
+  }
+
+  /**
+   * The packaged game plays itself, once per language, and exits with 0 only if it reaches the
+   * ending. One more time it takes no pictures and measures its camera. They play next to each other:
+   * a playthrough mostly waits for its own clock. `inFull` is false for a copy of a game already proved.
+   */
+  private async playSlice(pathBroker: SafePathBroker, inFull: boolean): Promise<Omit<SliceStepResult, "mode" | "outputs">> {
+    rmSync(pathBroker.resolveRelative(FRAMES_DIR), { recursive: true, force: true });
+    const opening = JSON.parse(readFileSync(pathBroker.resolveRelative(OPENING), "utf8")) as CameraPath;
+    const [main, ...others] = this.readWords(pathBroker);
+    const [first, camera, ...rest] = await Promise.all([
+      this.playThrough(pathBroker, opening, FRAMES_DIR, main, "medium"),
+      inFull ? this.measureCamera(pathBroker, opening) : undefined,
+      // At the largest size, which is where a longer language would run out of room.
+      ...(inFull ? others : []).map((words) => this.playThrough(pathBroker, opening, `${FRAMES_DIR}/${words.language}`, words, "large")),
+    ]);
+    const subtitles = [first, ...rest].flatMap((run) => run.subtitles ?? []);
+    return {
+      // The other languages show the same places. Their last shot before play is there for the subtitles.
+      frames: [...first.frames, ...rest.map((run) => run.frames.at(-3)!)],
+      ...(first.recording && { recording: first.recording }),
+      ...(subtitles.length > 0 && { subtitles }),
+      ...(camera && { camera }),
+    };
+  }
+
+  /** Starts the packaged game and waits until it has played itself to the end. */
+  private async runGame(pathBroker: SafePathBroker, name: string, opening: CameraPath, folder: string, args: string[]): Promise<void> {
+    const log = path.join(pathBroker.canonicalRoot, "Logs", `zoawu-${name}.log`);
     const play = await this.runner(
       pathBroker.resolveRelative(SLICE_BUILD),
-      ["-screen-fullscreen", "0", "-screen-width", "1600", "-screen-height", "900", "-logFile", playLog, "-zoawu-playthrough", shots],
-      { timeoutMs: 240_000, visible: true }, // a hidden window renders black
+      [
+        ...["-screen-fullscreen", "0", "-screen-width", "1600", "-screen-height", "900", "-logFile", log],
+        ...["-zoawu-playthrough", folder, ...args],
+      ],
+      { timeoutMs: 240_000 + 3000 * opening.length_s, visible: true }, // a hidden window renders black
     );
-    if (play.exitCode !== 0) {
-      const log = existsSync(playLog) ? readFileSync(playLog, "utf8") : "";
-      const reason = /^\[Zoawu\] Playthrough failed: (.+)$/m.exec(log)?.[1]?.trim();
-      throw new Error(`The packaged game did not reach its ending. ${reason ?? `Exit code ${play.exitCode}.`}`);
-    }
-    // A flat 1600x900 PNG is about 19 KB.
-    const blank = SLICE_FRAMES.filter((name) => {
+    if (play.exitCode === 0) return;
+    const text = existsSync(log) ? readFileSync(log, "utf8") : "";
+    const reason = /^\[Zoawu\] Playthrough failed: (.+)$/m.exec(text)?.[1]?.trim();
+    throw new Error(`The packaged game did not reach its ending (${name}). ${reason ?? `Exit code ${play.exitCode}.`}`);
+  }
+
+  private async measureCamera(pathBroker: SafePathBroker, opening: CameraPath): Promise<CameraProof> {
+    const folder = pathBroker.resolveRelative(`${FRAMES_DIR}/camera`);
+    mkdirSync(folder, { recursive: true });
+    await this.runGame(pathBroker, "camera", opening, folder, ["-zoawu-camera"]);
+    const file = path.join(folder, "camera.json");
+    if (!existsSync(file)) throw new Error("The packaged game kept no record of its camera.");
+    const proof = proveCamera(JSON.parse(readFileSync(file, "utf8")) as CameraRecord, opening);
+    if (proof.problems.length > 0) throw new Error(`Camera: ${proof.problems.join(" ")}`);
+    return proof;
+  }
+
+  private async playThrough(
+    pathBroker: SafePathBroker,
+    opening: CameraPath,
+    folder: string,
+    words: WordFile | undefined,
+    size: string,
+  ): Promise<{ frames: string[]; recording?: string; subtitles?: SubtitleProof[] }> {
+    const shots = pathBroker.resolveRelative(folder);
+    mkdirSync(shots, { recursive: true });
+    const inLanguage = words ? ` in ${words.name}` : "";
+    const settings = words ? ["-zoawu-language", words.language, "-zoawu-subtitles", size] : [];
+    await this.runGame(pathBroker, `playthrough${words ? `-${words.language}` : ""}`, opening, shots, settings);
+
+    // One picture per shot of the opening, then play and the ending.
+    const names = [...opening.shots.filter((s) => s.subject !== "player").map((s) => `${s.name}.png`), "play.png", "ending.png"];
+    const blank = names.filter((name) => {
       const file = path.join(shots, name);
-      return !existsSync(file) || statSync(file).size < 200_000;
+      return !existsSync(file) || statSync(file).size < 200_000; // a flat 1600x900 PNG is about 19 KB
     });
-    if (blank.length > 0) throw new Error(`The packaged game rendered no picture for ${blank.join(", ")}.`);
-    const frames = SLICE_FRAMES.map((name) => `Builds/frames/${name}`);
+    if (blank.length > 0) throw new Error(`The packaged game rendered no picture for ${blank.join(", ")}${inLanguage}.`);
+    const frames = names.map((name) => `${folder}/${name}`);
+
+    const subtitles: SubtitleProof[] = [];
+    if (words) {
+      const file = path.join(shots, "subtitles.json");
+      if (!existsSync(file)) throw new Error(`The packaged game kept no record of its subtitles${inLanguage}.`);
+      const proof = proveSubtitles(words, JSON.parse(readFileSync(file, "utf8")) as SubtitleRecord);
+      if (proof.problems.length > 0) throw new Error(`Subtitles${inLanguage}: ${proof.problems.join(" ")}`);
+      subtitles.push(proof);
+    }
     // Rooms built before games had sound record nothing.
-    if (!existsSync(pathBroker.resolveRelative("Assets/Zoawu/Audio"))) return { frames };
-    const recording = "Builds/frames/playthrough.wav";
+    if (!existsSync(pathBroker.resolveRelative("Assets/Zoawu/Audio"))) return { frames, subtitles };
+    const recording = `${folder}/playthrough.wav`;
     const file = pathBroker.resolveRelative(recording);
     const peak = existsSync(file) ? wavPeak(readFileSync(file)) : 0;
-    if (peak < 0.02) throw new Error("The packaged game made no sound.");
-    return { frames, recording };
+    if (peak < 0.02) throw new Error(`The packaged game made no sound${inLanguage}.`);
+    return { frames, recording, subtitles };
   }
 
   async probeMcpEndpoint(options: { port?: number; path?: string } = {}): Promise<UnityMcpProbeResult> {

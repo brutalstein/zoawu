@@ -162,6 +162,23 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 3,
+    name: "0003_production_bible",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bible_entries (
+        project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+        entry_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        kind TEXT NOT NULL,
+        body_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, entry_id, revision)
+      );
+      ALTER TABLE tasks ADD COLUMN reads_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE tasks ADD COLUMN read_revisions_json TEXT NOT NULL DEFAULT '{}';
+    `,
+  },
 ];
 
 export class ZoawuDatabase {

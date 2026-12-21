@@ -1,5 +1,5 @@
-import { HexColorSchema, PlanIdeaSchema, type ForgeSpec, type Project } from "@zoawu/contracts";
-import { fitRoom, GOAL_KINDS, goalText, type Draft } from "@zoawu/core";
+import { HexColorSchema, LANGUAGE_NAMES, PlanIdeaSchema, type ForgeSpec, type Language, type Project } from "@zoawu/contracts";
+import { fitRoom, GOAL_KINDS, goalText, LANGUAGES, type Draft } from "@zoawu/core";
 import { loadForgeKits } from "@zoawu/providers";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "./executor.js";
@@ -10,9 +10,11 @@ const Look = {
   wear: z.number().min(0).max(1).describe("0 is new, 1 is wrecked"),
 };
 const Kind = z.enum(GOAL_KINDS.map(({ kit, action }) => `${kit}:${action}`) as [string, ...string[]]);
+/** The model writes every language at once, so that the lines say the same. */
+const InEvery = z.object(Object.fromEntries(LANGUAGES.map((l) => [l, z.string()])) as Record<Language, z.ZodString>);
 const PropKit = z.enum(["supply_crate", "fuel_barrel", "valve_pipe"]);
 /** The flat shape the model fills in. Ollama holds its answer to this schema. */
-const ModelAnswerSchema = PlanIdeaSchema.omit({
+const ModelAnswerSchema = z.object(PlanIdeaSchema.shape).omit({
   genre: true,
   language: true,
   time_limit_s: true,
@@ -20,13 +22,17 @@ const ModelAnswerSchema = PlanIdeaSchema.omit({
   door: true,
   objectives: true,
   props: true,
+  script: true,
 }).extend({
   door: z.object(Look),
   goals: z
-    .array(z.object({ kind: Kind, label: z.string(), done: z.string(), count: z.number().int().min(1).max(6), ...Look }))
+    .array(z.object({ kind: Kind, label: InEvery, done: InEvery, count: z.number().int().min(1).max(6), ...Look }))
     .min(1)
     .max(5),
   props: z.array(z.object({ kit: PropKit, count: z.number().int().min(1).max(6), ...Look })).max(6),
+  speaker: InEvery.describe("Name of the one voice on the radio, such as Control"),
+  intro: z.array(InEvery).min(1).max(5),
+  ending: z.array(InEvery).min(1).max(3),
 });
 
 const forgeOf = (kit: string, look: { paint: string | null; glow: string | null; wear: number }): ForgeSpec => ({
@@ -69,7 +75,7 @@ export async function draftWithLocalModel(
   const found = services.planner.draft(brief, project.name);
   const named = Object.keys(found.idea.door).length > 1;
   const examples = GOAL_KINDS.slice(0, 4)
-    .map(({ kit, action }) => `"${goalText(kit, action, 1, found.idea.language)?.label}"`)
+    .map(({ kit, action }) => `"${goalText(kit, action, 1)?.label[found.idea.language]}"`)
     .join(", ");
   const job = await adapter.submit({
     projectId: project.project_id,
@@ -87,15 +93,15 @@ Objects that exist: power terminal, access keycard, supply crate, fuel barrel, v
 
 Rules:
 - Keep what the brief states: title, colors, counts and sizes. Invent a short, evocative title only when none is given.
-- goals: in the order the player should do them. A goal that needs two of the same thing is one goal with count 2. "label" is an instruction that starts with a verb and names the real object, at most 50 characters, such as ${examples}. "done" is one short sentence shown afterwards.
+- goals: in the order the player should do them. A goal that needs two of the same thing is one goal with count 2. "label" is an instruction that starts with a verb and names the real object, at most 50 characters, such as ${examples}. "done" is one short sentence the voice on the radio says afterwards.
 - props: other objects standing in the room.
 - colors.background is almost black; colors.wall suits the place; colors.accent is the lamp light; colors.signal is the light of finished goals.
 - brightness: 0.6 for dark, 1 for normal, 1.4 for bright. room_m is width and depth in meters. 
-- intro and ending: one sentence each, at most 140 characters.
-- Write title, label, done, intro and ending in ${found.idea.language === "tr" ? "Turkish" : "English"}.
+- speaker, intro and ending: one voice on the radio talks to the player. intro is 2 to 5 lines: what is wrong here, what to do first. ending is 1 to 3 lines. A line is one spoken sentence of at most 80 characters. Natural speech, no narration, no stage directions.
+- Write label, done, speaker, intro and ending in ${LANGUAGES.map((l) => `${LANGUAGE_NAMES[l]} ("${l}")`).join(" and ")}, saying the same. Write title in ${LANGUAGE_NAMES[found.idea.language]}.
 
 A simple keyword reader made this first version. Keep its goals and counts when the brief supports them, correct what it missed, and write better text:
-${JSON.stringify({ goals: found.idea.objectives, props: found.idea.props, room_m: found.idea.room_m })}
+${JSON.stringify({ goals: found.idea.objectives, props: found.idea.props, room_m: found.idea.room_m, script: found.idea.script })}
 
 Brief:
 ${brief}`,
@@ -115,7 +121,13 @@ ${brief}`,
   }
   const answer = ModelAnswerSchema.safeParse(json);
   if (!answer.success) throw unusable(answer.error.issues[0]?.path.join(".") ?? "wrong shape");
-  const { door, goals, props, ...rest } = answer.data;
+  const { door, goals, props, speaker, intro, ending, ...rest } = answer.data;
+  // Purpose, place and states come from the reader; the model writes what is said.
+  const { characters, scenes } = found.idea.script;
+  const voice = characters[0]!.id;
+  const say = (texts: Array<Record<Language, string>>) => texts.map((text, i) => ({ id: `l${i + 1}`, speaker: voice, text }));
+  const { language } = found.idea;
+  const [opening, closing] = [scenes[0]!, scenes.at(-1)!];
   const idea = PlanIdeaSchema.safeParse({
     ...rest,
     genre: found.idea.genre,
@@ -123,10 +135,24 @@ ${brief}`,
     time_limit_s: found.idea.time_limit_s,
     ambience: found.idea.ambience,
     door: named ? found.idea.door : forgeOf("security_door", door),
-    objectives: goals.map(({ kind, label, done, count, ...look }) => {
+    objectives: goals.map(({ kind, label, done: _done, count, ...look }, i) => {
       const [kit, action] = kind.split(":") as [string, string];
-      return { forge: forgeOf(kit, look), action, label, done, count };
+      return { id: `g${i + 1}`, forge: forgeOf(kit, look), action, label, count };
     }),
+    script: {
+      characters: [{ ...characters[0]!, name: speaker }],
+      scenes: [
+        { ...opening, lines: say(intro) },
+        ...goals.map(({ label, done }, i) => ({
+          ...scenes[1]!,
+          when: { on: "goal", goal: `g${i + 1}` },
+          first_state: `${label[language]}…`,
+          last_state: done[language],
+          lines: say([done]),
+        })),
+        { ...closing, lines: say(ending) },
+      ],
+    },
     props: props
       .filter((prop, i) => props.findIndex((p) => p.kit === prop.kit && p.paint === prop.paint) === i)
       .map(({ kit, count, ...look }) => ({ forge: forgeOf(kit, look), count })),

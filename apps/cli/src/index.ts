@@ -231,8 +231,8 @@ export async function runCli(argv: string[]): Promise<CliResult> {
         stdout: asJson
           ? JSON.stringify({ ...plan, idea: draft.idea, notes: draft.notes, missing: draft.missing }, null, 2)
           : [
-              `Planned "${draft.idea.title}" (GDD r${plan.gdd_revision}): ${plan.tasks.length} steps, ${plan.reused_asset_ids.length} finished props kept.`,
-              ...draft.idea.objectives.map((o) => `  Goal: ${o.label}`),
+              `Planned "${draft.idea.title}" (GDD r${plan.gdd_revision}): ${plan.tasks.length} steps, ${plan.reused_steps.length} finished steps kept.`,
+              ...draft.idea.objectives.map((o) => `  Goal: ${o.label[draft.idea.language]}`),
               ...draft.notes.map((note) => `  Note: ${note}`),
               ...draft.missing.map((item) => `  Not in this game: ${item}`),
             ].join("\n"),

@@ -1,9 +1,7 @@
 using System;
 using System.Collections;
-using System.IO;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
 
 namespace Zoawu.Game
@@ -11,8 +9,8 @@ namespace Zoawu.Game
     [Serializable]
     public sealed class Goal
     {
-        public string label;
-        public string done;
+        /// <summary>Its name in the word files, and `goal_id` is the scene that plays when it is done.</summary>
+        public string id;
         public bool collect;
         public int count;
     }
@@ -29,55 +27,56 @@ namespace Zoawu.Game
         [NonSerialized] public bool finished;
     }
 
-    [Serializable]
-    public sealed class ScreenText
-    {
-        public string goals, time_left, skip, locked, open_door, unlocked, leave, time_up, again;
-    }
-
     /// <summary>
     /// Runs the room: skippable intro, goals in any order, a door that opens once they are done, and
     /// the ending. Everything specific to one game is filled in by ZoawuBuildRunner from the plan.
     /// </summary>
-    public sealed class RoomGame : MonoBehaviour
+    public sealed partial class RoomGame : MonoBehaviour
     {
         public FirstPersonController player;
-        public Camera gameplayCamera;
-        public Camera cinematicCamera;
-        public PlayableDirector introDirector;
+        public CameraOperator view;
+        public Cinematic intro;
+        public Cinematic ending;
         public Transform door;
         public Transform exitZone;
         public Goal[] goals;
         public Stop[] stops;
         public Vector3[] exitRoute;
         public Color doneColor = Color.green;
+        /// <summary>Marks who speaks and what is selected.</summary>
+        public Color accentColor = Color.white;
         public string title;
-        public string intro;
-        public string ending;
         public float timeLimit;
-        public ScreenText text;
         public float interactDistance = 2.8f;
         /// <summary>Loops from the start. Empty when the plan asks for silence.</summary>
         public AudioClip ambience;
         public AudioClip[] steps;
         public AudioClip goalDone, unlocked, locked, doorOpen, endingSound, timeUp, tick;
 
-        private enum Phase { Intro, Play, Ending, TimeUp }
+        private enum Phase { Loading, Intro, Play, Ending, TimeUp }
 
-        private Phase _phase = Phase.Intro;
+        /// <summary>The player has control again this long before the opening ends, while the camera arrives.</summary>
+        private const float HandoverSeconds = 0.8f;
+        private const float EndingSeconds = 1.2f;
+        /// <summary>Kept when the room starts again, so that a second try begins with playing.</summary>
+        private static bool s_introSeen;
+
+        private Phase _phase = Phase.Loading;
         private bool _doorOpened;
         private float _timeLeft;
         private Vector3 _doorClosedPos;
-        private string _subtitle;
+        private GameSettings _settings;
+        private Dialogue _dialogue;
+        private OptionsMenu _options;
         private string _prompt = "";
-        /// <summary>Set by the playthrough in place of a key press. It still has to be in range.</summary>
-        private Transform _autoTarget;
         private AudioSource _voice;
+        private float _playedSince;
         private Vector3 _lastFoot;
         private int _stepCount;
 
         private void Start()
         {
+            QualitySettings.vSyncCount = 1;
             _doorClosedPos = door.position;
             _timeLeft = timeLimit;
             _lastFoot = player.transform.position;
@@ -92,146 +91,99 @@ namespace Zoawu.Game
                 loop.spatialBlend = 0f;
                 loop.Play();
             }
-            _subtitle = $"{intro}\n{text.skip}";
-            player.SetControlsEnabled(false);
-            ShowCinematicCamera(true);
-            introDirector.Play();
-
             string[] args = Environment.GetCommandLineArgs();
-            int capture = Array.IndexOf(args, "-zoawu-playthrough");
-            if (capture >= 0 && capture + 1 < args.Length) StartCoroutine(PlayThrough(args[capture + 1]));
+            _settings = new GameSettings(Words.LoadAll(), args);
+            _dialogue = gameObject.AddComponent<Dialogue>();
+            _dialogue.Setup(_settings, accentColor);
+            _options = gameObject.AddComponent<OptionsMenu>();
+            _options.Setup(_settings, accentColor);
+            _options.Toggled += open => player.SetControlsEnabled(!open && _phase == Phase.Play);
+
+            StartProof(args);
+
+            if (s_introSeen)
+            {
+                BeginPlay(0f);
+                return;
+            }
+            player.SetControlsEnabled(false);
+            view.Follow(intro, 0f);
+            StartCoroutine(Open());
         }
 
         /// <summary>
-        /// Build proof: walks the planned critical path with real collisions and the normal
-        /// interaction code, saves frames, and exits with 0 only if the ending is reached.
+        /// Holds the first picture until the game runs smoothly. The first frames take long, because
+        /// everything is drawn for the first time, and the camera would jump over that time.
         /// </summary>
-        private IEnumerator PlayThrough(string directory)
+        private IEnumerator Open()
         {
-            Application.runInBackground = true;
-            SoundRecorder recorder = FindAnyObjectByType<AudioListener>().gameObject.AddComponent<SoundRecorder>();
-            yield return new WaitUntil(() => introDirector.time > 1.4 || _phase != Phase.Intro);
-            yield return Capture(directory, "intro.png");
-            yield return new WaitUntil(() => introDirector.time > 4.2 || _phase != Phase.Intro);
-            if (_phase != Phase.Intro)
+            intro.Show();
+            float began = Time.realtimeSinceStartup;
+            for (int smooth = 0; smooth < 10 && Time.realtimeSinceStartup - began < 5f;)
             {
-                Fail("The intro did not play.");
-                yield break;
+                yield return null;
+                smooth = Time.unscaledDeltaTime < 0.034f ? smooth + 1 : 0;
             }
-            yield return Capture(directory, "intro-door.png");
-            BeginPlay();
-            yield return new WaitForSecondsRealtime(1f);
-            yield return Capture(directory, "play.png");
-
-            foreach (Stop stop in stops)
-            {
-                yield return Walk(stop.route);
-                yield return Use(stop.target);
-                if (!stop.finished)
-                {
-                    Fail($"Could not finish '{goals[stop.goal].label}'.");
-                    yield break;
-                }
-            }
-            yield return Walk(exitRoute.Take(exitRoute.Length - 1).ToArray());
-            yield return Use(door);
-            yield return new WaitForSecondsRealtime(1.2f);
-            yield return Walk(exitRoute.Skip(exitRoute.Length - 1).ToArray());
-            yield return new WaitForSecondsRealtime(1f);
-            yield return Capture(directory, "ending.png");
-            recorder.Save(Path.Combine(directory, "playthrough.wav"));
-            if (_phase == Phase.Ending) Application.Quit(0);
-            else Fail(_phase == Phase.TimeUp ? "The time limit ran out." : "The exit was not reached.");
+            _phase = Phase.Intro;
+            intro.Play();
+            _dialogue.Play("intro", () => intro.Seconds);
         }
 
-        private static void Fail(string reason)
-        {
-            Debug.LogError($"[Zoawu] Playthrough failed: {reason}");
-            Application.Quit(1);
-        }
-
-        private static IEnumerator Capture(string directory, string file)
-        {
-            ScreenCapture.CaptureScreenshot(Path.Combine(directory, file));
-            yield return new WaitForSecondsRealtime(0.5f);
-        }
-
-        private IEnumerator Use(Transform target)
-        {
-            _autoTarget = target;
-            for (float t = 0f; t < 1f && _autoTarget != null; t += Time.deltaTime) yield return null;
-            _autoTarget = null;
-        }
-
-        /// <summary>Follows the route and gives up on a point after 6 s when something blocks the way.</summary>
-        private IEnumerator Walk(Vector3[] route)
-        {
-            CharacterController body = player.GetComponent<CharacterController>();
-            foreach (Vector3 point in route)
-            {
-                for (float t = 0f; t < 6f && _phase == Phase.Play; t += Time.deltaTime)
-                {
-                    Vector3 way = point - body.transform.position;
-                    way.y = 0f;
-                    if (way.magnitude < 0.08f) break;
-                    body.transform.rotation = Quaternion.Slerp(body.transform.rotation, Quaternion.LookRotation(way), 6f * Time.deltaTime);
-                    body.Move(Vector3.ClampMagnitude(way.normalized * (player.moveSpeed * Time.deltaTime), way.magnitude));
-                    yield return null;
-                }
-            }
-        }
+        private ScreenText Text => _settings.Words.text;
 
         private bool Pressed(Transform target)
         {
-            if (_autoTarget != target) return Input.GetKeyDown(KeyCode.E);
+            if (_autoTarget != target) return !_isProof && Input.GetKeyDown(KeyCode.E);
             _autoTarget = null;
             return true;
         }
 
-        private void ShowCinematicCamera(bool on)
-        {
-            cinematicCamera.enabled = on;
-            gameplayCamera.enabled = !on;
-        }
-
-        private void BeginPlay()
+        /// <summary>Hands the game to the player. The camera is still on its way, and nothing is cut or faded.</summary>
+        private void BeginPlay(float blend)
         {
             _phase = Phase.Play;
-            introDirector.Stop();
-            ShowCinematicCamera(false);
+            _playedSince = Time.time;
+            s_introSeen = true;
+            if (blend > 0f) view.Release(blend);
             player.SetControlsEnabled(true);
-            _subtitle = intro;
         }
 
-        private void End(Phase phase, string message)
+        private void SkipIntro()
+        {
+            // The timeline runs on, because it moves nothing but the camera, and stopping it now would show.
+            _dialogue.Cut();
+            BeginPlay(HandoverSeconds);
+        }
+
+        private void End(Phase phase)
         {
             _phase = phase;
             _prompt = "";
-            _subtitle = message;
+            _dialogue.Cut();
             player.SetControlsEnabled(false);
         }
 
         private void Update()
         {
-            if (Input.GetKeyDown(KeyCode.R))
+            if (_options.HasInput) return;
+            if (!_isProof && Input.GetKeyDown(KeyCode.R))
             {
-                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+                Restart();
                 return;
             }
             switch (_phase)
             {
                 case Phase.Intro:
-                    bool skipped = Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape);
-                    if (skipped || introDirector.state != PlayState.Playing) BeginPlay();
+                    if (!_isProof && Input.GetKeyDown(KeyCode.Space)) SkipIntro();
+                    else if (intro.Seconds >= intro.Length - HandoverSeconds) BeginPlay(HandoverSeconds);
                     return;
                 case Phase.Play:
                     Play();
                     return;
-                default:
-                    if (Input.GetKeyDown(KeyCode.Escape)) Application.Quit();
-                    return;
             }
         }
+
+        private static void Restart() => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
 
         private void Play()
         {
@@ -243,7 +195,7 @@ namespace Zoawu.Game
                 if (_timeLeft <= 0f)
                 {
                     _voice.PlayOneShot(timeUp);
-                    End(Phase.TimeUp, text.time_up);
+                    End(Phase.TimeUp);
                     return;
                 }
             }
@@ -268,32 +220,31 @@ namespace Zoawu.Game
                 .FirstOrDefault();
             if (near != null)
             {
-                _prompt = $"[E] {goals[near.goal].label}";
+                _prompt = $"[E] {_settings.Words.Goal(goals[near.goal].id)}";
                 if (Pressed(near.target)) Finish(near);
             }
             else if (!_doorOpened && DistanceTo(door) <= interactDistance)
             {
                 bool unlocked = stops.All(s => s.finished);
-                _prompt = unlocked ? $"[E] {text.open_door}" : text.locked;
+                _prompt = unlocked ? $"[E] {Text.open_door}" : Text.locked;
                 if (unlocked && Pressed(door))
                 {
                     _doorOpened = true;
                     AudioSource.PlayClipAtPoint(doorOpen, door.position + Vector3.up);
-                    _subtitle = text.leave;
                 }
-                else if (!unlocked && Input.GetKeyDown(KeyCode.E))
+                else if (!unlocked && !_isProof && Input.GetKeyDown(KeyCode.E))
                 {
                     AudioSource.PlayClipAtPoint(locked, door.position + Vector3.up);
                 }
             }
             else if (_doorOpened && DistanceTo(exitZone) <= 1.2f)
             {
-                End(Phase.Ending, $"{ending}\n{text.again}");
+                End(Phase.Ending);
+                s_introSeen = false; // playing again starts from the beginning
+                ending.Play();
+                view.Follow(ending, EndingSeconds);
+                _dialogue.Play("ending", () => ending.Seconds);
                 _voice.PlayOneShot(endingSound);
-                ShowCinematicCamera(true);
-                // The doorway, not the door: that has slid aside by now.
-                cinematicCamera.transform.position = _doorClosedPos + new Vector3(0f, 2.2f, -3.2f);
-                cinematicCamera.transform.LookAt(_doorClosedPos + Vector3.up * 1.1f);
             }
         }
 
@@ -307,59 +258,60 @@ namespace Zoawu.Game
             bool all = stops.All(s => s.finished);
             if (Left(stop.goal) == 0)
             {
-                _subtitle = goal.done;
+                _dialogue.Play($"goal_{goal.id}");
                 _voice.PlayOneShot(all ? unlocked : goalDone, 0.6f);
             }
-            if (all) _subtitle = $"{goal.done} {text.unlocked}";
         }
 
         private int Left(int goal) => stops.Count(s => s.goal == goal && !s.finished);
 
         private void OnGUI()
         {
-            float scale = Mathf.Max(1f, Screen.height / 900f);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-            float width = Screen.width / scale;
-            float height = Screen.height / scale;
-            GUIStyle line = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = true, richText = true };
-            GUIStyle centered = new GUIStyle(line) { fontSize = 19, alignment = TextAnchor.MiddleCenter };
-
+            if (Event.current.type != EventType.Repaint) return;
+            Vector2 screen = Hud.Begin();
             if (_phase == Phase.Play)
             {
-                bool timed = timeLimit > 0f;
-                Panel(new Rect(20, 20, 380, 52 + goals.Length * 26 + (timed ? 28 : 0)));
-                GUI.Label(new Rect(36, 28, 350, 28), $"<b>{title}</b>", line);
-                float y = 60;
-                for (int i = 0; i < goals.Length; i++, y += 26)
-                {
-                    int done = goals[i].count - Left(i);
-                    string progress = goals[i].count > 1 ? $"  {done}/{goals[i].count}" : "";
-                    GUI.color = done == goals[i].count ? doneColor : Color.white;
-                    GUI.Label(new Rect(36, y, 350, 26), goals[i].label + progress, line);
-                    GUI.color = Color.white;
-                }
-                if (timed)
-                {
-                    int seconds = Mathf.CeilToInt(_timeLeft);
-                    GUI.Label(new Rect(36, y, 350, 26), $"{text.time_left} {seconds / 60}:{seconds % 60:00}", line);
-                }
+                // Comes in while the camera arrives.
+                Hud.Opacity = 1f - view.Share;
+                DrawGoals();
+                Hud.Opacity = 1f;
             }
-            if (_prompt != "")
-            {
-                Rect box = new Rect(width * 0.5f - 230, height * 0.58f, 460, 44);
-                Panel(box);
-                GUI.Label(box, _prompt, centered);
-            }
-            Rect caption = new Rect(width * 0.5f - 420, height - 108, 840, 76);
-            Panel(caption);
-            GUI.Label(caption, _subtitle, centered);
+            if (_prompt != "") DrawCentered(screen, screen.y * 0.58f, _prompt);
+            if (_phase == Phase.TimeUp) DrawCentered(screen, screen.y * 0.45f, Text.time_up);
+            string hint = _phase <= Phase.Intro ? Text.skip : _phase == Phase.Ending ? Text.again : Text.options_hint;
+            Hud.Label(new Rect(screen.x - 380f, screen.y - 34f, 360f, 22f), hint, Hud.Text(14, TextAnchor.MiddleRight), new Color(1f, 1f, 1f, 0.7f));
         }
 
-        private static void Panel(Rect area)
+        /// <summary>What is left to do, and the door once nothing is.</summary>
+        private void DrawGoals()
         {
-            GUI.color = new Color(0f, 0f, 0f, 0.62f);
-            GUI.DrawTexture(area, Texture2D.whiteTexture);
-            GUI.color = Color.white;
+            GUIStyle line = Hud.Text(17, TextAnchor.MiddleLeft);
+            bool all = stops.All(s => s.finished);
+            var rows = goals.Select((goal, i) =>
+            {
+                int done = goal.count - Left(i);
+                string progress = goal.count > 1 ? $"  {done}/{goal.count}" : "";
+                return (text: _settings.Words.Goal(goal.id) + progress, color: done == goal.count ? doneColor : Color.white);
+            }).ToList();
+            if (all) rows.Add((_doorOpened ? Text.leave : Text.unlocked, Color.white));
+            if (timeLimit > 0f)
+            {
+                int seconds = Mathf.CeilToInt(_timeLeft);
+                rows.Add(($"{Text.time_left} {seconds / 60}:{seconds % 60:00}", Color.white));
+            }
+            float width = Mathf.Max(260f, rows.Max(r => line.CalcSize(new GUIContent(r.text)).x)) + 40f;
+            Hud.Panel(new Rect(20f, 20f, width, 58f + rows.Count * 26f));
+            Hud.Label(new Rect(40f, 32f, width - 40f, 26f), title, Hud.Text(17, TextAnchor.MiddleLeft, true), Color.white);
+            for (int i = 0; i < rows.Count; i++) Hud.Label(new Rect(40f, 64f + i * 26f, width - 40f, 26f), rows[i].text, line, rows[i].color);
+        }
+
+        private static void DrawCentered(Vector2 screen, float y, string text)
+        {
+            GUIStyle style = Hud.Text(19, TextAnchor.MiddleCenter);
+            float width = style.CalcSize(new GUIContent(text)).x + 48f;
+            Rect box = new Rect((screen.x - width) / 2f, y, width, 44f);
+            Hud.Panel(box);
+            Hud.Label(box, text, style, Color.white);
         }
     }
 }

@@ -39,11 +39,31 @@ export interface TaskItem {
   attempt: number;
   stale: boolean;
   depends_on: string[];
+  /** Production bible entries the step builds from, and the revision of each it used. */
+  reads: string[];
+  read_revisions: Record<string, number>;
   payload: Record<string, unknown>;
   result: Record<string, unknown> | null;
   error_message: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** What the packaged game showed in one language. */
+export interface SubtitleItem {
+  language: string;
+  size: string;
+  shown: number;
+  planned: number;
+  worst_delay_ms: number;
+}
+
+/** What the packaged game measured of its own camera. */
+export interface CameraItem {
+  unbroken_s: number;
+  worst_step_cm: number;
+  worst_turn_deg: number;
+  same_world: string[];
 }
 
 export interface ProviderItem {
@@ -74,6 +94,13 @@ export interface DoctorData {
   node_version: string;
   offline_ready: boolean;
   checks: DoctorCheck[];
+}
+
+export interface BibleEntryItem {
+  entry_id: string;
+  revision: number;
+  body: { kind: string } & Record<string, unknown>;
+  created_at: string;
 }
 
 export interface JobEventItem {
@@ -149,6 +176,8 @@ export const studioApi = {
     }),
   listTasks: (projectId: string) =>
     request<{ tasks: TaskItem[] }>(`/v1/projects/${encodeURIComponent(projectId)}/tasks`),
+  listBible: (projectId: string) =>
+    request<{ entries: BibleEntryItem[] }>(`/v1/projects/${encodeURIComponent(projectId)}/bible`),
   localModels: () => request<{ models: LocalModel[] }>("/v1/local-models"),
   draftPlan: (projectId: string, brief: string, model: string) =>
     request<Draft>(`/v1/projects/${encodeURIComponent(projectId)}/plan/draft`, {

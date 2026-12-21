@@ -17,8 +17,10 @@ import {
   type Project,
   type Task,
   type TaskState,
+  isGate,
 } from "@zoawu/contracts";
 import { ContentAddressableStore } from "./artifact-store.js";
+import { ProductionBible } from "./bible.js";
 import { ZoawuDatabase } from "./db.js";
 import { SafePathBroker } from "./path-broker.js";
 import { BudgetLedger, PolicyBroker, PolicyViolationError, type ProjectBudgetSummary } from "./policy-and-ledger.js";
@@ -63,6 +65,7 @@ export class ZoawuEngine {
   readonly artifacts: ContentAddressableStore;
   readonly policy: PolicyBroker;
   readonly ledger: BudgetLedger;
+  readonly bible: ProductionBible;
   readonly vault: SecretVault;
   readonly offlineMode: boolean;
 
@@ -71,6 +74,17 @@ export class ZoawuEngine {
     this.artifacts = new ContentAddressableStore(options.artifactsDir);
     this.policy = new PolicyBroker();
     this.ledger = new BudgetLedger(this.zdb);
+    this.bible = new ProductionBible(this.zdb, (projectId, revised) => {
+      this.appendEvent(projectId, null, "bible.revised", { entries: revised });
+      const ids = new Set(revised.map((r) => r.entry_id));
+      this.markStale(
+        projectId,
+        this.listTasks(projectId)
+          .filter((t) => (t.state === "SUCCEEDED" || t.state === "RUNNING") && t.reads.some((id) => ids.has(id)))
+          .map((t) => t.task_id),
+        { trigger_entry_ids: [...ids] },
+      );
+    });
     this.vault = options.vault ?? new MemorySecretVault();
     this.offlineMode = options.offlineMode ?? true;
   }
@@ -207,8 +221,8 @@ export class ZoawuEngine {
       this.zdb.db
         .prepare(
           `INSERT INTO tasks
-           (task_id, project_id, expected_project_revision, capability, depends_on_json, inputs_json, payload_json, output_contract, policy_json, idempotency_key, state, attempt, worker_id, lease_expires_at, stale, error_code, error_message, result_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, 0, NULL, NULL, NULL, ?, ?)`,
+           (task_id, project_id, expected_project_revision, capability, depends_on_json, inputs_json, reads_json, payload_json, output_contract, policy_json, idempotency_key, state, attempt, worker_id, lease_expires_at, stale, error_code, error_message, result_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL, 0, NULL, NULL, NULL, ?, ?)`,
         )
         .run(
           taskId,
@@ -217,6 +231,7 @@ export class ZoawuEngine {
           input.capability,
           JSON.stringify(input.depends_on),
           JSON.stringify(input.inputs),
+          JSON.stringify(input.reads),
           JSON.stringify(input.payload),
           input.output_contract,
           JSON.stringify(input.policy),
@@ -361,12 +376,20 @@ export class ZoawuEngine {
         this.zdb.db
           .prepare(
             `UPDATE tasks
-             SET state = 'RUNNING', attempt = attempt + 1, stale = ?, worker_id = ?, lease_expires_at = ?, updated_at = ?
+             SET state = 'RUNNING', attempt = attempt + 1, stale = ?, read_revisions_json = ?, worker_id = ?, lease_expires_at = ?, updated_at = ?
              WHERE task_id = ?`,
           )
           .run(
             // It works with what is there now. What changes while it runs marks it stale again.
-            task.depends_on.some((dep) => this.getTask(dep).stale) ? 1 : 0,
+            task.depends_on.map((dep) => this.getTask(dep)).some((dep) => dep.stale && !isGate(dep)) ? 1 : 0,
+            JSON.stringify(
+              Object.fromEntries(
+                task.reads.flatMap((id) => {
+                  const entry = this.bible.get(projectId, id);
+                  return entry ? [[id, entry.revision]] : [];
+                }),
+              ),
+            ),
             workerId,
             leaseUntil,
             nowIso,
@@ -818,9 +841,7 @@ export class ZoawuEngine {
   }
 
   private invalidateDependentTasks(projectId: string, assetId: string, newRevision: number): void {
-    const tasks = this.listTasks(projectId);
-    const nowIso = new Date().toISOString();
-    const consumers = tasks.filter(
+    const consumers = this.listTasks(projectId).filter(
       (task) =>
         task.inputs.some((inp) => inp.asset_id === assetId && inp.revision < newRevision) ||
         // Steps that take whatever revision is current are out of date only once they have started.
@@ -829,25 +850,34 @@ export class ZoawuEngine {
           task.payload.shared_asset_ids.includes(assetId)),
     );
 
-    for (const id of this.withDependents(tasks, consumers.map((task) => task.task_id))) {
-      this.zdb.db
-        .prepare("UPDATE tasks SET stale = 1, updated_at = ? WHERE task_id = ?")
-        .run(nowIso, id);
-      this.appendEvent(projectId, id, "task.invalidated_stale", {
-        trigger_asset_id: assetId,
-        new_revision: newRevision,
-      });
+    this.markStale(
+      projectId,
+      consumers.map((task) => task.task_id),
+      { trigger_asset_id: assetId, new_revision: newRevision },
+    );
+  }
+
+  /** Marks the given steps and everything downstream of them out of date. */
+  private markStale(projectId: string, rootIds: readonly string[], reason: Record<string, unknown>): void {
+    const nowIso = new Date().toISOString();
+    for (const id of this.withDependents(this.listTasks(projectId), rootIds)) {
+      this.zdb.db.prepare("UPDATE tasks SET stale = 1, updated_at = ? WHERE task_id = ?").run(nowIso, id);
+      this.appendEvent(projectId, id, "task.invalidated_stale", reason);
     }
   }
 
-  /** The given tasks plus everything downstream of them. */
+  /**
+   * The given tasks plus everything built from them. A gate hands nothing on, so its followers are
+   * only affected when they also depend on what changed.
+   */
   private withDependents(tasks: readonly Task[], rootIds: readonly string[]): Set<string> {
     const ids = new Set(rootIds);
+    const gates = new Set(tasks.filter(isGate).map((t) => t.task_id));
     let changed = true;
     while (changed) {
       changed = false;
       for (const task of tasks) {
-        if (!ids.has(task.task_id) && task.depends_on.some((dep) => ids.has(dep))) {
+        if (!ids.has(task.task_id) && task.depends_on.some((dep) => ids.has(dep) && !gates.has(dep))) {
           ids.add(task.task_id);
           changed = true;
         }
@@ -965,6 +995,8 @@ export class ZoawuEngine {
       capability: String(row.capability),
       depends_on: JSON.parse(String(row.depends_on_json)) as string[],
       inputs: JSON.parse(String(row.inputs_json)) as Task["inputs"],
+      reads: JSON.parse(String(row.reads_json)) as string[],
+      read_revisions: JSON.parse(String(row.read_revisions_json)) as Record<string, number>,
       payload: JSON.parse(String(row.payload_json)) as Record<string, unknown>,
       output_contract: String(row.output_contract),
       policy: JSON.parse(String(row.policy_json)) as Task["policy"],

@@ -90,7 +90,7 @@ describe("departments working at the same time", () => {
     const executed = await parallel.departments.run(a);
     await serial.departments.run(b);
 
-    expect(executed).toHaveLength(14); // the release waits for a person
+    expect(executed).toHaveLength(21); // the release waits for a person
     expect(parallel.blender.most).toBe(3);
     expect(serial.blender.most).toBe(1);
     expect(parallel.editor.most).toBe(1);
@@ -115,7 +115,7 @@ describe("departments working at the same time", () => {
     await Promise.all(ids.map((id) => departments.run(id)));
     expect(blender.most).toBe(2);
     expect(editor.most).toBe(1);
-    for (const id of ids) expect(engine.listTasks(id).filter((t) => t.state === "SUCCEEDED")).toHaveLength(14);
+    for (const id of ids) expect(engine.listTasks(id).filter((t) => t.state === "SUCCEEDED")).toHaveLength(21);
   });
 
   it("lets the others finish when one step breaks", async () => {
@@ -129,7 +129,8 @@ describe("departments working at the same time", () => {
     const failed = engine.listTasks(id).filter((t) => t.state === "FAILED");
     expect(failed).toHaveLength(1);
     expect(failed[0]!.error_message).toContain("Blender crashed");
-    expect(engine.listTasks(id).filter((t) => t.state === "SUCCEEDED")).toHaveLength(10);
+    // Everything but the broken prop and what waits for it: 7 props, style, sound, code, two locks, two languages.
+    expect(engine.listTasks(id).filter((t) => t.state === "SUCCEEDED")).toHaveLength(15);
     expect(step(id, "_level_graybox").state).toBe("PLANNED");
 
     engine.rerunTask(failed[0]!.task_id);
@@ -162,6 +163,7 @@ describe("departments working at the same time", () => {
       capability: door.capability,
       depends_on: [],
       inputs: [],
+      reads: door.reads,
       payload: door.payload,
       output_contract: door.output_contract,
       policy: door.policy,
@@ -169,9 +171,13 @@ describe("departments working at the same time", () => {
     });
     await departments.run(id, { taskId: remake.task_id });
     await run;
-    for (const suffix of ["_level_graybox", "_cinematic_intro", "_qa_compile_smoke"]) {
+    for (const suffix of ["_level_graybox", "_cinematics"]) {
       expect(step(id, suffix)).toMatchObject({ state: "SUCCEEDED", stale: true });
     }
+    // The previs lock does not let an out-of-date intro through to QA.
+    expect(step(id, "_previs_lock")).toMatchObject({ state: "FAILED", error_code: "SYNC_BLOCKED" });
+    expect(step(id, "_previs_lock").error_message).toContain("cinematics is out of date");
+    expect(step(id, "_qa_compile_smoke").state).toBe("PLANNED");
     expect(step(id, "_asset_security_door_01").stale).toBe(false);
   });
 });

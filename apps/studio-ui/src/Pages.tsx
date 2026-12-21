@@ -1,12 +1,14 @@
-import type { AssetRevision } from "@zoawu/contracts";
+import { LANGUAGE_NAMES, type AssetRevision, type Language } from "@zoawu/contracts";
 import { ArrowClockwise, CheckCircle, Play, Prohibit, ShieldCheck, WarningCircle, XCircle } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import {
   formatMicros,
   studioApi,
+  type BibleEntryItem,
   type DoctorData,
   type JobEventItem,
   type ProviderItem,
+  type CameraItem, type SubtitleItem,
   type TaskItem,
 } from "./api";
 import { formatBytes, Frame, latestRevisions, Recording, Thumb } from "./parts";
@@ -45,13 +47,18 @@ const STEP_NAMES: Record<string, string> = {
   "engine.prepare_project": "Game code",
   "design.style_bible": "Style bible",
   "audio.synthesize": "Sounds",
+  "text.subtitles": "Subtitles",
   "level.graybox_room": "Graybox room",
-  "cinematic.author_sequence": "Intro sequence",
+  "cinematic.stage_camera": "Camera",
+  "cinematic.author_sequence": "Cinematics",
   "engine.compile_check": "Build and play",
   "release.export_bundle": "Release bundle",
 };
 
-const stepName = (task: TaskItem) => STEP_NAMES[task.capability] ?? String(task.payload.asset_id ?? task.capability);
+const languageName = (language: unknown) => LANGUAGE_NAMES[language as Language] ?? String(language);
+
+const stepName = (task: TaskItem) =>
+  (task.payload.language ? `${STEP_NAMES[task.capability]}, ${languageName(task.payload.language)}` : STEP_NAMES[task.capability]) ?? String(task.payload.sync ?? task.payload.asset_id ?? task.capability);
 
 function stepState(task: TaskItem): { label: string; tone: string } {
   if (task.stale) return { label: "Out of date", tone: "warn" };
@@ -75,11 +82,14 @@ function stepState(task: TaskItem): { label: string; tone: string } {
   }
 }
 
-const FRAME_NAMES: Record<string, string> = {
-  "intro.png": "Intro, first goal",
-  "intro-door.png": "Intro, door shot",
-  "play.png": "Start of play",
-  "ending.png": "Ending",
+const FRAME_NAMES: Record<string, string> = { "play.png": "Start of play", "ending.png": "Ending" };
+/** `intro-3-goal-g1.png` is the third shot of the opening, of goal g1. */
+const frameName = (file: string) => {
+  const name = file.split("/").pop() ?? file;
+  const [, shot, subject] = /^intro-(\d+)-(.+)\.png$/.exec(name) ?? [];
+  const language = /\/frames\/([a-z]{2})\//.exec(file)?.[1];
+  const label = FRAME_NAMES[name] ?? (shot ? `Opening, shot ${shot}, ${subject!.replace(/-/g, " ")}` : name);
+  return language ? `${label}, ${languageName(language)}` : label;
 };
 
 const NODE = { w: 176, h: 124, gapX: 44, gapY: 20 };
@@ -134,6 +144,60 @@ function Departments({ tasks, events }: { tasks: TaskItem[]; events: JobEventIte
   );
 }
 
+/** What the steps build from, and which steps would be redone if an entry changed. */
+function Bible({ entries, tasks }: { entries: BibleEntryItem[]; tasks: TaskItem[] }) {
+  if (entries.length === 0) return null;
+  return (
+    <section className="bible">
+      <h2>Production bible</h2>
+      <p className="lede">
+        Every step builds from these entries. A new revision of one puts only the steps that read it out of date, and the
+        steps after them.
+      </p>
+      <div className="table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Entry</th>
+              <th scope="col">Revision</th>
+              <th scope="col">Read by</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((entry) => {
+              const readers = tasks.filter((t) => t.reads.includes(entry.entry_id));
+              return (
+                <tr key={entry.entry_id}>
+                  <th scope="row">
+                    <code>{entry.entry_id}</code>
+                  </th>
+                  <td className="num">{entry.revision}</td>
+                  <td>
+                    {readers.length === 0
+                      ? "No step yet"
+                      : readers.map((t, i) => {
+                          const used = t.read_revisions[entry.entry_id];
+                          return (
+                            <span key={t.task_id}>
+                              {i > 0 && ", "}
+                              {stepName(t)}
+                              {used !== undefined && used < entry.revision && (
+                                <span className="old"> (used revision {used})</span>
+                              )}
+                            </span>
+                          );
+                        })}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function Pipeline(props: {
   projectId: string;
   tasks: TaskItem[];
@@ -141,6 +205,7 @@ export function Pipeline(props: {
   onPlan: () => void;
   assets: AssetRevision[];
   events: JobEventItem[];
+  bible: BibleEntryItem[];
   refresh: () => Promise<void>;
   notify: (message: string) => void;
 }) {
@@ -154,6 +219,8 @@ export function Pipeline(props: {
   const failed = tasks.filter((t) => t.state === "FAILED");
   const frames = tasks.flatMap((t) => (t.result?.frames ?? []) as Array<{ file: string; hash: string }>);
   const recording = tasks.map((t) => t.result?.recording as { hash: string } | undefined).find(Boolean);
+  const subtitles = tasks.flatMap((t) => (t.result?.subtitles ?? []) as SubtitleItem[]);
+  const camera = tasks.map((t) => t.result?.camera as CameraItem | undefined).find(Boolean);
   const released = tasks.flatMap((t) => (t.result?.files ?? []) as Array<{ file: string; bytes: number }>);
   /** Out-of-date steps are rebuilt from the first one, so only that one offers it. */
   const canRerun = (task: TaskItem) =>
@@ -178,8 +245,18 @@ export function Pipeline(props: {
     depth.set(task.task_id, value);
     return value;
   };
+  /** A step stands right before the first one that needs it, so its wire does not run behind other steps. */
+  const place = new Map<string, number>();
+  const columnOf = (task: TaskItem): number => {
+    const known = place.get(task.task_id);
+    if (known !== undefined) return known;
+    const readers = tasks.filter((t) => t.depends_on.includes(task.task_id));
+    const value = readers.length ? Math.min(...readers.map(columnOf)) - 1 : depthOf(task);
+    place.set(task.task_id, value);
+    return value;
+  };
   const columns: TaskItem[][] = [];
-  for (const task of tasks) (columns[depthOf(task)] ??= []).push(task);
+  for (const task of tasks) (columns[columnOf(task)] ??= []).push(task);
   const sizeOf = (column: TaskItem[]) => (column.length > 4 ? LOW : NODE);
   const heightOf = (column: TaskItem[]) => {
     const { h, gapY } = sizeOf(column);
@@ -187,7 +264,7 @@ export function Pipeline(props: {
   };
   const graphHeight = Math.max(NODE.h, ...columns.map(heightOf));
   const spot = (task: TaskItem) => {
-    const col = depth.get(task.task_id) ?? 0;
+    const col = columnOf(task);
     const column = columns[col] ?? [];
     const { h, gapY } = sizeOf(column);
     return {
@@ -318,6 +395,8 @@ export function Pipeline(props: {
 
       <Departments tasks={tasks} events={events} />
 
+      <Bible entries={props.bible} tasks={tasks} />
+
       {frames.length > 0 && (
         <section className="frames">
           <h2>Last playthrough</h2>
@@ -325,9 +404,22 @@ export function Pipeline(props: {
             The packaged game played itself to the ending. Play it from <code>Builds/Win64/Game.exe</code> in the
             project folder.
           </p>
+          {subtitles.map((s) => (
+            <p key={s.language}>
+              {languageName(s.language)}: {s.shown} of {s.planned} subtitles seen at the size {s.size}, at most{" "}
+              {s.worst_delay_ms} ms off the timing sheet.
+            </p>
+          ))}
+          {camera && (
+            <p>
+              Camera: {camera.unbroken_s.toFixed(1)} s without a cut. From one frame to the next its movement changes by
+              at most {camera.worst_step_cm.toFixed(1)} cm and {camera.worst_turn_deg.toFixed(2)}°.{" "}
+              {camera.same_world.length > 1 && `The world is the same when ${camera.same_world.join(", ").toLowerCase()}.`}
+            </p>
+          )}
           <div>
             {frames.map(({ file, hash }) => {
-              const label = FRAME_NAMES[file.split("/").pop() ?? ""] ?? file;
+              const label = frameName(file);
               return (
                 <figure key={file}>
                   <Frame hash={hash} alt="" />

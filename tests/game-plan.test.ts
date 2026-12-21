@@ -140,7 +140,8 @@ describe("plan revisions", () => {
 
     expect(second.gdd_revision).toBe(2);
     expect(second.reused_asset_ids).not.toContain("security_door_01");
-    expect(second.reused_asset_ids).toHaveLength(first.tasks.length - 8);
+    const props = first.tasks.filter((t) => t.capability === "asset.generate_and_import");
+    expect(second.reused_asset_ids).toHaveLength(props.length - 1);
     expect(second.tasks.every((t) => t.payload.gdd_revision === 2 && !t.stale)).toBe(true);
     expect(second.tasks.find((t) => t.payload.asset_id === "security_door_01")?.state).toBe("READY");
     const oldRoom = first.tasks.find((t) => t.capability === "level.graybox_room")!;
@@ -199,14 +200,15 @@ describe("local model as reader", () => {
       const look = { paint: null, glow: null, wear: 0.2 };
       const plan = {
         title: "Tide Lock",
-        intro: "Su yükseliyor.",
-        ending: "Kurtuldun.",
+        speaker: { en: "Captain", tr: "Kaptan" },
+        intro: [{ en: "The water is rising.", tr: "Su yükseliyor." }],
+        ending: [{ en: "You are safe.", tr: "Kurtuldun." }],
         colors: { background: "#050607", wall: "#5B6B73", accent: "#FFB36B", signal: "#5BE08A" },
         lighting_kelvin: 4200,
         brightness: 0.7,
         room_m: [8, 8],
         door: look,
-        goals: [{ kind: "valve_pipe:activate", label: "2 vanayı çevir", done: "Basınç düştü.", count: 2, ...look }],
+        goals: [{ kind: "valve_pipe:activate", label: { en: "Turn 2 valves", tr: "2 vanayı çevir" }, done: { en: "Pressure is down.", tr: "Basınç düştü." }, count: 2, ...look }],
         props: [{ kit: "fuel_barrel", count: 2, ...look }],
       };
       return Response.json({ response: JSON.stringify(answer(plan)), done: true });
@@ -233,6 +235,7 @@ describe("local model as reader", () => {
     const { status, body } = await draft(SUBMARINE, "small:1b");
     expect(status).toBe(200);
     expect(body.idea).toMatchObject({ title: "Tide Lock", language: "tr", time_limit_s: 180 });
+    expect(body.idea!.script.scenes.map((s) => s.lines[0]!.text.tr)).toEqual(["Su yükseliyor.", "Basınç düştü.", "Kurtuldun."]);
     expect(JSON.parse(bodies.at(-1)!).keep_alive).toBe(0); // Blender needs the GPU next
     expect(body.idea!.door).toEqual(draftPlan(SUBMARINE, kits, "Plan Test").idea.door);
   });

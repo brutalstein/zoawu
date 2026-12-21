@@ -1,0 +1,184 @@
+{
+  "language": "tr",
+  "name": "Türkçe",
+  "main": false,
+  "text": {
+    "goals": "Hedefler",
+    "time_left": "Kalan süre",
+    "skip": "Geçmek için Boşluk tuşuna bas",
+    "locked": "Kapı kilitli. Önce hedefleri tamamla.",
+    "open_door": "Kapıyı aç",
+    "unlocked": "Çıkış kapısı artık açılabilir.",
+    "leave": "Kapıdan geç.",
+    "time_up": "Süre doldu. Yeniden denemek için R tuşuna bas.",
+    "again": "Yeniden oynamak için R, seçenekler için Esc",
+    "options": "Seçenekler",
+    "options_hint": "Esc: seçenekler",
+    "resume": "Devam et",
+    "quit": "Oyundan çık",
+    "language": "Dil",
+    "subtitles": "Altyazı",
+    "size_off": "Kapalı",
+    "size_small": "Küçük",
+    "size_medium": "Orta",
+    "size_large": "Büyük"
+  },
+  "goals": [
+    {
+      "id": "g1",
+      "text": "Yedek gücü geri getir"
+    },
+    {
+      "id": "g2",
+      "text": "Erişim kartını al"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "intro",
+      "cues": [
+        {
+          "line": "l1",
+          "speaker": "Merkez",
+          "at_s": 0,
+          "length_s": 2.63,
+          "text": "Sektör 01 dinlemek için kuruldu."
+        },
+        {
+          "line": "l2",
+          "speaker": "Merkez",
+          "at_s": 2.83,
+          "length_s": 3.37,
+          "text": "On bir yıl boyunca yalnızca kayayı duydu."
+        },
+        {
+          "line": "l3",
+          "speaker": "Merkez",
+          "at_s": 11,
+          "length_s": 3.17,
+          "text": "Dokuz gün önce bir şey cevap verdi."
+        },
+        {
+          "line": "l4",
+          "speaker": "Merkez",
+          "at_s": 20,
+          "length_s": 2.9,
+          "text": "Ekip onu karşılamak için aşağı indi."
+        },
+        {
+          "line": "l5",
+          "speaker": "Merkez",
+          "at_s": 23.1,
+          "length_s": 2.1,
+          "text": "Yukarı dönen olmadı."
+        },
+        {
+          "line": "l6",
+          "speaker": "Merkez",
+          "at_s": 25.4,
+          "length_s": 2.97,
+          "text": "Önce elektrik gitti, sonra telsiz."
+        },
+        {
+          "line": "l7",
+          "speaker": "Merkez",
+          "at_s": 33.4,
+          "length_s": 2.9,
+          "text": "Bu terminalde tek bir batarya kaldı."
+        },
+        {
+          "line": "l8",
+          "speaker": "Merkez",
+          "at_s": 39.4,
+          "length_s": 3.3,
+          "text": "Onu çalıştır, kapı seni dinler."
+        },
+        {
+          "line": "l9",
+          "speaker": "Merkez",
+          "at_s": 46.4,
+          "length_s": 2.9,
+          "text": "Kartları bıraktıkları yerde duruyor."
+        },
+        {
+          "line": "l10",
+          "speaker": "Merkez",
+          "at_s": 49.5,
+          "length_s": 1.03,
+          "text": "Al onu."
+        },
+        {
+          "line": "l10",
+          "speaker": "Merkez",
+          "at_s": 50.53,
+          "length_s": 1.92,
+          "text": "Artık onlara gerekmiyor."
+        },
+        {
+          "line": "l11",
+          "speaker": "Merkez",
+          "at_s": 55.4,
+          "length_s": 2.63,
+          "text": "Çıkış bu kapının arkasında."
+        },
+        {
+          "line": "l12",
+          "speaker": "Merkez",
+          "at_s": 58.23,
+          "length_s": 3.3,
+          "text": "Bize cevap veren her neyse hâlâ hatta."
+        }
+      ]
+    },
+    {
+      "id": "goal_g1",
+      "cues": [
+        {
+          "line": "l1",
+          "speaker": "Merkez",
+          "at_s": 0,
+          "length_s": 2.03,
+          "text": "Yedek güç devrede."
+        }
+      ]
+    },
+    {
+      "id": "goal_g2",
+      "cues": [
+        {
+          "line": "l1",
+          "speaker": "Merkez",
+          "at_s": 0,
+          "length_s": 1.07,
+          "text": "Kart sende."
+        },
+        {
+          "line": "l1",
+          "speaker": "Merkez",
+          "at_s": 1.07,
+          "length_s": 1.42,
+          "text": "Şimdi çık oradan."
+        }
+      ]
+    },
+    {
+      "id": "ending",
+      "cues": [
+        {
+          "line": "l1",
+          "speaker": "Merkez",
+          "at_s": 0,
+          "length_s": 2,
+          "text": "Sektör 01 boşaltıldı."
+        },
+        {
+          "line": "l2",
+          "speaker": "Merkez",
+          "at_s": 2.2,
+          "length_s": 2,
+          "text": "Sinyal geri geldi."
+        }
+      ]
+    }
+  ]
+}

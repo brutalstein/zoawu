@@ -6,6 +6,7 @@ import {
   SchemaVersionSchema,
   Sha256HexSchema,
 } from "./common.js";
+import { BibleIdSchema } from "./bible.js";
 
 export const TaskStateSchema = z.enum([
   "CREATED",
@@ -27,6 +28,10 @@ export const TaskInputRefSchema = z.object({
   revision: z.number().int().min(1),
 });
 
+/** A sync point: it lets later steps start and hands nothing on to them. */
+export const GATE_CAPABILITY = "sync.check";
+export const isGate = (task: { capability: string }) => task.capability === GATE_CAPABILITY;
+
 export const TaskPolicySchema = z.object({
   cloud_allowed: z.boolean().default(false),
   max_cost_micros: NonNegativeMicrosSchema.default(0),
@@ -44,6 +49,10 @@ export const TaskSchema = z.object({
   capability: z.string().min(1),
   depends_on: z.array(SafeIdSchema).default([]),
   inputs: z.array(TaskInputRefSchema).default([]),
+  /** Production bible entries the step works from. */
+  reads: z.array(BibleIdSchema).default([]),
+  /** The revision of each read entry, recorded when the step was last leased. */
+  read_revisions: z.record(z.string(), z.number().int().min(1)).default({}),
   payload: z.record(z.string(), z.unknown()).default({}),
   output_contract: z.string().min(1),
   policy: TaskPolicySchema,
@@ -68,6 +77,7 @@ export const CreateTaskInputSchema = z.object({
   capability: z.string().min(1),
   depends_on: z.array(SafeIdSchema).default([]),
   inputs: z.array(TaskInputRefSchema).default([]),
+  reads: z.array(BibleIdSchema).default([]),
   payload: z.record(z.string(), z.unknown()).default({}),
   output_contract: z.string().min(1).default("generic-result.v1"),
   policy: TaskPolicySchema.default({
@@ -79,7 +89,8 @@ export const CreateTaskInputSchema = z.object({
   }),
   idempotency_key: z.string().min(1).max(200),
 });
-export type CreateTaskInput = z.infer<typeof CreateTaskInputSchema>;
+/** What callers pass: fields with a default may be left out. */
+export type CreateTaskInput = z.input<typeof CreateTaskInputSchema>;
 
 export const EvidenceRecordSchema = z.object({
   schema_version: SchemaVersionSchema,

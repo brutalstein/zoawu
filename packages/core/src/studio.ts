@@ -3,3 +3,8 @@ export * from "./prompt.js";
 export * from "./brief.js";
 export * from "./layout.js";
 export * from "./sound.js";
+export * from "./camera.js";
+export * from "./production.js";
+export * from "./subtitles.js";
+export * from "./script.js";
+export * from "./words.js";

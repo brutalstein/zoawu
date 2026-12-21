@@ -131,7 +131,7 @@ describe("Forge: parametric prop generation", () => {
     for (const { project_id } of [project, second]) {
       planner.planGame(project_id, SIGNAL_BELOW);
       planner.planGame(project_id, SIGNAL_BELOW);
-      expect(engine.listTasks(project_id)).toHaveLength(15);
+      expect(engine.listTasks(project_id)).toHaveLength(22);
     }
     await close();
   });
@@ -172,7 +172,7 @@ describe("Forge: parametric prop generation", () => {
 
     await call(`/v1/tasks/${step("_level_graybox").task_id}/rerun`, { method: "POST" });
     expect(step("_level_graybox").state).toBe("READY");
-    expect(step("_cinematic_intro").state).toBe("PLANNED");
+    expect(step("_cinematics").state).toBe("PLANNED");
     expect(step("_release_gate").state).toBe("APPROVAL_REQUIRED"); // approval is asked for again
     expect(step("_asset_security_door_01").state).toBe("SUCCEEDED");
     await run();

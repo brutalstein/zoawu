@@ -25,6 +25,20 @@ export const CurrencyCodeSchema = z
   .regex(/^[A-Z]{3}$/, "ISO-4217 uppercase 3-letter currency code")
   .default("USD");
 
+/** Languages a game can ship in. A new one is added here; the compiler then lists every text it needs. */
+export const LanguageSchema = z.enum(["en", "tr"]);
+export type Language = z.infer<typeof LanguageSchema>;
+export const LANGUAGE_NAMES: Record<Language, string> = { en: "English", tr: "Türkçe" };
+
+/** One text in every language it has been written in. */
+export type Localized = Partial<Record<Language, string>>;
+export const localized = (max: number) => {
+  const text = z.string().trim().min(1).max(max).optional();
+  return z.object(
+    Object.fromEntries(LanguageSchema.options.map((l) => [l, text])) as Record<Language, typeof text>,
+  );
+};
+
 export const NonNegativeMicrosSchema = z
   .number()
   .int()

@@ -7,13 +7,14 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Task } from "../packages/contracts/src/index.js";
-import { SIGNAL_BELOW, writeFileAtomicSync, ZoawuEngine } from "../packages/core/src/index.js";
+import { LANGUAGES, SIGNAL_BELOW, writeFileAtomicSync, ZoawuEngine, type CameraPath, type WordFile } from "../packages/core/src/index.js";
 import {
   COPLAY_UNITY_MCP_UPM_URL,
   discoverBlenderExecutable,
   readUnityProject,
 } from "../packages/engine-adapters/src/index.js";
 import { createLiveLocalServices, Departments } from "../services/local-daemon/src/index.js";
+import { oneTake } from "./one-take.js";
 
 const repoRoot = process.cwd();
 const projectDir = path.resolve(repoRoot, "samples", "signal-below-unity");
@@ -38,10 +39,9 @@ async function main() {
   services.prepareProject(project);
   if (!services.engineFor(project).buildSlice) throw new Error(`${projectDir} is not a Unity project.`);
 
-  const plan = services.planner.planGame(project.project_id, SIGNAL_BELOW);
-  const release = plan.tasks.at(-1)!;
+  const first = services.planner.planGame(project.project_id, SIGNAL_BELOW);
 
-  const nameOf = (task: Task) => String(task.payload.asset_id ?? task.capability);
+  const nameOf = (task: Task) => String(task.payload.step ?? task.payload.asset_id ?? task.capability);
   const departments = new Departments(services, "t2");
   const began = Date.now();
   async function runReady() {
@@ -54,34 +54,57 @@ async function main() {
       if (["recorded", "mock"].includes(String(task.result?.mode))) throw new Error(`${nameOf(task)} produced no real output.`);
     }
   }
-  await runReady();
-  engine.recordApproval({
-    projectId: project.project_id,
-    taskId: release.task_id,
-    scope: "publish",
-    decision: "APPROVED",
-    actor: "t2-script",
-    reason: "Every earlier step passed.",
-  });
-  await runReady();
+  async function build(plan: typeof first) {
+    await runReady();
+    engine.recordApproval({
+      projectId: project.project_id,
+      taskId: plan.tasks.at(-1)!.task_id,
+      scope: "publish",
+      decision: "APPROVED",
+      actor: "t2-script",
+      reason: "Every earlier step passed.",
+    });
+    await runReady();
+    const tasks = plan.tasks.map((t) => engine.getTask(t.task_id));
+    const unfinished = tasks.filter((t) => t.state !== "SUCCEEDED" || t.stale);
+    if (unfinished.length > 0) throw new Error(`Not finished: ${unfinished.map(nameOf).join(", ")}`);
+    return tasks;
+  }
+  await build(first);
 
-  const tasks = engine.listTasks(project.project_id);
-  const unfinished = tasks.filter((t) => t.state !== "SUCCEEDED");
-  if (unfinished.length > 0) throw new Error(`Not finished: ${unfinished.map((t) => t.capability).join(", ")}`);
+  // The opening becomes one take of a minute. The models, the look, the sound and the room are kept.
+  const changedAt = Date.now();
+  const idea = oneTake();
+  const opening = idea.script.scenes[0]!;
+  const plan = services.planner.planGame(project.project_id, { brief: SIGNAL_BELOW.brief, idea });
+  const redone = plan.tasks.filter((t) => !plan.reused_steps.includes(nameOf(t))).map(nameOf);
+  console.log(`[T2] Script change keeps ${plan.reused_steps.length} steps and redoes: ${redone.join(", ")}`);
+  const tasks = await build(plan);
+  const words = LANGUAGES.map((language) => {
+    const file = path.join(projectDir, "Assets", "Zoawu", "Resources", "Words", `${language}.json`);
+    const { scenes } = JSON.parse(readFileSync(file, "utf8")) as WordFile;
+    const shown = scenes.find((s) => s.id === "intro")!.cues.map((c) => c.text.replace(/\n/g, " ")).join(" ");
+    if (shown !== opening.lines.map((l) => l.text[language]).join(" ")) {
+      throw new Error(`The subtitles in '${language}' do not carry the changed opening.`);
+    }
+    return { language, cues: scenes.reduce((n, s) => n + s.cues.length, 0) };
+  });
+  const release = plan.tasks.at(-1)!;
 
   // Seconds from the first step, as the event log recorded them.
   const events = engine.listEvents(0, project.project_id);
   const timeOf = (task: Task, type: string) =>
     Date.parse(events.findLast((e) => e.task_id === task.task_id && e.event_type === type)!.created_at);
-  const first = Math.min(...tasks.map((t) => timeOf(t, "task.leased")));
-  const seconds = (at: number) => Math.round((at - first) / 100) / 10;
+  const start = Math.min(...tasks.map((t) => timeOf(t, "task.leased")));
+  const seconds = (at: number) => Math.round((at - start) / 100) / 10;
 
   const packaged = tasks.find((t) => t.payload.package_and_play)?.result;
   const exe = path.join(projectDir, "Builds", "Win64", "Game.exe");
   const unity = readUnityProject(projectDir);
+  const film = JSON.parse(readFileSync(path.join(projectDir, "Assets", "Zoawu", "Cinematics", "intro-camera.json"), "utf8")) as CameraPath;
   const evidencePath = path.resolve(repoRoot, "docs", "phase-1-t2-evidence.json");
   const evidence = {
-    schema_version: 2,
+    schema_version: 4,
     proof: "Phase 1 live T2 vertical slice: Signal Below, run through the Zoawu pipeline",
     recorded_at: new Date().toISOString(),
     engine: {
@@ -95,6 +118,19 @@ async function main() {
       executable: path.basename(discoverBlenderExecutable().executable ?? ""),
       mode: "real",
     },
+    production_bible: engine.bible.list(project.project_id).map((e) => ({ entry: e.entry_id, revision: e.revision })),
+    opening: { length_s: film.length_s, shots: film.shots },
+    script_change: {
+      lines: opening.lines.length,
+      kept_steps: plan.reused_steps,
+      redone_steps: redone,
+      seconds: Math.round((Date.now() - changedAt) / 100) / 10,
+    },
+    words,
+    /** Measured in the packaged game, one playthrough per language. */
+    subtitles: packaged?.subtitles,
+    /** Measured in one more run of the packaged game that watches, reloads and skips the opening. */
+    camera: packaged?.camera,
     steps: tasks.map((t) => ({
       step: nameOf(t),
       department: t.payload.department,

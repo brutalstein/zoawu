@@ -1,9 +1,31 @@
-import type { ForgeKit, GamePlan, PlanIdea } from "@zoawu/contracts";
-import { ambienceFile, assemblePlan, draftPlan, GOAL_KINDS, goalText, ideaOf, layOut, SIGNAL_BELOW, type Draft } from "@zoawu/core/studio";
+import { LANGUAGE_NAMES, type ForgeKit, type GamePlan, type PlanIdea } from "@zoawu/contracts";
+import {
+  ambienceFile,
+  assemblePlan,
+  addGoal,
+  cameraProblems,
+  draftPlan,
+  filmScene,
+  follow,
+  GOAL_KINDS,
+  goalText,
+  ideaOf,
+  languagesOf,
+  layOut,
+  LANGUAGES,
+  planSteps,
+  removeGoal,
+  sceneTiming,
+  scriptProblems,
+  SIGNAL_BELOW,
+  withScript,
+  type Draft,
+} from "@zoawu/core/studio";
 import { MapTrifold, Play, Plus, Stop, Trash } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { studioApi, type GddItem, type LocalModel } from "./api";
-import { Slider } from "./parts";
+import { Segments, Slider } from "./parts";
+import { ScriptEditor, ScriptPanel, type Selected } from "./Script";
 
 const SIDES = [6, 8, 10, 12, 14] as const;
 const PROP_KITS = ["supply_crate", "fuel_barrel", "valve_pipe", "power_terminal", "bulkhead_light"];
@@ -28,20 +50,26 @@ const FIELDS: Partial<Record<keyof PlanIdea, string>> = {
   brightness: "brightness",
   lighting_kelvin: "light warmth",
   ambience: "background sound",
-  intro: "opening line",
-  ending: "ending line",
+  script: "script",
 };
 
 interface Work extends Draft {
   brief: string;
+  /** The plan as it was read, with translations that match. */
+  drafted?: PlanIdea;
 }
+
+const VIEWS = [
+  ["room", "Room"],
+  ["script", "Script"],
+] as const;
 
 /** The unapproved draft survives a reload or a visit to another screen. */
 const draftKey = (projectId: string) => `zoawu.draft.${projectId}`;
 function startingWork(projectId: string, gdd: GddItem | null): Work | undefined {
   try {
     const saved = JSON.parse(localStorage.getItem(draftKey(projectId)) ?? "null") as Work | null;
-    if (saved?.idea) return saved;
+    if (saved?.idea) return { ...saved, idea: withScript(saved.idea) as PlanIdea };
   } catch {
     // unreadable, start over
   }
@@ -69,6 +97,8 @@ export function Game(props: {
   const [reader, setReader] = useState("");
   const [busy, setBusy] = useState<"reading" | "saving">();
   const [error, setError] = useState<string>();
+  const [view, setView] = useState<"room" | "script">("room");
+  const [selected, setSelected] = useState<Selected>({ scene: "intro", line: "l1" });
   const idea = work?.idea;
 
   useEffect(() => {
@@ -85,7 +115,12 @@ export function Game(props: {
   const built = useMemo(() => {
     if (!idea) return undefined;
     const plan = assemblePlan(idea, kits);
-    return { plan, ...layOut(plan, kits) };
+    const { level, problems } = layOut(plan, kits);
+    const camera = idea.script.scenes.flatMap((scene) => {
+      const path = problems.length ? undefined : filmScene(scene, sceneTiming(scene, languagesOf(idea), level), level);
+      return path ? cameraProblems(level, path) : [];
+    });
+    return { plan, level, problems: [...problems, ...scriptProblems(idea), ...camera] };
   }, [idea, kits]);
 
   const approved = gdd?.plan;
@@ -99,7 +134,9 @@ export function Game(props: {
   const oldLooks = approved ? looks(approved) : new Map<string, string>();
   const kept = [...newLooks].filter(([id, look]) => oldLooks.get(id) === look).length;
 
-  const patch = (change: Partial<PlanIdea>) => work && update({ ...work, idea: { ...work.idea, ...change } });
+  const edit = (change: (idea: PlanIdea) => PlanIdea) => work && update({ ...work, idea: change(work.idea) });
+  /** Standard lines of the script follow the goals and the time limit. */
+  const patch = (change: Partial<PlanIdea>) => edit((now) => follow(now, { ...now, ...change }));
 
   async function read(event: FormEvent) {
     event.preventDefault();
@@ -109,7 +146,7 @@ export function Game(props: {
       const draft = reader
         ? await studioApi.draftPlan(projectId, brief, reader)
         : draftPlan(brief, kits, props.projectName);
-      update({ brief, ...draft });
+      update({ brief, ...draft, drafted: draft.idea });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -133,7 +170,7 @@ export function Game(props: {
   }
 
   return (
-    <div className="create game">
+    <div className={`create game ${view}-view`}>
       <section className="panel settings" aria-label="Brief">
         <form id="brief" className="scroll" onSubmit={(e) => void read(e)}>
           <label className="field">
@@ -192,7 +229,7 @@ export function Game(props: {
               className="btn"
               onClick={() => {
                 setBrief(SIGNAL_BELOW.brief);
-                update({ ...SIGNAL_BELOW, notes: [], missing: [] });
+                update({ ...SIGNAL_BELOW, drafted: SIGNAL_BELOW.idea, notes: [], missing: [] });
               }}
             >
               Use the sample, Signal Below
@@ -207,8 +244,24 @@ export function Game(props: {
         </div>
       </section>
 
-      <section className="stage" aria-label="Floor plan">
-        {built && idea ? (
+      <section className="stage" aria-label={view === "room" ? "Floor plan" : "Script"}>
+        {idea && (
+          <div className="view-switch">
+            <Segments label="Show" options={VIEWS} value={view} onChange={setView} />
+          </div>
+        )}
+        {idea && built && view === "script" ? (
+          <form id="script" onSubmit={(e) => void approve(e)}>
+            <ScriptEditor
+              idea={idea}
+              level={built.level}
+              base={approved ? ideaOf(approved) : work.drafted}
+              onChange={(script) => patch({ script })}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          </form>
+        ) : built && idea ? (
           <>
             <div className="stage-title">
               <h1>{idea.title}</h1>
@@ -227,11 +280,22 @@ export function Game(props: {
         )}
       </section>
 
-      <aside className="panel inspector" aria-label="Plan">
+      <aside className="panel inspector" aria-label={view === "room" ? "Plan" : "Voices and languages"}>
         {idea && built ? (
           <>
             <form id="plan" className="scroll" onSubmit={(e) => void approve(e)}>
-              <PlanFields idea={idea} kits={kits} patch={patch} />
+              {view === "room" ? (
+                <PlanFields idea={idea} kits={kits} patch={patch} edit={edit} />
+              ) : (
+                <ScriptPanel
+                  idea={idea}
+                  built={built}
+                  kits={kits}
+                  selected={selected}
+                  onChange={(script) => patch({ script })}
+                  onLanguage={(language) => patch({ language })}
+                />
+              )}
             </form>
             <div className="generate">
               {[...built.problems, ...(error ? [error] : [])].map((problem) => (
@@ -241,7 +305,7 @@ export function Game(props: {
               ))}
               <button
                 type="submit"
-                form="plan"
+                form={view === "script" ? "script" : "plan"}
                 className="btn primary big"
                 disabled={busy !== undefined || built.problems.length > 0 || (approved !== undefined && changed.length === 0)}
               >
@@ -249,7 +313,7 @@ export function Game(props: {
               </button>
               <p className="hint">
                 {!approved
-                  ? `Adds ${newLooks.size + 7} steps to the pipeline. Nothing runs yet.`
+                  ? `Adds ${planSteps(built.plan, kits).length} steps to the pipeline. Nothing runs yet.`
                   : changed.length === 0
                     ? `This is the approved plan, revision ${gdd?.gdd_revision}.`
                     : `Changed: ${changed.join(", ")}. ${kept} of ${newLooks.size} props stay as they are.`}
@@ -266,30 +330,26 @@ export function Game(props: {
   );
 }
 
-function PlanFields({ idea, kits, patch }: { idea: PlanIdea; kits: ForgeKit[]; patch: (change: Partial<PlanIdea>) => void }) {
+function PlanFields({
+  idea,
+  kits,
+  patch,
+  edit,
+}: {
+  idea: PlanIdea;
+  kits: ForgeKit[];
+  patch: (change: Partial<PlanIdea>) => void;
+  edit: (change: (idea: PlanIdea) => PlanIdea) => void;
+}) {
   type Goal = PlanIdea["objectives"][number];
   type Prop = PlanIdea["props"][number];
   const kitOf = (id: string) => kits.find((k) => k.id === id);
 
   const setGoal = (index: number, change: Partial<Goal>) =>
     patch({ objectives: idea.objectives.map((g, i) => (i === index ? { ...g, ...change } : g)) });
-  /** Text the person wrote themselves is kept. Standard text follows the goal. */
-  const reshapeGoal = (index: number, change: Partial<Goal>) => {
-    const old = idea.objectives[index]!;
-    const next = { ...old, ...change };
-    const before = goalText(old.forge.kit, old.action, old.count, idea.language);
-    const after = goalText(next.forge.kit, next.action, next.count, idea.language);
-    const sameKind = old.forge.kit === next.forge.kit && old.action === next.action;
-    setGoal(index, {
-      ...change,
-      ...(after && (!sameKind || old.label === before?.label) && { label: after.label }),
-      ...(after && (!sameKind || old.done === before?.done) && { done: after.done }),
-    });
-  };
-  const addGoal = () => {
+  const addAnother = () => {
     const kind = GOAL_KINDS.find((k) => !idea.objectives.some((g) => g.forge.kit === k.kit)) ?? GOAL_KINDS[0]!;
-    const text = goalText(kind.kit, kind.action, 1, idea.language)!;
-    patch({ objectives: [...idea.objectives, { forge: { kit: kind.kit }, action: kind.action, count: 1, ...text }] });
+    edit((now) => addGoal(now, kind.kit, kind.action));
   };
   const setProp = (index: number, change: Partial<Prop>) =>
     patch({ props: idea.props.map((p, i) => (i === index ? { ...p, ...change } : p)) });
@@ -319,12 +379,12 @@ function PlanFields({ idea, kits, patch }: { idea: PlanIdea; kits: ForgeKit[]; p
               value={`${goal.forge.kit}:${goal.action}`}
               onChange={(e) => {
                 const [kit, action] = e.target.value.split(":") as [string, Goal["action"]];
-                reshapeGoal(i, { action, forge: kit === goal.forge.kit ? goal.forge : { kit } });
+                setGoal(i, { action, forge: kit === goal.forge.kit ? goal.forge : { kit } });
               }}
             >
               {GOAL_KINDS.map(({ kit, action }) => (
                 <option key={`${kit}:${action}`} value={`${kit}:${action}`}>
-                  {goalText(kit, action, 1, "en")?.label}
+                  {goalText(kit, action, 1)?.label.en}
                 </option>
               ))}
             </select>
@@ -332,21 +392,26 @@ function PlanFields({ idea, kits, patch }: { idea: PlanIdea; kits: ForgeKit[]; p
               name={`goal ${i + 1}`}
               kit={kitOf(goal.forge.kit)}
               item={goal}
-              onChange={(change) => reshapeGoal(i, change)}
-              onRemove={idea.objectives.length > 1 ? () => patch({ objectives: idea.objectives.filter((_, n) => n !== i) }) : undefined}
+              onChange={(change) => setGoal(i, change)}
+              onRemove={idea.objectives.length > 1 ? () => edit((now) => removeGoal(now, goal.id)) : undefined}
             />
-            <label className="field wide">
-              <span>On-screen goal</span>
-              <input required maxLength={60} autoComplete="off" value={goal.label} onChange={(e) => setGoal(i, { label: e.target.value })} />
-            </label>
-            <label className="field wide">
-              <span>When it is done</span>
-              <input required maxLength={160} autoComplete="off" value={goal.done} onChange={(e) => setGoal(i, { done: e.target.value })} />
-            </label>
+            {[idea.language, ...LANGUAGES.filter((l) => l !== idea.language)].map((language) => (
+              <label key={language} className="field wide">
+                <span>On-screen goal, {LANGUAGE_NAMES[language]}</span>
+                <input
+                  required={language === idea.language}
+                  maxLength={60}
+                  autoComplete="off"
+                  lang={language}
+                  value={goal.label[language] ?? ""}
+                  onChange={(e) => setGoal(i, { label: { ...goal.label, [language]: e.target.value.trim() ? e.target.value : undefined } })}
+                />
+              </label>
+            ))}
           </div>
         ))}
         {idea.objectives.length < 5 && (
-          <button type="button" className="btn" onClick={addGoal}>
+          <button type="button" className="btn" onClick={addAnother}>
             <Plus aria-hidden /> Add a goal
           </button>
         )}
@@ -465,25 +530,6 @@ function PlanFields({ idea, kits, patch }: { idea: PlanIdea; kits: ForgeKit[]; p
           shown={`${idea.lighting_kelvin} K`}
           onChange={(lighting_kelvin) => patch({ lighting_kelvin })}
         />
-      </fieldset>
-
-      <fieldset>
-        <legend>Words</legend>
-        <label className="field">
-          <span>Opening line</span>
-          <textarea required maxLength={160} rows={3} value={idea.intro} onChange={(e) => patch({ intro: e.target.value })} />
-        </label>
-        <label className="field">
-          <span>Ending line</span>
-          <textarea required maxLength={160} rows={2} value={idea.ending} onChange={(e) => patch({ ending: e.target.value })} />
-        </label>
-        <label className="field">
-          <span>Menus and hints in</span>
-          <select value={idea.language} onChange={(e) => patch({ language: e.target.value as PlanIdea["language"] })}>
-            <option value="en">English</option>
-            <option value="tr">Türkçe</option>
-          </select>
-        </label>
       </fieldset>
     </>
   );

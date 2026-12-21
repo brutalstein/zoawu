@@ -1,0 +1,184 @@
+{
+  "language": "en",
+  "name": "English",
+  "main": true,
+  "text": {
+    "goals": "Goals",
+    "time_left": "Time left",
+    "skip": "Press Space to skip",
+    "locked": "The door is locked. Finish the goals first.",
+    "open_door": "Open the door",
+    "unlocked": "The exit door can be opened now.",
+    "leave": "Go through the door.",
+    "time_up": "Time is up. Press R to try again.",
+    "again": "Press R to play again or Esc for options",
+    "options": "Options",
+    "options_hint": "Esc: options",
+    "resume": "Continue",
+    "quit": "Quit the game",
+    "language": "Language",
+    "subtitles": "Subtitles",
+    "size_off": "Off",
+    "size_small": "Small",
+    "size_medium": "Medium",
+    "size_large": "Large"
+  },
+  "goals": [
+    {
+      "id": "g1",
+      "text": "Restore backup power"
+    },
+    {
+      "id": "g2",
+      "text": "Take the access keycard"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "intro",
+      "cues": [
+        {
+          "line": "l1",
+          "speaker": "Control",
+          "at_s": 0,
+          "length_s": 2.63,
+          "text": "Sector 01 was built to listen."
+        },
+        {
+          "line": "l2",
+          "speaker": "Control",
+          "at_s": 2.83,
+          "length_s": 3.37,
+          "text": "For eleven years it\nheard nothing but rock."
+        },
+        {
+          "line": "l3",
+          "speaker": "Control",
+          "at_s": 11,
+          "length_s": 3.17,
+          "text": "Then, nine days ago, something answered."
+        },
+        {
+          "line": "l4",
+          "speaker": "Control",
+          "at_s": 20,
+          "length_s": 2.9,
+          "text": "The crew went down to meet it."
+        },
+        {
+          "line": "l5",
+          "speaker": "Control",
+          "at_s": 23.1,
+          "length_s": 2.1,
+          "text": "Nobody has come back up."
+        },
+        {
+          "line": "l6",
+          "speaker": "Control",
+          "at_s": 25.4,
+          "length_s": 2.97,
+          "text": "The power went first, then the radio."
+        },
+        {
+          "line": "l7",
+          "speaker": "Control",
+          "at_s": 33.4,
+          "length_s": 2.9,
+          "text": "This terminal has one battery left."
+        },
+        {
+          "line": "l8",
+          "speaker": "Control",
+          "at_s": 39.4,
+          "length_s": 3.3,
+          "text": "Start it, and the door will listen to you."
+        },
+        {
+          "line": "l9",
+          "speaker": "Control",
+          "at_s": 46.4,
+          "length_s": 2.9,
+          "text": "Their keycard is where they left it."
+        },
+        {
+          "line": "l10",
+          "speaker": "Control",
+          "at_s": 49.5,
+          "length_s": 1.09,
+          "text": "Take it."
+        },
+        {
+          "line": "l10",
+          "speaker": "Control",
+          "at_s": 50.59,
+          "length_s": 1.86,
+          "text": "They will not need it."
+        },
+        {
+          "line": "l11",
+          "speaker": "Control",
+          "at_s": 55.4,
+          "length_s": 2.63,
+          "text": "The way out is behind this door."
+        },
+        {
+          "line": "l12",
+          "speaker": "Control",
+          "at_s": 58.23,
+          "length_s": 3.3,
+          "text": "Whatever answered us is still on the line."
+        }
+      ]
+    },
+    {
+      "id": "goal_g1",
+      "cues": [
+        {
+          "line": "l1",
+          "speaker": "Control",
+          "at_s": 0,
+          "length_s": 2.03,
+          "text": "Backup power is online."
+        }
+      ]
+    },
+    {
+      "id": "goal_g2",
+      "cues": [
+        {
+          "line": "l1",
+          "speaker": "Control",
+          "at_s": 0,
+          "length_s": 1.38,
+          "text": "Keycard in hand."
+        },
+        {
+          "line": "l1",
+          "speaker": "Control",
+          "at_s": 1.38,
+          "length_s": 1.11,
+          "text": "Now get out."
+        }
+      ]
+    },
+    {
+      "id": "ending",
+      "cues": [
+        {
+          "line": "l1",
+          "speaker": "Control",
+          "at_s": 0,
+          "length_s": 2,
+          "text": "Sector 01 is clear."
+        },
+        {
+          "line": "l2",
+          "speaker": "Control",
+          "at_s": 2.2,
+          "length_s": 2,
+          "text": "The signal is back."
+        }
+      ]
+    }
+  ]
+}
