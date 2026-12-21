@@ -64,6 +64,14 @@ describe("brief to plan", () => {
     expect(idea.brightness).toBeGreaterThan(1);
   });
 
+  it("does not take other words for a time limit", () => {
+    const limitOf = (brief: string) => draftPlan(brief, kits, "x").idea.time_limit_s;
+    expect(limitOf("Bir terminali çalıştır, sonra kapıdan çık. 4 dakika.")).toBe(240);
+    expect(limitOf("Turn the second valve within three minutes")).toBe(180);
+    expect(limitOf("Restart the terminal in 90sec")).toBe(90);
+    expect(limitOf("Escape between two mines. Restart one terminal")).toBe(0);
+  });
+
   it("says what it cannot build", () => {
     expect(draftPlan("Shoot zombies and collect a keycard", kits, "X").missing.length).toBeGreaterThan(0);
   });
@@ -132,7 +140,7 @@ describe("plan revisions", () => {
 
     expect(second.gdd_revision).toBe(2);
     expect(second.reused_asset_ids).not.toContain("security_door_01");
-    expect(second.reused_asset_ids).toHaveLength(first.tasks.length - 6);
+    expect(second.reused_asset_ids).toHaveLength(first.tasks.length - 7);
     expect(second.tasks.every((t) => t.payload.gdd_revision === 2 && !t.stale)).toBe(true);
     expect(second.tasks.find((t) => t.payload.asset_id === "security_door_01")?.state).toBe("READY");
     const oldRoom = first.tasks.find((t) => t.capability === "level.graybox_room")!;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ import type {
 } from "./adapters.js";
 import { inspectGlbBuffer, type GlbBudgetRules } from "./glb-validator.js";
 import { defaultCommandRunner, type CommandRunner } from "./unreal-adapter.js";
+import { filesUnder, writeZip } from "./zip.js";
 
 export const COPLAY_UNITY_MCP_UPM_URL =
   "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v10.3.0";
@@ -31,6 +32,14 @@ const SLICE_SCENE = "Assets/Zoawu/Scenes/Room.unity";
 const SLICE_SEQUENCE = "Assets/Zoawu/Cinematics/Intro.playable";
 const SLICE_BUILD = "Builds/Win64/Game.exe";
 const SLICE_FRAMES = ["intro.png", "intro-door.png", "play.png", "ending.png"];
+
+/** Third-party packages the generated project uses. Unity's own modules come with the editor. */
+const PACKAGE_LICENSES: Record<string, string> = {
+  "com.unity.cloud.gltfast": "Apache-2.0",
+  "com.unity.timeline": "Unity Companion License",
+  "com.unity.multiplayer.center": "Unity Companion License, editor only",
+  "com.coplaydev.unity-mcp": "MIT, editor only",
+};
 
 /** What a checkpoint keeps. Assets/Zoawu holds the generated scene, scripts and materials. */
 const CHECKPOINT_PATHS = [
@@ -150,6 +159,19 @@ export function parseUnityCompilerErrors(logText: string): {
   const genericErrors = [...logText.matchAll(/^Error building Player.*$/gm)].map((m) => m[0].trim());
   const errors = [...new Set([...csMatches, ...genericErrors])].slice(0, 40);
   return { errors, licenseError };
+}
+
+/** The loudest sample of a 16-bit WAV file with a plain 44-byte header, from 0 to 1. */
+export function wavPeak(wav: Buffer): number {
+  let peak = 0;
+  for (let at = 44; at + 1 < wav.length; at += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(at)));
+  return peak / 32768;
+}
+
+/** "Kayıp Gemi: Son" becomes "Kayip-Gemi-Son". */
+export function fileNameOf(title: string): string {
+  const plain = title.replace(/ı/g, "i").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  return plain.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "Game";
 }
 
 export interface RealUnityAdapterOptions {
@@ -408,11 +430,83 @@ export class RealUnityEngineAdapter implements EnginePort {
     if (errors.length > 0) throw new Error(errors.join("; "));
     const missing = outputs.filter((file) => !existsSync(pathBroker.resolveRelative(file)));
     if (missing.length > 0) throw new Error(`Unity finished without writing ${missing.join(", ")}.`);
-    return { mode: "real", outputs, frames: step === "package" ? await this.playSlice(pathBroker) : [] };
+    return { mode: "real", outputs, frames: [], ...(step === "package" && (await this.playSlice(pathBroker))) };
+  }
+
+  async exportRelease(
+    pathBroker: SafePathBroker,
+    { title, notices }: { title: string; notices: string },
+  ): Promise<string[]> {
+    const root = pathBroker.canonicalRoot;
+    const { descriptor } = this.resolveInstallationForProject(root);
+    const name = fileNameOf(title);
+    const [source, game] = [`Release/${name}-Source.zip`, `Release/${name}-Win64.zip`];
+
+    const { dependencies } = JSON.parse(readFileSync(path.join(root, "Packages", "manifest.json"), "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+    const packages = Object.keys(dependencies)
+      .filter((id) => !id.startsWith("com.unity.modules."))
+      .map((id) => `${id}: ${PACKAGE_LICENSES[id] ?? "license not known to Zoawu, check it before you publish"}`);
+    const allNotices = Buffer.from(
+      `${title}\n\n${notices}\n\nUnity packages\n${packages.join("\n")}\n\nThe game contains the Unity runtime, under the Unity Editor Software Terms.\n`,
+    );
+    const readme = Buffer.from(`${title}
+
+This is a normal Unity project. Zoawu is not needed to open, change or build it.
+
+1. Install Unity ${descriptor.editorVersion} with Windows Build Support from Unity Hub.
+2. In Unity Hub choose Add, then Add project from disk, and pick this folder.
+3. Open ${SLICE_SCENE} and press Play.
+4. To build the game, use File > Build Profiles > Windows > Build.
+
+NOTICES.txt lists where every asset came from and its license.
+`);
+
+    mkdirSync(pathBroker.resolveRelative("Release"), { recursive: true });
+    // Only these folders are source. Unity makes the rest again.
+    await writeZip(
+      pathBroker.resolveRelative(source),
+      [
+        ...["Assets", "Packages", "ProjectSettings"].flatMap((dir) => filesUnder(root, dir)),
+        { name: "README.txt", source: readme },
+        { name: "NOTICES.txt", source: allNotices },
+      ].map((entry) => ({ ...entry, name: `${name}/${entry.name}` })),
+    );
+
+    // The package has to stand on its own: unpack it elsewhere, build there and play that build.
+    const away = mkdtempSync(path.join(os.tmpdir(), "zoawu-release-"));
+    try {
+      const unpacked = await this.runner(
+        process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "unzip",
+        process.platform === "win32"
+          ? ["-xf", pathBroker.resolveRelative(source), "-C", away]
+          : ["-q", pathBroker.resolveRelative(source), "-d", away],
+        { timeoutMs: 300_000 },
+      );
+      if (unpacked.exitCode !== 0) throw new Error(`The source package could not be unpacked: ${unpacked.stderr}`);
+      const copy = new SafePathBroker(path.join(away, name));
+      // The compiler writes the folder's path, and with it the user's name, into the game's DLL.
+      writeFileSync(copy.resolveRelative("Assets/csc.rsp"), `-pathmap:"${copy.canonicalRoot}"=${name}\n`);
+      await this.buildSlice("package", copy);
+      await writeZip(
+        pathBroker.resolveRelative(game),
+        [
+          ...filesUnder(copy.canonicalRoot, path.posix.dirname(SLICE_BUILD), (file) => /DoNotShip|DontShip/.test(file)),
+          { name: `${path.posix.dirname(SLICE_BUILD)}/NOTICES.txt`, source: allNotices },
+        ].map((entry) => ({ ...entry, name: `${name}/${path.posix.relative(path.posix.dirname(SLICE_BUILD), entry.name)}` })),
+      );
+    } catch (err) {
+      for (const file of [source, game]) rmSync(pathBroker.resolveRelative(file), { force: true });
+      throw new Error(`The exported project does not stand on its own. ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      rmSync(away, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    }
+    return [source, game];
   }
 
   /** The packaged game plays itself and exits with 0 only if it reaches the ending. */
-  private async playSlice(pathBroker: SafePathBroker): Promise<string[]> {
+  private async playSlice(pathBroker: SafePathBroker): Promise<{ frames: string[]; recording?: string }> {
     const shots = pathBroker.resolveRelative("Builds/frames");
     rmSync(shots, { recursive: true, force: true });
     mkdirSync(shots, { recursive: true });
@@ -433,7 +527,14 @@ export class RealUnityEngineAdapter implements EnginePort {
       return !existsSync(file) || statSync(file).size < 200_000;
     });
     if (blank.length > 0) throw new Error(`The packaged game rendered no picture for ${blank.join(", ")}.`);
-    return SLICE_FRAMES.map((name) => `Builds/frames/${name}`);
+    const frames = SLICE_FRAMES.map((name) => `Builds/frames/${name}`);
+    // Rooms built before games had sound record nothing.
+    if (!existsSync(pathBroker.resolveRelative("Assets/Zoawu/Audio"))) return { frames };
+    const recording = "Builds/frames/playthrough.wav";
+    const file = pathBroker.resolveRelative(recording);
+    const peak = existsSync(file) ? wavPeak(readFileSync(file)) : 0;
+    if (peak < 0.02) throw new Error("The packaged game made no sound.");
+    return { frames, recording };
   }
 
   async probeMcpEndpoint(options: { port?: number; path?: string } = {}): Promise<UnityMcpProbeResult> {

@@ -23,6 +23,7 @@ namespace Zoawu.Editor
         private const string SequencePath = "Assets/Zoawu/Cinematics/Intro.playable";
         private const string StylePath = "Assets/Zoawu/style-bible.json";
         private const string PlanPath = "Assets/Zoawu/game-plan.json";
+        private const string SoundFolder = "Assets/Zoawu/Audio";
 
         /// <summary>The room as the planner laid it out. Field names follow game-plan.json.</summary>
         [Serializable]
@@ -223,7 +224,10 @@ namespace Zoawu.Editor
                 bool collect = plan.goals[o.goal].collect;
                 Light marker = CreateLight($"Marker_{target.name}", at, collect ? lampColor : new Color(0.95f, 0.28f, 0.15f), 1.6f, 3f);
                 marker.transform.SetParent(target.transform, true);
-                return new Stop { target = target.transform, marker = marker, goal = o.goal, route = stop.route.Select(p => p.Position).ToArray() };
+                // "power_terminal_01" is an asset made from the kit "power_terminal".
+                string kit = o.asset_id.Substring(0, o.asset_id.LastIndexOf('_'));
+                AudioClip sound = LoadSound(collect ? "pickup" : $"use_{kit}");
+                return new Stop { target = target.transform, marker = marker, sound = sound, goal = o.goal, route = stop.route.Select(p => p.Position).ToArray() };
             }).ToArray();
 
             // Locked exit door. The front faces the player.
@@ -278,8 +282,19 @@ namespace Zoawu.Editor
             game.ending = plan.ending;
             game.timeLimit = plan.time_limit_s;
             game.text = plan.text;
+            game.ambience = AssetDatabase.LoadAssetAtPath<AudioClip>($"{SoundFolder}/ambience.wav");
+            game.steps = Enumerable.Range(1, 4).Select(i => LoadSound($"step_{i}")).ToArray();
+            game.goalDone = LoadSound("goal_done");
+            game.unlocked = LoadSound("unlocked");
+            game.locked = LoadSound("locked");
+            game.doorOpen = LoadSound("door_open");
+            game.endingSound = LoadSound("ending");
+            game.timeUp = LoadSound("time_up");
+            game.tick = LoadSound("tick");
 
             EditorSceneManager.SaveScene(scene, ScenePath);
+            // So that File > Build Profiles > Build makes the game without this script.
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log($"[Zoawu] Saved scene: {ScenePath}");
@@ -371,6 +386,13 @@ namespace Zoawu.Editor
             }
             root.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
             return root;
+        }
+
+        private static AudioClip LoadSound(string name)
+        {
+            string path = $"{SoundFolder}/{name}.wav";
+            AudioClip clip = AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+            return clip != null ? clip : throw new InvalidOperationException($"Sound did not import: {path}");
         }
 
         private static Bounds BoundsOf(GameObject go)

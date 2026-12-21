@@ -290,7 +290,7 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
     expect(mDl.bytes.equals(glb)).toBe(true);
   });
 
-  it("U06 & F12: runs full 13-task Signal Below DAG with human release gate, GDD stale invalidation, and serves Studio UI", async () => {
+  it("U06 & F12: runs full 14-task Signal Below DAG with human release gate, GDD stale invalidation, and serves Studio UI", async () => {
     const homeDir = makeTempDir("zoawu-sb-home-");
     const gameRoot = path.join(homeDir, "signal-below");
     mkdirSync(gameRoot, { recursive: true });
@@ -327,25 +327,25 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
       });
       const { project } = (await projRes.json()) as { project: { project_id: string } };
 
-      // Plan Signal Below 13-task vertical slice
+      // Plan Signal Below 14-task vertical slice
       const planRes = await fetch(
         `${daemon.url}/v1/projects/${project.project_id}/plan`,
         { method: "POST", headers, body: JSON.stringify(SIGNAL_BELOW) },
       );
       expect(planRes.status).toBe(201);
       const plan = (await planRes.json()) as { gdd_revision: number; tasks: Array<{ task_id: string; state: string }> };
-      expect(plan.tasks.length).toBe(13);
+      expect(plan.tasks.length).toBe(14);
       const releaseTask = plan.tasks.find((t) => t.task_id.endsWith("_release_gate"))!;
       expect(releaseTask.state).toBe("APPROVAL_REQUIRED");
 
-      // Run all ready tasks -> executes 12 tasks and stops before human approval gate!
+      // Run all ready tasks -> executes 13 tasks and stops before human approval gate!
       const run1 = (await (
         await fetch(`${daemon.url}/v1/projects/${project.project_id}/run-all`, {
           method: "POST",
           headers,
         })
       ).json()) as { executed: Array<{ task_id: string; state: string }> };
-      expect(run1.executed.length).toBe(12);
+      expect(run1.executed.length).toBe(13);
       expect(run1.executed.every((e) => e.state === "SUCCEEDED")).toBe(true);
 
       // Approve human release gate and run remaining task
@@ -383,7 +383,7 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
         acceptance_scenarios: ["Zero softlocks"],
       });
       expect(gddUpdate.gdd.gdd_revision).toBe(2);
-      expect(gddUpdate.invalidatedTaskIds.length).toBe(13);
+      expect(gddUpdate.invalidatedTaskIds.length).toBe(14);
 
       // Verify built Studio UI is served on loopback GET / with bootstrap token & clickjacking protection
       if (existsSync(uiDist)) {

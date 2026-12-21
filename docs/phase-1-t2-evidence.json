@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "proof": "Phase 1 live T2 vertical slice: Signal Below, run through the Zoawu pipeline",
-  "recorded_at": "2026-12-21T21:09:53.164Z",
+  "recorded_at": "2026-12-21T21:27:53.128Z",
   "engine": {
     "id": "unity",
     "version": "6000.4.8f1",
@@ -18,6 +18,28 @@
       "step": "design.style_bible",
       "outputs": [
         "Assets/Zoawu/style-bible.json"
+      ]
+    },
+    {
+      "step": "audio.synthesize",
+      "outputs": [
+        "Assets/Zoawu/Audio/ambience.wav",
+        "Assets/Zoawu/Audio/step_1.wav",
+        "Assets/Zoawu/Audio/step_2.wav",
+        "Assets/Zoawu/Audio/step_3.wav",
+        "Assets/Zoawu/Audio/step_4.wav",
+        "Assets/Zoawu/Audio/use_power_terminal.wav",
+        "Assets/Zoawu/Audio/use_valve_pipe.wav",
+        "Assets/Zoawu/Audio/use_bulkhead_light.wav",
+        "Assets/Zoawu/Audio/use_supply_crate.wav",
+        "Assets/Zoawu/Audio/pickup.wav",
+        "Assets/Zoawu/Audio/goal_done.wav",
+        "Assets/Zoawu/Audio/unlocked.wav",
+        "Assets/Zoawu/Audio/locked.wav",
+        "Assets/Zoawu/Audio/door_open.wav",
+        "Assets/Zoawu/Audio/ending.wav",
+        "Assets/Zoawu/Audio/time_up.wav",
+        "Assets/Zoawu/Audio/tick.wav"
       ]
     },
     {
@@ -91,7 +113,10 @@
       "step": "release.export_bundle",
       "outputs": [
         "Release/audit.json",
-        "Release/NOTICES.txt"
+        "Release/NOTICES.txt",
+        "Release/Signal-Below-Source.zip",
+        "Release/Signal-Below-Win64.zip",
+        "Release/SHA256SUMS.txt"
       ]
     }
   ],
@@ -160,7 +185,7 @@
     {
       "asset_id": "power_terminal_01",
       "relative_path": "Assets/Imported/power_terminal_01.glb",
-      "sha256": "d5780c3f7f814f5f966e978248fb015dc727ef07b0c13aaad1cdf6faf69e352c",
+      "sha256": "c73d1a6eda1b11f1a9f04af1047627974bf258b6a8e157fdb8c86485ae66f18c",
       "license": "cc0",
       "commercial_use": "allowed",
       "recipe": {
@@ -169,7 +194,7 @@
       "metrics": {
         "triangle_count": 896,
         "material_count": 1,
-        "bytes": 616020,
+        "bytes": 616032,
         "bounds_m": [
           0.8,
           0.5012,
@@ -205,7 +230,7 @@
     {
       "asset_id": "supply_crate_01",
       "relative_path": "Assets/Imported/supply_crate_01.glb",
-      "sha256": "c52d5ee7f3d857ae0193cd90297c9efc49638eb54c268688d63cf430ef78fffa",
+      "sha256": "6c4edc4374eb3104bc9565584bd05ac9cc767653fc7bbaf76307edcbd65d53b6",
       "license": "cc0",
       "commercial_use": "allowed",
       "recipe": {
@@ -214,7 +239,7 @@
       "metrics": {
         "triangle_count": 1364,
         "material_count": 1,
-        "bytes": 694616,
+        "bytes": 694608,
         "bounds_m": [
           1.0226,
           0.756,
@@ -245,7 +270,7 @@
     {
       "asset_id": "wall_panel_01",
       "relative_path": "Assets/Imported/wall_panel_01.glb",
-      "sha256": "19090d80b6d89f0cc96b9b77b8cc2a504578a52253e345c6e339bce6e1bb51fb",
+      "sha256": "cc1b8ce70e8601c17fe704f0ed3edc44d449fe57b05106ddadb16766a47e98e1",
       "license": "cc0",
       "commercial_use": "allowed",
       "recipe": {
@@ -256,7 +281,7 @@
       "metrics": {
         "triangle_count": 644,
         "material_count": 1,
-        "bytes": 486328,
+        "bytes": 486356,
         "bounds_m": [
           2,
           0.1532,
@@ -273,19 +298,36 @@
     "rendered_frames": [
       {
         "file": "Builds/frames/intro.png",
-        "hash": "02b3bee25f8f194fe93294346904220b528979ef99a4e63460ca5607a4ddf9c5"
+        "hash": "b14fc259aa5eb69cf18e59a6d129e555b2094f3ba6b344ed23202af01c9ee68c"
       },
       {
         "file": "Builds/frames/intro-door.png",
-        "hash": "c5fd23b47409f392e52b0dea4127ac772c2b619f0046a202e5baa63419a932f0"
+        "hash": "3f0def70e99a1c0866f64153a3ed423ffeac456733539b214aa76d70d2c301a5"
       },
       {
         "file": "Builds/frames/play.png",
-        "hash": "0d99fef26cfc81fc285d7e86aa536f2de70e9613b4dd91d24d9a38e3418b4d96"
+        "hash": "4a892898db43319c29286544e6d6d7950a6bfe24191375d807fa53707eadc1d3"
       },
       {
         "file": "Builds/frames/ending.png",
-        "hash": "c0edb9240da6bc25b531fd1a0cd737a87107d30e113e26608bf7dd2bc382b42b"
+        "hash": "cc36eab2606f0d7606f3d0c8dc13e4e56b9132976a94cbdf2b52843b78d603c0"
+      }
+    ],
+    "recorded_sound": {
+      "file": "Builds/frames/playthrough.wav",
+      "hash": "d61c7658fda4c75c47534b196520432ca3361591aab82fd054295b9546616dab"
+    }
+  },
+  "release": {
+    "source_rebuilt_and_played": true,
+    "files": [
+      {
+        "file": "Release/Signal-Below-Source.zip",
+        "bytes": 16646803
+      },
+      {
+        "file": "Release/Signal-Below-Win64.zip",
+        "bytes": 75029353
       }
     ]
   }

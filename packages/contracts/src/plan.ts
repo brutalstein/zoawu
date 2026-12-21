@@ -33,6 +33,8 @@ export const PlanIdeaSchema = z.object({
   }),
   lighting_kelvin: z.number().int().min(1800).max(12000),
   brightness: z.number().min(0.4).max(1.6),
+  /** The background sound. Plans from before games had sound get the first one. */
+  ambience: z.enum(["station", "machines", "water", "wind", "none"]).default("station"),
   room_m: z.tuple([RoomSideSchema, RoomSideSchema]),
   /** 0 means no limit. */
   time_limit_s: z.number().int().min(0).max(1800),

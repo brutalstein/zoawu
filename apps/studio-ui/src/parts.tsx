@@ -16,8 +16,8 @@ export function formatBytes(bytes: number): string {
   return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.round(bytes / 1000)} KB`;
 }
 
-/** Object URL for a stored image, or undefined until it has loaded. */
-function useArtifactImage(hash: string | undefined, type: string): string | undefined {
+/** Object URL for a stored file, or undefined until it has loaded. */
+function useArtifactUrl(hash: string | undefined, type: string): string | undefined {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!hash) return;
@@ -39,13 +39,18 @@ function useArtifactImage(hash: string | undefined, type: string): string | unde
   return url;
 }
 
+export function Recording({ hash }: { hash: string }) {
+  const url = useArtifactUrl(hash, "audio/wav");
+  return url ? <audio controls src={url} aria-label="Sound of the playthrough" /> : null;
+}
+
 export function Frame({ hash, alt }: { hash: string; alt: string }) {
-  const url = useArtifactImage(hash, "image/png");
+  const url = useArtifactUrl(hash, "image/png");
   return url ? <img src={url} alt={alt} width={1600} height={900} /> : <span className="thumb-empty" />;
 }
 
 export function Thumb({ asset, size }: { asset: AssetRevision; size: number }) {
-  const url = useArtifactImage(asset.preview_hash, "image/webp");
+  const url = useArtifactUrl(asset.preview_hash, "image/webp");
   return url ? (
     <img src={url} alt="" width={size} height={size} />
   ) : (

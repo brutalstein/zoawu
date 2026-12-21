@@ -23,6 +23,7 @@ namespace Zoawu.Game
     {
         public Transform target;
         public Light marker;
+        public AudioClip sound;
         public int goal;
         public Vector3[] route;
         [NonSerialized] public bool finished;
@@ -56,6 +57,10 @@ namespace Zoawu.Game
         public float timeLimit;
         public ScreenText text;
         public float interactDistance = 2.8f;
+        /// <summary>Loops from the start. Empty when the plan asks for silence.</summary>
+        public AudioClip ambience;
+        public AudioClip[] steps;
+        public AudioClip goalDone, unlocked, locked, doorOpen, endingSound, timeUp, tick;
 
         private enum Phase { Intro, Play, Ending, TimeUp }
 
@@ -67,11 +72,26 @@ namespace Zoawu.Game
         private string _prompt = "";
         /// <summary>Set by the playthrough in place of a key press. It still has to be in range.</summary>
         private Transform _autoTarget;
+        private AudioSource _voice;
+        private Vector3 _lastFoot;
+        private int _stepCount;
 
         private void Start()
         {
             _doorClosedPos = door.position;
             _timeLeft = timeLimit;
+            _lastFoot = player.transform.position;
+            // Sounds without a place in the room come from here.
+            _voice = gameObject.AddComponent<AudioSource>();
+            _voice.spatialBlend = 0f;
+            if (ambience != null)
+            {
+                AudioSource loop = gameObject.AddComponent<AudioSource>();
+                loop.clip = ambience;
+                loop.loop = true;
+                loop.spatialBlend = 0f;
+                loop.Play();
+            }
             _subtitle = $"{intro}\n{text.skip}";
             player.SetControlsEnabled(false);
             ShowCinematicCamera(true);
@@ -89,6 +109,7 @@ namespace Zoawu.Game
         private IEnumerator PlayThrough(string directory)
         {
             Application.runInBackground = true;
+            SoundRecorder recorder = FindAnyObjectByType<AudioListener>().gameObject.AddComponent<SoundRecorder>();
             yield return new WaitUntil(() => introDirector.time > 1.4 || _phase != Phase.Intro);
             yield return Capture(directory, "intro.png");
             yield return new WaitUntil(() => introDirector.time > 4.2 || _phase != Phase.Intro);
@@ -118,6 +139,7 @@ namespace Zoawu.Game
             yield return Walk(exitRoute.Skip(exitRoute.Length - 1).ToArray());
             yield return new WaitForSecondsRealtime(1f);
             yield return Capture(directory, "ending.png");
+            recorder.Save(Path.Combine(directory, "playthrough.wav"));
             if (_phase == Phase.Ending) Application.Quit(0);
             else Fail(_phase == Phase.TimeUp ? "The time limit ran out." : "The exit was not reached.");
         }
@@ -215,9 +237,12 @@ namespace Zoawu.Game
         {
             if (timeLimit > 0f)
             {
+                float before = _timeLeft;
                 _timeLeft -= Time.deltaTime;
+                if (_timeLeft < 10f && Mathf.Ceil(before) > Mathf.Ceil(_timeLeft)) _voice.PlayOneShot(tick, 0.6f);
                 if (_timeLeft <= 0f)
                 {
+                    _voice.PlayOneShot(timeUp);
                     End(Phase.TimeUp, text.time_up);
                     return;
                 }
@@ -229,6 +254,13 @@ namespace Zoawu.Game
 
             _prompt = "";
             Vector3 at = player.transform.position;
+            Vector3 stride = at - _lastFoot;
+            stride.y = 0f;
+            if (stride.magnitude > 1.7f)
+            {
+                _lastFoot = at;
+                _voice.PlayOneShot(steps[_stepCount++ % steps.Length], 0.35f);
+            }
             float DistanceTo(Transform t) => Vector3.Distance(at, t.position);
             Stop near = stops
                 .Where(s => !s.finished && (_autoTarget == null || _autoTarget == s.target) && DistanceTo(s.target) <= interactDistance)
@@ -246,12 +278,18 @@ namespace Zoawu.Game
                 if (unlocked && Pressed(door))
                 {
                     _doorOpened = true;
+                    AudioSource.PlayClipAtPoint(doorOpen, door.position + Vector3.up);
                     _subtitle = text.leave;
+                }
+                else if (!unlocked && Input.GetKeyDown(KeyCode.E))
+                {
+                    AudioSource.PlayClipAtPoint(locked, door.position + Vector3.up);
                 }
             }
             else if (_doorOpened && DistanceTo(exitZone) <= 1.2f)
             {
                 End(Phase.Ending, $"{ending}\n{text.again}");
+                _voice.PlayOneShot(endingSound);
                 ShowCinematicCamera(true);
                 // The doorway, not the door: that has slid aside by now.
                 cinematicCamera.transform.position = _doorClosedPos + new Vector3(0f, 2.2f, -3.2f);
@@ -265,8 +303,14 @@ namespace Zoawu.Game
             Goal goal = goals[stop.goal];
             if (goal.collect) stop.target.gameObject.SetActive(false);
             else stop.marker.color = doneColor;
-            if (Left(stop.goal) == 0) _subtitle = goal.done;
-            if (stops.All(s => s.finished)) _subtitle = $"{goal.done} {text.unlocked}";
+            AudioSource.PlayClipAtPoint(stop.sound, stop.target.position);
+            bool all = stops.All(s => s.finished);
+            if (Left(stop.goal) == 0)
+            {
+                _subtitle = goal.done;
+                _voice.PlayOneShot(all ? unlocked : goalDone, 0.6f);
+            }
+            if (all) _subtitle = $"{goal.done} {text.unlocked}";
         }
 
         private int Left(int goal) => stops.Count(s => s.goal == goal && !s.finished);

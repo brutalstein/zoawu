@@ -27,17 +27,26 @@ interface Setting {
   colors: Colors;
   kelvin: number;
   side?: PlanIdea["room_m"][0];
+  ambience?: PlanIdea["ambience"];
 }
 const SETTINGS: Setting[] = [
-  { match: /submarine|denizalti/, en: "the submarine", tr: "Denizaltından", kelvin: 8500, colors: { background: "#03090B", wall: "#4E6A6B", accent: "#FF9A4D", signal: "#4FE0D8" } },
+  { match: /submarine|denizalti/, en: "the submarine", tr: "Denizaltından", kelvin: 8500, ambience: "water", colors: { background: "#03090B", wall: "#4E6A6B", accent: "#FF9A4D", signal: "#4FE0D8" } },
   { match: /space|orbital|uzay|yorunge/, en: "the station", tr: "İstasyondan", kelvin: 9000, colors: { background: "#04060C", wall: "#8A949C", accent: "#7CC4FF", signal: "#4FE08E" } },
   { match: /\blab|laborat/, en: "the laboratory", tr: "Laboratuvardan", kelvin: 7000, colors: { background: "#080B0D", wall: "#AEB8B8", accent: "#DDF3FF", signal: "#4FE08E" } },
   { match: /bunker|siginak/, en: "the bunker", tr: "Sığınaktan", kelvin: 4200, colors: { background: "#070805", wall: "#6A7058", accent: "#FFD08A", signal: "#9BE05A" } },
-  { match: /reactor|nuclear|reaktor|nukleer/, en: "the reactor", tr: "Reaktörden", kelvin: 5000, colors: { background: "#080806", wall: "#74766B", accent: "#FFD24A", signal: "#7CFF6B" } },
-  { match: /factory|warehouse|hangar|fabrika|depo(?!l)/, en: "the building", tr: "Binadan", kelvin: 4600, side: 10, colors: { background: "#090806", wall: "#7A6E60", accent: "#FFB45E", signal: "#4FE08E" } },
-  { match: /\bmine\b|\bmaden/, en: "the mine", tr: "Madenden", kelvin: 3200, colors: { background: "#080503", wall: "#6B563F", accent: "#FFA64D", signal: "#FFD24A" } },
-  { match: /prison|\bjail|hapishane|cezaevi/, en: "the prison", tr: "Hapishaneden", kelvin: 6000, colors: { background: "#060708", wall: "#7C8080", accent: "#F2E3B0", signal: "#58A8FF" } },
-  { match: /\bship\b|\bgemi/, en: "the ship", tr: "Gemiden", kelvin: 6500, colors: { background: "#05070A", wall: "#7B6A62", accent: "#FFC27A", signal: "#58A8FF" } },
+  { match: /reactor|nuclear|reaktor|nukleer/, en: "the reactor", tr: "Reaktörden", kelvin: 5000, ambience: "machines", colors: { background: "#080806", wall: "#74766B", accent: "#FFD24A", signal: "#7CFF6B" } },
+  { match: /factory|warehouse|hangar|fabrika|depo(?!l)/, en: "the building", tr: "Binadan", kelvin: 4600, side: 10, ambience: "machines", colors: { background: "#090806", wall: "#7A6E60", accent: "#FFB45E", signal: "#4FE08E" } },
+  { match: /\bmine\b|\bmaden/, en: "the mine", tr: "Madenden", kelvin: 3200, ambience: "wind", colors: { background: "#080503", wall: "#6B563F", accent: "#FFA64D", signal: "#FFD24A" } },
+  { match: /prison|\bjail|hapishane|cezaevi/, en: "the prison", tr: "Hapishaneden", kelvin: 6000, ambience: "wind", colors: { background: "#060708", wall: "#7C8080", accent: "#F2E3B0", signal: "#58A8FF" } },
+  { match: /\bship\b|\bgemi/, en: "the ship", tr: "Gemiden", kelvin: 6500, ambience: "machines", colors: { background: "#05070A", wall: "#7B6A62", accent: "#FFC27A", signal: "#58A8FF" } },
+];
+
+/** What the brief says about sound goes before what fits the place. */
+const AMBIENCES: Array<[RegExp, PlanIdea["ambience"]]> = [
+  [/\bsilent\b|no sound|\bsessiz/, "none"],
+  [/flood|leak|\bwater|\bdrip|su bas|\bsuyu?\b|sizinti/, "water"],
+  [/\bwind|\bruzgar/, "wind"],
+  [/machine|engine|makine|\bmotor/, "machines"],
 ];
 
 const GENRES: Array<[RegExp, string]> = [
@@ -56,7 +65,7 @@ const MISSING: Array<[RegExp, string]> = [
   [/\bnpc|dialogue|characters?\b|diyalog|karakter/, "characters and dialogue"],
   [/open world|\bcity|forest|outdoor|acik dunya|sehir|orman/, "outdoor or open-world places"],
   [/second room|several rooms|many rooms|\b[2-9] rooms|levels\b|birden (cok|fazla) oda|\b[2-9] oda|bolumler/, "more than one room"],
-  [/music|sound|voice|muzik|\bses(i|li|ler|leri)?\b/, "sound and music"],
+  [/music|voice|soundtrack|muzik|seslendirme|\bkonusma/, "music and voices"],
   [/\bjump|platform|zipla/, "jumping and platforms"],
 ];
 
@@ -256,7 +265,8 @@ export function draftPlan(brief: string, kits: ForgeKit[], projectName: string):
     notes.push("The brief names no other objects, so a few crates, barrels and pipes fill the room.");
   }
 
-  const time = /(\d+|[a-z]+)\s*(min|dakika|dk|sec|saniye|sn)/.exec(folded);
+  // The first one with a number: "terminal" and "the second valve" are not times.
+  const time = [...folded.matchAll(/\b(\d+|[a-z]+(?=\s))\s*(min(?:ute|s?\b)|dakika|dk|sec|saniye|sn)/g)].find((m) => numberOf(m[1]));
   const amount = numberOf(time?.[1]);
   const time_limit_s = amount ? Math.min(1800, Math.max(30, amount * (/^(min|da|dk)/.test(time![2]!) ? 60 : 1))) : 0;
 
@@ -290,6 +300,7 @@ export function draftPlan(brief: string, kits: ForgeKit[], projectName: string):
     colors,
     lighting_kelvin: /\bwarm\b|sicak/.test(folded) ? 3200 : /\bcold\b|\bicy\b|soguk|buzlu/.test(folded) ? 9500 : (setting?.kelvin ?? 7500),
     brightness: /dark|horror|scary|\bdim\b|karanlik|korku|los\b/.test(folded) ? 0.6 : /bright|sunlit|aydinlik|parlak/.test(folded) ? 1.4 : 1,
+    ambience: AMBIENCES.find(([rule]) => rule.test(folded))?.[1] ?? setting?.ambience ?? "station",
     room_m,
     time_limit_s,
     intro: usable ? premise : language === "tr" ? "Kapı kilitli. Çıkmanın bir yolunu bul." : "The door is locked. Find a way out.",
@@ -316,6 +327,7 @@ export const SIGNAL_BELOW: { brief: string; idea: PlanIdea } = {
     colors: DEFAULT_COLORS,
     lighting_kelvin: 7500,
     brightness: 1,
+    ambience: "station",
     room_m: [8, 8],
     time_limit_s: 0,
     intro: "Sector 01 is running on its last battery. The door will not open without power.",

@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { CONTRACT_SCHEMA_VERSION, type Project, type Task } from "@zoawu/contracts";
+import { CONTRACT_SCHEMA_VERSION, PlanIdeaSchema, type Project, type Task } from "@zoawu/contracts";
 import {
   OrchestratorError,
   PolicyViolationError,
   StudioPlanner,
+  synthesizeSounds,
   writeFileAtomicSync,
   ZoawuEngine,
 } from "@zoawu/core";
@@ -28,6 +29,8 @@ import {
   PolyHavenProvider,
   SyntheticMockProvider,
 } from "@zoawu/providers";
+
+const SOUND_DIR = "Assets/Zoawu/Audio";
 
 export interface LocalRuntimeServices {
   /** "mock" never touches Blender or an engine; its results are labelled as such. */
@@ -336,6 +339,21 @@ async function runTask(
     return finishWithFiles(services, task, workerId, [relative], "Wrote the style bible.");
   }
 
+  if (task.capability === "audio.synthesize") {
+    const folder = pathBroker.resolveRelative(SOUND_DIR);
+    const sounds = synthesizeSounds(PlanIdeaSchema.shape.ambience.parse(task.payload.ambience));
+    // The background sound of an earlier plan must not stay. Unity's .meta files do, so references hold.
+    if (!sounds.has("ambience")) for (const f of ["ambience.wav", "ambience.wav.meta"]) rmSync(path.join(folder, f), { force: true });
+    const outputs = [...sounds].map(([name, bytes]) => {
+      const relative = `${SOUND_DIR}/${name}.wav`;
+      writeFileAtomicSync(pathBroker.resolveRelative(relative), Buffer.from(bytes));
+      return relative;
+    });
+    return finishWithFiles(services, task, workerId, outputs, `Synthesized ${outputs.length} sounds.`, {
+      license: "cc0_1_0",
+    });
+  }
+
   const nativeEngine = services.engineFor(project);
   const sliceStep = sliceStepOf(task);
   if (task.capability === "level.graybox_room" && task.payload.level) {
@@ -355,7 +373,11 @@ async function runTask(
         sliceStep === "package"
           ? "Unity packaged the game and it played itself from intro to ending."
           : `Unity wrote ${built.outputs.join(", ")}.`;
-      return finishWithFiles(services, task, workerId, built.outputs, summary, { mode: built.mode, frames });
+      const recording = built.recording && {
+        file: built.recording,
+        hash: services.engine.artifacts.put(readFileSync(pathBroker.resolveRelative(built.recording))).sha256,
+      };
+      return finishWithFiles(services, task, workerId, built.outputs, summary, { mode: built.mode, frames, recording });
     } catch (err) {
       return failFrom(services, task, workerId, err);
     }
@@ -394,6 +416,7 @@ async function runTask(
     }
     const bundle = services.engine.exportAuditReport(project.project_id);
     const outputs = bundle.release_rights_passed ? ["Release/audit.json", "Release/NOTICES.txt"] : [];
+    const files: Array<{ file: string; bytes: number }> = [];
     if (bundle.release_rights_passed) {
       // Revisions come in order, so the last one per asset is the one in the game.
       const shipped = [...new Map(bundle.assets.map((asset) => [asset.asset_id, asset])).values()];
@@ -401,11 +424,33 @@ async function runTask(
         ({ asset_id, revision, provenance: p }) =>
           `${asset_id} r${revision}: ${p.provider_id}, ${p.license_classification}, commercial use ${p.commercial_use}`,
       );
+      if (existsSync(pathBroker.resolveRelative(SOUND_DIR))) {
+        notices.push(`${SOUND_DIR}: synthesized by Zoawu, cc0_1_0, commercial use yes`);
+      }
       writeFileAtomicSync(pathBroker.resolveRelative("Release/audit.json"), JSON.stringify(bundle, null, 2));
       writeFileAtomicSync(
         pathBroker.resolveRelative("Release/NOTICES.txt"),
         `${project.name}\n\nAssets\n${notices.join("\n")}\n`,
       );
+      if (nativeEngine.exportRelease) {
+        const title = services.planner.getLatestGdd(project.project_id)?.title ?? project.name;
+        let archives: string[];
+        try {
+          archives = await nativeEngine.exportRelease(pathBroker, { title, notices: `Assets\n${notices.join("\n")}` });
+        } catch (err) {
+          return failFrom(services, task, workerId, err);
+        }
+        const sums: string[] = [];
+        for (const file of archives) {
+          const abs = pathBroker.resolveRelative(file);
+          const hash = createHash("sha256");
+          for await (const chunk of createReadStream(abs)) hash.update(chunk as Buffer);
+          sums.push(`${hash.digest("hex")}  ${path.basename(file)}`);
+          files.push({ file, bytes: statSync(abs).size });
+        }
+        writeFileAtomicSync(pathBroker.resolveRelative("Release/SHA256SUMS.txt"), `${sums.join("\n")}\n`);
+        outputs.push(...archives, "Release/SHA256SUMS.txt");
+      }
     }
     const completed = services.engine.completeTask({
       taskId: task.task_id,
@@ -415,6 +460,7 @@ async function runTask(
         asset_count: bundle.assets.length,
         rights_blockers: bundle.rights_blockers,
         outputs,
+        files,
       },
       evidence: {
         input_hashes: [],
@@ -424,7 +470,7 @@ async function runTask(
         cost_micros: 0,
         passed: bundle.release_rights_passed,
         summary: bundle.release_rights_passed
-          ? `Release audit bundle verified (${bundle.assets.length} assets, 0 rights blockers).`
+          ? `Release audit bundle verified (${bundle.assets.length} assets, 0 rights blockers).${files.length > 0 ? " The exported project was rebuilt on its own and that build was played to its ending." : ""}`
           : `Release blocked: ${bundle.rights_blockers.join("; ")}`,
       },
     });

@@ -1,6 +1,6 @@
 import type { ForgeKit, GamePlan, PlanIdea } from "@zoawu/contracts";
-import { assemblePlan, draftPlan, GOAL_KINDS, goalText, ideaOf, layOut, SIGNAL_BELOW, type Draft } from "@zoawu/core/studio";
-import { MapTrifold, Plus, Trash } from "@phosphor-icons/react";
+import { ambienceFile, assemblePlan, draftPlan, GOAL_KINDS, goalText, ideaOf, layOut, SIGNAL_BELOW, type Draft } from "@zoawu/core/studio";
+import { MapTrifold, Play, Plus, Stop, Trash } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { studioApi, type GddItem, type LocalModel } from "./api";
 import { Slider } from "./parts";
@@ -8,6 +8,13 @@ import { Slider } from "./parts";
 const SIDES = [6, 8, 10, 12, 14] as const;
 const PROP_KITS = ["supply_crate", "fuel_barrel", "valve_pipe", "power_terminal", "bulkhead_light"];
 const COLORS = { wall: "Walls", accent: "Lamps", signal: "Done light", background: "Darkness" } as const;
+const AMBIENCES: Array<[PlanIdea["ambience"], string]> = [
+  ["station", "Ventilation hum"],
+  ["machines", "Heavy machines"],
+  ["water", "Water and hull"],
+  ["wind", "Wind"],
+  ["none", "None"],
+];
 const FIELDS: Partial<Record<keyof PlanIdea, string>> = {
   title: "title",
   genre: "genre",
@@ -20,6 +27,7 @@ const FIELDS: Partial<Record<keyof PlanIdea, string>> = {
   colors: "colors",
   brightness: "brightness",
   lighting_kelvin: "light warmth",
+  ambience: "background sound",
   intro: "opening line",
   ending: "ending line",
 };
@@ -241,7 +249,7 @@ export function Game(props: {
               </button>
               <p className="hint">
                 {!approved
-                  ? `Adds ${newLooks.size + 5} steps to the pipeline. Nothing runs yet.`
+                  ? `Adds ${newLooks.size + 6} steps to the pipeline. Nothing runs yet.`
                   : changed.length === 0
                     ? `This is the approved plan, revision ${gdd?.gdd_revision}.`
                     : `Changed: ${changed.join(", ")}. ${kept} of ${newLooks.size} props stay as they are.`}
@@ -406,6 +414,19 @@ function PlanFields({ idea, kits, patch }: { idea: PlanIdea; kits: ForgeKit[]; p
               ))}
           </select>
         </label>
+        <div className="item">
+          <label className="field sound">
+            <span>Background sound</span>
+            <select value={idea.ambience} onChange={(e) => patch({ ambience: e.target.value as PlanIdea["ambience"] })}>
+              {AMBIENCES.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {idea.ambience !== "none" && <Listen key={idea.ambience} ambience={idea.ambience} />}
+        </div>
       </fieldset>
 
       <fieldset>
@@ -465,6 +486,31 @@ function PlanFields({ idea, kits, patch }: { idea: PlanIdea; kits: ForgeKit[]; p
         </label>
       </fieldset>
     </>
+  );
+}
+
+/** Plays the very sound the game gets: it is worked out here the same way. */
+function Listen({ ambience }: { ambience: PlanIdea["ambience"] }) {
+  const [playing, setPlaying] = useState<HTMLAudioElement>();
+  useEffect(
+    () => () => {
+      if (!playing) return;
+      playing.pause();
+      URL.revokeObjectURL(playing.src);
+    },
+    [playing],
+  );
+  function toggle() {
+    if (playing) return setPlaying(undefined);
+    const audio = new Audio(URL.createObjectURL(new Blob([ambienceFile(ambience) as BlobPart], { type: "audio/wav" })));
+    audio.loop = true;
+    void audio.play();
+    setPlaying(audio);
+  }
+  return (
+    <button type="button" className="btn" onClick={toggle}>
+      {playing ? <Stop aria-hidden /> : <Play aria-hidden />} {playing ? "Stop" : "Listen"}
+    </button>
   );
 }
 

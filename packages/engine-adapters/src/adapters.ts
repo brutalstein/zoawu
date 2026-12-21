@@ -29,6 +29,8 @@ export interface SliceStepResult {
   outputs: string[];
   /** Project-relative screenshots taken by the packaged game. */
   frames: string[];
+  /** What the packaged game sounded like, as a WAV file. */
+  recording?: string;
 }
 
 export interface EnginePort {
@@ -47,6 +49,11 @@ export interface EnginePort {
   }>;
   /** Only engines that can build a planned room natively have this. Reads `Assets/Zoawu/game-plan.json`. */
   buildSlice?(step: SliceStep, pathBroker: SafePathBroker): Promise<SliceStepResult>;
+  /**
+   * Packs the native project, rebuilds the game from that package alone, and packs that build.
+   * Returns the project-relative archives.
+   */
+  exportRelease?(pathBroker: SafePathBroker, release: { title: string; notices: string }): Promise<string[]>;
 }
 
 export interface DccPort {

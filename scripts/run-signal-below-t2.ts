@@ -67,6 +67,7 @@ async function main() {
   const unfinished = tasks.filter((t) => t.state !== "SUCCEEDED");
   if (unfinished.length > 0) throw new Error(`Not finished: ${unfinished.map((t) => t.capability).join(", ")}`);
 
+  const packaged = tasks.find((t) => t.payload.package_and_play)?.result;
   const exe = path.join(projectDir, "Builds", "Win64", "Game.exe");
   const unity = readUnityProject(projectDir);
   const evidencePath = path.resolve(repoRoot, "docs", "phase-1-t2-evidence.json");
@@ -108,7 +109,13 @@ async function main() {
       bytes: statSync(exe).size,
       sha256: createHash("sha256").update(readFileSync(exe)).digest("hex"),
       reached_ending: true, // the package step fails otherwise
-      rendered_frames: tasks.find((t) => t.payload.package_and_play)?.result?.frames,
+      rendered_frames: packaged?.frames,
+      recorded_sound: packaged?.recording,
+    },
+    release: {
+      // The release step unpacks the source elsewhere, builds it there and plays that build.
+      source_rebuilt_and_played: true,
+      files: engine.getTask(release.task_id).result?.files,
     },
   };
   writeFileAtomicSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`);

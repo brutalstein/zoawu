@@ -716,6 +716,16 @@ dd {
   color: var(--muted);
   font-size: 12.5px;
 }
+.item .sound {
+  flex: 1;
+}
+.item:has(.sound) {
+  align-items: end;
+}
+.item .sound span {
+  color: inherit;
+  font-size: inherit;
+}
 .item-tools {
   display: flex;
   gap: 6px;
@@ -969,6 +979,17 @@ dd {
   margin-top: 6px;
   color: var(--muted);
   font-size: 13px;
+}
+.frames audio {
+  width: min(100%, 420px);
+}
+.files,
+.files ul {
+  display: grid;
+  gap: 10px;
+}
+.files code {
+  margin-right: 8px;
 }
 .log {
   display: grid;

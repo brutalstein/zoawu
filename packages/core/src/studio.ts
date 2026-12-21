@@ -2,3 +2,4 @@
 export * from "./prompt.js";
 export * from "./brief.js";
 export * from "./layout.js";
+export * from "./sound.js";

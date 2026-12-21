@@ -49,12 +49,14 @@ Gate: real installed Unreal + Blender, not a mock-only result. One-room proof fi
 
 Status, 2026-12-22. The live engine is Unity 6 per ADR-0002, so the Unreal rows were proved on Unity instead.
 
-- Proved live: U03, U04, U06, U07, U08, U09 (`docs/phase-1-t2-evidence.json`).
+- Proved live: U03, U04, U06, U07, U08, U09, U10 (`docs/phase-1-t2-evidence.json`).
 - U06 now plans from any brief: reader (rules, or a local Ollama model), editable plan, checked room layout, GDD revision, DAG. One closed room with one to five goals; the rest of a brief is listed as not buildable.
 - Software done, live proof open: U01 and U02 on Unreal, U05 (Ollama ran live, Meshy did not).
-- Partly done: U10. The release step writes the audit file and notices after approval. Reopening and rebuilding the project independently of Zoawu is not tested.
+- U10: after approval the release step packs the source with its notices, unpacks it in an empty folder, builds it there with Unity alone and plays that build to its ending. It was not tried on a second computer.
 
 ## Phase 2 — local community MVP
+
+Status, 2026-12-22. Started: audio. Every game gets background sound and effects synthesized locally (CC0), and the packaged game's own sound is recorded and checked. Music, voices and the other domains are open.
 
 Add local model manager and ComfyUI runner, provider registry conformance, 3D retopology/LOD/PBR improvements, character rig and animation, world/PCG, TTS/audio, 10–15 min Signal Below, two native cinematics, game QA and performance profiles. Add project resume, native import/export, signed desktop installer, diagnostics, uninstall and rollback. P1 Godot path only after independent capability test. Each domain uses its production module and engineering/validation acceptance cases. User remains in control of cloud spend and license.
 

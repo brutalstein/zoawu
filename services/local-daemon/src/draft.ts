@@ -16,6 +16,7 @@ const ModelAnswerSchema = PlanIdeaSchema.omit({
   genre: true,
   language: true,
   time_limit_s: true,
+  ambience: true,
   door: true,
   objectives: true,
   props: true,
@@ -120,6 +121,7 @@ ${brief}`,
     genre: found.idea.genre,
     language: found.idea.language,
     time_limit_s: found.idea.time_limit_s,
+    ambience: found.idea.ambience,
     door: named ? found.idea.door : forgeOf("security_door", door),
     objectives: goals.map(({ kind, label, done, count, ...look }) => {
       const [kit, action] = kind.split(":") as [string, string];

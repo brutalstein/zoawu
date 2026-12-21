@@ -131,7 +131,7 @@ describe("Forge: parametric prop generation", () => {
     for (const { project_id } of [project, second]) {
       planner.planGame(project_id, SIGNAL_BELOW);
       planner.planGame(project_id, SIGNAL_BELOW);
-      expect(engine.listTasks(project_id)).toHaveLength(13);
+      expect(engine.listTasks(project_id)).toHaveLength(14);
     }
     await close();
   });

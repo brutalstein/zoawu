@@ -195,6 +195,11 @@ export class StudioPlanner {
       lighting_kelvin: plan.lighting_kelvin,
     });
 
+    const sound = step("sound", "audio.synthesize", [], "sound-set.v1", {
+      department: "Sound Designer",
+      ambience: plan.ambience,
+    });
+
     const needed = new Map<string, ForgeSpec>();
     for (const { asset_id, forge } of [plan.door, plan.wall, plan.lamp, ...plan.objectives, ...plan.props]) {
       needed.set(asset_id, forge);
@@ -234,7 +239,7 @@ export class StudioPlanner {
     const room = step(
       "level_graybox",
       "level.graybox_room",
-      [style, ...assets].map((t) => t.task_id),
+      [style, sound, ...assets].map((t) => t.task_id),
       "level-graybox.v1",
       { department: "Level Designer", level, shared_asset_ids: [...needed.keys()] },
       { requires_editor_lock: true },
@@ -263,7 +268,7 @@ export class StudioPlanner {
       project_id: projectId,
       gdd_revision: gddRev,
       reused_asset_ids: reused,
-      tasks: [style, ...assets, room, intro, qa, release],
+      tasks: [style, sound, ...assets, room, intro, qa, release],
     };
   }
 }

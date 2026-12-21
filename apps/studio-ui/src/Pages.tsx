@@ -9,7 +9,7 @@ import {
   type ProviderItem,
   type TaskItem,
 } from "./api";
-import { Frame, latestRevisions, Thumb } from "./parts";
+import { formatBytes, Frame, latestRevisions, Recording, Thumb } from "./parts";
 
 export function Library(props: { assets: AssetRevision[]; onOpen: (id: string) => void; onCreate: () => void }) {
   const latest = latestRevisions(props.assets);
@@ -42,6 +42,7 @@ export function Library(props: { assets: AssetRevision[]; onOpen: (id: string) =
 
 const STEP_NAMES: Record<string, string> = {
   "design.style_bible": "Style bible",
+  "audio.synthesize": "Sounds",
   "level.graybox_room": "Graybox room",
   "cinematic.author_sequence": "Intro sequence",
   "engine.compile_check": "Build and play",
@@ -100,6 +101,8 @@ export function Pipeline(props: {
   const running = tasks.some((t) => t.state === "RUNNING");
   const failed = tasks.filter((t) => t.state === "FAILED");
   const frames = tasks.flatMap((t) => (t.result?.frames ?? []) as Array<{ file: string; hash: string }>);
+  const recording = tasks.map((t) => t.result?.recording as { hash: string } | undefined).find(Boolean);
+  const released = tasks.flatMap((t) => (t.result?.files ?? []) as Array<{ file: string; bytes: number }>);
   /** Out-of-date steps are rebuilt from the first one, so only that one offers it. */
   const canRerun = (task: TaskItem) =>
     task.state === "FAILED" ||
@@ -275,6 +278,24 @@ export function Pipeline(props: {
               );
             })}
           </div>
+          {recording && <Recording hash={recording.hash} />}
+        </section>
+      )}
+
+      {released.length > 0 && (
+        <section className="files">
+          <h2>Release</h2>
+          <p className="lede">
+            In the project folder. The source package was unpacked in an empty folder, built there without Zoawu, and
+            that build played itself to the ending. It is the game in the second file.
+          </p>
+          <ul>
+            {released.map(({ file, bytes }) => (
+              <li key={file}>
+                <code>{file}</code> {formatBytes(bytes)}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
