@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { AssetProvenanceSchema, AssetRevisionSchema, AssetValidationReportSchema } from "./asset.js";
+import { CreateProjectInputSchema, GddRevisionSchema, ProjectSchema } from "./project.js";
+import {
+  ApprovalSchema,
+  BudgetReservationSchema,
+  DoctorReportSchema,
+  ProviderManifestSchema,
+  QuoteSchema,
+  UsageEventSchema,
+} from "./provider.js";
+import {
+  CreateTaskInputSchema,
+  EvidenceRecordSchema,
+  JobEventSchema,
+  TaskSchema,
+} from "./task.js";
+
+export * from "./common.js";
+export * from "./project.js";
+export * from "./asset.js";
+export * from "./task.js";
+export * from "./provider.js";
+
+export const CONTRACT_REGISTRY = {
+  Project: ProjectSchema,
+  CreateProjectInput: CreateProjectInputSchema,
+  GddRevision: GddRevisionSchema,
+  AssetRevision: AssetRevisionSchema,
+  AssetProvenance: AssetProvenanceSchema,
+  AssetValidationReport: AssetValidationReportSchema,
+  Task: TaskSchema,
+  CreateTaskInput: CreateTaskInputSchema,
+  EvidenceRecord: EvidenceRecordSchema,
+  JobEvent: JobEventSchema,
+  ProviderManifest: ProviderManifestSchema,
+  Quote: QuoteSchema,
+  BudgetReservation: BudgetReservationSchema,
+  UsageEvent: UsageEventSchema,
+  Approval: ApprovalSchema,
+  DoctorReport: DoctorReportSchema,
+} as const;
+
+export type ContractName = keyof typeof CONTRACT_REGISTRY;
+
+/**
+ * Generates Draft 2020-12 JSON Schemas for all versioned Zoawu contracts.
+ */
+export function exportJsonSchemas(): Record<ContractName, Record<string, unknown>> {
+  const out = {} as Record<ContractName, Record<string, unknown>>;
+  for (const [name, schema] of Object.entries(CONTRACT_REGISTRY)) {
+    out[name as ContractName] = z.toJSONSchema(schema, {
+      target: "draft-2020-12",
+    }) as Record<string, unknown>;
+  }
+  return out;
+}

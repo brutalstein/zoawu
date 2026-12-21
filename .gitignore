@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.zoawu/
+*.tsbuildinfo
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

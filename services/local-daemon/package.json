@@ -1,0 +1,23 @@
+{
+  "name": "@zoawu/local-daemon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@zoawu/contracts": "workspace:*",
+    "@zoawu/core": "workspace:*",
+    "@zoawu/engine-adapters": "workspace:*",
+    "@zoawu/provider-sdk": "workspace:*",
+    "@zoawu/providers": "workspace:*"
+  }
+}

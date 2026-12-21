@@ -1,0 +1,19 @@
+{
+  "name": "@zoawu/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "zoawu": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@zoawu/contracts": "workspace:*",
+    "@zoawu/core": "workspace:*",
+    "@zoawu/engine-adapters": "workspace:*",
+    "@zoawu/local-daemon": "workspace:*"
+  }
+}
