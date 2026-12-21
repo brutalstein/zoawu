@@ -230,6 +230,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const project = url.pathname.endsWith("/adopt")
           ? engine.adoptProject(body as never)
           : engine.createProject(body as never);
+        if (url.pathname.endsWith("/create")) services.prepareProject(project);
         sendJson(res, 201, { project });
         return;
       }
@@ -292,7 +293,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const workerId = `daemon-worker-${process.pid}`;
         const executed: Array<{ task_id: string; state: string; evidence_id: string }> = [];
         const projectId = projRunAllMatch[1];
-        await enqueue(async () => {
+        const run = enqueue(async () => {
           for (;;) {
             const leased = engine.leaseNextReadyTask(projectId, workerId);
             if (!leased) break;
@@ -304,6 +305,15 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
             });
           }
         });
+        // A full slice takes minutes. Studio polls the task list instead of holding the request open.
+        if (url.searchParams.get("wait") === "0") {
+          run.catch((err: unknown) => {
+            console.error(redactSecrets(`Pipeline run for ${projectId}: ${String(err)}`, [token]));
+          });
+          sendJson(res, 202, { executed: [] });
+          return;
+        }
+        await run;
         sendJson(res, 200, { executed });
         return;
       }
@@ -391,7 +401,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
-      const taskActionMatch = /^\/v1\/tasks\/([^/]+)\/(cancel|pause|resume)$/.exec(url.pathname);
+      const taskActionMatch = /^\/v1\/tasks\/([^/]+)\/(cancel|pause|resume|rerun)$/.exec(url.pathname);
       if (method === "POST" && taskActionMatch?.[1] && taskActionMatch[2]) {
         const taskId = taskActionMatch[1];
         const action = taskActionMatch[2];
@@ -400,7 +410,9 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
             ? engine.cancelTask(taskId)
             : action === "pause"
               ? engine.pauseTask(taskId)
-              : engine.resumeTask(taskId);
+              : action === "rerun"
+                ? engine.rerunTask(taskId)
+                : engine.resumeTask(taskId);
         sendJson(res, 200, { task });
         return;
       }

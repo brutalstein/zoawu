@@ -148,9 +148,11 @@ export const studioApi = {
     ),
   runAll: (projectId: string) =>
     request<{ executed: Array<{ task_id: string; state: string }> }>(
-      `/v1/projects/${encodeURIComponent(projectId)}/run-all`,
+      `/v1/projects/${encodeURIComponent(projectId)}/run-all?wait=0`,
       { method: "POST" },
     ),
+  rerunTask: (taskId: string) =>
+    request<{ task: TaskItem }>(`/v1/tasks/${encodeURIComponent(taskId)}/rerun`, { method: "POST" }),
   approveTask: (projectId: string, taskId: string) =>
     request<{ approval: Record<string, unknown> }>("/v1/approvals", {
       method: "POST",

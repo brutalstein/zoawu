@@ -20,6 +20,17 @@ export interface EngineImportResult {
   validation: GlbInspectionResult;
 }
 
+/** scene: the playable room. sequence: the intro timeline. package: Windows build, played to its ending. */
+export type SliceStep = "scene" | "sequence" | "package";
+
+export interface SliceStepResult {
+  mode: "real";
+  /** Project-relative files this step wrote. */
+  outputs: string[];
+  /** Project-relative screenshots taken by the packaged game. */
+  frames: string[];
+}
+
 export interface EnginePort {
   probe(): Promise<EngineProbeResult>;
   importAsset(input: {
@@ -34,6 +45,8 @@ export interface EnginePort {
     passed: boolean;
     errors: string[];
   }>;
+  /** Only engines that can author the Signal Below slice natively have this. */
+  buildSlice?(step: SliceStep, pathBroker: SafePathBroker): Promise<SliceStepResult>;
 }
 
 export interface DccPort {

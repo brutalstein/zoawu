@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -131,8 +131,74 @@ describe("Forge: parametric prop generation", () => {
     for (const { project_id } of [project, second]) {
       planner.planSignalBelowVerticalSlice(project_id);
       planner.planSignalBelowVerticalSlice(project_id);
-      expect(engine.listTasks(project_id)).toHaveLength(8);
+      expect(engine.listTasks(project_id)).toHaveLength(13);
     }
+    await close();
+  });
+
+  it("marks the room out of date when a prop changes, and re-runs it with every later step", async () => {
+    const { engine, project, call, close } = await daemonFixture();
+    const id = project.project_id;
+    const step = (suffix: string) => engine.listTasks(id).find((t) => t.task_id.endsWith(suffix))!;
+    const run = () => call(`/v1/projects/${id}/run-all`, { method: "POST" });
+    new StudioPlanner(engine).planSignalBelowVerticalSlice(id);
+    await run();
+    const approve = () =>
+      engine.recordApproval({
+        projectId: id,
+        taskId: step("_release_gate").task_id,
+        scope: "publish",
+        decision: "APPROVED",
+        actor: "test",
+        reason: "test",
+      });
+    approve();
+    await run();
+    expect(engine.listTasks(id).every((t) => t.state === "SUCCEEDED" && !t.stale)).toBe(true);
+    const root = engine.getProjectPathBroker(id).canonicalRoot;
+    expect(JSON.parse(readFileSync(path.join(root, "Assets/Zoawu/style-bible.json"), "utf8")).colors.wall).toMatch(/^#/);
+    expect(readFileSync(path.join(root, "Release/NOTICES.txt"), "utf8")).toContain("door_security_01 r1");
+
+    await call(`/v1/projects/${id}/forge`, {
+      method: "POST",
+      body: JSON.stringify({ asset_id: "door_security_01", spec: { kit: "security_door", wear: 1 } }),
+    });
+    await expect.poll(() => step("_level_graybox").stale).toBe(true);
+    expect(step("_asset_door").stale).toBe(false);
+    engine.rerunTask(step("_release_gate").task_id);
+    approve();
+    await run();
+    expect(step("_release_gate")).toMatchObject({ state: "FAILED", error_message: expect.stringContaining("out of date") });
+
+    await call(`/v1/tasks/${step("_level_graybox").task_id}/rerun`, { method: "POST" });
+    expect(step("_level_graybox").state).toBe("READY");
+    expect(step("_cinematic_intro").state).toBe("PLANNED");
+    expect(step("_release_gate").state).toBe("APPROVAL_REQUIRED"); // approval is asked for again
+    expect(step("_asset_door").state).toBe("SUCCEEDED");
+    await run();
+    expect(step("_qa_compile_smoke")).toMatchObject({ state: "SUCCEEDED", stale: false });
+    await close();
+  });
+
+  it("can run a failed prop step again", async () => {
+    const { engine, project, close } = await daemonFixture();
+    const services = createDefaultLocalServices(engine);
+    const normalize = services.dcc.normalizeAndValidateGlb.bind(services.dcc);
+    services.dcc.normalizeAndValidateGlb = async () => {
+      throw new Error("Blender crashed");
+    };
+    new StudioPlanner(engine).planSignalBelowVerticalSlice(project.project_id);
+    const door = engine.listTasks(project.project_id).find((t) => t.task_id.endsWith("_asset_door"))!;
+    const attempt = async () => {
+      const leased = engine.leaseNextReadyTask(project.project_id, "w", undefined, door.task_id)!;
+      return (await executeLeasedTask(services, leased, "w")).task;
+    };
+    const style = engine.leaseNextReadyTask(project.project_id, "w")!;
+    await executeLeasedTask(services, style, "w");
+    expect((await attempt()).state).toBe("FAILED");
+    services.dcc.normalizeAndValidateGlb = normalize;
+    engine.rerunTask(door.task_id);
+    expect((await attempt()).state).toBe("SUCCEEDED");
     await close();
   });
 

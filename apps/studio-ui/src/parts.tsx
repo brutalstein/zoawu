@@ -16,9 +16,9 @@ export function formatBytes(bytes: number): string {
   return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.round(bytes / 1000)} KB`;
 }
 
-export function Thumb({ asset, size }: { asset: AssetRevision; size: number }) {
+/** Object URL for a stored image, or undefined until it has loaded. */
+function useArtifactImage(hash: string | undefined, type: string): string | undefined {
   const [url, setUrl] = useState<string>();
-  const hash = asset.preview_hash;
   useEffect(() => {
     if (!hash) return;
     let objectUrl: string | undefined;
@@ -26,7 +26,7 @@ export function Thumb({ asset, size }: { asset: AssetRevision; size: number }) {
     loadArtifact(hash)
       .then((bytes) => {
         if (stale) return;
-        objectUrl = URL.createObjectURL(new Blob([bytes], { type: "image/webp" }));
+        objectUrl = URL.createObjectURL(new Blob([bytes], { type }));
         setUrl(objectUrl);
       })
       .catch(() => undefined); // the placeholder stays
@@ -35,7 +35,17 @@ export function Thumb({ asset, size }: { asset: AssetRevision; size: number }) {
       setUrl(undefined);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [hash]);
+  }, [hash, type]);
+  return url;
+}
+
+export function Frame({ hash, alt }: { hash: string; alt: string }) {
+  const url = useArtifactImage(hash, "image/png");
+  return url ? <img src={url} alt={alt} width={1600} height={900} /> : <span className="thumb-empty" />;
+}
+
+export function Thumb({ asset, size }: { asset: AssetRevision; size: number }) {
+  const url = useArtifactImage(asset.preview_hash, "image/webp");
   return url ? (
     <img src={url} alt="" width={size} height={size} />
   ) : (

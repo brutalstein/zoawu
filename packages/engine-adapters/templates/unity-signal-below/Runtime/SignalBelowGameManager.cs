@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
 
 namespace Zoawu.SignalBelow
@@ -21,12 +22,13 @@ namespace Zoawu.SignalBelow
         public GameObject keycardObject;
         public Transform securityDoor;
         public Transform exitZone;
+        public PlayableDirector introDirector;
+        public Color powerOnColor = new Color(0.15f, 0.9f, 0.45f);
 
         public float interactDistance = 2.8f;
 
         private bool _inIntro = true;
         private bool _inOutro;
-        private float _cinematicTimer;
         private bool _powerRestored;
         private bool _hasKeycard;
         private bool _doorOpened;
@@ -58,8 +60,15 @@ namespace Zoawu.SignalBelow
         private IEnumerator PlayThrough(string directory)
         {
             Application.runInBackground = true;
-            yield return new WaitForSecondsRealtime(3f);
+            yield return new WaitUntil(() => introDirector.time > 1.4 || !_inIntro);
             yield return Capture(directory, "intro.png");
+            yield return new WaitUntil(() => introDirector.time > 4.2 || !_inIntro);
+            if (!_inIntro)
+            {
+                Application.Quit(1); // the authored intro did not play
+                yield break;
+            }
+            yield return Capture(directory, "intro-door.png");
             EndIntroCinematic();
             yield return new WaitForSecondsRealtime(1f);
             yield return Capture(directory, "play.png");
@@ -112,15 +121,16 @@ namespace Zoawu.SignalBelow
         {
             _inIntro = true;
             _inOutro = false;
-            _cinematicTimer = 0f;
             if (playerController != null) playerController.SetControlsEnabled(false);
             if (gameplayCamera != null) gameplayCamera.enabled = false;
             if (cinematicCamera != null) cinematicCamera.enabled = true;
+            if (introDirector != null) introDirector.Play();
         }
 
         private void EndIntroCinematic()
         {
             _inIntro = false;
+            if (introDirector != null) introDirector.Stop();
             if (cinematicCamera != null) cinematicCamera.enabled = false;
             if (gameplayCamera != null) gameplayCamera.enabled = true;
             if (playerController != null) playerController.SetControlsEnabled(true);
@@ -130,7 +140,6 @@ namespace Zoawu.SignalBelow
         private void BeginOutroCinematic()
         {
             _inOutro = true;
-            _cinematicTimer = 0f;
             if (playerController != null) playerController.SetControlsEnabled(false);
             if (gameplayCamera != null) gameplayCamera.enabled = false;
             if (cinematicCamera != null) cinematicCamera.enabled = true;
@@ -147,22 +156,8 @@ namespace Zoawu.SignalBelow
 
             if (_inIntro)
             {
-                _cinematicTimer += Time.deltaTime;
-                if (cinematicCamera != null)
-                {
-                    float t = Mathf.Clamp01(_cinematicTimer / 4.5f);
-                    cinematicCamera.transform.position = Vector3.Lerp(
-                        new Vector3(-3.0f, 2.3f, -2.2f),
-                        new Vector3(0.0f, 1.8f, -1.6f),
-                        t
-                    );
-                    if (securityDoor != null)
-                    {
-                        cinematicCamera.transform.LookAt(securityDoor.position + Vector3.up * 1.0f);
-                    }
-                }
-
-                if (_cinematicTimer >= 4.5f || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape))
+                bool finished = introDirector == null || introDirector.state != PlayState.Playing;
+                if (finished || Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Escape))
                 {
                     EndIntroCinematic();
                 }
@@ -171,11 +166,11 @@ namespace Zoawu.SignalBelow
 
             if (_inOutro)
             {
-                _cinematicTimer += Time.deltaTime;
                 if (cinematicCamera != null && securityDoor != null)
                 {
-                    cinematicCamera.transform.position = securityDoor.position + new Vector3(0f, 2.2f, -3.2f);
-                    cinematicCamera.transform.LookAt(securityDoor.position + Vector3.up * 1.1f);
+                    // The doorway, not the door: that has slid aside by now.
+                    cinematicCamera.transform.position = _doorClosedPos + new Vector3(0f, 2.2f, -3.2f);
+                    cinematicCamera.transform.LookAt(_doorClosedPos + Vector3.up * 1.1f);
                 }
                 if (Input.GetKeyDown(KeyCode.Escape))
                 {
@@ -208,7 +203,7 @@ namespace Zoawu.SignalBelow
                 if (InteractPressed())
                 {
                     _powerRestored = true;
-                    if (powerIndicatorLight != null) powerIndicatorLight.color = new Color(0.15f, 0.9f, 0.45f);
+                    if (powerIndicatorLight != null) powerIndicatorLight.color = powerOnColor;
                     _subtitle = "BACKUP POWER ONLINE. RETRIEVE THE ACCESS KEYCARD.";
                 }
                 return;

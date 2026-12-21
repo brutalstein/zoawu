@@ -74,6 +74,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
         "  zoawu task create    --project <id> --capability <cap> --key <idempotencyKey> [--asset <id>] [--kit <forge kit>] [--depends-on <taskId>]",
         "  zoawu task list      --project <id> [--json]",
         "  zoawu task cancel    --task <id>",
+        "  zoawu task rerun     --task <id>                 (requeue it and the steps after it)",
         "  zoawu plan           --project <id> [--json]     (generate Signal Below DAG)",
         "  zoawu run            --project <id> [--json]",
         "  zoawu recover        [--json]",
@@ -123,6 +124,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
         budget: { currency: "USD", max_micros: budgetMicros },
       };
       const project = sub === "adopt" ? engine.adoptProject(input) : engine.createProject(input);
+      if (sub === "create") createLiveLocalServices(engine).prepareProject(project);
       return {
         exitCode: 0,
         stdout: asJson
@@ -201,6 +203,17 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       return {
         exitCode: 0,
         stdout: asJson ? JSON.stringify(canceled, null, 2) : `Task canceled: ${canceled.task_id}`,
+        stderr: "",
+      };
+    }
+
+    if (cmd === "task" && sub === "rerun") {
+      const taskId = String(flags.task ?? "");
+      if (!taskId) return { exitCode: 2, stdout: "", stderr: "Required flag: --task <id>" };
+      const task = engine.rerunTask(taskId);
+      return {
+        exitCode: 0,
+        stdout: asJson ? JSON.stringify(task, null, 2) : `Requeued ${task.task_id} and the steps after it.`,
         stderr: "",
       };
     }

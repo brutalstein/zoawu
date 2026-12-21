@@ -10,8 +10,9 @@ Zoawu coordinates virtual studio workflows to turn a brief into editable, playab
 - **Phase 0 (Core No-Key Infrastructure — C01–C07)**: **COMPLETED & VERIFIED** — contracts, SQLite WAL durable DAG + crash recovery, safe path broker, Windows DPAPI vault, integer-micros budget ledger, mock adapters, authenticated loopback daemon, and `zoawu` CLI.
 - **Phase 1 (vertical proof on Unity 6, per [ADR-0002](docs/adr/ADR-0002-primary-live-engine-unity6-and-blender5.md))**: working end to end, with gaps listed below.
   - **Forge**: eight parametric prop kits built by local Blender (`workers/dcc/forge.py`), with baked PBR textures, two LODs, a preview render, and GLB validation. No model service, no credits, CC0 output.
+  - **Pipeline**: thirteen steps that turn a new, empty folder into a playable Unity game: style bible, eight props, room, Timeline intro, Windows build played to its ending, and a release bundle behind an approval. Change a prop in Create and the steps built on it are marked out of date, with one button to rebuild them.
   - **Studio**: Create (describe or configure a prop, generate, inspect in 3D), Library, Pipeline, Providers, System.
-  - **Live T2 proof** (`pnpm t2:signal-below`, evidence in [phase-1-t2-evidence.json](docs/phase-1-t2-evidence.json)): Blender 5.3.1 generates the eight props, Unity `6000.4.8f1` places them in the scene and packages `SignalBelow.exe`, and the packaged game then plays itself from intro to ending. The run fails if the ending is not reached or a captured frame is blank.
+  - **Live T2 proof** (`pnpm t2:signal-below`, evidence in [phase-1-t2-evidence.json](docs/phase-1-t2-evidence.json)): the same pipeline on the sample project with Blender 5.3.1 and Unity `6000.4.8f1`. The packaged `SignalBelow.exe` plays itself from intro to ending. The run fails if any step leaves no real output, the ending is not reached, or a captured frame is blank.
 
 ![Studio Create view](docs/images/studio.webp)
 
@@ -19,8 +20,10 @@ Zoawu coordinates virtual studio workflows to turn a brief into editable, playab
 
 ### Known gaps
 
-- Earlier evidence for this proof covered a scene that used primitive cubes. The generated props are in the scene as of the current evidence file.
-- In the Studio pipeline, "Style bible", "Graybox room" and "Intro sequence" are recorded in the audit log but produce no files. "Compile check" is simulated unless the project folder is a real Unity project. The playable level comes from `pnpm t2:signal-below`, not from the pipeline button.
+- The pipeline builds one game, Signal Below, from a fixed plan. It does not yet plan a game from your own brief.
+- The room, intro and build steps need a Unity project. In other folders and for other engines they are only recorded or simulated, and Studio says so.
+- Rebuilding the room replaces the generated scene and scripts under `Assets/Zoawu`. The previous version is kept in `.zoawu-checkpoints`.
+- Close the project in the Unity Editor before running these steps. Unity allows one instance per project.
 - The prompt box matches words to a kit, colors, wear and size. It is not a text-to-3D model.
 - Poly Haven, Ollama and Meshy adapters exist and are tested offline, but Create does not use them yet, and Meshy has never run against a real account here.
 - Unreal is a secondary adapter with no live proof.
@@ -40,7 +43,7 @@ Generating props needs Blender 5.3 installed. Two more commands use the local to
 
 ```powershell
 pnpm kits:preview      # rebuild the kit thumbnails and models shown in Studio
-pnpm t2:signal-below   # generate props, build the Unity game, play it, write evidence
+pnpm t2:signal-below   # run the whole pipeline on the sample project, write evidence
 ```
 
 ## Monorepo Layout

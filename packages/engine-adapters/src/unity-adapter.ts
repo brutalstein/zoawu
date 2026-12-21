@@ -1,9 +1,16 @@
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
-import type { EngineImportResult, EnginePort, EngineProbeResult } from "./adapters.js";
+import type {
+  EngineImportResult,
+  EnginePort,
+  EngineProbeResult,
+  SliceStep,
+  SliceStepResult,
+} from "./adapters.js";
 import { inspectGlbBuffer, type GlbBudgetRules } from "./glb-validator.js";
 import { defaultCommandRunner, type CommandRunner } from "./unreal-adapter.js";
 
@@ -12,6 +19,25 @@ export const COPLAY_UNITY_MCP_UPM_URL =
 
 /** Unity's own glTF importer. Without it a .glb in Assets/ is an opaque file. */
 export const GLTFAST_VERSION = "6.22.0";
+const TIMELINE_VERSION = "1.8.12";
+
+const SLICE_TEMPLATE_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "templates",
+  "unity-signal-below",
+);
+const SLICE_SCENE = "Assets/Zoawu/Scenes/SignalBelow_Sector01.unity";
+const SLICE_SEQUENCE = "Assets/Zoawu/Cinematics/SEQ_Sector01_Intro.playable";
+const SLICE_BUILD = "Builds/Win64/SignalBelow.exe";
+const SLICE_FRAMES = ["intro.png", "intro-door.png", "play.png", "ending.png"];
+
+/** What a checkpoint keeps. Assets/Zoawu holds the generated scene, scripts and materials. */
+const CHECKPOINT_PATHS = [
+  "Packages/manifest.json",
+  "ProjectSettings/ProjectVersion.txt",
+  "Assets/Zoawu",
+];
 
 export interface UnityInstallation {
   version: string;
@@ -208,7 +234,7 @@ export class RealUnityEngineAdapter implements EnginePort {
 
   /**
    * Scaffolds a native, zero-lock-in Unity 6 project pre-wired with MIT CoplayDev/unity-mcp
-   * (151 editor tools), glTFast (GLB importer), Cinemachine, Timeline, and Test Framework.
+   * (151 editor tools), glTFast (GLB importer), Timeline, and the built-in modules the game uses.
    */
   createNativeUnityProject(input: {
     pathBroker: SafePathBroker;
@@ -216,7 +242,7 @@ export class RealUnityEngineAdapter implements EnginePort {
     includeUnityMcp?: boolean;
   }): UnityProjectDescriptor {
     const version = input.editorVersion ?? this.installations[0]?.version ?? "6000.4.8f1";
-    mkdirSync(input.pathBroker.resolveRelative("Assets/Zoawu/Imported"), { recursive: true });
+    mkdirSync(input.pathBroker.resolveRelative("Assets/Imported"), { recursive: true });
     mkdirSync(input.pathBroker.resolveRelative("Assets/Zoawu/Scenes"), { recursive: true });
     mkdirSync(input.pathBroker.resolveRelative("Assets/Zoawu/Scripts"), { recursive: true });
     mkdirSync(input.pathBroker.resolveRelative("Packages"), { recursive: true });
@@ -228,13 +254,17 @@ export class RealUnityEngineAdapter implements EnginePort {
     );
 
     const dependencies: Record<string, string> = {
-      "com.unity.cinemachine": "3.1.2",
       "com.unity.cloud.gltfast": GLTFAST_VERSION,
-      "com.unity.inputsystem": "1.11.2",
-      "com.unity.render-pipelines.universal": "17.0.3",
-      "com.unity.test-framework": "1.4.5",
-      "com.unity.timeline": "1.8.7",
-      "com.unity.ugui": "2.0.0",
+      "com.unity.timeline": TIMELINE_VERSION,
+      // Built-in modules are off unless listed.
+      "com.unity.modules.animation": "1.0.0",
+      "com.unity.modules.audio": "1.0.0",
+      "com.unity.modules.director": "1.0.0",
+      "com.unity.modules.imageconversion": "1.0.0",
+      "com.unity.modules.imgui": "1.0.0",
+      "com.unity.modules.physics": "1.0.0",
+      "com.unity.modules.screencapture": "1.0.0",
+      "com.unity.modules.unitywebrequesttexture": "1.0.0",
     };
     if (input.includeUnityMcp !== false) {
       dependencies["com.coplaydev.unity-mcp"] = COPLAY_UNITY_MCP_UPM_URL;
@@ -252,12 +282,12 @@ export class RealUnityEngineAdapter implements EnginePort {
     const cpRel = `.zoawu-checkpoints/${checkpointId}`;
     const cpDir = pathBroker.resolveRelative(cpRel);
     mkdirSync(cpDir, { recursive: true });
-    for (const sub of ["Packages/manifest.json", "ProjectSettings/ProjectVersion.txt"]) {
+    for (const sub of CHECKPOINT_PATHS) {
       const abs = path.join(pathBroker.canonicalRoot, sub);
       if (existsSync(abs)) {
         const dest = path.join(cpDir, sub);
         mkdirSync(path.dirname(dest), { recursive: true });
-        cpSync(abs, dest);
+        cpSync(abs, dest, { recursive: true });
       }
     }
     return cpRel;
@@ -268,12 +298,13 @@ export class RealUnityEngineAdapter implements EnginePort {
     if (!existsSync(cpDir)) {
       throw new Error(`Unity checkpoint not found: ${checkpointId}`);
     }
-    for (const sub of ["Packages/manifest.json", "ProjectSettings/ProjectVersion.txt"]) {
+    for (const sub of CHECKPOINT_PATHS) {
       const src = path.join(cpDir, sub);
       if (existsSync(src)) {
         const dest = path.join(pathBroker.canonicalRoot, sub);
         mkdirSync(path.dirname(dest), { recursive: true });
-        cpSync(src, dest, { force: true });
+        rmSync(dest, { recursive: true, force: true });
+        cpSync(src, dest, { recursive: true });
       }
     }
   }
@@ -306,13 +337,20 @@ export class RealUnityEngineAdapter implements EnginePort {
     passed: boolean;
     errors: string[];
   }> {
+    const errors = await this.runEditor(projectRoot, "zoawu-batch-compile.log", []);
+    return { mode: "real", passed: errors.length === 0, errors };
+  }
+
+  /** Runs the editor headless and returns what went wrong, or an empty list. */
+  private async runEditor(projectRoot: string, logName: string, args: string[]): Promise<string[]> {
     const { installation } = this.resolveInstallationForProject(projectRoot);
-    const logFile = path.join(projectRoot, "Logs", "zoawu-batch-compile.log");
+    const logFile = path.join(projectRoot, "Logs", logName);
     mkdirSync(path.dirname(logFile), { recursive: true });
+    rmSync(logFile, { force: true });
 
     const res = await this.runner(
       installation.editorExe,
-      ["-batchmode", "-nographics", "-quit", "-projectPath", projectRoot, "-logFile", logFile],
+      ["-batchmode", "-nographics", "-quit", "-projectPath", projectRoot, ...args, "-logFile", logFile],
       { cwd: projectRoot, timeoutMs: 900_000 },
     );
 
@@ -322,26 +360,75 @@ export class RealUnityEngineAdapter implements EnginePort {
     const parsed = parseUnityCompilerErrors(logText);
 
     if (res.exitCode === 198 || parsed.licenseError) {
-      return {
-        mode: "real",
-        passed: false,
-        errors: [
-          "Unity Editor license not activated (exit 198). Sign in to Unity Hub and activate a Personal license.",
-        ],
+      return [
+        "Unity Editor license not activated (exit 198). Sign in to Unity Hub and activate a Personal license.",
+      ];
+    }
+    if (/another Unity instance is running|Multiple Unity instances cannot open/i.test(logText)) {
+      return ["This project is open in the Unity Editor. Close it there and run the step again."];
+    }
+    if (parsed.errors.length > 0) return parsed.errors;
+    if (res.exitCode === 0) return [];
+    const reason = /^\[Zoawu\] \w+ failed: .*?: (.+)$/m.exec(logText)?.[1]?.trim();
+    return [reason ?? `Unity batchmode exited with code ${res.exitCode}. See Logs/${logName}.`];
+  }
+
+  async buildSlice(step: SliceStep, pathBroker: SafePathBroker): Promise<SliceStepResult> {
+    const root = pathBroker.canonicalRoot;
+    if (step === "scene") {
+      this.resolveInstallationForProject(root);
+      // Rebuilding replaces the scene, so edits made to it by hand stay recoverable.
+      this.createCheckpoint(pathBroker, `scene-${Date.now()}`);
+      const manifestPath = pathBroker.resolveRelative("Packages/manifest.json");
+      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+        dependencies: Record<string, string>;
       };
+      manifest.dependencies["com.unity.cloud.gltfast"] ??= GLTFAST_VERSION;
+      manifest.dependencies["com.unity.timeline"] ??= TIMELINE_VERSION;
+      writeFileAtomicSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+      for (const [from, to] of [
+        ["Runtime", "Assets/Zoawu/Scripts"],
+        ["Editor", "Assets/Zoawu/Editor"],
+      ] as const) {
+        cpSync(path.join(SLICE_TEMPLATE_DIR, from), pathBroker.resolveRelative(to), { recursive: true });
+      }
     }
 
-    const passed = res.exitCode === 0 && parsed.errors.length === 0;
-    return {
-      mode: "real",
-      passed,
-      errors:
-        parsed.errors.length > 0
-          ? parsed.errors
-          : passed
-            ? []
-            : [`Unity batchmode exited with code ${res.exitCode}`],
-    };
+    const { method, outputs } = {
+      scene: { method: "BuildScene", outputs: [SLICE_SCENE] },
+      sequence: { method: "AuthorIntro", outputs: [SLICE_SEQUENCE, SLICE_SCENE] },
+      package: { method: "PackageWindows", outputs: [SLICE_BUILD] },
+    }[step];
+    const errors = await this.runEditor(root, `zoawu-${step}.log`, [
+      "-executeMethod",
+      `Zoawu.Editor.ZoawuBuildRunner.${method}`,
+    ]);
+    if (errors.length > 0) throw new Error(errors.join("; "));
+    const missing = outputs.filter((file) => !existsSync(pathBroker.resolveRelative(file)));
+    if (missing.length > 0) throw new Error(`Unity finished without writing ${missing.join(", ")}.`);
+    return { mode: "real", outputs, frames: step === "package" ? await this.playSlice(pathBroker) : [] };
+  }
+
+  /** The packaged game plays itself and exits with 0 only if it reaches the ending. */
+  private async playSlice(pathBroker: SafePathBroker): Promise<string[]> {
+    const shots = pathBroker.resolveRelative("Builds/frames");
+    rmSync(shots, { recursive: true, force: true });
+    mkdirSync(shots, { recursive: true });
+    const play = await this.runner(
+      pathBroker.resolveRelative(SLICE_BUILD),
+      ["-screen-fullscreen", "0", "-screen-width", "1600", "-screen-height", "900", "-zoawu-playthrough", shots],
+      { timeoutMs: 90_000, visible: true }, // a hidden window renders black
+    );
+    if (play.exitCode !== 0) {
+      throw new Error(`The packaged game did not reach its ending (exit ${play.exitCode}).`);
+    }
+    // A flat 1600x900 PNG is about 19 KB.
+    const blank = SLICE_FRAMES.filter((name) => {
+      const file = path.join(shots, name);
+      return !existsSync(file) || statSync(file).size < 200_000;
+    });
+    if (blank.length > 0) throw new Error(`The packaged game rendered no picture for ${blank.join(", ")}.`);
+    return SLICE_FRAMES.map((name) => `Builds/frames/${name}`);
   }
 
   async probeMcpEndpoint(options: { port?: number; path?: string } = {}): Promise<UnityMcpProbeResult> {

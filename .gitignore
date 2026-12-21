@@ -22,5 +22,9 @@ samples/*/Obj/
 samples/*/obj/
 samples/*/Builds/
 samples/*/UserSettings/
+samples/*/Release/
+samples/*/.zoawu-checkpoints/
+# The sample scene uses LOD0 only
+samples/*/Assets/Imported/*_LOD*
 samples/*/*.csproj
 samples/*/*.sln

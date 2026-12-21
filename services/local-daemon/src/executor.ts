@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { CONTRACT_SCHEMA_VERSION, type Project, type Task } from "@zoawu/contracts";
 import {
@@ -16,6 +17,7 @@ import {
   RealUnityEngineAdapter,
   type DccPort,
   type EnginePort,
+  type SliceStep,
 } from "@zoawu/engine-adapters";
 import { ProviderRegistry, type ProviderAdapter } from "@zoawu/provider-sdk";
 import {
@@ -33,6 +35,8 @@ export interface LocalRuntimeServices {
   planner: StudioPlanner;
   providers: ProviderRegistry;
   engineFor(project: Project): EnginePort;
+  /** Turns a new, empty project folder into a native engine project where that is supported. */
+  prepareProject(project: Project): void;
   dcc: DccPort;
 }
 
@@ -48,6 +52,7 @@ export function createDefaultLocalServices(engine: ZoawuEngine): LocalRuntimeSer
       new SyntheticMockProvider({ id: "zoawu.mock_3d", accessModes: ["LOCAL"] }),
     ),
     engineFor: () => mockEngine,
+    prepareProject: () => undefined,
     dcc: new MockBlenderDccAdapter(),
   };
 }
@@ -71,6 +76,13 @@ export function createLiveLocalServices(engine: ZoawuEngine): LocalRuntimeServic
       const root = engine.getProjectPathBroker(project.project_id).canonicalRoot;
       const isUnityProject = existsSync(path.join(root, "ProjectSettings", "ProjectVersion.txt"));
       return project.engine.id === "unity" && isUnityProject ? unity : mock.engineFor(project);
+    },
+    prepareProject: (project) => {
+      const pathBroker = engine.getProjectPathBroker(project.project_id);
+      const root = pathBroker.canonicalRoot;
+      const empty = !existsSync(root) || readdirSync(root).length === 0;
+      if (project.engine.id !== "unity" || !empty || unity.listInstallations().length === 0) return;
+      unity.createNativeUnityProject({ pathBroker, includeUnityMcp: false });
     },
     dcc: new RealBlenderDccAdapter({ blenderExecutable: blender }),
   };
@@ -138,12 +150,18 @@ async function runTask(
       task.payload,
     );
 
-    const reservation = services.engine.ledger.reserve({
-      projectId: project.project_id,
-      taskId: task.task_id,
-      idempotencyKey: `reserve:${task.idempotency_key}`,
-      amountMicros: quote.max_micros,
-    });
+    const reserve = (idempotencyKey: string) =>
+      services.engine.ledger.reserve({
+        projectId: project.project_id,
+        taskId: task.task_id,
+        idempotencyKey,
+        amountMicros: quote.max_micros,
+      });
+    let reservation = reserve(`reserve:${task.idempotency_key}`);
+    // An earlier attempt failed and was refunded in full.
+    if (reservation.state === "RELEASED") {
+      reservation = reserve(`reserve:${task.idempotency_key}:${task.attempt}`);
+    }
 
     try {
       const handle = await adapter.submit({
@@ -298,10 +316,39 @@ async function runTask(
     }
   }
 
+  if (task.capability === "design.style_bible") {
+    const relative = "Assets/Zoawu/style-bible.json";
+    const { colors, lighting_kelvin } = task.payload;
+    writeFileAtomicSync(
+      pathBroker.resolveRelative(relative),
+      `${JSON.stringify({ colors, lighting_kelvin }, null, 2)}\n`,
+    );
+    return finishWithFiles(services, task, workerId, [relative], "Wrote the style bible.");
+  }
+
+  const nativeEngine = services.engineFor(project);
+  const sliceStep = sliceStepOf(task);
+  if (sliceStep && nativeEngine.buildSlice) {
+    try {
+      const built = await nativeEngine.buildSlice(sliceStep, pathBroker);
+      const frames = built.frames.map((file) => ({
+        file,
+        hash: services.engine.artifacts.put(readFileSync(pathBroker.resolveRelative(file))).sha256,
+      }));
+      const summary =
+        sliceStep === "package"
+          ? "Unity packaged the game and it played itself from intro to ending."
+          : `Unity wrote ${built.outputs.join(", ")}.`;
+      return finishWithFiles(services, task, workerId, built.outputs, summary, { mode: built.mode, frames });
+    } catch (err) {
+      return failFrom(services, task, workerId, err);
+    }
+  }
+
   if (task.capability === "engine.compile_check") {
     let check: Awaited<ReturnType<EnginePort["compileAndCheck"]>>;
     try {
-      check = await services.engineFor(project).compileAndCheck(pathBroker.canonicalRoot);
+      check = await nativeEngine.compileAndCheck(pathBroker.canonicalRoot);
     } catch (err) {
       return failFrom(services, task, workerId, err);
     }
@@ -325,7 +372,25 @@ async function runTask(
   }
 
   if (task.capability === "release.export_bundle") {
+    if (task.depends_on.some((id) => services.engine.getTask(id).stale)) {
+      const err = new Error("The build is out of date. Run the steps before this one again, then approve.");
+      return failFrom(services, task, workerId, err);
+    }
     const bundle = services.engine.exportAuditReport(project.project_id);
+    const outputs = bundle.release_rights_passed ? ["Release/audit.json", "Release/NOTICES.txt"] : [];
+    if (bundle.release_rights_passed) {
+      // Revisions come in order, so the last one per asset is the one in the game.
+      const shipped = [...new Map(bundle.assets.map((asset) => [asset.asset_id, asset])).values()];
+      const notices = shipped.map(
+        ({ asset_id, revision, provenance: p }) =>
+          `${asset_id} r${revision}: ${p.provider_id}, ${p.license_classification}, commercial use ${p.commercial_use}`,
+      );
+      writeFileAtomicSync(pathBroker.resolveRelative("Release/audit.json"), JSON.stringify(bundle, null, 2));
+      writeFileAtomicSync(
+        pathBroker.resolveRelative("Release/NOTICES.txt"),
+        `${project.name}\n\nAssets\n${notices.join("\n")}\n`,
+      );
+    }
     const completed = services.engine.completeTask({
       taskId: task.task_id,
       workerId,
@@ -333,6 +398,7 @@ async function runTask(
         release_rights_passed: bundle.release_rights_passed,
         asset_count: bundle.assets.length,
         rights_blockers: bundle.rights_blockers,
+        outputs,
       },
       evidence: {
         input_hashes: [],
@@ -361,6 +427,42 @@ async function runTask(
       cost_micros: 0,
       passed: true,
       summary: `Recorded plan step '${task.capability}'. No engine output was produced.`,
+    },
+  });
+  return { task: completed.task, evidenceId: completed.evidence.evidence_id };
+}
+
+function sliceStepOf(task: Task): SliceStep | undefined {
+  if (task.capability === "level.graybox_room") return "scene";
+  if (task.capability === "cinematic.author_sequence") return "sequence";
+  if (task.capability === "engine.compile_check" && task.payload.package_and_play) return "package";
+  return undefined;
+}
+
+/** Completes a step whose proof is the files it left in the project. */
+function finishWithFiles(
+  services: LocalRuntimeServices,
+  task: Task,
+  workerId: string,
+  outputs: string[],
+  summary: string,
+  extra: Record<string, unknown> = {},
+): { task: Task; evidenceId: string } {
+  const pathBroker = services.engine.getProjectPathBroker(task.project_id);
+  const completed = services.engine.completeTask({
+    taskId: task.task_id,
+    workerId,
+    result: { mode: "files", outputs, ...extra },
+    evidence: {
+      input_hashes: [],
+      output_hashes: outputs.map((file) =>
+        createHash("sha256").update(readFileSync(pathBroker.resolveRelative(file))).digest("hex"),
+      ),
+      engine_or_provider_version: extra.mode === "real" ? "unity:real" : "zoawu-core@0.1.0",
+      policy_decision: "allowed",
+      cost_micros: 0,
+      passed: true,
+      summary,
     },
   });
   return { task: completed.task, evidenceId: completed.evidence.evidence_id };

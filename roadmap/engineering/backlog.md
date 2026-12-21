@@ -49,9 +49,9 @@ Gate: real installed Unreal + Blender, not a mock-only result. One-room proof fi
 
 Status, 2026-12-21. The live engine is Unity 6 per ADR-0002, so the Unreal rows were proved on Unity instead.
 
-- Proved live: U03, U04, U07, U09 (`docs/phase-1-t2-evidence.json`).
-- Software done, live proof open: U01 and U02 on Unreal, U05 (no real Meshy or Ollama run), U06 (plan and evidence work, but style, graybox and intro steps write no files), U08 (intro plays in the packaged game; no Studio-driven sequence).
-- Open: U10, independent reopen and rebuild from an exported bundle.
+- Proved live: U03, U04, U06, U07, U08, U09 (`docs/phase-1-t2-evidence.json`).
+- Software done, live proof open: U01 and U02 on Unreal, U05 (no real Meshy or Ollama run).
+- Partly done: U10. The release step writes the audit file and notices after approval. Reopening and rebuilding the project independently of Zoawu is not tested.
 
 ## Phase 2 — local community MVP
 

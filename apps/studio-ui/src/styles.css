@@ -776,6 +776,47 @@ dd {
 .node.is-bad .state {
   color: var(--bad);
 }
+.node.low {
+  padding: 8px 12px;
+}
+.node.low h2 {
+  font-size: 13px;
+}
+.node.low .again {
+  min-height: 0;
+  padding: 2px 8px;
+  margin-top: auto;
+}
+.node .again {
+  background: var(--hover);
+  color: inherit;
+  margin-top: 6px;
+}
+.frames {
+  display: grid;
+  gap: 10px;
+}
+.frames > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.frames figure {
+  margin: 0;
+}
+.frames img,
+.frames .thumb-empty {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r);
+}
+.frames figcaption {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .log {
   display: grid;
   gap: 10px;

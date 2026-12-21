@@ -235,7 +235,7 @@ function NewProject(props: { dialog: RefObject<HTMLDialogElement | null>; onCrea
         <label className="field">
           <span>Folder</span>
           <input name="root" required spellCheck={false} autoComplete="off" placeholder="C:\Games\MyGame…" />
-          <small>A Unity project folder or any other folder.</small>
+          <small>An empty folder becomes a new Unity project. An existing Unity project is used as it is.</small>
         </label>
         <label className="field">
           <span>Engine</span>

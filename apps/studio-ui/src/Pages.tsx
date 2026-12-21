@@ -1,5 +1,5 @@
 import type { AssetRevision } from "@zoawu/contracts";
-import { CheckCircle, Play, Prohibit, ShieldCheck, WarningCircle, XCircle } from "@phosphor-icons/react";
+import { ArrowClockwise, CheckCircle, Play, Prohibit, ShieldCheck, WarningCircle, XCircle } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import {
   formatMicros,
@@ -9,7 +9,7 @@ import {
   type ProviderItem,
   type TaskItem,
 } from "./api";
-import { latestRevisions, Thumb } from "./parts";
+import { Frame, latestRevisions, Thumb } from "./parts";
 
 export function Library(props: { assets: AssetRevision[]; onOpen: (id: string) => void; onCreate: () => void }) {
   const latest = latestRevisions(props.assets);
@@ -44,7 +44,7 @@ const STEP_NAMES: Record<string, string> = {
   "design.style_bible": "Style bible",
   "level.graybox_room": "Graybox room",
   "cinematic.author_sequence": "Intro sequence",
-  "engine.compile_check": "Compile check",
+  "engine.compile_check": "Build and play",
   "release.export_bundle": "Release bundle",
 };
 
@@ -70,7 +70,16 @@ function stepState(task: TaskItem): { label: string; tone: string } {
   }
 }
 
+const FRAME_NAMES: Record<string, string> = {
+  "intro.png": "Intro, terminal shot",
+  "intro-door.png": "Intro, door shot",
+  "play.png": "Start of play",
+  "ending.png": "Ending",
+};
+
 const NODE = { w: 176, h: 124, gapX: 44, gapY: 20 };
+/** Long columns, such as a room's worth of props, use low nodes so the whole graph stays in view. */
+const LOW = { h: 58, gapY: 10 };
 
 export function Pipeline(props: {
   projectId: string;
@@ -85,6 +94,19 @@ export function Pipeline(props: {
   // Props made in Create are not part of a plan.
   const tasks = props.tasks.filter((t) => t.capability !== "asset.generate_and_import" || t.depends_on.length > 0);
 
+  const running = tasks.some((t) => t.state === "RUNNING");
+  const failed = tasks.filter((t) => t.state === "FAILED");
+  const frames = tasks.flatMap((t) => (t.result?.frames ?? []) as Array<{ file: string; hash: string }>);
+  /** Out-of-date steps are rebuilt from the first one, so only that one offers it. */
+  const canRerun = (task: TaskItem) =>
+    task.state === "FAILED" ||
+    task.state === "CANCELED" ||
+    (task.stale && !tasks.some((t) => t.stale && task.depends_on.includes(t.task_id)));
+
+  /** Nothing to approve until the steps before it have produced something current. */
+  const approvable = (task: TaskItem) =>
+    task.depends_on.every((id) => tasks.some((t) => t.task_id === id && t.state === "SUCCEEDED" && !t.stale));
+
   const depth = new Map<string, number>();
   const depthOf = (task: TaskItem): number => {
     const known = depth.get(task.task_id);
@@ -96,13 +118,20 @@ export function Pipeline(props: {
   };
   const columns: TaskItem[][] = [];
   for (const task of tasks) (columns[depthOf(task)] ??= []).push(task);
-  const rows = Math.max(1, ...columns.map((c) => c.length));
+  const sizeOf = (column: TaskItem[]) => (column.length > 4 ? LOW : NODE);
+  const heightOf = (column: TaskItem[]) => {
+    const { h, gapY } = sizeOf(column);
+    return column.length * (h + gapY) - gapY;
+  };
+  const graphHeight = Math.max(NODE.h, ...columns.map(heightOf));
   const spot = (task: TaskItem) => {
     const col = depth.get(task.task_id) ?? 0;
     const column = columns[col] ?? [];
+    const { h, gapY } = sizeOf(column);
     return {
       x: col * (NODE.w + NODE.gapX),
-      y: (column.indexOf(task) + (rows - column.length) / 2) * (NODE.h + NODE.gapY),
+      y: (graphHeight - heightOf(column)) / 2 + column.indexOf(task) * (h + gapY),
+      h,
     };
   };
 
@@ -126,17 +155,17 @@ export function Pipeline(props: {
           <button
             type="button"
             className="btn primary"
-            disabled={busy || !tasks.some((t) => t.state === "READY")}
+            disabled={busy || running || !tasks.some((t) => t.state === "READY")}
             onClick={() => void act(() => studioApi.runAll(projectId))}
           >
-            <Play weight="fill" aria-hidden /> {busy ? "Running…" : "Run ready steps"}
+            <Play weight="fill" aria-hidden /> {busy || running ? "Running…" : "Run ready steps"}
           </button>
         )}
       </div>
 
       {tasks.length === 0 ? (
         <div className="empty">
-          <p>Signal Below is the sample game: three props, one room, an intro sequence, a compile check and a release bundle.</p>
+          <p>Signal Below is the sample game: eight props, one room, an intro and a Windows build that plays itself to the ending.</p>
           <button
             type="button"
             className="btn primary"
@@ -151,7 +180,7 @@ export function Pipeline(props: {
           <div
             style={{
               width: columns.length * (NODE.w + NODE.gapX) - NODE.gapX,
-              height: rows * (NODE.h + NODE.gapY) - NODE.gapY,
+              height: graphHeight,
             }}
           >
             <svg className="wires" aria-hidden width="100%" height="100%">
@@ -162,13 +191,13 @@ export function Pipeline(props: {
                     const a = spot(from);
                     const b = spot(task);
                     const x1 = a.x + NODE.w;
-                    const y1 = a.y + NODE.h / 2;
-                    const y2 = b.y + NODE.h / 2;
+                    const y1 = a.y + a.h / 2;
+                    const y2 = b.y + b.h / 2;
                     const mid = b.x - NODE.gapX / 2;
                     return (
                       <path
                         key={`${from.task_id}-${task.task_id}`}
-                        className={from.state === "SUCCEEDED" ? "done" : undefined}
+                        className={from.state === "SUCCEEDED" && !from.stale ? "done" : undefined}
                         d={`M${x1} ${y1} H${mid - 10} C${mid} ${y1} ${mid} ${y2} ${b.x} ${y2}`}
                       />
                     );
@@ -176,18 +205,20 @@ export function Pipeline(props: {
               )}
             </svg>
             {tasks.map((task) => {
-              const { x, y } = spot(task);
-              const state = stepState(task);
+              const { x, y, h } = spot(task);
+              const low = h === LOW.h;
+              const waiting = task.state === "APPROVAL_REQUIRED" && !approvable(task);
+              const state = waiting ? { label: "Waiting", tone: "idle" } : stepState(task);
               const asset = latestRevisions(assets).find((a) => a.asset_id === task.payload.asset_id);
               return (
                 <article
                   key={task.task_id}
-                  className={`node is-${state.tone}`}
-                  style={{ left: x, top: y, width: NODE.w, height: NODE.h }}
+                  className={`node is-${state.tone}${low ? " low" : ""}`}
+                  style={{ left: x, top: y, width: NODE.w, height: h }}
                 >
-                  {asset?.preview_hash && <Thumb asset={asset} size={72} />}
+                  {asset?.preview_hash && <Thumb asset={asset} size={low ? 40 : 72} />}
                   <h2>{STEP_NAMES[task.capability] ?? String(task.payload.asset_id ?? task.capability)}</h2>
-                  {task.state === "APPROVAL_REQUIRED" ? (
+                  {low && canRerun(task) ? null : task.state === "APPROVAL_REQUIRED" && !waiting ? (
                     <button
                       type="button"
                       className="btn"
@@ -197,15 +228,56 @@ export function Pipeline(props: {
                       <ShieldCheck aria-hidden /> Approve
                     </button>
                   ) : (
-                    <span className="state" title={task.error_message ?? undefined}>
-                      {state.label}
-                    </span>
+                    <span className="state">{state.label}</span>
+                  )}
+                  {canRerun(task) && (
+                    <button
+                      type="button"
+                      className="btn again"
+                      disabled={busy || running}
+                      aria-label={`Run ${STEP_NAMES[task.capability] ?? String(task.payload.asset_id)} again`}
+                      onClick={() =>
+                        void act(async () => {
+                          await studioApi.rerunTask(task.task_id);
+                          await studioApi.runAll(projectId);
+                        })
+                      }
+                    >
+                      <ArrowClockwise aria-hidden /> Run again
+                    </button>
                   )}
                 </article>
               );
             })}
           </div>
         </div>
+      )}
+
+      {failed.map((task) => (
+        <p key={task.task_id} className="hint bad" role="alert">
+          {STEP_NAMES[task.capability] ?? String(task.payload.asset_id)}: {task.error_message}
+        </p>
+      ))}
+
+      {frames.length > 0 && (
+        <section className="frames">
+          <h2>Last playthrough</h2>
+          <p className="lede">
+            The packaged game played itself to the ending. Play it from <code>Builds/Win64/SignalBelow.exe</code> in the
+            project folder.
+          </p>
+          <div>
+            {frames.map(({ file, hash }) => {
+              const label = FRAME_NAMES[file.split("/").pop() ?? ""] ?? file;
+              return (
+                <figure key={file}>
+                  <Frame hash={hash} alt="" />
+                  <figcaption>{label}</figcaption>
+                </figure>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {events.length > 0 && (

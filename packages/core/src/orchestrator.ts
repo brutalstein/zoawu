@@ -248,7 +248,7 @@ export class ZoawuEngine {
 
   listTasks(projectId: string): Task[] {
     const rows = this.zdb.db
-      .prepare("SELECT * FROM tasks WHERE project_id = ? ORDER BY created_at ASC")
+      .prepare("SELECT * FROM tasks WHERE project_id = ? ORDER BY created_at ASC, rowid ASC")
       .all(projectId) as Array<Record<string, unknown>>;
     return rows.map((r) => this.mapTask(r));
   }
@@ -328,7 +328,7 @@ export class ZoawuEngine {
       this.promotePlannedTasks(projectId);
       const candidates = this.zdb.db
         .prepare(
-          "SELECT * FROM tasks WHERE project_id = ? AND state = 'READY' ORDER BY created_at ASC",
+          "SELECT * FROM tasks WHERE project_id = ? AND state = 'READY' ORDER BY created_at ASC, rowid ASC",
         )
         .all(projectId) as Array<Record<string, unknown>>;
 
@@ -561,6 +561,40 @@ export class ZoawuEngine {
     });
   }
 
+  /**
+   * Puts a finished or failed step back in the queue together with every step that builds on it.
+   * Approval gates close again, because what was approved is about to change.
+   */
+  rerunTask(taskId: string): Task {
+    return this.zdb.transaction(() => {
+      const target = this.getTask(taskId);
+      if (!["SUCCEEDED", "FAILED", "CANCELED"].includes(target.state)) {
+        throw new OrchestratorError("INVALID_TRANSITION", `Cannot re-run task in state '${target.state}'.`);
+      }
+      const tasks = this.listTasks(target.project_id);
+      const affected = tasks.filter((t) => this.withDependents(tasks, [taskId]).has(t.task_id));
+      if (affected.some((t) => t.state === "RUNNING")) {
+        throw new OrchestratorError("INVALID_TRANSITION", "A later step is still running.");
+      }
+      if (affected.some((t) => t.policy.max_cost_micros > 0)) {
+        throw new OrchestratorError("INVALID_TRANSITION", "Paid steps cannot be re-run. Create a new task.");
+      }
+      const nowIso = new Date().toISOString();
+      for (const task of affected) {
+        this.zdb.db
+          .prepare(
+            `UPDATE tasks
+             SET state = ?, stale = 0, error_code = NULL, error_message = NULL, result_json = NULL, updated_at = ?
+             WHERE task_id = ?`,
+          )
+          .run(task.policy.requires_approval ? "APPROVAL_REQUIRED" : "PLANNED", nowIso, task.task_id);
+        this.appendEvent(task.project_id, task.task_id, "task.requeued", { trigger_task_id: taskId });
+      }
+      this.promotePlannedTasks(target.project_id);
+      return this.getTask(taskId);
+    });
+  }
+
   resumeTask(taskId: string): Task {
     return this.zdb.transaction(() => {
       const task = this.getTask(taskId);
@@ -760,31 +794,16 @@ export class ZoawuEngine {
   private invalidateDependentTasks(projectId: string, assetId: string, newRevision: number): void {
     const tasks = this.listTasks(projectId);
     const nowIso = new Date().toISOString();
-    const staleRootIds = new Set<string>();
+    const consumers = tasks.filter(
+      (task) =>
+        task.inputs.some((inp) => inp.asset_id === assetId && inp.revision < newRevision) ||
+        // Steps that take whatever revision is current are out of date only once they have run.
+        (task.state === "SUCCEEDED" &&
+          Array.isArray(task.payload.shared_asset_ids) &&
+          task.payload.shared_asset_ids.includes(assetId)),
+    );
 
-    for (const task of tasks) {
-      const consumesOlder = task.inputs.some(
-        (inp) => inp.asset_id === assetId && inp.revision < newRevision,
-      );
-      if (consumesOlder) {
-        staleRootIds.add(task.task_id);
-      }
-    }
-
-    // Transitive closure over depends_on
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const task of tasks) {
-        if (staleRootIds.has(task.task_id)) continue;
-        if (task.depends_on.some((dep) => staleRootIds.has(dep))) {
-          staleRootIds.add(task.task_id);
-          changed = true;
-        }
-      }
-    }
-
-    for (const id of staleRootIds) {
+    for (const id of this.withDependents(tasks, consumers.map((task) => task.task_id))) {
       this.zdb.db
         .prepare("UPDATE tasks SET stale = 1, updated_at = ? WHERE task_id = ?")
         .run(nowIso, id);
@@ -793,6 +812,22 @@ export class ZoawuEngine {
         new_revision: newRevision,
       });
     }
+  }
+
+  /** The given tasks plus everything downstream of them. */
+  private withDependents(tasks: readonly Task[], rootIds: readonly string[]): Set<string> {
+    const ids = new Set(rootIds);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const task of tasks) {
+        if (!ids.has(task.task_id) && task.depends_on.some((dep) => ids.has(dep))) {
+          ids.add(task.task_id);
+          changed = true;
+        }
+      }
+    }
+    return ids;
   }
 
   private promotePlannedTasks(projectId: string): void {

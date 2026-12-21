@@ -15,7 +15,7 @@ export interface CommandExecutionResult {
 export type CommandRunner = (
   executable: string,
   args: string[],
-  options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv },
+  options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; visible?: boolean },
 ) => Promise<CommandExecutionResult>;
 
 export const defaultCommandRunner: CommandRunner = (executable, args, options) =>
@@ -27,7 +27,7 @@ export const defaultCommandRunner: CommandRunner = (executable, args, options) =
         cwd: options.cwd,
         encoding: "utf8",
         timeout: options.timeoutMs ?? 600_000,
-        windowsHide: true,
+        windowsHide: !options.visible,
         env: options.env ?? process.env,
         maxBuffer: 32 * 1024 * 1024,
       },

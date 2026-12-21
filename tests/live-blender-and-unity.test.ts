@@ -164,6 +164,22 @@ describe("T2 Live Blender 5.x DCC & Unity 6 + CoplayDev/unity-mcp Integration", 
     expect(compile.passed).toBe(false);
     expect(compile.errors[0]).toMatch(/license not activated/i);
 
+    // Slice steps report the reason the editor logged, and refuse a project that is open elsewhere
+    const failing = (log: string) =>
+      new RealUnityEngineAdapter({
+        installations: [fakeUnity],
+        runner: async (_exe, args) => {
+          writeFileSync(args[args.indexOf("-logFile") + 1]!, log);
+          return { exitCode: 1, stdout: "", stderr: "" };
+        },
+      }).buildSlice("scene", broker);
+    await expect(
+      failing("[Zoawu] BuildScene failed: System.InvalidOperationException: Prop did not import: Assets/Imported/x.glb\n"),
+    ).rejects.toThrow("Prop did not import: Assets/Imported/x.glb");
+    await expect(failing("It looks like another Unity instance is running with this project open.")).rejects.toThrow(
+      /open in the Unity Editor/,
+    );
+
     // C# error parser
     const parsed = parseUnityCompilerErrors(
       "Assets/Zoawu/Scripts/Door.cs(18,12): error CS1002: ; expected",

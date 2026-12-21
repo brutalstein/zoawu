@@ -1,0 +1,9 @@
+{
+  "colors": {
+    "background": "#05070A",
+    "wall": "#3D454D",
+    "accent": "#FFC27A",
+    "signal": "#26E673"
+  },
+  "lighting_kelvin": 7500
+}

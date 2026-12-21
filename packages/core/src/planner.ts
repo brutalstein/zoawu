@@ -21,6 +21,18 @@ export interface SignalBelowPlanSummary {
   tasks: Task[];
 }
 
+/** Everything the Signal Below room is built from. The door is sized to fill its 1.4 m doorway. */
+const SIGNAL_BELOW_PROPS = [
+  { key: "door", asset_id: "door_security_01", role: "interactable_locked_door", max_triangles: 5000, forge: { kit: "security_door", size_m: [1.4, 0.16, 2.4] } },
+  { key: "keycard", asset_id: "keycard_access_01", role: "collectible_key_item", max_triangles: 1000, forge: { kit: "access_keycard" } },
+  { key: "terminal", asset_id: "power_terminal_01", role: "interactable_power_switch", max_triangles: 6000, forge: { kit: "power_terminal" } },
+  { key: "wall_panel", asset_id: "wall_panel_01", role: "modular_architecture", max_triangles: 4000, forge: { kit: "wall_panel" } },
+  { key: "light", asset_id: "bulkhead_light_01", role: "light_fixture", max_triangles: 3000, forge: { kit: "bulkhead_light" } },
+  { key: "crate", asset_id: "supply_crate_01", role: "static_cover", max_triangles: 4000, forge: { kit: "supply_crate" } },
+  { key: "barrel", asset_id: "fuel_barrel_01", role: "static_prop", max_triangles: 4000, forge: { kit: "fuel_barrel" } },
+  { key: "pipe", asset_id: "valve_pipe_01", role: "set_dressing", max_triangles: 6000, forge: { kit: "valve_pipe" } },
+];
+
 /**
  * Virtual Studio Producer & Planner (U06):
  * Turns a structured project brief into a versioned GDD and a deterministic
@@ -93,7 +105,7 @@ export class StudioPlanner {
   }
 
   /**
-   * Generates the deterministic 8-task dependency DAG for the P0 one-room vertical slice
+   * Generates the deterministic dependency DAG for the P0 one-room vertical slice
    * ("Signal Below": door, keycard, power terminal, graybox, intro cinematic, compile QA, release pack).
    */
   planSignalBelowVerticalSlice(projectId: string): SignalBelowPlanSummary {
@@ -129,8 +141,8 @@ export class StudioPlanner {
       payload: {
         gdd_revision: gddRev,
         department: "Art Director",
-        palette: ["#12161C", "#2B3440", "#D9822B", "#3BA776"],
-        lighting_kelvin: 4200,
+        colors: { background: "#05070A", wall: "#3D454D", accent: "#FFC27A", signal: "#26E673" },
+        lighting_kelvin: 7500,
       },
       output_contract: "style-bible.v1",
       policy: {
@@ -143,99 +155,46 @@ export class StudioPlanner {
       idempotency_key: `${prefix}:style_bible`,
     });
 
-    const doorTask = this.engine.createTask({
-      task_id: `${projectId}_${prefix}_asset_door`,
-      project_id: projectId,
-      expected_project_revision: rev,
-      capability: "asset.generate_and_import",
-      depends_on: [styleTask.task_id],
-      inputs: [],
-      payload: {
-        gdd_revision: gddRev,
-        department: "3D/Environment Artist",
-        asset_id: "door_security_01",
-        semantic_role: "interactable_locked_door",
-        triangle_count: 1450,
-        forge: { kit: "security_door" },
-        max_triangles: 5000,
-      },
-      output_contract: "engine-import-report.v1",
-      policy: {
-        cloud_allowed: false,
-        max_cost_micros: 0,
-        max_attempts: 2,
-        requires_editor_lock: true,
-        requires_approval: false,
-      },
-      idempotency_key: `${prefix}:asset_door`,
-    });
-
-    const keycardTask = this.engine.createTask({
-      task_id: `${projectId}_${prefix}_asset_keycard`,
-      project_id: projectId,
-      expected_project_revision: rev,
-      capability: "asset.generate_and_import",
-      depends_on: [styleTask.task_id],
-      inputs: [],
-      payload: {
-        gdd_revision: gddRev,
-        department: "3D/Environment Artist",
-        asset_id: "keycard_access_01",
-        semantic_role: "collectible_key_item",
-        triangle_count: 240,
-        forge: { kit: "access_keycard" },
-        max_triangles: 1000,
-      },
-      output_contract: "engine-import-report.v1",
-      policy: {
-        cloud_allowed: false,
-        max_cost_micros: 0,
-        max_attempts: 2,
-        requires_editor_lock: true,
-        requires_approval: false,
-      },
-      idempotency_key: `${prefix}:asset_keycard`,
-    });
-
-    const terminalTask = this.engine.createTask({
-      task_id: `${projectId}_${prefix}_asset_terminal`,
-      project_id: projectId,
-      expected_project_revision: rev,
-      capability: "asset.generate_and_import",
-      depends_on: [styleTask.task_id],
-      inputs: [],
-      payload: {
-        gdd_revision: gddRev,
-        department: "3D/Environment Artist",
-        asset_id: "power_terminal_01",
-        semantic_role: "interactable_power_switch",
-        triangle_count: 1820,
-        forge: { kit: "power_terminal" },
-        max_triangles: 6000,
-      },
-      output_contract: "engine-import-report.v1",
-      policy: {
-        cloud_allowed: false,
-        max_cost_micros: 0,
-        max_attempts: 2,
-        requires_editor_lock: true,
-        requires_approval: false,
-      },
-      idempotency_key: `${prefix}:asset_terminal`,
-    });
+    const assetTasks = SIGNAL_BELOW_PROPS.map((prop) =>
+      this.engine.createTask({
+        task_id: `${projectId}_${prefix}_asset_${prop.key}`,
+        project_id: projectId,
+        expected_project_revision: rev,
+        capability: "asset.generate_and_import",
+        depends_on: [styleTask.task_id],
+        inputs: [],
+        payload: {
+          gdd_revision: gddRev,
+          department: "3D/Environment Artist",
+          asset_id: prop.asset_id,
+          semantic_role: prop.role,
+          forge: prop.forge,
+          max_triangles: prop.max_triangles,
+        },
+        output_contract: "engine-import-report.v1",
+        policy: {
+          cloud_allowed: false,
+          max_cost_micros: 0,
+          max_attempts: 2,
+          requires_editor_lock: true,
+          requires_approval: false,
+        },
+        idempotency_key: `${prefix}:asset_${prop.key}`,
+      }),
+    );
 
     const grayboxTask = this.engine.createTask({
       task_id: `${projectId}_${prefix}_level_graybox`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "level.graybox_room",
-      depends_on: [doorTask.task_id, keycardTask.task_id, terminalTask.task_id],
+      depends_on: assetTasks.map((task) => task.task_id),
       inputs: [],
       payload: {
         gdd_revision: gddRev,
         department: "Level Designer",
-        room_dimensions_m: [8, 6, 3.2],
-        shared_asset_ids: ["door_security_01", "keycard_access_01", "power_terminal_01"],
+        room_dimensions_m: [8, 8, 3.4],
+        shared_asset_ids: SIGNAL_BELOW_PROPS.map((prop) => prop.asset_id),
       },
       output_contract: "level-graybox.v1",
       policy: {
@@ -284,6 +243,7 @@ export class StudioPlanner {
       payload: {
         gdd_revision: gddRev,
         department: "QA Engineer",
+        package_and_play: true,
       },
       output_contract: "qa-report.v1",
       policy: {
@@ -323,9 +283,7 @@ export class StudioPlanner {
       gdd_revision: gddRev,
       tasks: [
         styleTask,
-        doorTask,
-        keycardTask,
-        terminalTask,
+        ...assetTasks,
         grayboxTask,
         cinematicTask,
         qaTask,

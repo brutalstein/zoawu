@@ -3,50 +3,101 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
+using UnityEngine.Timeline;
 using Zoawu.SignalBelow;
 
 namespace Zoawu.Editor
 {
     /// <summary>
-    /// Deterministic headless Unity Editor builder for the Zoawu "Signal Below" vertical slice.
-    /// Builds the playable 3D scene, validates invariants, and packages Win64 SignalBelow.exe.
+    /// Headless Unity Editor steps for the Zoawu "Signal Below" vertical slice. The Zoawu pipeline
+    /// runs them in order: BuildScene, AuthorIntro, PackageWindows.
     /// </summary>
     public static class ZoawuBuildRunner
     {
         private const string ScenePath = "Assets/Zoawu/Scenes/SignalBelow_Sector01.unity";
         private const string BuildOutputPath = "Builds/Win64/SignalBelow.exe";
 
-        public static void BuildSignalBelowWindows()
+        private const string SequencePath = "Assets/Zoawu/Cinematics/SEQ_Sector01_Intro.playable";
+        private const string StylePath = "Assets/Zoawu/style-bible.json";
+
+        /// <summary>Written by the pipeline's style bible step. The defaults apply when it is missing.</summary>
+        [Serializable]
+        private class StyleBible
+        {
+            public StyleColors colors = new StyleColors();
+            public float lighting_kelvin = 7500f;
+        }
+
+        [Serializable]
+        private class StyleColors
+        {
+            public string background = "#05070A";
+            public string wall = "#3D454D";
+            public string accent = "#FFC27A";
+            public string signal = "#26E673";
+        }
+
+        public static void BuildScene() => Run(nameof(BuildScene), () =>
+        {
+            CreateScene();
+            VerifySceneInvariants();
+        });
+
+        public static void AuthorIntro() => Run(nameof(AuthorIntro), CreateIntroSequence);
+
+        public static void PackageWindows() => Run(nameof(PackageWindows), () =>
+        {
+            EditorSceneManager.OpenScene(ScenePath);
+            VerifySceneInvariants();
+            if (GameObject.Find("IntroRig").GetComponent<PlayableDirector>().playableAsset == null)
+            {
+                throw new InvalidOperationException("The intro sequence is not in the scene.");
+            }
+            PackageWindowsPlayer();
+        });
+
+        private static void Run(string step, Action work)
         {
             try
             {
-                Debug.Log("[Zoawu] Building Signal Below Sector 01 scene...");
-                BuildScene();
-                VerifySceneInvariants();
-                PackageWindowsPlayer();
-                Debug.Log("[Zoawu] Signal Below scene + Win64 package completed cleanly.");
+                work();
+                Debug.Log($"[Zoawu] {step} completed.");
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[Zoawu] BuildSignalBelowWindows failed: {ex}");
+                Debug.LogError($"[Zoawu] {step} failed: {ex}");
                 EditorApplication.Exit(1);
             }
         }
 
+        private static Color ParseColor(string hex)
+        {
+            if (!ColorUtility.TryParseHtmlString(hex, out Color color))
+            {
+                throw new InvalidOperationException($"'{hex}' in {StylePath} is not a color.");
+            }
+            return color;
+        }
+
         private static Material CreateLitMaterial(string name, Color color, float smoothness)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            bool urp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+            Shader shader = Shader.Find(urp ? "Universal Render Pipeline/Lit" : "Standard");
             Material mat = new Material(shader) { name = name, color = color };
-            mat.SetFloat("_Glossiness", smoothness);
-            string matPath = $"Assets/Zoawu/Imported/{name}.mat";
-            Directory.CreateDirectory(Path.GetDirectoryName(matPath) ?? "Assets/Zoawu/Imported");
+            mat.SetFloat(urp ? "_Smoothness" : "_Glossiness", smoothness);
+            string matPath = $"Assets/Zoawu/Materials/{name}.mat";
+            Directory.CreateDirectory(Path.GetDirectoryName(matPath) ?? "Assets/Zoawu/Materials");
             AssetDatabase.CreateAsset(mat, matPath);
             return mat;
         }
 
-        private static void BuildScene()
+        private static void CreateScene()
         {
+            StyleBible style = File.Exists(StylePath)
+                ? JsonUtility.FromJson<StyleBible>(File.ReadAllText(StylePath))
+                : new StyleBible();
             Directory.CreateDirectory("Assets/Zoawu/Scenes");
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -57,7 +108,7 @@ namespace Zoawu.Editor
             RenderSettings.ambientLight = new Color(0.12f, 0.14f, 0.17f);
 
             Material floorMat = CreateLitMaterial("M_FloorConcrete", new Color(0.30f, 0.32f, 0.34f), 0.45f);
-            Material wallMat = CreateLitMaterial("M_WallSlate", new Color(0.24f, 0.27f, 0.30f), 0.2f);
+            Material wallMat = CreateLitMaterial("M_WallSlate", ParseColor(style.colors.wall), 0.2f);
 
             // Room shell (8m x 8m x 3.4m)
             CreateBlock("Room_Floor", new Vector3(0, -0.1f, 0), new Vector3(8, 0.2f, 8), floorMat);
@@ -91,12 +142,13 @@ namespace Zoawu.Editor
             }
 
             // Lighting: one soft ceiling light with shadows plus a warm lamp per bulkhead fixture
-            Light mainLight = CreateLight("Sector01_MainLight", new Vector3(0f, 3.1f, 0f), new Color(0.78f, 0.88f, 1.0f), 1.5f, 10f);
+            Light mainLight = CreateLight("Sector01_MainLight", new Vector3(0f, 3.1f, 0f), Mathf.CorrelatedColorTemperatureToRGB(style.lighting_kelvin), 1.5f, 10f);
             mainLight.shadows = LightShadows.Soft;
-            PlaceLamp("Lamp_DoorLeft", new Vector3(-1.3f, 2.2f, 3.66f), 180f);
-            PlaceLamp("Lamp_DoorRight", new Vector3(1.3f, 2.2f, 3.66f), 180f);
-            PlaceLamp("Lamp_West", new Vector3(-3.66f, 2.4f, 0.8f), 90f);
-            PlaceLamp("Lamp_East", new Vector3(3.66f, 2.4f, 0.5f), -90f);
+            Color lampColor = ParseColor(style.colors.accent);
+            PlaceLamp("Lamp_DoorLeft", new Vector3(-1.3f, 2.2f, 3.66f), 180f, lampColor);
+            PlaceLamp("Lamp_DoorRight", new Vector3(1.3f, 2.2f, 3.66f), 180f, lampColor);
+            PlaceLamp("Lamp_West", new Vector3(-3.66f, 2.4f, 0.8f), 90f, lampColor);
+            PlaceLamp("Lamp_East", new Vector3(3.66f, 2.4f, 0.5f), -90f, lampColor);
 
             // Rendered once at startup, so metals reflect the room instead of black.
             ReflectionProbe probe = new GameObject("Sector01_Reflections").AddComponent<ReflectionProbe>();
@@ -141,14 +193,19 @@ namespace Zoawu.Editor
             camPivot.transform.localPosition = new Vector3(0f, 0.65f, 0f);
             Camera playerCam = camPivot.AddComponent<Camera>();
             playerCam.clearFlags = CameraClearFlags.SolidColor;
-            playerCam.backgroundColor = new Color(0.02f, 0.025f, 0.03f);
+            playerCam.backgroundColor = ParseColor(style.colors.background);
             playerCam.nearClipPlane = 0.05f;
             playerCam.tag = "MainCamera";
             camPivot.AddComponent<AudioListener>();
             fpc.cameraPivot = camPivot.transform;
 
-            // Dedicated Cinematic Sequence Camera (shares exact scene/actor IDs)
+            // The intro timeline animates the camera inside this rig. AuthorIntro fills the director.
+            GameObject introRig = new GameObject("IntroRig");
+            introRig.AddComponent<Animator>();
+            PlayableDirector director = introRig.AddComponent<PlayableDirector>();
+            director.playOnAwake = false;
             GameObject cineCamGo = new GameObject("CinematicCamera_Intro");
+            cineCamGo.transform.SetParent(introRig.transform, false);
             Camera cineCam = cineCamGo.AddComponent<Camera>();
             cineCam.clearFlags = CameraClearFlags.SolidColor;
             cineCam.backgroundColor = playerCam.backgroundColor;
@@ -165,11 +222,62 @@ namespace Zoawu.Editor
             gm.keycardObject = keycard;
             gm.securityDoor = door.transform;
             gm.exitZone = exitZone.transform;
+            gm.introDirector = director;
+            gm.powerOnColor = ParseColor(style.colors.signal);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log($"[Zoawu] Saved scene: {ScenePath}");
+        }
+
+        /// <summary>Two shots on one camera track: push in on the terminal, cut, then dolly to the door.</summary>
+        private static void CreateIntroSequence()
+        {
+            Scene scene = EditorSceneManager.OpenScene(ScenePath);
+            Vector3 terminal = GameObject.Find("PowerTerminal_01").transform.position + Vector3.up * 1.1f;
+            Vector3 door = GameObject.Find("SecurityDoor_01").transform.position + Vector3.up * 1.0f;
+            PlayableDirector director = GameObject.Find("IntroRig").GetComponent<PlayableDirector>();
+
+            Directory.CreateDirectory(Path.GetDirectoryName(SequencePath) ?? "Assets/Zoawu/Cinematics");
+            AssetDatabase.Refresh();
+            AssetDatabase.DeleteAsset(SequencePath);
+            TimelineAsset timeline = ScriptableObject.CreateInstance<TimelineAsset>();
+            AssetDatabase.CreateAsset(timeline, SequencePath);
+            AnimationTrack track = timeline.CreateTrack<AnimationTrack>(null, "Camera");
+            AddShot(timeline, track, "Terminal", 0f, 2.4f, terminal + new Vector3(2.2f, 0.7f, -1.5f), terminal + new Vector3(1.4f, 0.35f, -0.8f), terminal);
+            AddShot(timeline, track, "Door", 2.4f, 3.2f, new Vector3(-2.4f, 2.4f, -2.6f), new Vector3(0f, 1.75f, -2.2f), door);
+
+            director.playableAsset = timeline;
+            director.SetGenericBinding(track, director.GetComponent<Animator>());
+            EditorUtility.SetDirty(timeline);
+            EditorUtility.SetDirty(director);
+            EditorSceneManager.MarkSceneDirty(scene);
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.SaveScene(scene);
+        }
+
+        private static void AddShot(TimelineAsset timeline, AnimationTrack track, string name, float start, float length, Vector3 from, Vector3 to, Vector3 lookAt)
+        {
+            const string cameraPath = "CinematicCamera_Intro";
+            AnimationClip motion = new AnimationClip { name = $"Shot_{name}" };
+            Quaternion fromRot = Quaternion.LookRotation(lookAt - from);
+            Quaternion toRot = Quaternion.LookRotation(lookAt - to);
+            for (int axis = 0; axis < 3; axis++)
+            {
+                motion.SetCurve(cameraPath, typeof(Transform), "localPosition." + "xyz"[axis], AnimationCurve.EaseInOut(0f, from[axis], length, to[axis]));
+            }
+            for (int axis = 0; axis < 4; axis++)
+            {
+                motion.SetCurve(cameraPath, typeof(Transform), "localRotation." + "xyzw"[axis], AnimationCurve.EaseInOut(0f, fromRot[axis], length, toRot[axis]));
+            }
+            motion.EnsureQuaternionContinuity();
+            AssetDatabase.AddObjectToAsset(motion, timeline);
+
+            TimelineClip shot = track.CreateClip(motion);
+            shot.displayName = name;
+            shot.start = start;
+            shot.duration = length;
         }
 
         private static GameObject CreateBlock(string name, Vector3 pos, Vector3 scale, Material mat)
@@ -186,7 +294,7 @@ namespace Zoawu.Editor
         /// <summary>Forge props stand on their origin and face +Z after import.</summary>
         private static GameObject PlaceProp(string assetId, string name, Vector3 pos, float yaw, bool solid = false)
         {
-            string assetPath = $"Assets/Zoawu/Imported/{assetId}.glb";
+            string assetPath = $"Assets/Imported/{assetId}.glb";
             GameObject model = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
             if (model == null) throw new InvalidOperationException($"Prop did not import: {assetPath}");
 
@@ -209,10 +317,10 @@ namespace Zoawu.Editor
             return root;
         }
 
-        private static void PlaceLamp(string name, Vector3 pos, float yaw)
+        private static void PlaceLamp(string name, Vector3 pos, float yaw, Color color)
         {
             GameObject lamp = PlaceProp("bulkhead_light_01", name, pos, yaw);
-            CreateLight($"{name}_Glow", pos + lamp.transform.forward * 0.35f + Vector3.up * 0.1f, new Color(1f, 0.76f, 0.48f), 1.1f, 4.5f);
+            CreateLight($"{name}_Glow", pos + lamp.transform.forward * 0.35f + Vector3.up * 0.1f, color, 1.1f, 4.5f);
         }
 
         private static Light CreateLight(string name, Vector3 pos, Color color, float intensity, float range)
