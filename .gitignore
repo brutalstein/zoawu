@@ -14,3 +14,13 @@ coverage/
 Thumbs.db
 __pycache__/
 *.pyc
+# Unity generated directories for local sample builds
+samples/*/Library/
+samples/*/Temp/
+samples/*/Logs/
+samples/*/Obj/
+samples/*/obj/
+samples/*/Builds/
+samples/*/UserSettings/
+samples/*/*.csproj
+samples/*/*.sln

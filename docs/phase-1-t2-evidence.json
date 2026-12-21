@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "proof": "Phase 1 Live T2 Vertical Slice — Signal Below (Sector 01)",
+  "recorded_at": "2026-12-21T18:22:33.537Z",
+  "engine": {
+    "id": "unity",
+    "version": "6000.4.8f1",
+    "mcp_package": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v10.3.0",
+    "mode": "real"
+  },
+  "dcc": {
+    "id": "blender",
+    "executable": "C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe",
+    "mode": "real"
+  },
+  "assets": [
+    {
+      "asset_id": "door_security_01",
+      "relative_path": "Assets/Zoawu/Imported/door_security_01.glb",
+      "sha256": "09bf4310659cbc48188f813f92c4fad1eace715ffbeaf9774d7dd1cda6a9f67d",
+      "license": "cc0",
+      "commercial_use": "allowed",
+      "metrics": {
+        "mesh_count": 1,
+        "triangle_count": 12,
+        "material_count": 1,
+        "has_uvs": true,
+        "bounds_m": [
+          1.2,
+          0.16,
+          2.3
+        ],
+        "output": "C:\\Users\\cenke\\Desktop\\zoawu\\samples\\signal-below-unity\\Assets\\Zoawu\\Imported\\door_security_01.glb"
+      }
+    },
+    {
+      "asset_id": "power_terminal_01",
+      "relative_path": "Assets/Zoawu/Imported/power_terminal_01.glb",
+      "sha256": "bf94b7fde2e8fee8c34997f0925c2fd26a8a53d1a817c3c39eba5b5ef5323c14",
+      "license": "cc0",
+      "commercial_use": "allowed",
+      "metrics": {
+        "mesh_count": 1,
+        "triangle_count": 12,
+        "material_count": 1,
+        "has_uvs": true,
+        "bounds_m": [
+          0.8,
+          0.5,
+          1.5
+        ],
+        "output": "C:\\Users\\cenke\\Desktop\\zoawu\\samples\\signal-below-unity\\Assets\\Zoawu\\Imported\\power_terminal_01.glb"
+      }
+    },
+    {
+      "asset_id": "keycard_access_01",
+      "relative_path": "Assets/Zoawu/Imported/keycard_access_01.glb",
+      "sha256": "5730fe15c74c23e242295b58092706448119c3d99a7936c96dae428fa24aa610",
+      "license": "cc0",
+      "commercial_use": "allowed",
+      "metrics": {
+        "mesh_count": 1,
+        "triangle_count": 12,
+        "material_count": 1,
+        "has_uvs": true,
+        "bounds_m": [
+          0.18,
+          0.12,
+          0.02
+        ],
+        "output": "C:\\Users\\cenke\\Desktop\\zoawu\\samples\\signal-below-unity\\Assets\\Zoawu\\Imported\\keycard_access_01.glb"
+      }
+    }
+  ],
+  "scene": "Assets/Zoawu/Scenes/SignalBelow_Sector01.unity",
+  "packaged_build": {
+    "path": "Builds/Win64/SignalBelow.exe",
+    "bytes": 667648,
+    "sha256": "e83058c236f35a720c27e465dc42d1549f13b25a8573dce464438b855764e7af"
+  },
+  "rights_status": "PASS (100% original procedural assets + Apache-2.0 Zoawu + MIT CoplayDev/unity-mcp)"
+}
