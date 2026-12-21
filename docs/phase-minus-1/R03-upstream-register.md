@@ -1,7 +1,7 @@
 # R03 — Upstream Candidate Pinning, License Audit & Exclusion Register
 
 - **Date**: 2026-12-21
-- **Method**: Direct GitHub API metadata inspection plus shallow clones of candidates A, B, C, D, and D2 in disposable scratch directories outside `c:\Users\cenke\Desktop\zoawu` (subsequently deleted after audit).
+- **Method**: Direct GitHub API metadata inspection plus shallow clones of candidates A, B, C, D, and D2 in disposable scratch directories outside `<repo>` (subsequently deleted after audit).
 
 ## Pinned Candidate Register
 

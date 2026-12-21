@@ -1,7 +1,7 @@
 # R01 — Local Windows Hardware, Engine, and Toolchain Doctor Report
 
 - **Date**: 2026-12-21
-- **Project**: `zoawu` (`c:\Users\cenke\Desktop\zoawu`)
+- **Project**: `zoawu` (`<repo>`)
 - **Mode**: Read-only inventory (zero secrets collected or stored)
 
 ## Hardware Profile
