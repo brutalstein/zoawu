@@ -5,7 +5,7 @@ import { SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
 import { inspectGlbBuffer, type GlbBudgetRules, type GlbInspectionResult } from "./glb-validator.js";
 
 export interface EngineProbeResult {
-  engineId: "unreal" | "mock";
+  engineId: "unreal" | "unity" | "mock";
   mode: "real" | "mock";
   available: boolean;
   version: string;
@@ -46,6 +46,10 @@ export interface DccPort {
     outputBuffer: Buffer;
     processedHash: string;
     inspection: GlbInspectionResult;
+    /** Only real DCC runs produce these. */
+    preview?: Buffer;
+    lods?: Array<{ level: number; triangleCount: number; buffer: Buffer }>;
+    boundsM?: [number, number, number];
   }>;
 }
 

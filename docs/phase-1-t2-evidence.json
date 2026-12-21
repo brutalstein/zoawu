@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "proof": "Phase 1 Live T2 Vertical Slice — Signal Below (Sector 01)",
-  "recorded_at": "2026-12-21T18:22:33.537Z",
+  "recorded_at": "2026-12-21T19:30:46.487Z",
   "engine": {
     "id": "unity",
     "version": "6000.4.8f1",
@@ -10,65 +10,173 @@
   },
   "dcc": {
     "id": "blender",
-    "executable": "C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe",
+    "executable": "blender.exe",
     "mode": "real"
   },
   "assets": [
     {
-      "asset_id": "door_security_01",
-      "relative_path": "Assets/Zoawu/Imported/door_security_01.glb",
-      "sha256": "09bf4310659cbc48188f813f92c4fad1eace715ffbeaf9774d7dd1cda6a9f67d",
+      "asset_id": "bulkhead_light_01",
+      "relative_path": "Assets/Zoawu/Imported/bulkhead_light_01.glb",
+      "sha256": "7369084ad8a168258a103bd1bc75f36196e1ab9659487ae09f4f5f2936e581b6",
       "license": "cc0",
       "commercial_use": "allowed",
+      "recipe": {
+        "kit": "bulkhead_light"
+      },
       "metrics": {
-        "mesh_count": 1,
-        "triangle_count": 12,
+        "triangle_count": 1192,
         "material_count": 1,
-        "has_uvs": true,
+        "bytes": 607560,
         "bounds_m": [
-          1.2,
-          0.16,
-          2.3
-        ],
-        "output": "C:\\Users\\cenke\\Desktop\\zoawu\\samples\\signal-below-unity\\Assets\\Zoawu\\Imported\\door_security_01.glb"
+          0.36,
+          0.2074,
+          0.2508
+        ]
       }
     },
     {
-      "asset_id": "power_terminal_01",
-      "relative_path": "Assets/Zoawu/Imported/power_terminal_01.glb",
-      "sha256": "bf94b7fde2e8fee8c34997f0925c2fd26a8a53d1a817c3c39eba5b5ef5323c14",
+      "asset_id": "door_security_01",
+      "relative_path": "Assets/Zoawu/Imported/door_security_01.glb",
+      "sha256": "f45a64495e42e4dec1403b81ca5cfdbbfa7f874c9e19170b5c174681585413dc",
       "license": "cc0",
       "commercial_use": "allowed",
+      "recipe": {
+        "kit": "security_door",
+        "size_m": [
+          1.4,
+          0.16,
+          2.4
+        ]
+      },
       "metrics": {
-        "mesh_count": 1,
-        "triangle_count": 12,
+        "triangle_count": 1844,
         "material_count": 1,
-        "has_uvs": true,
+        "bytes": 804224,
         "bounds_m": [
-          0.8,
-          0.5,
-          1.5
-        ],
-        "output": "C:\\Users\\cenke\\Desktop\\zoawu\\samples\\signal-below-unity\\Assets\\Zoawu\\Imported\\power_terminal_01.glb"
+          1.4,
+          0.2,
+          2.4
+        ]
+      }
+    },
+    {
+      "asset_id": "fuel_barrel_01",
+      "relative_path": "Assets/Zoawu/Imported/fuel_barrel_01.glb",
+      "sha256": "6d34544805bd3a042ba003661cf73a3777647a465fef42750629d63439e18756",
+      "license": "cc0",
+      "commercial_use": "allowed",
+      "recipe": {
+        "kit": "fuel_barrel"
+      },
+      "metrics": {
+        "triangle_count": 2124,
+        "material_count": 1,
+        "bytes": 639476,
+        "bounds_m": [
+          0.597,
+          0.597,
+          0.9117
+        ]
       }
     },
     {
       "asset_id": "keycard_access_01",
       "relative_path": "Assets/Zoawu/Imported/keycard_access_01.glb",
-      "sha256": "5730fe15c74c23e242295b58092706448119c3d99a7936c96dae428fa24aa610",
+      "sha256": "1a1f04586300a504abcd3487ee9b58c7512f7f9e27c6f99aa981a16627fc8907",
       "license": "cc0",
       "commercial_use": "allowed",
+      "recipe": {
+        "kit": "access_keycard"
+      },
       "metrics": {
-        "mesh_count": 1,
-        "triangle_count": 12,
+        "triangle_count": 368,
         "material_count": 1,
-        "has_uvs": true,
+        "bytes": 317840,
         "bounds_m": [
           0.18,
           0.12,
-          0.02
-        ],
-        "output": "C:\\Users\\cenke\\Desktop\\zoawu\\samples\\signal-below-unity\\Assets\\Zoawu\\Imported\\keycard_access_01.glb"
+          0.0178
+        ]
+      }
+    },
+    {
+      "asset_id": "power_terminal_01",
+      "relative_path": "Assets/Zoawu/Imported/power_terminal_01.glb",
+      "sha256": "1953f5ccbb7eefaf41848091cd2a84c741673f4d60d5dccada2d8092d9886526",
+      "license": "cc0",
+      "commercial_use": "allowed",
+      "recipe": {
+        "kit": "power_terminal"
+      },
+      "metrics": {
+        "triangle_count": 896,
+        "material_count": 1,
+        "bytes": 616032,
+        "bounds_m": [
+          0.8,
+          0.5012,
+          1.5
+        ]
+      }
+    },
+    {
+      "asset_id": "supply_crate_01",
+      "relative_path": "Assets/Zoawu/Imported/supply_crate_01.glb",
+      "sha256": "289ab3066aebe75818340c5ee3deacb623d87ec87f8fdffa0aa2490f2a04a0b8",
+      "license": "cc0",
+      "commercial_use": "allowed",
+      "recipe": {
+        "kit": "supply_crate"
+      },
+      "metrics": {
+        "triangle_count": 1364,
+        "material_count": 1,
+        "bytes": 694608,
+        "bounds_m": [
+          1.0226,
+          0.756,
+          0.7085
+        ]
+      }
+    },
+    {
+      "asset_id": "valve_pipe_01",
+      "relative_path": "Assets/Zoawu/Imported/valve_pipe_01.glb",
+      "sha256": "7a6ceb5168b997c5275ceae74f829d33789dea40466328a2657c28cd6ffc2733",
+      "license": "cc0",
+      "commercial_use": "allowed",
+      "recipe": {
+        "kit": "valve_pipe"
+      },
+      "metrics": {
+        "triangle_count": 2104,
+        "material_count": 1,
+        "bytes": 799284,
+        "bounds_m": [
+          2.002,
+          0.387,
+          0.471
+        ]
+      }
+    },
+    {
+      "asset_id": "wall_panel_01",
+      "relative_path": "Assets/Zoawu/Imported/wall_panel_01.glb",
+      "sha256": "d9dbf7909ac6d1774ec9c03fbad7023a2120d0eb88747d4a57c1eb4d87e61407",
+      "license": "cc0",
+      "commercial_use": "allowed",
+      "recipe": {
+        "kit": "wall_panel"
+      },
+      "metrics": {
+        "triangle_count": 644,
+        "material_count": 1,
+        "bytes": 486200,
+        "bounds_m": [
+          2,
+          0.1532,
+          3.4
+        ]
       }
     }
   ],
@@ -76,7 +184,22 @@
   "packaged_build": {
     "path": "Builds/Win64/SignalBelow.exe",
     "bytes": 667648,
-    "sha256": "e83058c236f35a720c27e465dc42d1549f13b25a8573dce464438b855764e7af"
+    "sha256": "e83058c236f35a720c27e465dc42d1549f13b25a8573dce464438b855764e7af",
+    "reached_ending": true,
+    "rendered_frames": [
+      {
+        "file": "intro.png",
+        "sha256": "acfc7c2856be5152c0d397eb94df50b0b2f87b78bc5bba99c3a54fcbbe66803d"
+      },
+      {
+        "file": "play.png",
+        "sha256": "29dbb67e48dea1be837f4b86eb4e9477bdf1ee1bfa2a682f715048765343b6cd"
+      },
+      {
+        "file": "ending.png",
+        "sha256": "27464b5876be89087862426662dd877497379ddadebcfb0c1acbb7a97d2ee0d3"
+      }
+    ]
   },
   "rights_status": "PASS (100% original procedural assets + Apache-2.0 Zoawu + MIT CoplayDev/unity-mcp)"
 }

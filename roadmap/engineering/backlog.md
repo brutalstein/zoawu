@@ -47,6 +47,12 @@ Gate: no credentials or GPU required for core tests, actual restart recovery, of
 
 Gate: real installed Unreal + Blender, not a mock-only result. One-room proof first. If Unreal unavailable, record blocker and use independent Godot fixture for architecture test, not Unreal proof.
 
+Status, 2026-12-21. The live engine is Unity 6 per ADR-0002, so the Unreal rows were proved on Unity instead.
+
+- Proved live: U03, U04, U07, U09 (`docs/phase-1-t2-evidence.json`).
+- Software done, live proof open: U01 and U02 on Unreal, U05 (no real Meshy or Ollama run), U06 (plan and evidence work, but style, graybox and intro steps write no files), U08 (intro plays in the packaged game; no Studio-driven sequence).
+- Open: U10, independent reopen and rebuild from an exported bundle.
+
 ## Phase 2 — local community MVP
 
 Add local model manager and ComfyUI runner, provider registry conformance, 3D retopology/LOD/PBR improvements, character rig and animation, world/PCG, TTS/audio, 10–15 min Signal Below, two native cinematics, game QA and performance profiles. Add project resume, native import/export, signed desktop installer, diagnostics, uninstall and rollback. P1 Godot path only after independent capability test. Each domain uses its production module and engineering/validation acceptance cases. User remains in control of cloud spend and license.

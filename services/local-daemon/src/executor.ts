@@ -1,18 +1,25 @@
-import { CONTRACT_SCHEMA_VERSION, type Task } from "@zoawu/contracts";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { CONTRACT_SCHEMA_VERSION, type Project, type Task } from "@zoawu/contracts";
 import {
   OrchestratorError,
   PolicyViolationError,
   StudioPlanner,
+  writeFileAtomicSync,
   ZoawuEngine,
 } from "@zoawu/core";
 import {
+  discoverBlenderExecutable,
   MockBlenderDccAdapter,
   MockUnrealEngineAdapter,
+  RealBlenderDccAdapter,
+  RealUnityEngineAdapter,
   type DccPort,
   type EnginePort,
 } from "@zoawu/engine-adapters";
-import { ProviderRegistry } from "@zoawu/provider-sdk";
+import { ProviderRegistry, type ProviderAdapter } from "@zoawu/provider-sdk";
 import {
+  ForgeProvider,
   LocalLlmProvider,
   MeshyByokProvider,
   PolyHavenProvider,
@@ -20,26 +27,62 @@ import {
 } from "@zoawu/providers";
 
 export interface LocalRuntimeServices {
+  /** "mock" never touches Blender or an engine; its results are labelled as such. */
+  mode: "live" | "mock";
   engine: ZoawuEngine;
   planner: StudioPlanner;
   providers: ProviderRegistry;
-  gameEngine: EnginePort;
+  engineFor(project: Project): EnginePort;
   dcc: DccPort;
 }
 
+/** Deterministic services for tests and for machines without Blender. */
 export function createDefaultLocalServices(engine: ZoawuEngine): LocalRuntimeServices {
+  const mockEngine = new MockUnrealEngineAdapter();
+  return {
+    mode: "mock",
+    engine,
+    planner: new StudioPlanner(engine),
+    providers: createProviders(
+      engine,
+      new SyntheticMockProvider({ id: "zoawu.mock_3d", accessModes: ["LOCAL"] }),
+    ),
+    engineFor: () => mockEngine,
+    dcc: new MockBlenderDccAdapter(),
+  };
+}
+
+/**
+ * Real Blender generation, plus the real Unity adapter for projects that are Unity projects.
+ * Falls back to the labelled mock set when Blender is absent or ZOAWU_MOCK=1.
+ */
+export function createLiveLocalServices(engine: ZoawuEngine): LocalRuntimeServices {
+  const blender = discoverBlenderExecutable().executable;
+  const mock = createDefaultLocalServices(engine);
+  if (!blender || process.env.ZOAWU_MOCK === "1") return mock;
+
+  const unity = new RealUnityEngineAdapter();
+  return {
+    mode: "live",
+    engine,
+    planner: mock.planner,
+    providers: createProviders(engine, new ForgeProvider(blender)),
+    engineFor: (project) => {
+      const root = engine.getProjectPathBroker(project.project_id).canonicalRoot;
+      const isUnityProject = existsSync(path.join(root, "ProjectSettings", "ProjectVersion.txt"));
+      return project.engine.id === "unity" && isUnityProject ? unity : mock.engineFor(project);
+    },
+    dcc: new RealBlenderDccAdapter({ blenderExecutable: blender }),
+  };
+}
+
+function createProviders(engine: ZoawuEngine, propProvider: ProviderAdapter): ProviderRegistry {
   const providers = new ProviderRegistry(engine.policy);
-  providers.register(new SyntheticMockProvider({ id: "zoawu.mock_3d", accessModes: ["LOCAL"] }));
+  providers.register(propProvider);
   providers.register(new PolyHavenProvider());
   providers.register(new LocalLlmProvider());
   providers.register(new MeshyByokProvider({ vault: engine.vault }));
-  return {
-    engine,
-    planner: new StudioPlanner(engine),
-    providers,
-    gameEngine: new MockUnrealEngineAdapter(),
-    dcc: new MockBlenderDccAdapter(),
-  };
+  return providers;
 }
 
 /**
@@ -47,6 +90,26 @@ export function createDefaultLocalServices(engine: ZoawuEngine): LocalRuntimeSer
  * enforcing budget reservations, rights gates, path broker, and evidence persistence.
  */
 export async function executeLeasedTask(
+  services: LocalRuntimeServices,
+  task: Task,
+  workerId: string,
+): Promise<{ task: Task; evidenceId: string }> {
+  // Blender and Unity runs outlive the 30 s lease.
+  const beat = setInterval(() => {
+    try {
+      services.engine.heartbeat(task.task_id, workerId);
+    } catch {
+      clearInterval(beat); // canceled or taken over
+    }
+  }, 10_000);
+  try {
+    return await runTask(services, task, workerId);
+  } finally {
+    clearInterval(beat);
+  }
+}
+
+async function runTask(
   services: LocalRuntimeServices,
   task: Task,
   workerId: string,
@@ -94,6 +157,7 @@ export async function executeLeasedTask(
           triangle_count:
             typeof task.payload.triangle_count === "number" ? task.payload.triangle_count : 12,
           simulate: task.payload.simulate,
+          forge: task.payload.forge,
         },
       });
 
@@ -134,13 +198,27 @@ export async function executeLeasedTask(
         return { task: failed.task, evidenceId: failed.evidence.evidence_id };
       }
 
-      const imported = await services.gameEngine.importAsset({
+      // Throws when the task was canceled or taken over while Blender ran, before any project file changes.
+      services.engine.heartbeat(task.task_id, workerId);
+
+      const imported = await services.engineFor(project).importAsset({
         pathBroker,
         sourceBuffer: normalized.outputBuffer,
         targetRelativePath: `Assets/Imported/${assetId}.glb`,
         assetId,
         budgetRules: { maxTriangles },
       });
+
+      const lods = (normalized.lods ?? []).map((lod) => {
+        const target = pathBroker.resolveRelative(`Assets/Imported/${assetId}_LOD${lod.level}.glb`);
+        writeFileAtomicSync(target, lod.buffer);
+        return {
+          level: lod.level,
+          triangle_count: lod.triangleCount,
+          hash: services.engine.artifacts.put(lod.buffer).sha256,
+        };
+      });
+      services.engine.artifacts.put(normalized.outputBuffer);
 
       const existingRevs = services.engine.listAssetRevisions(project.project_id, assetId);
       const nextRev = existingRevs.length + 1;
@@ -158,6 +236,11 @@ export async function executeLeasedTask(
         local_relative_path: imported.importedRelativePath,
         native_reference: imported.nativeReference,
         dependencies: [],
+        preview_hash: normalized.preview
+          ? services.engine.artifacts.put(normalized.preview).sha256
+          : undefined,
+        lods,
+        recipe: task.payload.forge as Record<string, unknown> | undefined,
         provenance: {
           source_uri_or_job: handle.providerJobId,
           provider_id: adapter.manifest.id,
@@ -173,8 +256,9 @@ export async function executeLeasedTask(
           triangle_count: normalized.inspection.triangleCount,
           material_count: normalized.inspection.materialCount,
           has_uvs: normalized.inspection.hasUvs,
-          has_collision: true,
+          has_collision: false,
           bytes: normalized.inspection.bytes,
+          bounds_m: normalized.boundsM,
         },
         validation_report: normalized.inspection.report,
         approved: true,
@@ -189,6 +273,7 @@ export async function executeLeasedTask(
         bumpProjectRevision: Boolean(task.payload.bump_project_revision),
         result: {
           mode: imported.mode,
+          model_mode: normalized.mode,
           asset_id: assetId,
           asset_revision: nextRev,
           native_reference: imported.nativeReference,
@@ -209,18 +294,17 @@ export async function executeLeasedTask(
       if (!(err instanceof OrchestratorError && err.code === "PROVIDER_RESULT_UNKNOWN")) {
         services.engine.ledger.release(reservation.reservation_id);
       }
-      const code =
-        err instanceof PolicyViolationError || err instanceof OrchestratorError
-          ? err.code
-          : "EXECUTION_ERROR";
-      const msg = err instanceof Error ? err.message : String(err);
-      const failed = services.engine.failTask(task.task_id, workerId, code, msg);
-      return { task: failed, evidenceId: "" };
+      return failFrom(services, task, workerId, err);
     }
   }
 
   if (task.capability === "engine.compile_check") {
-    const check = await services.gameEngine.compileAndCheck(pathBroker.canonicalRoot);
+    let check: Awaited<ReturnType<EnginePort["compileAndCheck"]>>;
+    try {
+      check = await services.engineFor(project).compileAndCheck(pathBroker.canonicalRoot);
+    } catch (err) {
+      return failFrom(services, task, workerId, err);
+    }
     const completed = services.engine.completeTask({
       taskId: task.task_id,
       workerId,
@@ -268,7 +352,7 @@ export async function executeLeasedTask(
   const completed = services.engine.completeTask({
     taskId: task.task_id,
     workerId,
-    result: { capability: task.capability, payload: task.payload, mode: "local-deterministic" },
+    result: { capability: task.capability, payload: task.payload, mode: "recorded" },
     evidence: {
       input_hashes: [],
       output_hashes: [],
@@ -276,8 +360,24 @@ export async function executeLeasedTask(
       policy_decision: "allowed",
       cost_micros: 0,
       passed: true,
-      summary: `Executed local studio step '${task.capability}'.`,
+      summary: `Recorded plan step '${task.capability}'. No engine output was produced.`,
     },
   });
   return { task: completed.task, evidenceId: completed.evidence.evidence_id };
+}
+
+function failFrom(
+  services: LocalRuntimeServices,
+  task: Task,
+  workerId: string,
+  err: unknown,
+): { task: Task; evidenceId: string } {
+  const current = services.engine.getTask(task.task_id);
+  if (current.state === "CANCELED") return { task: current, evidenceId: "" };
+  const code =
+    err instanceof PolicyViolationError || err instanceof OrchestratorError
+      ? err.code
+      : "EXECUTION_ERROR";
+  const msg = err instanceof Error ? err.message : String(err);
+  return { task: services.engine.failTask(task.task_id, workerId, code, msg), evidenceId: "" };
 }

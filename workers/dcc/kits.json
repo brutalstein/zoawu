@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "kits": [
+    {
+      "id": "security_door",
+      "label": "Security door",
+      "role": "interactable_locked_door",
+      "size_m": [1.2, 0.16, 2.3],
+      "max_triangles": 5000,
+      "keywords": ["door", "gate", "hatch", "bulkhead", "kapı", "kapi"],
+      "defaults": { "paint": "#3F5563", "accent": "#D9822B", "glow": "#FF5A36", "wear": 0.45 }
+    },
+    {
+      "id": "power_terminal",
+      "label": "Power terminal",
+      "role": "interactable_power_switch",
+      "size_m": [0.8, 0.5, 1.5],
+      "max_triangles": 6000,
+      "keywords": ["terminal", "console", "computer", "screen", "konsol", "bilgisayar", "ekran"],
+      "defaults": { "paint": "#4A5157", "accent": "#C9A23A", "glow": "#4FD1A5", "wear": 0.35 }
+    },
+    {
+      "id": "access_keycard",
+      "label": "Access keycard",
+      "role": "collectible_key_item",
+      "size_m": [0.18, 0.12, 0.02],
+      "max_triangles": 1000,
+      "keywords": ["keycard", "card", "badge", "key", "kart", "anahtar"],
+      "defaults": { "paint": "#E0E3E0", "accent": "#D9822B", "glow": "#4FD1A5", "wear": 0.2 }
+    },
+    {
+      "id": "supply_crate",
+      "label": "Supply crate",
+      "role": "static_cover",
+      "size_m": [1.0, 0.7, 0.7],
+      "max_triangles": 4000,
+      "keywords": ["crate", "box", "chest", "container", "kasa", "kutu", "sandık", "sandik"],
+      "defaults": { "paint": "#5C6B4A", "accent": "#D8D2BE", "glow": "#4FD1A5", "wear": 0.55 }
+    },
+    {
+      "id": "fuel_barrel",
+      "label": "Fuel barrel",
+      "role": "static_prop",
+      "size_m": [0.6, 0.6, 0.9],
+      "max_triangles": 4000,
+      "keywords": ["barrel", "drum", "canister", "fuel", "varil", "fıçı", "fici"],
+      "defaults": { "paint": "#A5402D", "accent": "#E4DFCF", "glow": "#FF5A36", "wear": 0.6 }
+    },
+    {
+      "id": "bulkhead_light",
+      "label": "Bulkhead light",
+      "role": "light_fixture",
+      "size_m": [0.36, 0.2, 0.22],
+      "max_triangles": 3000,
+      "keywords": ["light", "lamp", "lantern", "lamba", "ışık", "isik"],
+      "defaults": { "paint": "#6B6F6D", "accent": "#C9A23A", "glow": "#FFD9A0", "wear": 0.4 }
+    },
+    {
+      "id": "valve_pipe",
+      "label": "Valve pipe",
+      "role": "set_dressing",
+      "size_m": [2.0, 0.42, 0.5],
+      "max_triangles": 6000,
+      "keywords": ["pipe", "valve", "duct", "boru", "vana"],
+      "defaults": { "paint": "#5A6A70", "accent": "#A5402D", "glow": "#FFD9A0", "wear": 0.5 }
+    },
+    {
+      "id": "wall_panel",
+      "label": "Wall panel",
+      "role": "modular_architecture",
+      "size_m": [2.0, 0.14, 3.4],
+      "max_triangles": 4000,
+      "keywords": ["wall", "panel", "duvar"],
+      "defaults": { "paint": "#66727A", "accent": "#D9822B", "glow": "#9FD8FF", "wear": 0.35 }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,6 +13,7 @@ import {
   type ZoawuEngine,
 } from "@zoawu/core";
 import { runSystemDoctor } from "@zoawu/engine-adapters";
+import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
 import {
   createDefaultLocalServices,
   executeLeasedTask,
@@ -46,6 +47,9 @@ const MIME_BY_EXT: Record<string, string> = {
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+  ".glb": "model/gltf-binary",
 };
 
 function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -160,8 +164,23 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const detectedUiDir = candidateUiDirs.find((dir) => existsSync(path.join(dir, "index.html")));
   const uiDistDir = options.uiDistDir ?? detectedUiDir;
 
+  // One heavy job at a time: Blender and Unity share the GPU and the project folder.
+  let queue: Promise<unknown> = Promise.resolve();
+  function enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const run = queue.then(job);
+    queue = run.catch(() => undefined);
+    return run;
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
+      // A page on another host name that resolves to 127.0.0.1 must not read the bootstrap token.
+      const hostName = (req.headers.host ?? "").replace(/:\d+$/, "");
+      if (hostName !== "127.0.0.1" && hostName !== "localhost") {
+        sendJson(res, 403, { error: { code: "HOST_REJECTED", message: "Loopback host required." } });
+        return;
+      }
+
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       const method = req.method ?? "GET";
 
@@ -170,6 +189,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           ok: true,
           service: "zoawu-local-daemon",
           offline_mode: engine.offlineMode,
+          mode: services.mode,
           ui_enabled: Boolean(uiDistDir && existsSync(uiDistDir)),
         });
         return;
@@ -253,13 +273,16 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
       const projRunMatch = /^\/v1\/projects\/([^/]+)\/run-once$/.exec(url.pathname);
       if (method === "POST" && projRunMatch?.[1]) {
+        const projectId = projRunMatch[1];
         const workerId = `daemon-worker-${process.pid}`;
-        const leased = engine.leaseNextReadyTask(projRunMatch[1], workerId);
-        if (!leased) {
+        const out = await enqueue(async () => {
+          const leased = engine.leaseNextReadyTask(projectId, workerId);
+          return leased ? executeLeasedTask(services, leased, workerId) : undefined;
+        });
+        if (!out) {
           sendJson(res, 200, { executed: false, task: null });
           return;
         }
-        const out = await executeLeasedTask(services, leased, workerId);
         sendJson(res, 200, { executed: true, task: out.task, evidence_id: out.evidenceId });
         return;
       }
@@ -268,17 +291,90 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       if (method === "POST" && projRunAllMatch?.[1]) {
         const workerId = `daemon-worker-${process.pid}`;
         const executed: Array<{ task_id: string; state: string; evidence_id: string }> = [];
-        for (;;) {
-          const leased = engine.leaseNextReadyTask(projRunAllMatch[1], workerId);
-          if (!leased) break;
-          const out = await executeLeasedTask(services, leased, workerId);
-          executed.push({
-            task_id: out.task.task_id,
-            state: out.task.state,
-            evidence_id: out.evidenceId,
-          });
-        }
+        const projectId = projRunAllMatch[1];
+        await enqueue(async () => {
+          for (;;) {
+            const leased = engine.leaseNextReadyTask(projectId, workerId);
+            if (!leased) break;
+            const out = await executeLeasedTask(services, leased, workerId);
+            executed.push({
+              task_id: out.task.task_id,
+              state: out.task.state,
+              evidence_id: out.evidenceId,
+            });
+          }
+        });
         sendJson(res, 200, { executed });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/v1/kits") {
+        sendJson(res, 200, { kits: loadForgeKits() });
+        return;
+      }
+
+      const forgeMatch = /^\/v1\/projects\/([^/]+)\/forge$/.exec(url.pathname);
+      if (method === "POST" && forgeMatch?.[1]) {
+        const project = engine.getProject(forgeMatch[1]);
+        const body = await readJsonBody(req);
+        const { spec, kit } = parseForgeSpec(body.spec);
+        const assetId = String(body.asset_id ?? "");
+        if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(assetId)) {
+          throw new Error("Asset name must be 2-64 characters: a-z, 0-9, _ or -.");
+        }
+        const task = engine.createTask({
+          project_id: project.project_id,
+          expected_project_revision: project.revision,
+          capability: "asset.generate_and_import",
+          depends_on: [],
+          inputs: [],
+          payload: {
+            department: "3D/Environment Artist",
+            asset_id: assetId,
+            semantic_role: kit.role,
+            max_triangles: kit.max_triangles,
+            forge: spec,
+          },
+          output_contract: "engine-import-report.v1",
+          policy: {
+            cloud_allowed: false,
+            max_cost_micros: 0,
+            max_attempts: 2,
+            requires_editor_lock: true,
+            requires_approval: false,
+          },
+          idempotency_key: `forge:${randomUUID()}`,
+        });
+        const workerId = `daemon-worker-${process.pid}`;
+        enqueue(async () => {
+          const leased = engine.leaseNextReadyTask(
+            project.project_id,
+            workerId,
+            undefined,
+            task.task_id,
+          );
+          if (leased) await executeLeasedTask(services, leased, workerId);
+        }).catch((err: unknown) => {
+          console.error(redactSecrets(`Forge job ${task.task_id}: ${String(err)}`, [token]));
+        });
+        sendJson(res, 202, { task });
+        return;
+      }
+
+      const artifactMatch = /^\/v1\/artifacts\/([a-f0-9]{64})$/.exec(url.pathname);
+      if (method === "GET" && artifactMatch?.[1]) {
+        if (!engine.artifacts.has(artifactMatch[1])) {
+          sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Artifact not found." } });
+          return;
+        }
+        const bytes = engine.artifacts.get(artifactMatch[1]);
+        res.writeHead(200, {
+          "content-type": "application/octet-stream",
+          "content-length": bytes.byteLength,
+          "cache-control": "private, max-age=31536000, immutable",
+          "x-content-type-options": "nosniff",
+        });
+        res.end(bytes);
         return;
       }
 

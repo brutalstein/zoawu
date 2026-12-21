@@ -219,6 +219,7 @@ describe("C06 & C07: Loopback Daemon API, Asset Validation (A03/A04) & Local CLI
     ]);
     expect(t1.exitCode).toBe(0);
 
+    process.env.ZOAWU_MOCK = "1"; // T0 stays offline and engine-free even where Blender exists
     const runRes = await runCli(["run", "--home", homeDir, "--project", projectId, "--json"]);
     expect(runRes.exitCode).toBe(0);
     const runData = JSON.parse(runRes.stdout) as { executed: Array<{ state: string }> };

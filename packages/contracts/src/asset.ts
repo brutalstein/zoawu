@@ -22,6 +22,7 @@ export const AssetQualityMetricsSchema = z.object({
   has_uvs: z.boolean().default(true),
   has_collision: z.boolean().default(false),
   bytes: z.number().int().min(0),
+  bounds_m: z.tuple([z.number(), z.number(), z.number()]).optional(),
 });
 
 export const AssetValidationReportSchema = z.object({
@@ -64,6 +65,19 @@ export const AssetRevisionSchema = z.object({
   local_relative_path: z.string().min(1),
   native_reference: z.string().optional(),
   dependencies: z.array(SafeIdSchema).default([]),
+  /** Content-addressed WebP render of the processed mesh. */
+  preview_hash: Sha256HexSchema.optional(),
+  lods: z
+    .array(
+      z.object({
+        level: z.number().int().min(1),
+        hash: Sha256HexSchema,
+        triangle_count: z.number().int().min(1),
+      }),
+    )
+    .default([]),
+  /** Generator inputs that reproduce this revision. */
+  recipe: z.record(z.string(), z.unknown()).optional(),
   provenance: AssetProvenanceSchema,
   quality_metrics: AssetQualityMetricsSchema,
   validation_report: AssetValidationReportSchema,

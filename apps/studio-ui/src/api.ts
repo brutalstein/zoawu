@@ -1,3 +1,5 @@
+import type { AssetRevision, ForgeKit, ForgeSpec } from "@zoawu/contracts";
+
 declare global {
   interface Window {
     __ZOAWU_BOOTSTRAP__?: { token?: string };
@@ -30,27 +32,10 @@ export interface TaskItem {
   stale: boolean;
   depends_on: string[];
   payload: Record<string, unknown>;
+  result: Record<string, unknown> | null;
   error_message: string | null;
-}
-
-export interface AssetItem {
-  asset_id: string;
-  revision: number;
-  semantic_role: string;
-  processed_hash: string;
-  local_relative_path: string;
-  native_reference?: string;
-  provenance: {
-    provider_id: string;
-    access_mode: string;
-    license_classification: string;
-    commercial_use: string;
-  };
-  quality_metrics: {
-    triangle_count: number;
-    mesh_count: number;
-    material_count: number;
-  };
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ProviderItem {
@@ -64,6 +49,7 @@ export interface ProviderItem {
     output_license: string;
     commercial_use: string;
   };
+  price: { amount_micros: number | null; unit: string };
 }
 
 export interface DoctorCheck {
@@ -111,7 +97,31 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
+/** Artifacts are content-addressed, so one download per hash is enough. */
+const artifactCache = new Map<string, Promise<ArrayBuffer>>();
+export function loadArtifact(hash: string): Promise<ArrayBuffer> {
+  let pending = artifactCache.get(hash);
+  if (!pending) {
+    pending = fetch(`/v1/artifacts/${hash}`, { headers: { authorization: `Bearer ${getToken()}` } }).then(
+      (res) => {
+        if (!res.ok) throw new Error(`Artifact request failed (${res.status})`);
+        return res.arrayBuffer();
+      },
+    );
+    pending.catch(() => artifactCache.delete(hash));
+    artifactCache.set(hash, pending);
+  }
+  return pending;
+}
+
 export const studioApi = {
+  health: () => request<{ mode: "live" | "mock"; offline_mode: boolean }>("/v1/health"),
+  listKits: () => request<{ kits: ForgeKit[] }>("/v1/kits"),
+  forge: (projectId: string, assetId: string, spec: ForgeSpec) =>
+    request<{ task: TaskItem }>(`/v1/projects/${encodeURIComponent(projectId)}/forge`, {
+      method: "POST",
+      body: JSON.stringify({ asset_id: assetId, spec }),
+    }),
   doctor: () => request<DoctorData>("/v1/doctor"),
   listProjects: () => request<{ projects: ProjectSummary[] }>("/v1/projects"),
   getProject: (id: string) =>
@@ -136,11 +146,6 @@ export const studioApi = {
       `/v1/projects/${encodeURIComponent(projectId)}/plan-signal-below`,
       { method: "POST" },
     ),
-  runOnce: (projectId: string) =>
-    request<{ executed: boolean; task: TaskItem | null }>(
-      `/v1/projects/${encodeURIComponent(projectId)}/run-once`,
-      { method: "POST" },
-    ),
   runAll: (projectId: string) =>
     request<{ executed: Array<{ task_id: string; state: string }> }>(
       `/v1/projects/${encodeURIComponent(projectId)}/run-all`,
@@ -163,18 +168,12 @@ export const studioApi = {
     request<{ task: TaskItem }>(`/v1/tasks/${encodeURIComponent(taskId)}/cancel`, {
       method: "POST",
     }),
-  recoverLeases: () => request<{ recovered: TaskItem[] }>("/v1/recover", { method: "POST" }),
   listAssets: (projectId: string) =>
-    request<{ assets: AssetItem[] }>(`/v1/assets/${encodeURIComponent(projectId)}/revisions`),
+    request<{ assets: AssetRevision[] }>(`/v1/assets/${encodeURIComponent(projectId)}/revisions`),
   listProviders: () => request<{ providers: ProviderItem[] }>("/v1/providers/capabilities"),
   listEvents: (after: number, projectId?: string) =>
     request<{ events: JobEventItem[] }>(
       `/v1/events?after=${after}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`,
-    ),
-  exportAudit: (projectId: string) =>
-    request<{ release_rights_passed: boolean; rights_blockers: string[]; assets: unknown[]; evidence: unknown[] }>(
-      `/v1/projects/${encodeURIComponent(projectId)}/export`,
-      { method: "POST" },
     ),
 };
 

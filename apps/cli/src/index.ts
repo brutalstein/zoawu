@@ -4,7 +4,7 @@ import path from "node:path";
 import { writeFileAtomicSync, ZoawuEngine } from "@zoawu/core";
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import {
-  createDefaultLocalServices,
+  createLiveLocalServices,
   executeLeasedTask,
   startLocalDaemon,
 } from "@zoawu/local-daemon";
@@ -64,14 +64,14 @@ export async function runCli(argv: string[]): Promise<CliResult> {
     return {
       exitCode: 0,
       stdout: [
-        "zoawu — local-first AI game production studio CLI (Phase 0)",
+        "zoawu — local-first AI game production studio CLI",
         "",
         "Commands:",
         "  zoawu doctor [--json]",
-        "  zoawu project create --name <name> --root <dir> [--engine unreal|mock] [--budget-micros <n>]",
-        "  zoawu project adopt  --name <name> --root <dir> [--engine unreal|mock]",
+        "  zoawu project create --name <name> --root <dir> [--engine unity|unreal|mock] [--budget-micros <n>]",
+        "  zoawu project adopt  --name <name> --root <dir> [--engine unity|unreal|mock]",
         "  zoawu project list   [--json]",
-        "  zoawu task create    --project <id> --capability <cap> --key <idempotencyKey> [--asset <id>] [--depends-on <taskId>]",
+        "  zoawu task create    --project <id> --capability <cap> --key <idempotencyKey> [--asset <id>] [--kit <forge kit>] [--depends-on <taskId>]",
         "  zoawu task list      --project <id> [--json]",
         "  zoawu task cancel    --task <id>",
         "  zoawu plan           --project <id> [--json]     (generate Signal Below DAG)",
@@ -156,6 +156,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       const dependsOn = typeof flags["depends-on"] === "string" ? [flags["depends-on"]] : [];
       const payload: Record<string, unknown> = {};
       if (typeof flags.asset === "string") payload.asset_id = flags.asset;
+      if (typeof flags.kit === "string") payload.forge = { kit: flags.kit };
       const task = engine.createTask({
         project_id: projectId,
         expected_project_revision: project.revision,
@@ -207,7 +208,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
     if (cmd === "plan") {
       const projectId = String(flags.project ?? "");
       if (!projectId) return { exitCode: 2, stdout: "", stderr: "Required flag: --project <id>" };
-      const services = createDefaultLocalServices(engine);
+      const services = createLiveLocalServices(engine);
       const plan = services.planner.planSignalBelowVerticalSlice(projectId);
       return {
         exitCode: 0,
@@ -221,7 +222,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
     if (cmd === "run") {
       const projectId = String(flags.project ?? "");
       if (!projectId) return { exitCode: 2, stdout: "", stderr: "Required flag: --project <id>" };
-      const services = createDefaultLocalServices(engine);
+      const services = createLiveLocalServices(engine);
       const workerId = `cli-worker-${process.pid}`;
       const executed: Array<{ task_id: string; state: string; evidence_id: string }> = [];
       for (;;) {
@@ -268,7 +269,12 @@ export async function runCli(argv: string[]): Promise<CliResult> {
 
     if (cmd === "serve") {
       const port = typeof flags.port === "string" ? Number(flags.port) : 0;
-      const started = await startLocalDaemon({ homeDir, engine, port });
+      const started = await startLocalDaemon({
+        homeDir,
+        engine,
+        port,
+        services: createLiveLocalServices(engine),
+      });
       process.stdout.write(`Zoawu local daemon listening on ${started.url} (endpoint: ${started.endpointFile})\n`);
       await new Promise<void>((resolve) => {
         const shutdown = async () => {

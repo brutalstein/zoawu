@@ -2,12 +2,59 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
 import type { DccPort } from "./adapters.js";
 import { inspectGlbBuffer, type GlbBudgetRules } from "./glb-validator.js";
 import { defaultCommandRunner, type CommandRunner } from "./unreal-adapter.js";
 
 const RESULT_PREFIX = "ZOAWU_DCC_RESULT ";
+
+/** Same depth from `src/` and `dist/`, so it holds for tsx, vitest and built runs. */
+export const DCC_WORKER_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "workers",
+  "dcc",
+);
+
+/** LOD1 and LOD2 triangle ratios relative to LOD0. */
+const LOD_RATIOS = "0.6,0.35";
+
+/**
+ * Runs a worker script in background Blender. Isolated BLENDER_USER_* directories keep
+ * host addons and preferences out of asset builds.
+ */
+export async function runBlenderScript(
+  executable: string,
+  runner: CommandRunner,
+  job: { script: string; args: string[]; cwd: string },
+) {
+  const isolatedHome = mkdtempSync(path.join(os.tmpdir(), "zoawu-blender-env-"));
+  try {
+    return await runner(
+      executable,
+      ["--background", "--factory-startup", "--python-exit-code", "1", "--python", job.script, "--", ...job.args],
+      {
+        cwd: job.cwd,
+        timeoutMs: 600_000,
+        env: {
+          ...process.env,
+          BLENDER_USER_RESOURCES: isolatedHome,
+          BLENDER_USER_CONFIG: path.join(isolatedHome, "config"),
+          BLENDER_USER_SCRIPTS: path.join(isolatedHome, "scripts"),
+          BLENDER_USER_DATAFILES: path.join(isolatedHome, "datafiles"),
+          BLENDER_USER_EXTENSIONS: path.join(isolatedHome, "extensions"),
+          PYTHONDONTWRITEBYTECODE: "1",
+        },
+      },
+    );
+  } finally {
+    rmSync(isolatedHome, { recursive: true, force: true });
+  }
+}
 
 export interface BlenderDiscoveryResult {
   found: boolean;
@@ -51,7 +98,7 @@ export class RealBlenderDccAdapter implements DccPort {
   constructor(options: RealBlenderDccOptions = {}) {
     this.executable = options.blenderExecutable ?? discoverBlenderExecutable().executable;
     this.prepScriptPath =
-      options.prepScriptPath ?? path.resolve(process.cwd(), "workers", "dcc", "prepare_asset.py");
+      options.prepScriptPath ?? path.join(DCC_WORKER_DIR, "prepare_asset.py");
     this.runner = options.runner ?? defaultCommandRunner;
   }
 
@@ -86,6 +133,8 @@ export class RealBlenderDccAdapter implements DccPort {
     sourceRelativePath: string;
     outputRelativePath: string;
     maxTriangles?: number;
+    /** Also write LOD files and `preview.webp` beside the output. */
+    withPreviewAndLods?: boolean;
   }): Promise<{
     mode: "real";
     outputPath: string;
@@ -96,6 +145,7 @@ export class RealBlenderDccAdapter implements DccPort {
       material_count: number;
       has_uvs: boolean;
       bounds_m: [number, number, number];
+      lods?: Array<{ level: number; triangle_count: number; output: string }>;
     };
   }> {
     if (!this.executable) {
@@ -106,82 +156,61 @@ export class RealBlenderDccAdapter implements DccPort {
 
     const srcAbs = input.pathBroker.resolveRelative(input.sourceRelativePath);
     const dstAbs = input.pathBroker.resolveRelative(input.outputRelativePath);
-    const isolatedHome = mkdtempSync(path.join(os.tmpdir(), "zoawu-blender-env-"));
-
-    try {
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        BLENDER_USER_RESOURCES: isolatedHome,
-        BLENDER_USER_CONFIG: path.join(isolatedHome, "config"),
-        BLENDER_USER_SCRIPTS: path.join(isolatedHome, "scripts"),
-        BLENDER_USER_DATAFILES: path.join(isolatedHome, "datafiles"),
-        BLENDER_USER_EXTENSIONS: path.join(isolatedHome, "extensions"),
-        PYTHONDONTWRITEBYTECODE: "1",
-      };
-
-      const args = [
-        "--background",
-        "--factory-startup",
-        "--python-exit-code",
-        "1",
-        "--python",
-        this.prepScriptPath,
-        "--",
-        "--input",
-        srcAbs,
-        "--output",
-        dstAbs,
-        "--max-triangles",
-        String(input.maxTriangles ?? 50_000),
-      ];
-
-      const res = await this.runner(this.executable, args, {
-        cwd: input.pathBroker.canonicalRoot,
-        timeoutMs: 600_000,
-        env,
-      });
-
-      const combined = `${res.stdout}\n${res.stderr}`;
-      const resultLine = combined
-        .split(/\r?\n/)
-        .find((line) => line.startsWith(RESULT_PREFIX));
-
-      if (res.exitCode !== 0 || !resultLine) {
-        throw new Error(
-          `Blender normalization failed (exit ${res.exitCode}): ${combined.trim().slice(-1000)}`,
-        );
-      }
-
-      const metrics = JSON.parse(resultLine.slice(RESULT_PREFIX.length)) as {
-        mesh_count: number;
-        triangle_count: number;
-        material_count: number;
-        has_uvs: boolean;
-        bounds_m: [number, number, number];
-      };
-
-      const outBytes = readFileSync(dstAbs);
-      const glbCheck = inspectGlbBuffer(outBytes, {
-        maxTriangles: input.maxTriangles ?? 50_000,
-      });
-      if (!glbCheck.valid) {
-        throw new Error(
-          `Blender output failed post-export GLB verification: ${glbCheck.report.checks
-            .filter((c) => !c.passed)
-            .map((c) => c.detail)
-            .join("; ")}`,
-        );
-      }
-
-      return {
-        mode: "real",
-        outputPath: dstAbs,
-        processedHash: createHash("sha256").update(outBytes).digest("hex"),
-        metrics,
-      };
-    } finally {
-      rmSync(isolatedHome, { recursive: true, force: true });
+    const args = [
+      "--input",
+      srcAbs,
+      "--output",
+      dstAbs,
+      "--max-triangles",
+      String(input.maxTriangles ?? 50_000),
+    ];
+    if (input.withPreviewAndLods) {
+      args.push("--lods", LOD_RATIOS, "--preview", path.join(path.dirname(dstAbs), "preview.webp"));
     }
+    const res = await runBlenderScript(this.executable, this.runner, {
+      script: this.prepScriptPath,
+      args,
+      cwd: input.pathBroker.canonicalRoot,
+    });
+
+    const combined = `${res.stdout}\n${res.stderr}`;
+    const resultLine = combined
+      .split(/\r?\n/)
+      .find((line) => line.startsWith(RESULT_PREFIX));
+
+    if (res.exitCode !== 0 || !resultLine) {
+      throw new Error(
+        `Blender normalization failed (exit ${res.exitCode}): ${combined.trim().slice(-1000)}`,
+      );
+    }
+
+    const metrics = JSON.parse(resultLine.slice(RESULT_PREFIX.length)) as {
+      mesh_count: number;
+      triangle_count: number;
+      material_count: number;
+      has_uvs: boolean;
+      bounds_m: [number, number, number];
+    };
+
+    const outBytes = readFileSync(dstAbs);
+    const glbCheck = inspectGlbBuffer(outBytes, {
+      maxTriangles: input.maxTriangles ?? 50_000,
+    });
+    if (!glbCheck.valid) {
+      throw new Error(
+        `Blender output failed post-export GLB verification: ${glbCheck.report.checks
+          .filter((c) => !c.passed)
+          .map((c) => c.detail)
+          .join("; ")}`,
+      );
+    }
+
+    return {
+      mode: "real",
+      outputPath: dstAbs,
+      processedHash: createHash("sha256").update(outBytes).digest("hex"),
+      metrics,
+    };
   }
 
   async normalizeAndValidateGlb(sourceBuffer: Buffer, budgetRules?: GlbBudgetRules) {
@@ -194,6 +223,7 @@ export class RealBlenderDccAdapter implements DccPort {
         sourceRelativePath: "input.glb",
         outputRelativePath: "output.glb",
         maxTriangles: budgetRules?.maxTriangles,
+        withPreviewAndLods: true,
       });
       const outputBuffer = readFileSync(result.outputPath);
       const inspection = inspectGlbBuffer(outputBuffer, budgetRules);
@@ -202,6 +232,13 @@ export class RealBlenderDccAdapter implements DccPort {
         outputBuffer,
         processedHash: result.processedHash,
         inspection,
+        preview: readFileSync(path.join(tempWork, "preview.webp")),
+        lods: (result.metrics.lods ?? []).map((lod) => ({
+          level: lod.level,
+          triangleCount: lod.triangle_count,
+          buffer: readFileSync(lod.output),
+        })),
+        boundsM: result.metrics.bounds_m,
       };
     } finally {
       rmSync(tempWork, { recursive: true, force: true });

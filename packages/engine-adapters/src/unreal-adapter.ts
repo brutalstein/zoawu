@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,22 +18,27 @@ export type CommandRunner = (
   options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv },
 ) => Promise<CommandExecutionResult>;
 
-export const defaultCommandRunner: CommandRunner = async (executable, args, options) => {
-  const res = spawnSync(executable, args, {
-    cwd: options.cwd,
-    encoding: "utf8",
-    timeout: options.timeoutMs ?? 600_000,
-    windowsHide: true,
-    shell: false,
-    env: options.env ?? process.env,
-    maxBuffer: 32 * 1024 * 1024,
+export const defaultCommandRunner: CommandRunner = (executable, args, options) =>
+  new Promise((resolve) => {
+    execFile(
+      executable,
+      args,
+      {
+        cwd: options.cwd,
+        encoding: "utf8",
+        timeout: options.timeoutMs ?? 600_000,
+        windowsHide: true,
+        env: options.env ?? process.env,
+        maxBuffer: 32 * 1024 * 1024,
+      },
+      (error, stdout, stderr) =>
+        resolve({
+          exitCode: error ? (typeof error.code === "number" ? error.code : 1) : 0,
+          stdout,
+          stderr: stderr || (error?.message ?? ""),
+        }),
+    );
   });
-  return {
-    exitCode: res.status ?? (res.error ? 1 : 0),
-    stdout: res.stdout ?? "",
-    stderr: res.stderr ?? (res.error ? res.error.message : ""),
-  };
-};
 
 export interface UnrealInstallation {
   version: string;

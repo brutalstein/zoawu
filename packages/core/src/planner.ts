@@ -120,7 +120,7 @@ export class StudioPlanner {
     const prefix = `sb_r${gddRev}`;
 
     const styleTask = this.engine.createTask({
-      task_id: `${prefix}_style_bible`,
+      task_id: `${projectId}_${prefix}_style_bible`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "design.style_bible",
@@ -144,7 +144,7 @@ export class StudioPlanner {
     });
 
     const doorTask = this.engine.createTask({
-      task_id: `${prefix}_asset_door`,
+      task_id: `${projectId}_${prefix}_asset_door`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "asset.generate_and_import",
@@ -156,6 +156,7 @@ export class StudioPlanner {
         asset_id: "door_security_01",
         semantic_role: "interactable_locked_door",
         triangle_count: 1450,
+        forge: { kit: "security_door" },
         max_triangles: 5000,
       },
       output_contract: "engine-import-report.v1",
@@ -170,7 +171,7 @@ export class StudioPlanner {
     });
 
     const keycardTask = this.engine.createTask({
-      task_id: `${prefix}_asset_keycard`,
+      task_id: `${projectId}_${prefix}_asset_keycard`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "asset.generate_and_import",
@@ -182,6 +183,7 @@ export class StudioPlanner {
         asset_id: "keycard_access_01",
         semantic_role: "collectible_key_item",
         triangle_count: 240,
+        forge: { kit: "access_keycard" },
         max_triangles: 1000,
       },
       output_contract: "engine-import-report.v1",
@@ -196,7 +198,7 @@ export class StudioPlanner {
     });
 
     const terminalTask = this.engine.createTask({
-      task_id: `${prefix}_asset_terminal`,
+      task_id: `${projectId}_${prefix}_asset_terminal`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "asset.generate_and_import",
@@ -208,6 +210,7 @@ export class StudioPlanner {
         asset_id: "power_terminal_01",
         semantic_role: "interactable_power_switch",
         triangle_count: 1820,
+        forge: { kit: "power_terminal" },
         max_triangles: 6000,
       },
       output_contract: "engine-import-report.v1",
@@ -222,7 +225,7 @@ export class StudioPlanner {
     });
 
     const grayboxTask = this.engine.createTask({
-      task_id: `${prefix}_level_graybox`,
+      task_id: `${projectId}_${prefix}_level_graybox`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "level.graybox_room",
@@ -246,7 +249,7 @@ export class StudioPlanner {
     });
 
     const cinematicTask = this.engine.createTask({
-      task_id: `${prefix}_cinematic_intro`,
+      task_id: `${projectId}_${prefix}_cinematic_intro`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "cinematic.author_sequence",
@@ -272,7 +275,7 @@ export class StudioPlanner {
     });
 
     const qaTask = this.engine.createTask({
-      task_id: `${prefix}_qa_compile_smoke`,
+      task_id: `${projectId}_${prefix}_qa_compile_smoke`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "engine.compile_check",
@@ -294,7 +297,7 @@ export class StudioPlanner {
     });
 
     const releaseGateTask = this.engine.createTask({
-      task_id: `${prefix}_release_gate`,
+      task_id: `${projectId}_${prefix}_release_gate`,
       project_id: projectId,
       expected_project_revision: rev,
       capability: "release.export_bundle",

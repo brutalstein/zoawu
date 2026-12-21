@@ -16,6 +16,7 @@
     "test:watch": "vitest",
     "check": "pnpm typecheck && pnpm test",
     "zoawu": "pnpm --filter @zoawu/cli exec tsx src/index.ts",
+    "kits:preview": "tsx scripts/build-kit-previews.ts",
     "t2:signal-below": "tsx scripts/run-signal-below-t2.ts"
   },
   "devDependencies": {

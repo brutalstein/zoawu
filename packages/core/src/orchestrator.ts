@@ -318,7 +318,12 @@ export class ZoawuEngine {
     });
   }
 
-  leaseNextReadyTask(projectId: string, workerId: string, leaseMs = 30_000): Task | undefined {
+  leaseNextReadyTask(
+    projectId: string,
+    workerId: string,
+    leaseMs = 30_000,
+    onlyTaskId?: string,
+  ): Task | undefined {
     return this.zdb.transaction(() => {
       this.promotePlannedTasks(projectId);
       const candidates = this.zdb.db
@@ -333,6 +338,7 @@ export class ZoawuEngine {
 
       for (const row of candidates) {
         const task = this.mapTask(row);
+        if (onlyTaskId && task.task_id !== onlyTaskId) continue;
         if (task.policy.requires_editor_lock) {
           const lock = this.zdb.db
             .prepare("SELECT * FROM editor_locks WHERE project_id = ?")

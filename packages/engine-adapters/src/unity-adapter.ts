@@ -10,6 +10,9 @@ import { defaultCommandRunner, type CommandRunner } from "./unreal-adapter.js";
 export const COPLAY_UNITY_MCP_UPM_URL =
   "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v10.3.0";
 
+/** Unity's own glTF importer. Without it a .glb in Assets/ is an opaque file. */
+export const GLTFAST_VERSION = "6.22.0";
+
 export interface UnityInstallation {
   version: string;
   editorDir: string;
@@ -156,7 +159,7 @@ export class RealUnityEngineAdapter implements EnginePort {
     const primary = this.installations[0];
     if (!primary) {
       return {
-        engineId: "mock",
+        engineId: "unity",
         mode: "real",
         available: false,
         version: "not-installed",
@@ -164,8 +167,7 @@ export class RealUnityEngineAdapter implements EnginePort {
       };
     }
     return {
-      // EngineProbeResult uses "unreal" | "mock" in Phase 0; expose Unity version & capabilities cleanly
-      engineId: "mock",
+      engineId: "unity",
       mode: "real",
       available: true,
       version: `unity-${primary.version}`,
@@ -227,7 +229,7 @@ export class RealUnityEngineAdapter implements EnginePort {
 
     const dependencies: Record<string, string> = {
       "com.unity.cinemachine": "3.1.2",
-      "com.unity.cloud.gltfast": "6.10.1",
+      "com.unity.cloud.gltfast": GLTFAST_VERSION,
       "com.unity.inputsystem": "1.11.2",
       "com.unity.render-pipelines.universal": "17.0.3",
       "com.unity.test-framework": "1.4.5",

@@ -1,15 +1,30 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { SafePathBroker, writeFileAtomicSync } from "../packages/core/src/index.js";
 import {
   COPLAY_UNITY_MCP_UPM_URL,
   discoverBlenderExecutable,
   discoverUnityInstallations,
+  GLTFAST_VERSION,
   parseUnityCompilerErrors,
   RealBlenderDccAdapter,
 } from "../packages/engine-adapters/src/index.js";
+import type { ForgeSpec } from "../packages/contracts/src/index.js";
+import { ForgeProvider, loadForgeKits } from "../packages/providers/src/index.js";
+
+const PROPS: Array<{ id: string; spec: ForgeSpec }> = [
+  // Sized to fill the 1.4 m doorway.
+  { id: "door_security_01", spec: { kit: "security_door", size_m: [1.4, 0.16, 2.4] } },
+  { id: "power_terminal_01", spec: { kit: "power_terminal" } },
+  { id: "keycard_access_01", spec: { kit: "access_keycard" } },
+  { id: "wall_panel_01", spec: { kit: "wall_panel" } },
+  { id: "bulkhead_light_01", spec: { kit: "bulkhead_light" } },
+  { id: "supply_crate_01", spec: { kit: "supply_crate" } },
+  { id: "fuel_barrel_01", spec: { kit: "fuel_barrel" } },
+  { id: "valve_pipe_01", spec: { kit: "valve_pipe" } },
+];
 
 async function main() {
   const repoRoot = process.cwd();
@@ -47,67 +62,60 @@ async function main() {
 
   const broker = new SafePathBroker(projectDir);
 
-  // Step 2: Inject pinned MIT CoplayDev/unity-mcp (#v10.3.0) into Packages/manifest.json
-  console.log("[T2] Step 2/5: Wiring MIT CoplayDev/unity-mcp (#v10.3.0) into Packages/manifest.json...");
+  // Step 2: Pin CoplayDev/unity-mcp (MIT) and Unity glTFast (Apache-2.0) in Packages/manifest.json
+  console.log("[T2] Step 2/5: Pinning unity-mcp and glTFast in Packages/manifest.json...");
   const manifestPath = broker.resolveRelative("Packages/manifest.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
     dependencies: Record<string, string>;
   };
   manifest.dependencies["com.coplaydev.unity-mcp"] = COPLAY_UNITY_MCP_UPM_URL;
+  manifest.dependencies["com.unity.cloud.gltfast"] = GLTFAST_VERSION;
   writeFileAtomicSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
-  // Step 3: Generate & normalize 3 real 3D props with live headless Blender 5.3.1
-  console.log("[T2] Step 3/5: Generating & normalizing 3D props via live Blender 5.3.1...");
-  const propGenScript = path.resolve(repoRoot, "workers", "dcc", "generate_signal_below_props.py");
+  // Step 3: Generate, validate and import the props with the same Forge kits Studio uses
+  console.log("[T2] Step 3/5: Generating props with Forge in headless Blender...");
+  const forge = new ForgeProvider(blenderInfo.executable);
   const blender = new RealBlenderDccAdapter({ blenderExecutable: blenderInfo.executable });
-  const props = ["door_security_01", "power_terminal_01", "keycard_access_01"] as const;
+  const kits = loadForgeKits();
+  const pending = [...PROPS];
   const assetEvidence: Array<Record<string, unknown>> = [];
 
-  for (const prop of props) {
-    const blendRel = `SourceArt/${prop}.blend`;
-    const glbRel = `Assets/Zoawu/Imported/${prop}.glb`;
-    const blendAbs = broker.resolveRelative(blendRel);
-    mkdirSync(path.dirname(blendAbs), { recursive: true });
-
-    const genRes = spawnSync(
-      blenderInfo.executable,
-      [
-        "--background",
-        "--factory-startup",
-        "--python-exit-code",
-        "1",
-        "--python",
-        propGenScript,
-        "--",
-        "--prop",
-        prop,
-        "--output",
-        blendAbs,
-      ],
-      { encoding: "utf8", windowsHide: true, timeout: 120_000 },
-    );
-    if (genRes.status !== 0) {
-      throw new Error(`Blender prop generation failed for ${prop}: ${genRes.stderr}`);
+  const worker = async () => {
+    for (let prop = pending.shift(); prop; prop = pending.shift()) {
+      const { id, spec } = prop;
+      const job = await forge.submit({
+        projectId: "signal-below",
+        taskId: id,
+        idempotencyKey: id,
+        capability: "primitive_prop",
+        accessMode: "LOCAL",
+        params: { forge: spec },
+      });
+      const { bytes } = await forge.download(job.providerJobId);
+      const maxTriangles = kits.find((k) => k.id === spec.kit)?.max_triangles;
+      const done = await blender.normalizeAndValidateGlb(bytes, { maxTriangles });
+      if (!done.inspection.valid) throw new Error(`'${id}' failed GLB validation.`);
+      const relative = `Assets/Zoawu/Imported/${id}.glb`;
+      writeFileAtomicSync(broker.resolveRelative(relative), done.outputBuffer);
+      assetEvidence.push({
+        asset_id: id,
+        relative_path: relative,
+        sha256: done.processedHash,
+        license: "cc0",
+        commercial_use: "allowed",
+        recipe: spec,
+        metrics: {
+          triangle_count: done.inspection.triangleCount,
+          material_count: done.inspection.materialCount,
+          bytes: done.inspection.bytes,
+          bounds_m: done.boundsM,
+        },
+      });
+      console.log(`  ✓ ${id}.glb (${done.inspection.triangleCount} tris)`);
     }
-
-    const processed = await blender.processProjectAsset({
-      pathBroker: broker,
-      sourceRelativePath: blendRel,
-      outputRelativePath: glbRel,
-      maxTriangles: 5000,
-    });
-    assetEvidence.push({
-      asset_id: prop,
-      relative_path: glbRel,
-      sha256: processed.processedHash,
-      license: "cc0",
-      commercial_use: "allowed",
-      metrics: processed.metrics,
-    });
-    console.log(
-      `  ✓ ${prop}.glb (${processed.metrics.triangle_count} tris, bounds=${JSON.stringify(processed.metrics.bounds_m)})`,
-    );
-  }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  assetEvidence.sort((x, y) => String(x.asset_id).localeCompare(String(y.asset_id)));
 
   // Step 4: Copy Zoawu C# Runtime & Editor scripts into Assets/Zoawu/
   console.log("[T2] Step 4/5: Installing Signal Below C# gameplay, cinematics & Editor build runner...");
@@ -165,6 +173,22 @@ async function main() {
   const exeSha256 = createHash("sha256").update(exeBytes).digest("hex");
   const exeStat = statSync(exePath);
 
+  // The packaged game plays itself to the ending and exits with 0 only if it gets there.
+  console.log("[T2] Playing the packaged game from intro to ending...");
+  const shots = path.join(projectDir, "Builds", "frames");
+  rmSync(shots, { recursive: true, force: true });
+  mkdirSync(shots, { recursive: true });
+  const play = spawnSync(
+    exePath,
+    ["-screen-fullscreen", "0", "-screen-width", "1600", "-screen-height", "900", "-zoawu-playthrough", shots],
+    { timeout: 60_000 }, // a hidden window renders black
+  );
+  const frames = ["intro.png", "play.png", "ending.png"].map((name) => path.join(shots, name));
+  // A flat 1600x900 PNG is about 19 KB.
+  if (play.status !== 0 || !frames.every((file) => existsSync(file) && statSync(file).size > 200_000)) {
+    throw new Error(`Packaged game did not reach the ending with rendered frames (exit ${play.status}). See ${shots}`);
+  }
+
   const evidenceReport = {
     schema_version: 1,
     proof: "Phase 1 Live T2 Vertical Slice — Signal Below (Sector 01)",
@@ -177,7 +201,7 @@ async function main() {
     },
     dcc: {
       id: "blender",
-      executable: blenderInfo.executable,
+      executable: path.basename(blenderInfo.executable),
       mode: "real",
     },
     assets: assetEvidence,
@@ -186,6 +210,11 @@ async function main() {
       path: "Builds/Win64/SignalBelow.exe",
       bytes: exeStat.size,
       sha256: exeSha256,
+      reached_ending: true,
+      rendered_frames: frames.map((file) => ({
+        file: path.basename(file),
+        sha256: createHash("sha256").update(readFileSync(file)).digest("hex"),
+      })),
     },
     rights_status: "PASS (100% original procedural assets + Apache-2.0 Zoawu + MIT CoplayDev/unity-mcp)",
   };
