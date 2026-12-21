@@ -53,7 +53,7 @@ export function App() {
   const [showNewForm, setShowNewForm] = useState(false);
   const [newName, setNewName] = useState("Signal Below");
   const [newRoot, setNewRoot] = useState("");
-  const [newEngine, setNewEngine] = useState("unreal");
+  const [newEngine, setNewEngine] = useState("unity");
 
   const activeProject = projects.find((p) => p.project_id === activeId) ?? null;
 
@@ -306,9 +306,10 @@ export function App() {
                 value={newEngine}
                 onChange={(e) => setNewEngine(e.target.value)}
               >
+                <option value="unity">Unity 6 (Primary — CoplayDev MCP)</option>
                 <option value="unreal">Unreal Engine</option>
-                <option value="mock">Mock engine (Phase 0)</option>
                 <option value="godot">Godot (Phase 2)</option>
+                <option value="mock">Mock engine (Phase 0)</option>
               </select>
             </div>
             <div className="field" style={{ justifyContent: "flex-end" }}>

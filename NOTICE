@@ -22,6 +22,11 @@ The following open-source projects were audited during Phase -1 (see docs/phase-
    - License: MIT
    - Status: Evaluated candidate for Phase 1 Unreal 5.3–5.7 integration (not yet vendored).
 
+4. CoplayDev Unity MCP / MCP for Unity (https://github.com/CoplayDev/unity-mcp)
+   - Pinned release / SHA: v10.3.0 / 81542a7e86292b5c4c21b1782c5af23b567f45ce
+   - License: MIT
+   - Status: Selected primary Unity 6 UPM MCP bridge (referenced via UPM Git URL in user Unity projects, not vendored into Zoawu core).
+
 Excluded Components (Do Not Import)
 ===================================
 - IvanMurzak/Unreal-MCP, Unity-MCP, Godot-MCP, ai-game-dev-plugin (PolyForm Shield 1.0.0 competing-product restrictions on RQL/Code-Exec).

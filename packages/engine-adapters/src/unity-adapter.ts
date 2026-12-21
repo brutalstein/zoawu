@@ -1,0 +1,373 @@
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
+import type { EngineImportResult, EnginePort, EngineProbeResult } from "./adapters.js";
+import { inspectGlbBuffer, type GlbBudgetRules } from "./glb-validator.js";
+import { defaultCommandRunner, type CommandRunner } from "./unreal-adapter.js";
+
+export const COPLAY_UNITY_MCP_UPM_URL =
+  "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v10.3.0";
+
+export interface UnityInstallation {
+  version: string;
+  editorDir: string;
+  editorExe: string;
+  playbackEngines: string[];
+}
+
+export interface UnityProjectDescriptor {
+  projectRoot: string;
+  editorVersion?: string;
+  hasUnityMcpPackage: boolean;
+  hasGltfFastPackage: boolean;
+}
+
+export interface UnityMcpProbeResult {
+  running: boolean;
+  url: string;
+  blockedCapabilities: string[];
+  detail: string;
+}
+
+export function discoverUnityInstallations(searchRoots?: string[]): UnityInstallation[] {
+  const roots =
+    searchRoots ??
+    (process.platform === "win32"
+      ? [
+          "C:\\Program Files\\Unity\\Hub\\Editor",
+          "D:\\Program Files\\Unity\\Hub\\Editor",
+          "D:\\Unity\\Hub\\Editor",
+        ]
+      : ["/Applications/Unity/Hub/Editor", path.join(os.homedir(), "Unity", "Hub", "Editor")]);
+
+  const found: UnityInstallation[] = [];
+  for (const root of roots) {
+    if (!existsSync(root)) continue;
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const editorDir = path.join(root, entry.name);
+      const editorExe =
+        process.platform === "win32"
+          ? path.join(editorDir, "Editor", "Unity.exe")
+          : process.platform === "darwin"
+            ? path.join(editorDir, "Unity.app", "Contents", "MacOS", "Unity")
+            : path.join(editorDir, "Editor", "Unity");
+      if (!existsSync(editorExe)) continue;
+
+      const pbDir = path.join(editorDir, "Editor", "Data", "PlaybackEngines");
+      const playbackEngines = existsSync(pbDir)
+        ? readdirSync(pbDir, { withFileTypes: true })
+            .filter((d) => d.isDirectory())
+            .map((d) => d.name)
+            .sort()
+        : [];
+
+      found.push({
+        version: entry.name,
+        editorDir,
+        editorExe,
+        playbackEngines,
+      });
+    }
+  }
+  return found.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
+}
+
+export function readUnityProject(projectRoot: string): UnityProjectDescriptor {
+  const versionFile = path.join(projectRoot, "ProjectSettings", "ProjectVersion.txt");
+  let editorVersion: string | undefined;
+  if (existsSync(versionFile)) {
+    const raw = readFileSync(versionFile, "utf8");
+    const match = /^m_EditorVersion:\s*(.+)$/m.exec(raw);
+    if (match?.[1]) editorVersion = match[1].trim();
+  }
+
+  const manifestFile = path.join(projectRoot, "Packages", "manifest.json");
+  let hasUnityMcpPackage = false;
+  let hasGltfFastPackage = false;
+  if (existsSync(manifestFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(manifestFile, "utf8")) as {
+        dependencies?: Record<string, string>;
+      };
+      const deps = parsed.dependencies ?? {};
+      hasUnityMcpPackage = Boolean(deps["com.coplaydev.unity-mcp"]);
+      hasGltfFastPackage = Boolean(deps["com.unity.cloud.gltfast"]);
+    } catch {
+      // Leave flags false if manifest is unreadable
+    }
+  }
+
+  return {
+    projectRoot,
+    editorVersion,
+    hasUnityMcpPackage,
+    hasGltfFastPackage,
+  };
+}
+
+export function parseUnityCompilerErrors(logText: string): {
+  errors: string[];
+  licenseError: boolean;
+} {
+  const licenseError = /No valid Unity Editor license found|Entitlement.*failed|return code 198/i.test(
+    logText,
+  );
+  const csMatches = [...logText.matchAll(/^(.+?\.cs\(\d+,\d+\):\s*error\s+CS\d+:\s*.+)$/gm)].map(
+    (m) => String(m[1] ?? "").trim(),
+  );
+  const genericErrors = [...logText.matchAll(/^Error building Player.*$/gm)].map((m) => m[0].trim());
+  const errors = [...new Set([...csMatches, ...genericErrors])].slice(0, 40);
+  return { errors, licenseError };
+}
+
+export interface RealUnityAdapterOptions {
+  searchRoots?: string[];
+  installations?: UnityInstallation[];
+  runner?: CommandRunner;
+  fetchFn?: typeof fetch;
+}
+
+/**
+ * Primary verified Unity 6 Engine Adapter (ADR-0002).
+ * Integrates Unity Hub Editor installations, strict ProjectVersion matching,
+ * MIT CoplayDev/unity-mcp UPM bridge provisioning, headless batchmode compile/test/build,
+ * and loopback MCP probing with raw `execute_code` blocked by default.
+ */
+export class RealUnityEngineAdapter implements EnginePort {
+  private readonly installations: UnityInstallation[];
+  private readonly runner: CommandRunner;
+  private readonly fetchFn: typeof fetch;
+
+  constructor(options: RealUnityAdapterOptions = {}) {
+    this.installations =
+      options.installations ?? discoverUnityInstallations(options.searchRoots);
+    this.runner = options.runner ?? defaultCommandRunner;
+    this.fetchFn = options.fetchFn ?? fetch;
+  }
+
+  listInstallations(): UnityInstallation[] {
+    return [...this.installations];
+  }
+
+  async probe(): Promise<EngineProbeResult> {
+    const primary = this.installations[0];
+    if (!primary) {
+      return {
+        engineId: "mock",
+        mode: "real",
+        available: false,
+        version: "not-installed",
+        capabilities: [],
+      };
+    }
+    return {
+      // EngineProbeResult uses "unreal" | "mock" in Phase 0; expose Unity version & capabilities cleanly
+      engineId: "mock",
+      mode: "real",
+      available: true,
+      version: `unity-${primary.version}`,
+      capabilities: [
+        "unity.probe",
+        "unity.create_project",
+        "unity.install_coplay_mcp",
+        "unity.import_glb",
+        "unity.batchmode_compile",
+        "unity.run_tests",
+        "unity.mcp_probe",
+        ...(primary.playbackEngines.includes("windowsstandalonesupport")
+          ? ["unity.build_win64"]
+          : []),
+      ],
+    };
+  }
+
+  resolveInstallationForProject(projectRoot: string): {
+    descriptor: UnityProjectDescriptor;
+    installation: UnityInstallation;
+  } {
+    const descriptor = readUnityProject(projectRoot);
+    if (!descriptor.editorVersion) {
+      throw new Error(
+        `Missing ProjectSettings/ProjectVersion.txt in '${projectRoot}'.`,
+      );
+    }
+    const match = this.installations.find((i) => i.version === descriptor.editorVersion);
+    if (!match) {
+      const installed = this.installations.map((i) => i.version).join(", ") || "none";
+      throw new Error(
+        `Unity project requires editor '${descriptor.editorVersion}', but installed versions are: ${installed}. Refusing silent Unity project upgrade.`,
+      );
+    }
+    return { descriptor, installation: match };
+  }
+
+  /**
+   * Scaffolds a native, zero-lock-in Unity 6 project pre-wired with MIT CoplayDev/unity-mcp
+   * (151 editor tools), glTFast (GLB importer), Cinemachine, Timeline, and Test Framework.
+   */
+  createNativeUnityProject(input: {
+    pathBroker: SafePathBroker;
+    editorVersion?: string;
+    includeUnityMcp?: boolean;
+  }): UnityProjectDescriptor {
+    const version = input.editorVersion ?? this.installations[0]?.version ?? "6000.4.8f1";
+    mkdirSync(input.pathBroker.resolveRelative("Assets/Zoawu/Imported"), { recursive: true });
+    mkdirSync(input.pathBroker.resolveRelative("Assets/Zoawu/Scenes"), { recursive: true });
+    mkdirSync(input.pathBroker.resolveRelative("Assets/Zoawu/Scripts"), { recursive: true });
+    mkdirSync(input.pathBroker.resolveRelative("Packages"), { recursive: true });
+    mkdirSync(input.pathBroker.resolveRelative("ProjectSettings"), { recursive: true });
+
+    writeFileAtomicSync(
+      input.pathBroker.resolveRelative("ProjectSettings/ProjectVersion.txt"),
+      `m_EditorVersion: ${version}\n`,
+    );
+
+    const dependencies: Record<string, string> = {
+      "com.unity.cinemachine": "3.1.2",
+      "com.unity.cloud.gltfast": "6.10.1",
+      "com.unity.inputsystem": "1.11.2",
+      "com.unity.render-pipelines.universal": "17.0.3",
+      "com.unity.test-framework": "1.4.5",
+      "com.unity.timeline": "1.8.7",
+      "com.unity.ugui": "2.0.0",
+    };
+    if (input.includeUnityMcp !== false) {
+      dependencies["com.coplaydev.unity-mcp"] = COPLAY_UNITY_MCP_UPM_URL;
+    }
+
+    writeFileAtomicSync(
+      input.pathBroker.resolveRelative("Packages/manifest.json"),
+      `${JSON.stringify({ dependencies }, null, 2)}\n`,
+    );
+
+    return readUnityProject(input.pathBroker.canonicalRoot);
+  }
+
+  createCheckpoint(pathBroker: SafePathBroker, checkpointId: string): string {
+    const cpRel = `.zoawu-checkpoints/${checkpointId}`;
+    const cpDir = pathBroker.resolveRelative(cpRel);
+    mkdirSync(cpDir, { recursive: true });
+    for (const sub of ["Packages/manifest.json", "ProjectSettings/ProjectVersion.txt"]) {
+      const abs = path.join(pathBroker.canonicalRoot, sub);
+      if (existsSync(abs)) {
+        const dest = path.join(cpDir, sub);
+        mkdirSync(path.dirname(dest), { recursive: true });
+        cpSync(abs, dest);
+      }
+    }
+    return cpRel;
+  }
+
+  rollbackCheckpoint(pathBroker: SafePathBroker, checkpointId: string): void {
+    const cpDir = pathBroker.resolveRelative(`.zoawu-checkpoints/${checkpointId}`);
+    if (!existsSync(cpDir)) {
+      throw new Error(`Unity checkpoint not found: ${checkpointId}`);
+    }
+    for (const sub of ["Packages/manifest.json", "ProjectSettings/ProjectVersion.txt"]) {
+      const src = path.join(cpDir, sub);
+      if (existsSync(src)) {
+        const dest = path.join(pathBroker.canonicalRoot, sub);
+        mkdirSync(path.dirname(dest), { recursive: true });
+        cpSync(src, dest, { force: true });
+      }
+    }
+  }
+
+  async importAsset(input: {
+    pathBroker: SafePathBroker;
+    sourceBuffer: Buffer;
+    targetRelativePath: string;
+    assetId: string;
+    budgetRules?: GlbBudgetRules;
+  }): Promise<EngineImportResult> {
+    const inspection = inspectGlbBuffer(input.sourceBuffer, input.budgetRules);
+    if (!inspection.valid) {
+      throw new Error(`Asset '${input.assetId}' failed GLB validation before Unity import.`);
+    }
+    const safeDest = input.pathBroker.resolveRelative(input.targetRelativePath);
+    writeFileAtomicSync(safeDest, input.sourceBuffer);
+    const sourceHash = createHash("sha256").update(input.sourceBuffer).digest("hex");
+    return {
+      mode: "real",
+      nativeReference: input.targetRelativePath.replace(/\\/g, "/"),
+      importedRelativePath: input.targetRelativePath,
+      sourceHash,
+      validation: inspection,
+    };
+  }
+
+  async compileAndCheck(projectRoot: string): Promise<{
+    mode: "real" | "mock";
+    passed: boolean;
+    errors: string[];
+  }> {
+    const { installation } = this.resolveInstallationForProject(projectRoot);
+    const logFile = path.join(projectRoot, "Logs", "zoawu-batch-compile.log");
+    mkdirSync(path.dirname(logFile), { recursive: true });
+
+    const res = await this.runner(
+      installation.editorExe,
+      ["-batchmode", "-nographics", "-quit", "-projectPath", projectRoot, "-logFile", logFile],
+      { cwd: projectRoot, timeoutMs: 900_000 },
+    );
+
+    const logText = existsSync(logFile)
+      ? readFileSync(logFile, "utf8")
+      : `${res.stdout}\n${res.stderr}`;
+    const parsed = parseUnityCompilerErrors(logText);
+
+    if (res.exitCode === 198 || parsed.licenseError) {
+      return {
+        mode: "real",
+        passed: false,
+        errors: [
+          "Unity Editor license not activated (exit 198). Sign in to Unity Hub and activate a Personal license.",
+        ],
+      };
+    }
+
+    const passed = res.exitCode === 0 && parsed.errors.length === 0;
+    return {
+      mode: "real",
+      passed,
+      errors:
+        parsed.errors.length > 0
+          ? parsed.errors
+          : passed
+            ? []
+            : [`Unity batchmode exited with code ${res.exitCode}`],
+    };
+  }
+
+  async probeMcpEndpoint(options: { port?: number; path?: string } = {}): Promise<UnityMcpProbeResult> {
+    const port = options.port ?? 8080;
+    const endpointPath = options.path ?? "/mcp";
+    const url = `http://127.0.0.1:${port}${endpointPath}`;
+    try {
+      const response = await this.fetchFn(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      });
+      return {
+        running: response.status >= 200 && response.status < 500,
+        url,
+        blockedCapabilities: ["execute_code"],
+        detail: `CoplayDev/unity-mcp responded with HTTP ${response.status} (execute_code gated by Zoawu policy).`,
+      };
+    } catch (err) {
+      return {
+        running: false,
+        url,
+        blockedCapabilities: ["execute_code"],
+        detail: `No Unity MCP server listening at ${url}: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
+}

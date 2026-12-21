@@ -3,6 +3,7 @@ import { existsSync, readdirSync, statfsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CONTRACT_SCHEMA_VERSION, type DoctorReport } from "@zoawu/contracts";
+import { discoverUnityInstallations } from "./unity-adapter.js";
 
 function probeCommand(cmd: string, args: string[] = ["--version"]): { found: boolean; version?: string } {
   const res = spawnSync(cmd, args, {
@@ -110,6 +111,21 @@ export function runSystemDoctor(workspaceDir = process.cwd()): DoctorReport {
     summary: `Node.js ${process.versions.node} (built-in node:sqlite WAL ready)`,
   });
 
+  const unityList = discoverUnityInstallations();
+  checks.push({
+    id: "engine.unity",
+    category: "engine",
+    status: unityList.length > 0 ? "ok" : "missing",
+    summary:
+      unityList.length > 0
+        ? `Unity installed: ${unityList.map((u) => `${u.version} [${u.playbackEngines.join(", ")}]`).join("; ")}`
+        : "Unity Editor not found on disk",
+    detail:
+      unityList.length > 0
+        ? "Primary live engine (ADR-0002, CoplayDev/unity-mcp MIT). Ensure Unity Hub Personal license is activated for batchmode."
+        : undefined,
+  });
+
   const ueList = findInstalledUnrealVersions();
   checks.push({
     id: "engine.unreal",
@@ -118,7 +134,7 @@ export function runSystemDoctor(workspaceDir = process.cwd()): DoctorReport {
     summary:
       ueList.length > 0
         ? `Unreal Engine installed: ${ueList.join(", ")}`
-        : "Unreal Engine binary not found on disk (Phase 1 U01 blocker; Phase 0 mock ready)",
+        : "Unreal Engine binary not found on disk (optional secondary engine; Unity 6 is primary)",
   });
 
   const blender = findBlender();

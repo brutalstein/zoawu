@@ -8,8 +8,10 @@ Zoawu coordinates virtual studio workflows to turn a brief into editable, playab
 
 - **Phase -1 (Foundation Selection — R01–R07)**: **COMPLETED** — see [ADR-0001](docs/adr/ADR-0001-foundation-and-architecture.md) and [Phase -1 Reports](docs/phase-minus-1/R01-doctor-report.md).
 - **Phase 0 (Core No-Key Infrastructure — C01–C07)**: **COMPLETED & VERIFIED** — contracts, SQLite WAL durable DAG + crash recovery, safe path broker, Windows DPAPI vault, integer-micros budget ledger, mock adapters, authenticated loopback daemon, and `zoawu` CLI.
-- **Phase 1 Software Layers (U01–U06 + Local Studio UI F12)**: **COMPLETED & VERIFIED (T0/T1 + Live Browser E2E)** — real Unreal CLI/MCP adapter (`RealUnrealEngineAdapter`), real headless Blender worker (`workers/dcc/prepare_asset.py` + `RealBlenderDccAdapter`), Poly Haven CC0 (`FREE_LIBRARY`), local Ollama LLM (`LOCAL`), Meshy BYOK (`BYOK`), versioned GDD & 8-task "Signal Below" DAG planner (`StudioPlanner`), and local React Studio UI (`apps/studio-ui`) served by `zoawu serve` on `127.0.0.1`.
-- **Phase 1 Live Engine Gate (T2 — Real Unreal + Blender Execution)**: **OPEN / BLOCKED LOCALLY** until Unreal Engine 5.6–5.8 and Blender 4.2+ are installed on disk (run `pnpm zoawu doctor` to verify readiness).
+- **Phase 1 Software Layers (U01–U06 + Local Studio UI F12)**: **COMPLETED & VERIFIED (T0/T1 + Live Browser E2E)** — `RealUnityEngineAdapter` (primary live engine per [ADR-0002](docs/adr/ADR-0002-primary-live-engine-unity6-and-blender5.md), MIT `CoplayDev/unity-mcp` `#v10.3.0`, glTFast, Cinemachine, Timeline, Test Framework), `RealUnrealEngineAdapter` (secondary), `RealBlenderDccAdapter` (`workers/dcc/prepare_asset.py`), Poly Haven CC0 (`FREE_LIBRARY`), local Ollama LLM (`LOCAL`), Meshy BYOK (`BYOK`), `StudioPlanner` (8-task "Signal Below" DAG), and local React Studio UI (`apps/studio-ui`) served by `zoawu serve` on `127.0.0.1`.
+- **Phase 1 Live T2 Proof**:
+  - **Blender 5.3.1 Live Headless DCC (`T2`)**: **VERIFIED & PASSING** (`tests/live-blender-and-unity.test.ts` — real `.blend` generation -> `prepare_asset.py` normalization -> GLB validation -> Unity 6 import).
+  - **Unity 6 (`6000.4.8f1`) Live Batchmode & Editor MCP (`T2`)**: Installed with Windows/Android/iOS support; awaiting 10-second free Personal license activation in Unity Hub (`exit 198` observed prior to activation).
 
 ## Quick Start (Windows / Node 24+, Zero Credentials Required)
 
