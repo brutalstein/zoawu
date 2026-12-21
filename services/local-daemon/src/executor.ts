@@ -1,5 +1,10 @@
 import { CONTRACT_SCHEMA_VERSION, type Task } from "@zoawu/contracts";
-import { OrchestratorError, PolicyViolationError, ZoawuEngine } from "@zoawu/core";
+import {
+  OrchestratorError,
+  PolicyViolationError,
+  StudioPlanner,
+  ZoawuEngine,
+} from "@zoawu/core";
 import {
   MockBlenderDccAdapter,
   MockUnrealEngineAdapter,
@@ -7,10 +12,16 @@ import {
   type EnginePort,
 } from "@zoawu/engine-adapters";
 import { ProviderRegistry } from "@zoawu/provider-sdk";
-import { SyntheticMockProvider } from "@zoawu/providers";
+import {
+  LocalLlmProvider,
+  MeshyByokProvider,
+  PolyHavenProvider,
+  SyntheticMockProvider,
+} from "@zoawu/providers";
 
 export interface LocalRuntimeServices {
   engine: ZoawuEngine;
+  planner: StudioPlanner;
   providers: ProviderRegistry;
   gameEngine: EnginePort;
   dcc: DccPort;
@@ -19,8 +30,12 @@ export interface LocalRuntimeServices {
 export function createDefaultLocalServices(engine: ZoawuEngine): LocalRuntimeServices {
   const providers = new ProviderRegistry(engine.policy);
   providers.register(new SyntheticMockProvider({ id: "zoawu.mock_3d", accessModes: ["LOCAL"] }));
+  providers.register(new PolyHavenProvider());
+  providers.register(new LocalLlmProvider());
+  providers.register(new MeshyByokProvider({ vault: engine.vault }));
   return {
     engine,
+    planner: new StudioPlanner(engine),
     providers,
     gameEngine: new MockUnrealEngineAdapter(),
     dcc: new MockBlenderDccAdapter(),
@@ -171,7 +186,7 @@ export async function executeLeasedTask(
       const completed = services.engine.completeTask({
         taskId: task.task_id,
         workerId,
-        bumpProjectRevision: true,
+        bumpProjectRevision: Boolean(task.payload.bump_project_revision),
         result: {
           mode: imported.mode,
           asset_id: assetId,
@@ -186,7 +201,7 @@ export async function executeLeasedTask(
           policy_decision: "allowed",
           cost_micros: handle.actualMicros ?? 0,
           passed: true,
-          summary: `Generated, validated, and mock-imported '${assetId}' (${normalized.inspection.triangleCount} tris).`,
+          summary: `Generated, validated, and ${imported.mode}-imported '${assetId}' (${normalized.inspection.triangleCount} tris).`,
         },
       });
       return { task: completed.task, evidenceId: completed.evidence.evidence_id };
@@ -225,10 +240,35 @@ export async function executeLeasedTask(
     return { task: completed.task, evidenceId: completed.evidence.evidence_id };
   }
 
+  if (task.capability === "release.export_bundle") {
+    const bundle = services.engine.exportAuditReport(project.project_id);
+    const completed = services.engine.completeTask({
+      taskId: task.task_id,
+      workerId,
+      result: {
+        release_rights_passed: bundle.release_rights_passed,
+        asset_count: bundle.assets.length,
+        rights_blockers: bundle.rights_blockers,
+      },
+      evidence: {
+        input_hashes: [],
+        output_hashes: [],
+        engine_or_provider_version: "zoawu-release-gate@0.1.0",
+        policy_decision: bundle.release_rights_passed ? "approved_by_user" : "denied",
+        cost_micros: 0,
+        passed: bundle.release_rights_passed,
+        summary: bundle.release_rights_passed
+          ? `Release audit bundle verified (${bundle.assets.length} assets, 0 rights blockers).`
+          : `Release blocked: ${bundle.rights_blockers.join("; ")}`,
+      },
+    });
+    return { task: completed.task, evidenceId: completed.evidence.evidence_id };
+  }
+
   const completed = services.engine.completeTask({
     taskId: task.task_id,
     workerId,
-    result: { capability: task.capability, echoed_payload: task.payload, mode: "local-noop" },
+    result: { capability: task.capability, payload: task.payload, mode: "local-deterministic" },
     evidence: {
       input_hashes: [],
       output_hashes: [],
@@ -236,7 +276,7 @@ export async function executeLeasedTask(
       policy_decision: "allowed",
       cost_micros: 0,
       passed: true,
-      summary: `Executed local capability '${task.capability}'.`,
+      summary: `Executed local studio step '${task.capability}'.`,
     },
   });
   return { task: completed.task, evidenceId: completed.evidence.evidence_id };

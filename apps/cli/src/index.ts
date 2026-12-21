@@ -74,6 +74,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
         "  zoawu task create    --project <id> --capability <cap> --key <idempotencyKey> [--asset <id>] [--depends-on <taskId>]",
         "  zoawu task list      --project <id> [--json]",
         "  zoawu task cancel    --task <id>",
+        "  zoawu plan           --project <id> [--json]     (generate Signal Below DAG)",
         "  zoawu run            --project <id> [--json]",
         "  zoawu recover        [--json]",
         "  zoawu export         --project <id> [--out <file>]",
@@ -199,6 +200,20 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       return {
         exitCode: 0,
         stdout: asJson ? JSON.stringify(canceled, null, 2) : `Task canceled: ${canceled.task_id}`,
+        stderr: "",
+      };
+    }
+
+    if (cmd === "plan") {
+      const projectId = String(flags.project ?? "");
+      if (!projectId) return { exitCode: 2, stdout: "", stderr: "Required flag: --project <id>" };
+      const services = createDefaultLocalServices(engine);
+      const plan = services.planner.planSignalBelowVerticalSlice(projectId);
+      return {
+        exitCode: 0,
+        stdout: asJson
+          ? JSON.stringify(plan, null, 2)
+          : `Planned Signal Below DAG (GDD r${plan.gdd_revision}): ${plan.tasks.length} tasks created.`,
         stderr: "",
       };
     }

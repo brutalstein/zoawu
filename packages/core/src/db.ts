@@ -140,6 +140,28 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_job_events_project_cursor ON job_events(project_id, cursor);
     `,
   },
+  {
+    version: 2,
+    name: "0002_gdd_and_style_bibles",
+    sql: `
+      CREATE TABLE IF NOT EXISTS gdd_revisions (
+        project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+        gdd_revision INTEGER NOT NULL,
+        record_json TEXT NOT NULL,
+        approved_by_user INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, gdd_revision)
+      );
+
+      CREATE TABLE IF NOT EXISTS style_bibles (
+        project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+        style_revision INTEGER NOT NULL,
+        record_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, style_revision)
+      );
+    `,
+  },
 ];
 
 export class ZoawuDatabase {

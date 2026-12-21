@@ -1,7 +1,9 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   OrchestratorError,
   PolicyViolationError,
@@ -21,6 +23,7 @@ export interface DaemonOptions {
   homeDir: string;
   engine: ZoawuEngine;
   services?: LocalRuntimeServices;
+  uiDistDir?: string;
   port?: number;
   bearerToken?: string;
 }
@@ -34,6 +37,16 @@ export interface StartedDaemon {
 }
 
 const MAX_BODY_BYTES = 1_048_576; // 1 MiB
+
+const MIME_BY_EXT: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+};
 
 function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -86,6 +99,52 @@ function constantTimeTokenEquals(actual: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+function tryServeUiAsset(
+  res: ServerResponse,
+  uiDistDir: string | undefined,
+  pathname: string,
+  token: string,
+): boolean {
+  if (!uiDistDir || !existsSync(uiDistDir)) return false;
+
+  const cleanPath = pathname === "/" ? "/index.html" : pathname;
+  if (cleanPath.includes("..") || cleanPath.includes("\0")) return false;
+
+  const candidate = path.resolve(uiDistDir, `.${cleanPath}`);
+  const rootResolved = path.resolve(uiDistDir);
+  if (!candidate.toLowerCase().startsWith(rootResolved.toLowerCase())) return false;
+
+  const targetFile = existsSync(candidate) ? candidate : path.join(rootResolved, "index.html");
+  if (!existsSync(targetFile)) return false;
+
+  const ext = path.extname(targetFile).toLowerCase();
+  const mime = MIME_BY_EXT[ext] ?? "application/octet-stream";
+
+  if (ext === ".html") {
+    let html = readFileSync(targetFile, "utf8");
+    // Loopback-only session bootstrap script (no CORS wildcard exposed)
+    const bootstrap = `<script>window.__ZOAWU_BOOTSTRAP__=${JSON.stringify({ token })};</script>`;
+    html = html.includes("</head>") ? html.replace("</head>", `${bootstrap}</head>`) : `${bootstrap}${html}`;
+    res.writeHead(200, {
+      "content-type": mime,
+      "content-length": Buffer.byteLength(html),
+      "cache-control": "no-store",
+      "x-frame-options": "DENY",
+    });
+    res.end(html);
+    return true;
+  }
+
+  const bytes = readFileSync(targetFile);
+  res.writeHead(200, {
+    "content-type": mime,
+    "content-length": bytes.byteLength,
+    "cache-control": "public, max-age=300",
+  });
+  res.end(bytes);
+  return true;
+}
+
 /**
  * Starts the authenticated 127.0.0.1 loopback daemon (zero public binding).
  */
@@ -93,6 +152,13 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const token = options.bearerToken ?? randomBytes(32).toString("hex");
   const services = options.services ?? createDefaultLocalServices(options.engine);
   const engine = options.engine;
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidateUiDirs = [
+    path.resolve(moduleDir, "..", "..", "..", "apps", "studio-ui", "dist"),
+    path.resolve(process.cwd(), "apps", "studio-ui", "dist"),
+  ];
+  const detectedUiDir = candidateUiDirs.find((dir) => existsSync(path.join(dir, "index.html")));
+  const uiDistDir = options.uiDistDir ?? detectedUiDir;
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -104,15 +170,25 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           ok: true,
           service: "zoawu-local-daemon",
           offline_mode: engine.offlineMode,
+          ui_enabled: Boolean(uiDistDir && existsSync(uiDistDir)),
         });
         return;
       }
 
-      // Require bearer auth for all non-health endpoints
+      // Serve local Studio UI static files on non-API GET routes
+      if (method === "GET" && !url.pathname.startsWith("/v1/")) {
+        if (tryServeUiAsset(res, uiDistDir, url.pathname, token)) {
+          return;
+        }
+      }
+
+      // Require bearer auth for all non-health API endpoints
       const authHeader = req.headers.authorization ?? "";
       const provided = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
       if (!provided || !constantTimeTokenEquals(provided, token)) {
-        sendJson(res, 401, { error: { code: "UNAUTHORIZED", message: "Missing or invalid bearer token." } });
+        sendJson(res, 401, {
+          error: { code: "UNAUTHORIZED", message: "Missing or invalid bearer token." },
+        });
         return;
       }
 
@@ -126,12 +202,14 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
-      if (method === "POST" && (url.pathname === "/v1/projects/create" || url.pathname === "/v1/projects/adopt")) {
+      if (
+        method === "POST" &&
+        (url.pathname === "/v1/projects/create" || url.pathname === "/v1/projects/adopt")
+      ) {
         const body = await readJsonBody(req);
-        const project =
-          url.pathname.endsWith("/adopt")
-            ? engine.adoptProject(body as never)
-            : engine.createProject(body as never);
+        const project = url.pathname.endsWith("/adopt")
+          ? engine.adoptProject(body as never)
+          : engine.createProject(body as never);
         sendJson(res, 201, { project });
         return;
       }
@@ -140,7 +218,29 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       if (method === "GET" && projMatch?.[1]) {
         const project = engine.getProject(projMatch[1]);
         const budget = engine.ledger.getSummary(project.project_id);
-        sendJson(res, 200, { project, budget });
+        const gdd = services.planner.getLatestGdd(project.project_id) ?? null;
+        sendJson(res, 200, { project, budget, gdd });
+        return;
+      }
+
+      const projTasksMatch = /^\/v1\/projects\/([^/]+)\/tasks$/.exec(url.pathname);
+      if (method === "GET" && projTasksMatch?.[1]) {
+        sendJson(res, 200, { tasks: engine.listTasks(projTasksMatch[1]) });
+        return;
+      }
+
+      const projPlanMatch = /^\/v1\/projects\/([^/]+)\/plan-signal-below$/.exec(url.pathname);
+      if (method === "POST" && projPlanMatch?.[1]) {
+        const plan = services.planner.planSignalBelowVerticalSlice(projPlanMatch[1]);
+        sendJson(res, 201, plan);
+        return;
+      }
+
+      const projGddMatch = /^\/v1\/projects\/([^/]+)\/gdd$/.exec(url.pathname);
+      if (method === "POST" && projGddMatch?.[1]) {
+        const body = await readJsonBody(req);
+        const out = services.planner.saveGddRevision(projGddMatch[1], body as never);
+        sendJson(res, 201, out);
         return;
       }
 
@@ -161,6 +261,24 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         }
         const out = await executeLeasedTask(services, leased, workerId);
         sendJson(res, 200, { executed: true, task: out.task, evidence_id: out.evidenceId });
+        return;
+      }
+
+      const projRunAllMatch = /^\/v1\/projects\/([^/]+)\/run-all$/.exec(url.pathname);
+      if (method === "POST" && projRunAllMatch?.[1]) {
+        const workerId = `daemon-worker-${process.pid}`;
+        const executed: Array<{ task_id: string; state: string; evidence_id: string }> = [];
+        for (;;) {
+          const leased = engine.leaseNextReadyTask(projRunAllMatch[1], workerId);
+          if (!leased) break;
+          const out = await executeLeasedTask(services, leased, workerId);
+          executed.push({
+            task_id: out.task.task_id,
+            state: out.task.state,
+            evidence_id: out.evidenceId,
+          });
+        }
+        sendJson(res, 200, { executed });
         return;
       }
 
@@ -232,7 +350,9 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
-      sendJson(res, 404, { error: { code: "NOT_FOUND", message: `Unknown route: ${method} ${url.pathname}` } });
+      sendJson(res, 404, {
+        error: { code: "NOT_FOUND", message: `Unknown route: ${method} ${url.pathname}` },
+      });
     } catch (err) {
       const safeMessage = redactSecrets(err instanceof Error ? err.message : String(err), [token]);
       if (err instanceof PolicyViolationError || err instanceof SecurityPathError) {

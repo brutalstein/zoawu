@@ -243,3 +243,7 @@ export class SyntheticMockProvider implements ProviderAdapter {
     };
   }
 }
+
+export * from "./polyhaven.js";
+export * from "./local-llm.js";
+export * from "./meshy-byok.js";

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   BudgetLedger,
   ContentAddressableStore,
+  MIGRATIONS,
   PolicyBroker,
   PolicyViolationError,
   redactSecrets,
@@ -36,10 +37,11 @@ describe("C03 & C05: Storage, SafePathBroker (A08), DPAPI Vault, Policy (A09), B
     const dbPath = path.join(dir, "state.db");
     const zdb = new ZoawuDatabase(dbPath);
     try {
+      const latest = MIGRATIONS.at(-1)!.version;
       expect(zdb.getJournalMode().toLowerCase()).toBe("wal");
-      expect(zdb.migrate()).toBe(1);
+      expect(zdb.migrate()).toBe(latest);
       // Re-running migrate is a safe no-op
-      expect(zdb.migrate()).toBe(1);
+      expect(zdb.migrate()).toBe(latest);
     } finally {
       zdb.close();
     }

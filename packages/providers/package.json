@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@zoawu/contracts": "workspace:*",
+    "@zoawu/core": "workspace:*",
     "@zoawu/provider-sdk": "workspace:*"
   }
 }
