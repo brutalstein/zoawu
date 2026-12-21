@@ -1,18 +1,21 @@
 import type { AssetRevision, ForgeKit } from "@zoawu/contracts";
-import { Cube, Gauge, PlugsConnected, Plus, SquaresFour, TreeStructure, X } from "@phosphor-icons/react";
+import { Cube, GameController, Gauge, PlugsConnected, Plus, SquaresFour, TreeStructure, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   formatMicros,
   studioApi,
   type BudgetSummary,
+  type GddItem,
   type JobEventItem,
   type ProjectSummary,
   type TaskItem,
 } from "./api";
 import { Create } from "./Create";
+import { Game } from "./Game";
 import { Library, Pipeline, Providers, System } from "./Pages";
 
 const VIEWS = [
+  ["game", "Game", GameController],
   ["create", "Create", Cube],
   ["library", "Library", SquaresFour],
   ["pipeline", "Pipeline", TreeStructure],
@@ -33,6 +36,7 @@ function go(view: ViewId, assetId?: string) {
 interface ProjectData {
   id: string;
   budget: BudgetSummary;
+  gdd: GddItem | null;
   assets: AssetRevision[];
   tasks: TaskItem[];
   events: JobEventItem[];
@@ -78,6 +82,7 @@ export function App() {
       setData({
         id: projectId,
         budget: project.budget,
+        gdd: project.gdd,
         assets: assets.assets,
         tasks: tasks.tasks,
         events: events.events,
@@ -158,6 +163,18 @@ export function App() {
           </div>
         ) : !ready || kits.length === 0 ? (
           <div className="loading" role="status" aria-label="Loading" />
+        ) : route.view === "game" ? (
+          <Game
+            key={ready.id}
+            projectId={ready.id}
+            projectName={projects?.find((p) => p.project_id === ready.id)?.name ?? "Untitled"}
+            gdd={ready.gdd}
+            kits={kits}
+            onApproved={async () => {
+              await refresh();
+              go("pipeline");
+            }}
+          />
         ) : route.view === "create" ? (
           <Create
             key={ready.id}
@@ -177,6 +194,8 @@ export function App() {
           <Pipeline
             projectId={ready.id}
             tasks={ready.tasks}
+            title={ready.gdd?.title}
+            onPlan={() => go("game")}
             assets={ready.assets}
             events={ready.events}
             refresh={refresh}

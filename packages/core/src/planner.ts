@@ -1,10 +1,19 @@
 import {
   CONTRACT_SCHEMA_VERSION,
+  GamePlanSchema,
   GddRevisionSchema,
+  PlanIdeaSchema,
+  type CreateTaskInput,
+  type ForgeKit,
+  type ForgeSpec,
+  type GamePlan,
   type GddRevision,
+  type PlanIdea,
   type Task,
 } from "@zoawu/contracts";
-import type { ZoawuEngine } from "./orchestrator.js";
+import { draftPlan, type Draft } from "./brief.js";
+import { assemblePlan, layOut } from "./layout.js";
+import { OrchestratorError, type ZoawuEngine } from "./orchestrator.js";
 
 export interface BriefInput {
   title: string;
@@ -13,34 +22,28 @@ export interface BriefInput {
   controls: string[];
   acceptance_scenarios: string[];
   approved_by_user?: boolean;
+  brief?: string;
+  plan?: GamePlan;
 }
 
-export interface SignalBelowPlanSummary {
+export interface GamePlanSummary {
   project_id: string;
   gdd_revision: number;
+  /** Finished props of the previous revision that this one keeps. */
+  reused_asset_ids: string[];
   tasks: Task[];
 }
 
-/** Everything the Signal Below room is built from. The door is sized to fill its 1.4 m doorway. */
-const SIGNAL_BELOW_PROPS = [
-  { key: "door", asset_id: "door_security_01", role: "interactable_locked_door", max_triangles: 5000, forge: { kit: "security_door", size_m: [1.4, 0.16, 2.4] } },
-  { key: "keycard", asset_id: "keycard_access_01", role: "collectible_key_item", max_triangles: 1000, forge: { kit: "access_keycard" } },
-  { key: "terminal", asset_id: "power_terminal_01", role: "interactable_power_switch", max_triangles: 6000, forge: { kit: "power_terminal" } },
-  { key: "wall_panel", asset_id: "wall_panel_01", role: "modular_architecture", max_triangles: 4000, forge: { kit: "wall_panel" } },
-  { key: "light", asset_id: "bulkhead_light_01", role: "light_fixture", max_triangles: 3000, forge: { kit: "bulkhead_light" } },
-  { key: "crate", asset_id: "supply_crate_01", role: "static_cover", max_triangles: 4000, forge: { kit: "supply_crate" } },
-  { key: "barrel", asset_id: "fuel_barrel_01", role: "static_prop", max_triangles: 4000, forge: { kit: "fuel_barrel" } },
-  { key: "pipe", asset_id: "valve_pipe_01", role: "set_dressing", max_triangles: 6000, forge: { kit: "valve_pipe" } },
-];
-
 /**
  * Virtual Studio Producer & Planner (U06):
- * Turns a structured project brief into a versioned GDD and a deterministic
- * dependency DAG for the P0 vertical slice ("Signal Below").
- * Updating the GDD revision invalidates affected downstream tasks cleanly.
+ * Turns an approved plan into a versioned GDD and the dependency DAG that builds the game.
+ * A new revision replaces the old steps, but keeps props whose look did not change.
  */
 export class StudioPlanner {
-  constructor(private readonly engine: ZoawuEngine) {}
+  constructor(
+    private readonly engine: ZoawuEngine,
+    private readonly kits: ForgeKit[],
+  ) {}
 
   saveGddRevision(projectId: string, brief: BriefInput): {
     gdd: GddRevision;
@@ -61,6 +64,8 @@ export class StudioPlanner {
         controls: brief.controls,
         acceptance_scenarios: brief.acceptance_scenarios,
         approved_by_user: brief.approved_by_user ?? false,
+        brief: brief.brief,
+        plan: brief.plan,
         created_at: now,
       });
 
@@ -104,191 +109,161 @@ export class StudioPlanner {
     return GddRevisionSchema.parse(JSON.parse(row.record_json));
   }
 
-  /**
-   * Generates the deterministic dependency DAG for the P0 one-room vertical slice
-   * ("Signal Below": door, keycard, power terminal, graybox, intro cinematic, compile QA, release pack).
-   */
-  planSignalBelowVerticalSlice(projectId: string): SignalBelowPlanSummary {
-    const project = this.engine.getProject(projectId);
-    let gdd = this.getLatestGdd(projectId);
-    if (!gdd) {
-      gdd = this.saveGddRevision(projectId, {
-        title: "Signal Below — Sector 01 Vertical Slice",
-        genre: "First-Person Sci-Fi Horror / Adventure",
-        core_loop:
-          "Explore compact research room, restore backup power at terminal, collect access keycard, unlock security door, trigger exit camera sequence.",
-        controls: ["WASD move", "Mouse look", "E interact", "Esc pause / skip cutscene"],
+  draft(brief: string, projectName: string): Draft {
+    return draftPlan(brief, this.kits, projectName);
+  }
+
+  /** Records the plan as an approved GDD revision and creates the steps that build it. */
+  planGame(projectId: string, input: { brief: string; idea: PlanIdea }): GamePlanSummary {
+    const parsed = PlanIdeaSchema.safeParse(input.idea);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new OrchestratorError("INVALID_PLAN", `Plan field '${issue?.path.join(".")}': ${issue?.message}`);
+    }
+    const plan = GamePlanSchema.parse(assemblePlan(parsed.data, this.kits));
+    const { level, problems } = layOut(plan, this.kits);
+    if (problems.length > 0) throw new OrchestratorError("INVALID_PLAN", problems.join(" "));
+
+    return this.engine.zdb.transaction(() => {
+      const steps = this.engine.listTasks(projectId).filter((t) => typeof t.payload.gdd_revision === "number");
+      const current = this.getLatestGdd(projectId);
+      if (current?.brief === input.brief && JSON.stringify(current.plan) === JSON.stringify(plan)) {
+        const tasks = steps.filter((t) => t.payload.gdd_revision === current.gdd_revision);
+        return { project_id: projectId, gdd_revision: current.gdd_revision, reused_asset_ids: [], tasks };
+      }
+      if (steps.some((t) => t.state === "RUNNING")) {
+        throw new OrchestratorError("PLAN_BUSY", "A step is still running. Wait for it before changing the plan.");
+      }
+
+      const { gdd } = this.saveGddRevision(projectId, {
+        title: plan.title,
+        genre: plan.genre,
+        core_loop: `${plan.objectives.map((o) => o.label).join(", ")}, then leave through the door.`,
+        controls: ["WASD move", "Mouse look", "E interact", "Space skip intro", "R restart"],
         acceptance_scenarios: [
-          "Opening camera cut transitions cleanly to first-person gameplay",
-          "Keycard pickup updates inventory and unlocks security door without softlock",
-          "Compiled project passes zero-error Blueprint check and exports rights manifest",
+          ...plan.objectives.map((o) => `The player can reach and finish: ${o.label}`),
+          "The door opens only after every goal, and the packaged game plays itself to the ending",
+          ...(plan.time_limit_s ? [`The ending is reached within ${plan.time_limit_s} seconds`] : []),
         ],
         approved_by_user: true,
-      }).gdd;
-    }
-
-    const rev = this.engine.getProject(projectId).revision;
-    const gddRev = gdd.gdd_revision;
-    const prefix = `sb_r${gddRev}`;
-
-    const styleTask = this.engine.createTask({
-      task_id: `${projectId}_${prefix}_style_bible`,
-      project_id: projectId,
-      expected_project_revision: rev,
-      capability: "design.style_bible",
-      depends_on: [],
-      inputs: [],
-      payload: {
-        gdd_revision: gddRev,
-        department: "Art Director",
-        colors: { background: "#05070A", wall: "#3D454D", accent: "#FFC27A", signal: "#26E673" },
-        lighting_kelvin: 7500,
-      },
-      output_contract: "style-bible.v1",
-      policy: {
-        cloud_allowed: false,
-        max_cost_micros: 0,
-        max_attempts: 2,
-        requires_editor_lock: false,
-        requires_approval: false,
-      },
-      idempotency_key: `${prefix}:style_bible`,
+        brief: input.brief,
+        plan,
+      });
+      return this.createSteps(projectId, gdd.gdd_revision, plan, level, steps);
     });
+  }
 
-    const assetTasks = SIGNAL_BELOW_PROPS.map((prop) =>
+  private createSteps(
+    projectId: string,
+    gddRev: number,
+    plan: GamePlan,
+    level: ReturnType<typeof layOut>["level"],
+    earlier: Task[],
+  ): GamePlanSummary {
+    const rev = this.engine.getProject(projectId).revision;
+    const step = (
+      name: string,
+      capability: string,
+      depends_on: string[],
+      output_contract: string,
+      payload: Record<string, unknown>,
+      policy: Partial<CreateTaskInput["policy"]> = {},
+    ) =>
       this.engine.createTask({
-        task_id: `${projectId}_${prefix}_asset_${prop.key}`,
+        task_id: `${projectId}_r${gddRev}_${name}`,
         project_id: projectId,
         expected_project_revision: rev,
-        capability: "asset.generate_and_import",
-        depends_on: [styleTask.task_id],
+        capability,
+        depends_on,
         inputs: [],
-        payload: {
-          gdd_revision: gddRev,
-          department: "3D/Environment Artist",
-          asset_id: prop.asset_id,
-          semantic_role: prop.role,
-          forge: prop.forge,
-          max_triangles: prop.max_triangles,
-        },
-        output_contract: "engine-import-report.v1",
+        payload: { gdd_revision: gddRev, ...payload },
+        output_contract,
         policy: {
           cloud_allowed: false,
           max_cost_micros: 0,
           max_attempts: 2,
-          requires_editor_lock: true,
+          requires_editor_lock: false,
           requires_approval: false,
+          ...policy,
         },
-        idempotency_key: `${prefix}:asset_${prop.key}`,
-      }),
+        idempotency_key: `r${gddRev}:${name}`,
+      });
+
+    const style = step("style_bible", "design.style_bible", [], "style-bible.v1", {
+      department: "Art Director",
+      colors: plan.colors,
+      lighting_kelvin: plan.lighting_kelvin,
+    });
+
+    const needed = new Map<string, ForgeSpec>();
+    for (const { asset_id, forge } of [plan.door, plan.wall, plan.lamp, ...plan.objectives, ...plan.props]) {
+      needed.set(asset_id, forge);
+    }
+    const reused: string[] = [];
+    const assets = [...needed].map(([asset_id, forge]) => {
+      const last = earlier.filter((t) => t.payload.asset_id === asset_id).at(-1);
+      if (last?.state === "SUCCEEDED" && JSON.stringify(last.payload.forge) === JSON.stringify(forge)) {
+        this.engine.zdb.db
+          .prepare("UPDATE tasks SET stale = 0, payload_json = ? WHERE task_id = ?")
+          .run(JSON.stringify({ ...last.payload, gdd_revision: gddRev }), last.task_id);
+        reused.push(asset_id);
+        return this.engine.getTask(last.task_id);
+      }
+      const kit = this.kits.find((k) => k.id === forge.kit);
+      if (!kit) throw new OrchestratorError("INVALID_PLAN", `Unknown prop kit '${forge.kit}'.`);
+      return step(
+        `asset_${asset_id}`,
+        "asset.generate_and_import",
+        [],
+        "engine-import-report.v1",
+        {
+          department: "3D/Environment Artist",
+          asset_id,
+          semantic_role: kit.role,
+          forge,
+          max_triangles: kit.max_triangles,
+        },
+        { requires_editor_lock: true },
+      );
+    });
+    const kept = new Set(assets.map((t) => t.task_id));
+    for (const task of earlier) {
+      if (!kept.has(task.task_id)) this.engine.cancelTask(task.task_id, `Replaced by plan revision ${gddRev}`);
+    }
+
+    const room = step(
+      "level_graybox",
+      "level.graybox_room",
+      [style, ...assets].map((t) => t.task_id),
+      "level-graybox.v1",
+      { department: "Level Designer", level, shared_asset_ids: [...needed.keys()] },
+      { requires_editor_lock: true },
     );
-
-    const grayboxTask = this.engine.createTask({
-      task_id: `${projectId}_${prefix}_level_graybox`,
-      project_id: projectId,
-      expected_project_revision: rev,
-      capability: "level.graybox_room",
-      depends_on: assetTasks.map((task) => task.task_id),
-      inputs: [],
-      payload: {
-        gdd_revision: gddRev,
-        department: "Level Designer",
-        room_dimensions_m: [8, 8, 3.4],
-        shared_asset_ids: SIGNAL_BELOW_PROPS.map((prop) => prop.asset_id),
-      },
-      output_contract: "level-graybox.v1",
-      policy: {
-        cloud_allowed: false,
-        max_cost_micros: 0,
-        max_attempts: 2,
-        requires_editor_lock: true,
-        requires_approval: false,
-      },
-      idempotency_key: `${prefix}:level_graybox`,
+    const intro = step(
+      "cinematic_intro",
+      "cinematic.author_sequence",
+      [room.task_id],
+      "native-sequence.v1",
+      { department: "Cinematic Director", skippable: true, subtitles_enabled: true },
+      { requires_editor_lock: true },
+    );
+    const qa = step("qa_compile_smoke", "engine.compile_check", [intro.task_id], "qa-report.v1", {
+      department: "QA Engineer",
+      package_and_play: true,
     });
-
-    const cinematicTask = this.engine.createTask({
-      task_id: `${projectId}_${prefix}_cinematic_intro`,
-      project_id: projectId,
-      expected_project_revision: rev,
-      capability: "cinematic.author_sequence",
-      depends_on: [grayboxTask.task_id],
-      inputs: [],
-      payload: {
-        gdd_revision: gddRev,
-        department: "Cinematic Director",
-        sequence_id: "SEQ_Sector01_Intro",
-        shared_asset_ids: ["door_security_01", "power_terminal_01"],
-        skippable: true,
-        subtitles_enabled: true,
-      },
-      output_contract: "native-sequence.v1",
-      policy: {
-        cloud_allowed: false,
-        max_cost_micros: 0,
-        max_attempts: 2,
-        requires_editor_lock: true,
-        requires_approval: false,
-      },
-      idempotency_key: `${prefix}:cinematic_intro`,
-    });
-
-    const qaTask = this.engine.createTask({
-      task_id: `${projectId}_${prefix}_qa_compile_smoke`,
-      project_id: projectId,
-      expected_project_revision: rev,
-      capability: "engine.compile_check",
-      depends_on: [cinematicTask.task_id],
-      inputs: [],
-      payload: {
-        gdd_revision: gddRev,
-        department: "QA Engineer",
-        package_and_play: true,
-      },
-      output_contract: "qa-report.v1",
-      policy: {
-        cloud_allowed: false,
-        max_cost_micros: 0,
-        max_attempts: 2,
-        requires_editor_lock: false,
-        requires_approval: false,
-      },
-      idempotency_key: `${prefix}:qa_compile_smoke`,
-    });
-
-    const releaseGateTask = this.engine.createTask({
-      task_id: `${projectId}_${prefix}_release_gate`,
-      project_id: projectId,
-      expected_project_revision: rev,
-      capability: "release.export_bundle",
-      depends_on: [qaTask.task_id],
-      inputs: [],
-      payload: {
-        gdd_revision: gddRev,
-        department: "Release Manager",
-      },
-      output_contract: "release-bundle.v1",
-      policy: {
-        cloud_allowed: false,
-        max_cost_micros: 0,
-        max_attempts: 1,
-        requires_editor_lock: false,
-        requires_approval: true, // Explicit human gate before release pack
-      },
-      idempotency_key: `${prefix}:release_gate`,
-    });
-
+    const release = step(
+      "release_gate",
+      "release.export_bundle",
+      [qa.task_id],
+      "release-bundle.v1",
+      { department: "Release Manager" },
+      { max_attempts: 1, requires_approval: true }, // a person decides before anything is released
+    );
     return {
       project_id: projectId,
       gdd_revision: gddRev,
-      tasks: [
-        styleTask,
-        ...assetTasks,
-        grayboxTask,
-        cinematicTask,
-        qaTask,
-        releaseGateTask,
-      ],
+      reused_asset_ids: reused,
+      tasks: [style, ...assets, room, intro, qa, release],
     };
   }
 }

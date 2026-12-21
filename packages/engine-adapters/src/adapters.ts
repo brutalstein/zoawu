@@ -45,7 +45,7 @@ export interface EnginePort {
     passed: boolean;
     errors: string[];
   }>;
-  /** Only engines that can author the Signal Below slice natively have this. */
+  /** Only engines that can build a planned room natively have this. Reads `Assets/Zoawu/game-plan.json`. */
   buildSlice?(step: SliceStep, pathBroker: SafePathBroker): Promise<SliceStepResult>;
 }
 

@@ -18,8 +18,9 @@ jobs:
           node-version: "24"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
+      # Packages type-check against each other's build output.
       - run: pnpm build
+      - run: pnpm typecheck
       - run: pnpm test
       - name: Run local-only CLI doctor smoke (no secrets)
         run: pnpm zoawu doctor --json

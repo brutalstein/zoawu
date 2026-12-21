@@ -18,6 +18,7 @@
     "@zoawu/core": "workspace:*",
     "@zoawu/engine-adapters": "workspace:*",
     "@zoawu/provider-sdk": "workspace:*",
-    "@zoawu/providers": "workspace:*"
+    "@zoawu/providers": "workspace:*",
+    "zod": "^4.0.0"
   }
 }

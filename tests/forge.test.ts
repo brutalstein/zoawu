@@ -3,7 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { StudioPlanner, ZoawuEngine } from "@zoawu/core";
+import { SIGNAL_BELOW, StudioPlanner, ZoawuEngine } from "@zoawu/core";
 import { createDefaultLocalServices, executeLeasedTask, startLocalDaemon } from "@zoawu/local-daemon";
 import { buildSyntheticGlbBuffer, ForgeProvider, loadForgeKits, parseForgeSpec } from "@zoawu/providers";
 
@@ -127,10 +127,10 @@ describe("Forge: parametric prop generation", () => {
       privacy: "local-only",
       budget: { currency: "USD", max_micros: 0 },
     } as never);
-    const planner = new StudioPlanner(engine);
+    const planner = new StudioPlanner(engine, loadForgeKits());
     for (const { project_id } of [project, second]) {
-      planner.planSignalBelowVerticalSlice(project_id);
-      planner.planSignalBelowVerticalSlice(project_id);
+      planner.planGame(project_id, SIGNAL_BELOW);
+      planner.planGame(project_id, SIGNAL_BELOW);
       expect(engine.listTasks(project_id)).toHaveLength(13);
     }
     await close();
@@ -141,7 +141,7 @@ describe("Forge: parametric prop generation", () => {
     const id = project.project_id;
     const step = (suffix: string) => engine.listTasks(id).find((t) => t.task_id.endsWith(suffix))!;
     const run = () => call(`/v1/projects/${id}/run-all`, { method: "POST" });
-    new StudioPlanner(engine).planSignalBelowVerticalSlice(id);
+    new StudioPlanner(engine, loadForgeKits()).planGame(id, SIGNAL_BELOW);
     await run();
     const approve = () =>
       engine.recordApproval({
@@ -157,14 +157,14 @@ describe("Forge: parametric prop generation", () => {
     expect(engine.listTasks(id).every((t) => t.state === "SUCCEEDED" && !t.stale)).toBe(true);
     const root = engine.getProjectPathBroker(id).canonicalRoot;
     expect(JSON.parse(readFileSync(path.join(root, "Assets/Zoawu/style-bible.json"), "utf8")).colors.wall).toMatch(/^#/);
-    expect(readFileSync(path.join(root, "Release/NOTICES.txt"), "utf8")).toContain("door_security_01 r1");
+    expect(readFileSync(path.join(root, "Release/NOTICES.txt"), "utf8")).toContain("security_door_01 r1");
 
     await call(`/v1/projects/${id}/forge`, {
       method: "POST",
-      body: JSON.stringify({ asset_id: "door_security_01", spec: { kit: "security_door", wear: 1 } }),
+      body: JSON.stringify({ asset_id: "security_door_01", spec: { kit: "security_door", wear: 1 } }),
     });
     await expect.poll(() => step("_level_graybox").stale).toBe(true);
-    expect(step("_asset_door").stale).toBe(false);
+    expect(step("_asset_security_door_01").stale).toBe(false);
     engine.rerunTask(step("_release_gate").task_id);
     approve();
     await run();
@@ -174,7 +174,7 @@ describe("Forge: parametric prop generation", () => {
     expect(step("_level_graybox").state).toBe("READY");
     expect(step("_cinematic_intro").state).toBe("PLANNED");
     expect(step("_release_gate").state).toBe("APPROVAL_REQUIRED"); // approval is asked for again
-    expect(step("_asset_door").state).toBe("SUCCEEDED");
+    expect(step("_asset_security_door_01").state).toBe("SUCCEEDED");
     await run();
     expect(step("_qa_compile_smoke")).toMatchObject({ state: "SUCCEEDED", stale: false });
     await close();
@@ -187,8 +187,8 @@ describe("Forge: parametric prop generation", () => {
     services.dcc.normalizeAndValidateGlb = async () => {
       throw new Error("Blender crashed");
     };
-    new StudioPlanner(engine).planSignalBelowVerticalSlice(project.project_id);
-    const door = engine.listTasks(project.project_id).find((t) => t.task_id.endsWith("_asset_door"))!;
+    new StudioPlanner(engine, loadForgeKits()).planGame(project.project_id, SIGNAL_BELOW);
+    const door = engine.listTasks(project.project_id).find((t) => t.task_id.endsWith("_asset_security_door_01"))!;
     const attempt = async () => {
       const leased = engine.leaseNextReadyTask(project.project_id, "w", undefined, door.task_id)!;
       return (await executeLeasedTask(services, leased, "w")).task;

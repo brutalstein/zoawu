@@ -93,6 +93,33 @@ export class LocalLlmProvider implements ProviderAdapter {
     }
   }
 
+  /** Installed models and the license each one ships with. Empty when Ollama is not running. */
+  async listModels(): Promise<Array<{ name: string; license: "apache_2_0" | "mit" | "unknown" }>> {
+    let models: Array<{ name: string }>;
+    try {
+      const res = await this.fetchFn(`${this.baseUrl}/api/tags`, { signal: AbortSignal.timeout(2000) });
+      models = ((await res.json()) as { models?: Array<{ name: string }> }).models ?? [];
+    } catch {
+      return [];
+    }
+    return Promise.all(
+      models.map(async ({ name }) => {
+        const res = await this.fetchFn(`${this.baseUrl}/api/show`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model: name }),
+        });
+        const text = ((await res.json()) as { license?: string }).license?.slice(0, 400) ?? "";
+        const license = /apache license\s+version 2/i.test(text)
+          ? ("apache_2_0" as const)
+          : /mit license|permission is hereby granted, free of charge/i.test(text)
+            ? ("mit" as const)
+            : ("unknown" as const);
+        return { name, license };
+      }),
+    );
+  }
+
   async quote(req: {
     projectId: string;
     capability: string;
@@ -125,14 +152,17 @@ export class LocalLlmProvider implements ProviderAdapter {
       throw new ProviderAdapterError("unsupported_input", "Prompt parameter is required.");
     }
 
+    const model = typeof req.params.model === "string" ? req.params.model : this.model;
     const res = await this.fetchFn(`${this.baseUrl}/api/generate`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        model: this.model,
+        model,
         prompt,
         stream: false,
-        format: "json",
+        think: false,
+        keep_alive: 0, // give the GPU memory back, Blender bakes with it next
+        format: req.params.schema ?? "json",
       }),
     });
 
@@ -142,7 +172,7 @@ export class LocalLlmProvider implements ProviderAdapter {
 
     const body = (await res.json()) as { response?: string };
     const payload = Buffer.from(
-      JSON.stringify({ model: this.model, response: body.response ?? "" }, null, 2),
+      JSON.stringify({ model, response: body.response ?? "" }, null, 2),
       "utf8",
     );
     const jobId = `ollama_${randomUUID().replace(/-/g, "").slice(0, 12)}`;

@@ -1,6 +1,6 @@
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
 import { describe, expect, it } from "vitest";
-import { interpretPrompt } from "../apps/studio-ui/src/prompt.js";
+import { interpretPrompt } from "@zoawu/core";
 
 const kits = loadForgeKits();
 

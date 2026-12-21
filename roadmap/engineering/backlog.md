@@ -47,10 +47,11 @@ Gate: no credentials or GPU required for core tests, actual restart recovery, of
 
 Gate: real installed Unreal + Blender, not a mock-only result. One-room proof first. If Unreal unavailable, record blocker and use independent Godot fixture for architecture test, not Unreal proof.
 
-Status, 2026-12-21. The live engine is Unity 6 per ADR-0002, so the Unreal rows were proved on Unity instead.
+Status, 2026-12-22. The live engine is Unity 6 per ADR-0002, so the Unreal rows were proved on Unity instead.
 
 - Proved live: U03, U04, U06, U07, U08, U09 (`docs/phase-1-t2-evidence.json`).
-- Software done, live proof open: U01 and U02 on Unreal, U05 (no real Meshy or Ollama run).
+- U06 now plans from any brief: reader (rules, or a local Ollama model), editable plan, checked room layout, GDD revision, DAG. One closed room with one to five goals; the rest of a brief is listed as not buildable.
+- Software done, live proof open: U01 and U02 on Unreal, U05 (Ollama ran live, Meshy did not).
 - Partly done: U10. The release step writes the audit file and notices after approval. Reopening and rebuilding the project independently of Zoawu is not tested.
 
 ## Phase 2 — local community MVP

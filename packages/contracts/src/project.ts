@@ -8,6 +8,7 @@ import {
   SafeIdSchema,
   SchemaVersionSchema,
 } from "./common.js";
+import { GamePlanSchema } from "./plan.js";
 
 export const ProjectEngineSpecSchema = z.object({
   id: EngineIdSchema,
@@ -67,6 +68,9 @@ export const GddRevisionSchema = z.object({
   controls: z.array(z.string().min(1)).min(1),
   acceptance_scenarios: z.array(z.string().min(1)).min(1),
   approved_by_user: z.boolean().default(false),
+  /** The words the plan was made from, and the plan as approved. */
+  brief: z.string().optional(),
+  plan: GamePlanSchema.optional(),
   created_at: IsoUtcTimestampSchema,
 });
 export type GddRevision = z.infer<typeof GddRevisionSchema>;

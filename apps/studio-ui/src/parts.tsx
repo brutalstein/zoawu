@@ -54,3 +54,53 @@ export function Thumb({ asset, size }: { asset: AssetRevision; size: number }) {
     </span>
   );
 }
+
+/** Native radios, so arrow keys and focus work without extra code. */
+export function Segments<T extends string | number>(props: {
+  label?: string;
+  labelledBy?: string;
+  options: Array<readonly [T, string]>;
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const group = props.label ?? props.labelledBy;
+  return (
+    <div className="segments" role="radiogroup" aria-label={props.label} aria-labelledby={props.labelledBy}>
+      {props.options.map(([id, label]) => (
+        <label key={id}>
+          <input type="radio" name={group} checked={props.value === id} onChange={() => props.onChange(id)} />
+          <span>{label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export function Slider(props: {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  shown: string;
+  onChange: (value: number) => void;
+}) {
+  const fill = ((props.value - props.min) / (props.max - props.min)) * 100;
+  return (
+    <label className="slider">
+      <span>{props.label}</span>
+      <output>{props.shown}</output>
+      <input
+        type="range"
+        name={props.label.toLowerCase()}
+        min={props.min}
+        max={props.max}
+        step={props.step}
+        value={props.value}
+        aria-valuetext={props.shown}
+        style={{ ["--fill" as string]: `${fill}%` }}
+        onChange={(e) => props.onChange(Number(e.target.value))}
+      />
+    </label>
+  );
+}

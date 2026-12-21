@@ -1,10 +1,10 @@
 using UnityEngine;
 
-namespace Zoawu.SignalBelow
+namespace Zoawu.Game
 {
     /// <summary>
     /// Compact first-person controller with keyboard look fallback so players can
-    /// explore Sector 01 with WASD + Mouse (or Arrow keys) without input-system lock-in.
+    /// explore the room with WASD + Mouse (or Arrow keys) without input-system lock-in.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public sealed class FirstPersonController : MonoBehaviour

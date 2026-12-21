@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { writeFileAtomicSync, ZoawuEngine } from "../packages/core/src/index.js";
+import { SIGNAL_BELOW, writeFileAtomicSync, ZoawuEngine } from "../packages/core/src/index.js";
 import {
   COPLAY_UNITY_MCP_UPM_URL,
   discoverBlenderExecutable,
@@ -37,7 +37,7 @@ async function main() {
   services.prepareProject(project);
   if (!services.engineFor(project).buildSlice) throw new Error(`${projectDir} is not a Unity project.`);
 
-  const plan = services.planner.planSignalBelowVerticalSlice(project.project_id);
+  const plan = services.planner.planGame(project.project_id, SIGNAL_BELOW);
   const release = plan.tasks.at(-1)!;
 
   async function runReady() {
@@ -67,12 +67,12 @@ async function main() {
   const unfinished = tasks.filter((t) => t.state !== "SUCCEEDED");
   if (unfinished.length > 0) throw new Error(`Not finished: ${unfinished.map((t) => t.capability).join(", ")}`);
 
-  const exe = path.join(projectDir, "Builds", "Win64", "SignalBelow.exe");
+  const exe = path.join(projectDir, "Builds", "Win64", "Game.exe");
   const unity = readUnityProject(projectDir);
   const evidencePath = path.resolve(repoRoot, "docs", "phase-1-t2-evidence.json");
   const evidence = {
     schema_version: 2,
-    proof: "Phase 1 live T2 vertical slice: Signal Below (Sector 01), run through the Zoawu pipeline",
+    proof: "Phase 1 live T2 vertical slice: Signal Below, run through the Zoawu pipeline",
     recorded_at: new Date().toISOString(),
     engine: {
       id: "unity",
@@ -104,7 +104,7 @@ async function main() {
       },
     })),
     packaged_build: {
-      path: "Builds/Win64/SignalBelow.exe",
+      path: "Builds/Win64/Game.exe",
       bytes: statSync(exe).size,
       sha256: createHash("sha256").update(readFileSync(exe)).digest("hex"),
       reached_ending: true, // the package step fails otherwise

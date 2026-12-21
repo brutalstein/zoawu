@@ -1,26 +1,71 @@
 using System;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Playables;
 using UnityEngine.SceneManagement;
 using UnityEngine.Timeline;
-using Zoawu.SignalBelow;
+using Zoawu.Game;
 
 namespace Zoawu.Editor
 {
     /// <summary>
-    /// Headless Unity Editor steps for the Zoawu "Signal Below" vertical slice. The Zoawu pipeline
+    /// Headless Unity Editor steps that build a one-room game from its plan. The Zoawu pipeline
     /// runs them in order: BuildScene, AuthorIntro, PackageWindows.
     /// </summary>
     public static class ZoawuBuildRunner
     {
-        private const string ScenePath = "Assets/Zoawu/Scenes/SignalBelow_Sector01.unity";
-        private const string BuildOutputPath = "Builds/Win64/SignalBelow.exe";
+        private const string ScenePath = "Assets/Zoawu/Scenes/Room.unity";
+        private const string BuildOutputPath = "Builds/Win64/Game.exe";
 
-        private const string SequencePath = "Assets/Zoawu/Cinematics/SEQ_Sector01_Intro.playable";
+        private const string SequencePath = "Assets/Zoawu/Cinematics/Intro.playable";
         private const string StylePath = "Assets/Zoawu/style-bible.json";
+        private const string PlanPath = "Assets/Zoawu/game-plan.json";
+
+        /// <summary>The room as the planner laid it out. Field names follow game-plan.json.</summary>
+        [Serializable]
+        private class Plan
+        {
+            public string title, intro, ending, door_asset, wall_asset, lamp_asset;
+            public float time_limit_s, brightness, width, depth;
+            public Spot spawn;
+            public PlanObject[] objects;
+            public Spot[] lamps;
+            public Goal[] goals;
+            public PlanStop[] stops;
+            public Spot[] exit_route;
+            public ScreenText text;
+        }
+
+        [Serializable]
+        private class Spot
+        {
+            public float x, y, z, yaw;
+            public Vector3 Position => new Vector3(x, y, z);
+        }
+
+        [Serializable]
+        private class PlanObject : Spot
+        {
+            public string asset_id;
+            public bool solid;
+            public int goal;
+        }
+
+        [Serializable]
+        private class PlanStop
+        {
+            public int @object;
+            public Spot[] route;
+        }
+
+        private static Plan ReadPlan()
+        {
+            if (!File.Exists(PlanPath)) throw new InvalidOperationException($"{PlanPath} is missing.");
+            return JsonUtility.FromJson<Plan>(File.ReadAllText(PlanPath));
+        }
 
         /// <summary>Written by the pipeline's style bible step. The defaults apply when it is missing.</summary>
         [Serializable]
@@ -34,7 +79,7 @@ namespace Zoawu.Editor
         private class StyleColors
         {
             public string background = "#05070A";
-            public string wall = "#3D454D";
+            public string wall = "#66727A";
             public string accent = "#FFC27A";
             public string signal = "#26E673";
         }
@@ -95,6 +140,7 @@ namespace Zoawu.Editor
 
         private static void CreateScene()
         {
+            Plan plan = ReadPlan();
             StyleBible style = File.Exists(StylePath)
                 ? JsonUtility.FromJson<StyleBible>(File.ReadAllText(StylePath))
                 : new StyleBible();
@@ -102,87 +148,92 @@ namespace Zoawu.Editor
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             PlayerSettings.companyName = "Zoawu";
-            PlayerSettings.productName = "Signal Below";
+            PlayerSettings.productName = plan.title;
             PlayerSettings.colorSpace = ColorSpace.Linear;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.12f, 0.14f, 0.17f);
+            RenderSettings.ambientLight = new Color(0.12f, 0.14f, 0.17f) * plan.brightness;
 
             Material floorMat = CreateLitMaterial("M_FloorConcrete", new Color(0.30f, 0.32f, 0.34f), 0.45f);
-            Material wallMat = CreateLitMaterial("M_WallSlate", ParseColor(style.colors.wall), 0.2f);
+            Material wallMat = CreateLitMaterial("M_WallSlate", ParseColor(style.colors.wall) * 0.6f, 0.2f);
 
-            // Room shell (8m x 8m x 3.4m)
-            CreateBlock("Room_Floor", new Vector3(0, -0.1f, 0), new Vector3(8, 0.2f, 8), floorMat);
-            CreateBlock("Room_Ceiling", new Vector3(0, 3.5f, 0), new Vector3(8, 0.2f, 8), wallMat);
-            CreateBlock("Room_Wall_South", new Vector3(0, 1.7f, -4), new Vector3(8, 3.4f, 0.2f), wallMat);
-            CreateBlock("Room_Wall_West", new Vector3(-4, 1.7f, 0), new Vector3(0.2f, 3.4f, 8), wallMat);
-            CreateBlock("Room_Wall_East", new Vector3(4, 1.7f, 0), new Vector3(0.2f, 3.4f, 8), wallMat);
-            // North wall with central 1.4m doorway
-            CreateBlock("Room_Wall_North_L", new Vector3(-2.35f, 1.7f, 4), new Vector3(3.3f, 3.4f, 0.2f), wallMat);
-            CreateBlock("Room_Wall_North_R", new Vector3(2.35f, 1.7f, 4), new Vector3(3.3f, 3.4f, 0.2f), wallMat);
-            CreateBlock("Room_Wall_North_Top", new Vector3(0, 2.9f, 4), new Vector3(1.4f, 1.0f, 0.2f), wallMat);
+            // Room shell, 3.4 m high, centered on the origin
+            float w = plan.width, d = plan.depth;
+            CreateBlock("Room_Floor", new Vector3(0, -0.1f, 0), new Vector3(w, 0.2f, d), floorMat);
+            CreateBlock("Room_Ceiling", new Vector3(0, 3.5f, 0), new Vector3(w, 0.2f, d), wallMat);
+            CreateBlock("Room_Wall_South", new Vector3(0, 1.7f, -d / 2), new Vector3(w, 3.4f, 0.2f), wallMat);
+            CreateBlock("Room_Wall_West", new Vector3(-w / 2, 1.7f, 0), new Vector3(0.2f, 3.4f, d), wallMat);
+            CreateBlock("Room_Wall_East", new Vector3(w / 2, 1.7f, 0), new Vector3(0.2f, 3.4f, d), wallMat);
+            // North wall with a central 1.4 m doorway
+            float flank = (w - 1.4f) / 2;
+            CreateBlock("Room_Wall_North_L", new Vector3(-0.7f - flank / 2, 1.7f, d / 2), new Vector3(flank, 3.4f, 0.2f), wallMat);
+            CreateBlock("Room_Wall_North_R", new Vector3(0.7f + flank / 2, 1.7f, d / 2), new Vector3(flank, 3.4f, 0.2f), wallMat);
+            CreateBlock("Room_Wall_North_Top", new Vector3(0, 2.9f, d / 2), new Vector3(1.4f, 1.0f, 0.2f), wallMat);
 
-            // Exit chamber behind door
-            CreateBlock("Exit_Floor", new Vector3(0, -0.1f, 5.5f), new Vector3(3.0f, 0.2f, 3.0f), floorMat);
+            // Exit chamber behind the door
+            CreateBlock("Exit_Floor", new Vector3(0, -0.1f, d / 2 + 1.5f), new Vector3(3.0f, 0.2f, 3.0f), floorMat);
 
             // Panels clad the shell. They have no colliders; the blocks behind them do.
-            for (int i = 0; i < 4; i++)
+            for (float along = -d / 2 + 1f; along < d / 2; along += 2f)
             {
-                float along = -3f + i * 2f;
-                PlaceProp("wall_panel_01", $"Panel_W{i}", new Vector3(-3.83f, 0f, along), 90f);
-                PlaceProp("wall_panel_01", $"Panel_E{i}", new Vector3(3.83f, 0f, along), -90f);
-                PlaceProp("wall_panel_01", $"Panel_S{i}", new Vector3(along, 0f, -3.83f), 0f);
+                PlaceProp(plan.wall_asset, "Panel_West", new Vector3(-w / 2 + 0.17f, 0f, along), 90f);
+                PlaceProp(plan.wall_asset, "Panel_East", new Vector3(w / 2 - 0.17f, 0f, along), -90f);
             }
-            for (int side = -1; side <= 1; side += 2)
+            for (float along = -w / 2 + 1f; along < w / 2; along += 2f)
             {
-                for (int i = 0; i < 2; i++)
-                {
-                    GameObject panel = PlaceProp("wall_panel_01", $"Panel_N{side}_{i}", new Vector3(side * (1.525f + i * 1.65f), 0f, 3.83f), 180f);
-                    panel.transform.localScale = new Vector3(0.825f, 1f, 1f);
-                }
+                PlaceProp(plan.wall_asset, "Panel_South", new Vector3(along, 0f, -d / 2 + 0.17f), 0f);
+            }
+            int perFlank = Mathf.Max(1, Mathf.RoundToInt(flank / 2f));
+            for (int i = 0; i < perFlank * 2; i++)
+            {
+                float side = i < perFlank ? -1f : 1f;
+                float panelWidth = flank / perFlank;
+                GameObject panel = PlaceProp(plan.wall_asset, "Panel_North", new Vector3(side * (0.7f + panelWidth * (i % perFlank + 0.5f)), 0f, d / 2 - 0.17f), 180f);
+                panel.transform.localScale = new Vector3(panelWidth / 2f, 1f, 1f);
             }
 
-            // Lighting: one soft ceiling light with shadows plus a warm lamp per bulkhead fixture
-            Light mainLight = CreateLight("Sector01_MainLight", new Vector3(0f, 3.1f, 0f), Mathf.CorrelatedColorTemperatureToRGB(style.lighting_kelvin), 1.5f, 10f);
+            // Lighting: one soft ceiling light with shadows plus a lamp in the accent color per fixture
+            float reach = Mathf.Max(w, d);
+            Light mainLight = CreateLight("Room_MainLight", new Vector3(0f, 3.1f, 0f), Mathf.CorrelatedColorTemperatureToRGB(style.lighting_kelvin), 1.5f * plan.brightness, reach * 1.25f);
             mainLight.shadows = LightShadows.Soft;
             Color lampColor = ParseColor(style.colors.accent);
-            PlaceLamp("Lamp_DoorLeft", new Vector3(-1.3f, 2.2f, 3.66f), 180f, lampColor);
-            PlaceLamp("Lamp_DoorRight", new Vector3(1.3f, 2.2f, 3.66f), 180f, lampColor);
-            PlaceLamp("Lamp_West", new Vector3(-3.66f, 2.4f, 0.8f), 90f, lampColor);
-            PlaceLamp("Lamp_East", new Vector3(3.66f, 2.4f, 0.5f), -90f, lampColor);
+            foreach (Spot lamp in plan.lamps) PlaceLamp(plan.lamp_asset, lamp, lampColor);
 
             // Rendered once at startup, so metals reflect the room instead of black.
-            ReflectionProbe probe = new GameObject("Sector01_Reflections").AddComponent<ReflectionProbe>();
+            ReflectionProbe probe = new GameObject("Room_Reflections").AddComponent<ReflectionProbe>();
             probe.transform.position = new Vector3(0f, 1.6f, 0f);
-            probe.size = new Vector3(8f, 3.6f, 8f);
+            probe.size = new Vector3(w, 3.6f, d);
             probe.boxProjection = true;
             probe.mode = UnityEngine.Rendering.ReflectionProbeMode.Realtime;
             probe.refreshMode = UnityEngine.Rendering.ReflectionProbeRefreshMode.OnAwake;
 
-            // Power terminal + status indicator light
-            GameObject terminal = PlaceProp("power_terminal_01", "PowerTerminal_01", new Vector3(-3.45f, 0f, 0.8f), 90f, true);
-            Light indLight = CreateLight("PowerIndicatorLight", new Vector3(-2.7f, 1.5f, 0.8f), new Color(0.95f, 0.28f, 0.15f), 1.6f, 3f);
-            indLight.transform.SetParent(terminal.transform, true);
+            GameObject[] objects = new GameObject[plan.objects.Length];
+            for (int i = 0; i < objects.Length; i++)
+            {
+                PlanObject o = plan.objects[i];
+                objects[i] = PlaceProp(o.asset_id, $"{o.asset_id}_{i}", o.Position, o.yaw, o.solid);
+            }
+            // Each goal object carries a small light, so it can be found and shows when it is done.
+            Stop[] stops = plan.stops.Select(stop =>
+            {
+                PlanObject o = plan.objects[stop.@object];
+                GameObject target = objects[stop.@object];
+                Bounds bounds = BoundsOf(target);
+                Vector3 front = Quaternion.Euler(0f, plan.objects[stop.@object].yaw, 0f) * Vector3.forward;
+                Vector3 at = new Vector3(bounds.center.x, Mathf.Max(bounds.max.y, 1.2f), bounds.center.z) + front * 0.6f;
+                bool collect = plan.goals[o.goal].collect;
+                Light marker = CreateLight($"Marker_{target.name}", at, collect ? lampColor : new Color(0.95f, 0.28f, 0.15f), 1.6f, 3f);
+                marker.transform.SetParent(target.transform, true);
+                return new Stop { target = target.transform, marker = marker, goal = o.goal, route = stop.route.Select(p => p.Position).ToArray() };
+            }).ToArray();
 
-            // Keycard on a supply crate
-            PlaceProp("supply_crate_01", "SupplyCrate_01", new Vector3(3.2f, 0f, 0.5f), -90f, true);
-            GameObject keycard = PlaceProp("keycard_access_01", "KeycardAccess_01", new Vector3(3.1f, 0.72f, 0.5f), -70f);
-
-            // Set dressing
-            PlaceProp("fuel_barrel_01", "FuelBarrel_01", new Vector3(3.3f, 0f, 2.6f), 20f, true);
-            PlaceProp("fuel_barrel_01", "FuelBarrel_02", new Vector3(2.6f, 0f, 3.2f), 140f, true);
-            PlaceProp("supply_crate_01", "SupplyCrate_02", new Vector3(-3.1f, 0f, 3.1f), 100f, true);
-            PlaceProp("valve_pipe_01", "ValvePipe_01", new Vector3(-3.5f, 0.5f, -1.6f), 90f);
-
-            // Locked security door. The front faces the player.
-            GameObject door = PlaceProp("door_security_01", "SecurityDoor_01", new Vector3(0f, 0f, 4.0f), 180f, true);
-
-            // Exit Zone marker
-            GameObject exitZone = new GameObject("ExitZone_01");
-            exitZone.transform.position = new Vector3(0f, 1.0f, 5.4f);
+            // Locked exit door. The front faces the player.
+            GameObject door = PlaceProp(plan.door_asset, "ExitDoor", new Vector3(0f, 0f, d / 2), 180f, true);
+            GameObject exitZone = new GameObject("ExitZone");
+            exitZone.transform.position = new Vector3(0f, 1.0f, d / 2 + 1.4f);
 
             // First-person Player
             GameObject player = new GameObject("Player_FirstPerson");
-            player.transform.position = new Vector3(0f, 1.05f, -2.5f);
+            player.transform.position = new Vector3(plan.spawn.x, 1.05f, plan.spawn.z);
             CharacterController cc = player.AddComponent<CharacterController>();
             cc.height = 1.8f;
             cc.radius = 0.35f;
@@ -211,19 +262,22 @@ namespace Zoawu.Editor
             cineCam.backgroundColor = playerCam.backgroundColor;
             cineCam.enabled = false;
 
-            // Game Manager wiring
-            GameObject gmGo = new GameObject("SignalBelow_GameManager");
-            SignalBelowGameManager gm = gmGo.AddComponent<SignalBelowGameManager>();
-            gm.playerController = fpc;
-            gm.gameplayCamera = playerCam;
-            gm.cinematicCamera = cineCam;
-            gm.powerTerminal = terminal.transform;
-            gm.powerIndicatorLight = indLight;
-            gm.keycardObject = keycard;
-            gm.securityDoor = door.transform;
-            gm.exitZone = exitZone.transform;
-            gm.introDirector = director;
-            gm.powerOnColor = ParseColor(style.colors.signal);
+            RoomGame game = new GameObject("RoomGame").AddComponent<RoomGame>();
+            game.player = fpc;
+            game.gameplayCamera = playerCam;
+            game.cinematicCamera = cineCam;
+            game.introDirector = director;
+            game.door = door.transform;
+            game.exitZone = exitZone.transform;
+            game.goals = plan.goals;
+            game.stops = stops;
+            game.exitRoute = plan.exit_route.Select(p => p.Position).ToArray();
+            game.doneColor = ParseColor(style.colors.signal);
+            game.title = plan.title;
+            game.intro = plan.intro;
+            game.ending = plan.ending;
+            game.timeLimit = plan.time_limit_s;
+            game.text = plan.text;
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AssetDatabase.SaveAssets();
@@ -231,12 +285,19 @@ namespace Zoawu.Editor
             Debug.Log($"[Zoawu] Saved scene: {ScenePath}");
         }
 
-        /// <summary>Two shots on one camera track: push in on the terminal, cut, then dolly to the door.</summary>
+        /// <summary>Two shots on one camera track: push in on the first goal, cut, then dolly to the door.</summary>
         private static void CreateIntroSequence()
         {
             Scene scene = EditorSceneManager.OpenScene(ScenePath);
-            Vector3 terminal = GameObject.Find("PowerTerminal_01").transform.position + Vector3.up * 1.1f;
-            Vector3 door = GameObject.Find("SecurityDoor_01").transform.position + Vector3.up * 1.0f;
+            Plan plan = ReadPlan();
+            RoomGame game = GameObject.Find("RoomGame").GetComponent<RoomGame>();
+            Transform first = game.stops[0].target;
+            Vector3 goal = BoundsOf(first.gameObject).center;
+            // Out from the wall it stands at, and to the side that has more room.
+            Vector3 front = new Vector3(-Mathf.Sign(goal.x), 0f, 0f);
+            Vector3 side = new Vector3(0f, 0f, goal.z > 0f ? -1f : 1f);
+            Vector3 door = game.door.position + Vector3.up * 1.0f;
+            float back = -plan.depth / 2f;
             PlayableDirector director = GameObject.Find("IntroRig").GetComponent<PlayableDirector>();
 
             Directory.CreateDirectory(Path.GetDirectoryName(SequencePath) ?? "Assets/Zoawu/Cinematics");
@@ -245,8 +306,8 @@ namespace Zoawu.Editor
             TimelineAsset timeline = ScriptableObject.CreateInstance<TimelineAsset>();
             AssetDatabase.CreateAsset(timeline, SequencePath);
             AnimationTrack track = timeline.CreateTrack<AnimationTrack>(null, "Camera");
-            AddShot(timeline, track, "Terminal", 0f, 2.4f, terminal + new Vector3(2.2f, 0.7f, -1.5f), terminal + new Vector3(1.4f, 0.35f, -0.8f), terminal);
-            AddShot(timeline, track, "Door", 2.4f, 3.2f, new Vector3(-2.4f, 2.4f, -2.6f), new Vector3(0f, 1.75f, -2.2f), door);
+            AddShot(timeline, track, "Goal", 0f, 2.4f, goal + front * 2.2f + side * 1.5f + Vector3.up * 0.9f, goal + front * 1.4f + side * 0.8f + Vector3.up * 0.5f, goal);
+            AddShot(timeline, track, "Door", 2.4f, 3.2f, new Vector3(-plan.width * 0.3f, 2.4f, back + 1.4f), new Vector3(0f, 1.75f, back + 1.8f), door);
 
             director.playableAsset = timeline;
             director.SetGenericBinding(track, director.GetComponent<Animator>());
@@ -303,12 +364,7 @@ namespace Zoawu.Editor
             visual.transform.SetParent(root.transform, false);
             if (solid)
             {
-                Bounds bounds = new Bounds();
-                foreach (Renderer part in visual.GetComponentsInChildren<Renderer>())
-                {
-                    if (bounds.size == Vector3.zero) bounds = part.bounds;
-                    else bounds.Encapsulate(part.bounds);
-                }
+                Bounds bounds = BoundsOf(visual);
                 BoxCollider box = root.AddComponent<BoxCollider>();
                 box.center = bounds.center;
                 box.size = bounds.size;
@@ -317,10 +373,19 @@ namespace Zoawu.Editor
             return root;
         }
 
-        private static void PlaceLamp(string name, Vector3 pos, float yaw, Color color)
+        private static Bounds BoundsOf(GameObject go)
         {
-            GameObject lamp = PlaceProp("bulkhead_light_01", name, pos, yaw);
-            CreateLight($"{name}_Glow", pos + lamp.transform.forward * 0.35f + Vector3.up * 0.1f, color, 1.1f, 4.5f);
+            Renderer[] parts = go.GetComponentsInChildren<Renderer>();
+            if (parts.Length == 0) throw new InvalidOperationException($"'{go.name}' has no imported mesh.");
+            Bounds bounds = parts[0].bounds;
+            foreach (Renderer part in parts) bounds.Encapsulate(part.bounds);
+            return bounds;
+        }
+
+        private static void PlaceLamp(string assetId, Spot spot, Color color)
+        {
+            GameObject lamp = PlaceProp(assetId, "Lamp", spot.Position, spot.yaw);
+            CreateLight("Lamp_Glow", spot.Position + lamp.transform.forward * 0.35f + Vector3.up * 0.1f, color, 1.1f, 4.5f);
         }
 
         private static Light CreateLight(string name, Vector3 pos, Color color, float intensity, float range)
@@ -337,31 +402,17 @@ namespace Zoawu.Editor
 
         private static void VerifySceneInvariants()
         {
-            string[] required =
+            RoomGame game = GameObject.Find("RoomGame")?.GetComponent<RoomGame>();
+            if (game == null || game.player == null || game.door == null || game.exitZone == null || game.introDirector == null)
             {
-                "Player_FirstPerson",
-                "SignalBelow_GameManager",
-                "PowerTerminal_01",
-                "KeycardAccess_01",
-                "SecurityDoor_01",
-                "CinematicCamera_Intro",
-                "ExitZone_01"
-            };
-            foreach (string name in required)
-            {
-                if (GameObject.Find(name) == null)
-                {
-                    throw new InvalidOperationException($"Missing required scene invariant object: {name}");
-                }
+                throw new InvalidOperationException("The room is missing its player, door, exit or game logic.");
             }
-            foreach (string name in new[] { "PowerTerminal_01", "KeycardAccess_01", "SecurityDoor_01" })
+            if (game.stops.Length == 0 || game.stops.Length != game.goals.Sum(g => g.count))
             {
-                if (GameObject.Find(name).GetComponentInChildren<MeshFilter>()?.sharedMesh == null)
-                {
-                    throw new InvalidOperationException($"'{name}' has no imported mesh.");
-                }
+                throw new InvalidOperationException("The room does not hold every goal in the plan.");
             }
-            Debug.Log($"[Zoawu] Verified {required.Length}/{required.Length} Signal Below scene invariants.");
+            foreach (Transform t in game.stops.Select(s => s.target).Append(game.door)) BoundsOf(t.gameObject);
+            Debug.Log($"[Zoawu] Verified '{game.title}': {game.stops.Length} goal objects, door and exit.");
         }
 
         private static void PackageWindowsPlayer()

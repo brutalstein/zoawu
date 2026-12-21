@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import os from "node:os";
 import path from "node:path";
-import { writeFileAtomicSync, ZoawuEngine } from "@zoawu/core";
+import { SIGNAL_BELOW, writeFileAtomicSync, ZoawuEngine } from "@zoawu/core";
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import {
   createLiveLocalServices,
@@ -75,7 +75,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
         "  zoawu task list      --project <id> [--json]",
         "  zoawu task cancel    --task <id>",
         "  zoawu task rerun     --task <id>                 (requeue it and the steps after it)",
-        "  zoawu plan           --project <id> [--json]     (generate Signal Below DAG)",
+        "  zoawu plan           --project <id> [--brief <text>] [--json]     (without a brief: the Signal Below sample)",
         "  zoawu run            --project <id> [--json]",
         "  zoawu recover        [--json]",
         "  zoawu export         --project <id> [--out <file>]",
@@ -222,12 +222,20 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       const projectId = String(flags.project ?? "");
       if (!projectId) return { exitCode: 2, stdout: "", stderr: "Required flag: --project <id>" };
       const services = createLiveLocalServices(engine);
-      const plan = services.planner.planSignalBelowVerticalSlice(projectId);
+      const project = engine.getProject(projectId);
+      const brief = typeof flags.brief === "string" ? flags.brief : undefined;
+      const draft = brief ? services.planner.draft(brief, project.name) : { ...SIGNAL_BELOW, notes: [], missing: [] };
+      const plan = services.planner.planGame(projectId, { brief: brief ?? SIGNAL_BELOW.brief, idea: draft.idea });
       return {
         exitCode: 0,
         stdout: asJson
-          ? JSON.stringify(plan, null, 2)
-          : `Planned Signal Below DAG (GDD r${plan.gdd_revision}): ${plan.tasks.length} tasks created.`,
+          ? JSON.stringify({ ...plan, idea: draft.idea, notes: draft.notes, missing: draft.missing }, null, 2)
+          : [
+              `Planned "${draft.idea.title}" (GDD r${plan.gdd_revision}): ${plan.tasks.length} steps, ${plan.reused_asset_ids.length} finished props kept.`,
+              ...draft.idea.objectives.map((o) => `  Goal: ${o.label}`),
+              ...draft.notes.map((note) => `  Note: ${note}`),
+              ...draft.missing.map((item) => `  Not in this game: ${item}`),
+            ].join("\n"),
         stderr: "",
       };
     }

@@ -1,0 +1,190 @@
+{
+  "title": "Signal Below",
+  "intro": "Sector 01 is running on its last battery. The door will not open without power.",
+  "ending": "Sector 01 cleared. The signal is back.",
+  "time_limit_s": 0,
+  "brightness": 1,
+  "width": 8,
+  "depth": 8,
+  "door_asset": "security_door_01",
+  "wall_asset": "wall_panel_01",
+  "lamp_asset": "bulkhead_light_01",
+  "spawn": {
+    "x": 0,
+    "z": -2.5
+  },
+  "objects": [
+    {
+      "asset_id": "power_terminal_01",
+      "x": -3.48,
+      "y": 0,
+      "z": -1.3,
+      "yaw": 90,
+      "solid": true,
+      "size": [
+        0.8,
+        0.5
+      ],
+      "goal": 0
+    },
+    {
+      "asset_id": "supply_crate_01",
+      "x": 3.38,
+      "y": 0,
+      "z": 1.3,
+      "yaw": -90,
+      "solid": true,
+      "size": [
+        1,
+        0.7
+      ],
+      "goal": -1
+    },
+    {
+      "asset_id": "access_keycard_01",
+      "x": 3.38,
+      "y": 0.72,
+      "z": 1.3,
+      "yaw": -70,
+      "solid": false,
+      "size": [
+        0.18,
+        0.12
+      ],
+      "goal": 1
+    },
+    {
+      "asset_id": "fuel_barrel_01",
+      "x": 3.35,
+      "y": 0,
+      "z": 3.43,
+      "yaw": 180,
+      "solid": true,
+      "size": [
+        0.6,
+        0.6
+      ],
+      "goal": -1
+    },
+    {
+      "asset_id": "fuel_barrel_01",
+      "x": 2.6,
+      "y": 0,
+      "z": 3.43,
+      "yaw": 180,
+      "solid": true,
+      "size": [
+        0.6,
+        0.6
+      ],
+      "goal": -1
+    },
+    {
+      "asset_id": "supply_crate_01",
+      "x": -3.2,
+      "y": 0,
+      "z": 3.38,
+      "yaw": 180,
+      "solid": true,
+      "size": [
+        1,
+        0.7
+      ],
+      "goal": -1
+    },
+    {
+      "asset_id": "valve_pipe_01",
+      "x": 3.52,
+      "y": 0.5,
+      "z": -2.7,
+      "yaw": -90,
+      "solid": true,
+      "size": [
+        2,
+        0.42
+      ],
+      "goal": -1
+    }
+  ],
+  "lamps": [
+    {
+      "x": -1.3,
+      "y": 2.2,
+      "z": 3.66,
+      "yaw": 180
+    },
+    {
+      "x": 1.3,
+      "y": 2.2,
+      "z": 3.66,
+      "yaw": 180
+    },
+    {
+      "x": -3.66,
+      "y": 2.4,
+      "z": 0.6,
+      "yaw": 90
+    },
+    {
+      "x": 3.66,
+      "y": 2.4,
+      "z": 0.6,
+      "yaw": -90
+    }
+  ],
+  "goals": [
+    {
+      "label": "Restore backup power",
+      "done": "Backup power is online.",
+      "collect": false,
+      "count": 1
+    },
+    {
+      "label": "Take the access keycard",
+      "done": "Keycard in hand.",
+      "collect": true,
+      "count": 1
+    }
+  ],
+  "stops": [
+    {
+      "object": 0,
+      "route": [
+        {
+          "x": -2.2,
+          "z": -2.4
+        }
+      ]
+    },
+    {
+      "object": 2,
+      "route": [
+        {
+          "x": 2.6,
+          "z": -0.2
+        }
+      ]
+    }
+  ],
+  "exit_route": [
+    {
+      "x": 0,
+      "z": 2.8
+    },
+    {
+      "x": 0,
+      "z": 5.4
+    }
+  ],
+  "text": {
+    "goals": "Goals",
+    "time_left": "Time left",
+    "skip": "Press Space to skip",
+    "locked": "The door is locked. Finish the goals first.",
+    "open_door": "Open the door",
+    "unlocked": "The exit door can be opened now.",
+    "leave": "Go through the door.",
+    "time_up": "Time is up. Press R to try again.",
+    "again": "Press R to play again or Esc to quit"
+  }
+}

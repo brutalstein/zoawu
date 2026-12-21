@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Expected a #RRGGBB color.");
+export const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Expected a #RRGGBB color.");
 const SizeSchema = z.tuple([z.number().positive(), z.number().positive(), z.number().positive()]);
 
 /** One parametric prop in `workers/dcc/kits.json`, shared by the Blender worker and the Studio. */

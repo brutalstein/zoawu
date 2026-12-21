@@ -25,11 +25,11 @@ const SLICE_TEMPLATE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
   "templates",
-  "unity-signal-below",
+  "unity-room",
 );
-const SLICE_SCENE = "Assets/Zoawu/Scenes/SignalBelow_Sector01.unity";
-const SLICE_SEQUENCE = "Assets/Zoawu/Cinematics/SEQ_Sector01_Intro.playable";
-const SLICE_BUILD = "Builds/Win64/SignalBelow.exe";
+const SLICE_SCENE = "Assets/Zoawu/Scenes/Room.unity";
+const SLICE_SEQUENCE = "Assets/Zoawu/Cinematics/Intro.playable";
+const SLICE_BUILD = "Builds/Win64/Game.exe";
 const SLICE_FRAMES = ["intro.png", "intro-door.png", "play.png", "ending.png"];
 
 /** What a checkpoint keeps. Assets/Zoawu holds the generated scene, scripts and materials. */
@@ -390,6 +390,8 @@ export class RealUnityEngineAdapter implements EnginePort {
         ["Runtime", "Assets/Zoawu/Scripts"],
         ["Editor", "Assets/Zoawu/Editor"],
       ] as const) {
+        // Both folders are generated. Scripts of an older template would no longer compile next to these.
+        rmSync(pathBroker.resolveRelative(to), { recursive: true, force: true });
         cpSync(path.join(SLICE_TEMPLATE_DIR, from), pathBroker.resolveRelative(to), { recursive: true });
       }
     }
@@ -414,13 +416,16 @@ export class RealUnityEngineAdapter implements EnginePort {
     const shots = pathBroker.resolveRelative("Builds/frames");
     rmSync(shots, { recursive: true, force: true });
     mkdirSync(shots, { recursive: true });
+    const playLog = path.join(pathBroker.canonicalRoot, "Logs", "zoawu-playthrough.log");
     const play = await this.runner(
       pathBroker.resolveRelative(SLICE_BUILD),
-      ["-screen-fullscreen", "0", "-screen-width", "1600", "-screen-height", "900", "-zoawu-playthrough", shots],
-      { timeoutMs: 90_000, visible: true }, // a hidden window renders black
+      ["-screen-fullscreen", "0", "-screen-width", "1600", "-screen-height", "900", "-logFile", playLog, "-zoawu-playthrough", shots],
+      { timeoutMs: 240_000, visible: true }, // a hidden window renders black
     );
     if (play.exitCode !== 0) {
-      throw new Error(`The packaged game did not reach its ending (exit ${play.exitCode}).`);
+      const log = existsSync(playLog) ? readFileSync(playLog, "utf8") : "";
+      const reason = /^\[Zoawu\] Playthrough failed: (.+)$/m.exec(log)?.[1]?.trim();
+      throw new Error(`The packaged game did not reach its ending. ${reason ?? `Exit code ${play.exitCode}.`}`);
     }
     // A flat 1600x900 PNG is about 19 KB.
     const blank = SLICE_FRAMES.filter((name) => {

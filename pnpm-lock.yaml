@@ -69,6 +69,9 @@ importers:
       '@zoawu/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@zoawu/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       vite:
         specifier: ^6.3.5
         version: 6.4.6(@types/node@24.19.5)(tsx@4.23.16)
@@ -135,6 +138,9 @@ importers:
       '@zoawu/providers':
         specifier: workspace:*
         version: link:../../packages/providers
+      zod:
+        specifier: ^4.0.0
+        version: 4.6.7
 
 packages:
 

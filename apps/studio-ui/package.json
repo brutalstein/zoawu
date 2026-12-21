@@ -21,6 +21,7 @@
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^4.5.2",
     "@zoawu/contracts": "workspace:*",
+    "@zoawu/core": "workspace:*",
     "vite": "^6.3.5"
   }
 }

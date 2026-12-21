@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   MemorySecretVault,
   SafePathBroker,
+  SIGNAL_BELOW,
   StudioPlanner,
   ZoawuEngine,
 } from "@zoawu/core";
@@ -23,6 +24,7 @@ import {
   MESHY_VAULT_KEY,
   MeshyByokProvider,
   PolyHavenProvider,
+  loadForgeKits,
 } from "@zoawu/providers";
 
 const tempDirs: string[] = [];
@@ -327,8 +329,8 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
 
       // Plan Signal Below 13-task vertical slice
       const planRes = await fetch(
-        `${daemon.url}/v1/projects/${project.project_id}/plan-signal-below`,
-        { method: "POST", headers },
+        `${daemon.url}/v1/projects/${project.project_id}/plan`,
+        { method: "POST", headers, body: JSON.stringify(SIGNAL_BELOW) },
       );
       expect(planRes.status).toBe(201);
       const plan = (await planRes.json()) as { gdd_revision: number; tasks: Array<{ task_id: string; state: string }> };
@@ -372,7 +374,7 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
       expect(run2.executed[0]?.state).toBe("SUCCEEDED");
 
       // Scope change (GDD r2) invalidates all GDD-r1 tasks cleanly
-      const planner = new StudioPlanner(engine);
+      const planner = new StudioPlanner(engine, loadForgeKits());
       const gddUpdate = planner.saveGddRevision(project.project_id, {
         title: "Signal Below — Extended Wing",
         genre: "Horror",

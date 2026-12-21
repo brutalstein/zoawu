@@ -71,7 +71,7 @@ function stepState(task: TaskItem): { label: string; tone: string } {
 }
 
 const FRAME_NAMES: Record<string, string> = {
-  "intro.png": "Intro, terminal shot",
+  "intro.png": "Intro, first goal",
   "intro-door.png": "Intro, door shot",
   "play.png": "Start of play",
   "ending.png": "Ending",
@@ -84,6 +84,8 @@ const LOW = { h: 58, gapY: 10 };
 export function Pipeline(props: {
   projectId: string;
   tasks: TaskItem[];
+  title: string | undefined;
+  onPlan: () => void;
   assets: AssetRevision[];
   events: JobEventItem[];
   refresh: () => Promise<void>;
@@ -91,8 +93,9 @@ export function Pipeline(props: {
 }) {
   const { projectId, assets, events, refresh, notify } = props;
   const [busy, setBusy] = useState(false);
-  // Props made in Create are not part of a plan.
-  const tasks = props.tasks.filter((t) => t.capability !== "asset.generate_and_import" || t.depends_on.length > 0);
+  // Props made in Create are not part of a plan, and an older plan has been replaced.
+  const revision = Math.max(0, ...props.tasks.map((t) => Number(t.payload.gdd_revision ?? 0)));
+  const tasks = props.tasks.filter((t) => revision > 0 && t.payload.gdd_revision === revision);
 
   const running = tasks.some((t) => t.state === "RUNNING");
   const failed = tasks.filter((t) => t.state === "FAILED");
@@ -150,7 +153,7 @@ export function Pipeline(props: {
   return (
     <div className="page">
       <div className="page-head">
-        <h1>Pipeline</h1>
+        <h1>{tasks.length > 0 && props.title ? props.title : "Pipeline"}</h1>
         {tasks.length > 0 && (
           <button
             type="button"
@@ -165,14 +168,9 @@ export function Pipeline(props: {
 
       {tasks.length === 0 ? (
         <div className="empty">
-          <p>Signal Below is the sample game: eight props, one room, an intro and a Windows build that plays itself to the ending.</p>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy}
-            onClick={() => void act(() => studioApi.planSignalBelow(projectId))}
-          >
-            Plan Signal Below
+          <p>Nothing is planned yet. Describe a game and approve its plan, and the steps that build it appear here.</p>
+          <button type="button" className="btn primary" onClick={props.onPlan}>
+            Plan a game
           </button>
         </div>
       ) : (
@@ -263,7 +261,7 @@ export function Pipeline(props: {
         <section className="frames">
           <h2>Last playthrough</h2>
           <p className="lede">
-            The packaged game played itself to the ending. Play it from <code>Builds/Win64/SignalBelow.exe</code> in the
+            The packaged game played itself to the ending. Play it from <code>Builds/Win64/Game.exe</code> in the
             project folder.
           </p>
           <div>
@@ -321,7 +319,7 @@ export function Providers() {
     <div className="page">
       <h1>Providers</h1>
       <p className="lede">
-        Create uses the local generator. The other adapters are written and tested but not connected to a screen yet.
+        Create uses the local generator, and Game can read a brief with a local Ollama model. The other adapters are written and tested but not connected to a screen yet.
       </p>
       {error && <p className="hint bad">{error}</p>}
       <div className="providers">

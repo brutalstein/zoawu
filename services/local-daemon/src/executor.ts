@@ -22,6 +22,7 @@ import {
 import { ProviderRegistry, type ProviderAdapter } from "@zoawu/provider-sdk";
 import {
   ForgeProvider,
+  loadForgeKits,
   LocalLlmProvider,
   MeshyByokProvider,
   PolyHavenProvider,
@@ -34,6 +35,7 @@ export interface LocalRuntimeServices {
   engine: ZoawuEngine;
   planner: StudioPlanner;
   providers: ProviderRegistry;
+  localLlm: LocalLlmProvider;
   engineFor(project: Project): EnginePort;
   /** Turns a new, empty project folder into a native engine project where that is supported. */
   prepareProject(project: Project): void;
@@ -43,14 +45,17 @@ export interface LocalRuntimeServices {
 /** Deterministic services for tests and for machines without Blender. */
 export function createDefaultLocalServices(engine: ZoawuEngine): LocalRuntimeServices {
   const mockEngine = new MockUnrealEngineAdapter();
+  const localLlm = new LocalLlmProvider();
   return {
     mode: "mock",
     engine,
-    planner: new StudioPlanner(engine),
+    planner: new StudioPlanner(engine, loadForgeKits()),
     providers: createProviders(
       engine,
       new SyntheticMockProvider({ id: "zoawu.mock_3d", accessModes: ["LOCAL"] }),
+      localLlm,
     ),
+    localLlm,
     engineFor: () => mockEngine,
     prepareProject: () => undefined,
     dcc: new MockBlenderDccAdapter(),
@@ -71,7 +76,8 @@ export function createLiveLocalServices(engine: ZoawuEngine): LocalRuntimeServic
     mode: "live",
     engine,
     planner: mock.planner,
-    providers: createProviders(engine, new ForgeProvider(blender)),
+    providers: createProviders(engine, new ForgeProvider(blender), mock.localLlm),
+    localLlm: mock.localLlm,
     engineFor: (project) => {
       const root = engine.getProjectPathBroker(project.project_id).canonicalRoot;
       const isUnityProject = existsSync(path.join(root, "ProjectSettings", "ProjectVersion.txt"));
@@ -88,11 +94,15 @@ export function createLiveLocalServices(engine: ZoawuEngine): LocalRuntimeServic
   };
 }
 
-function createProviders(engine: ZoawuEngine, propProvider: ProviderAdapter): ProviderRegistry {
+function createProviders(
+  engine: ZoawuEngine,
+  propProvider: ProviderAdapter,
+  localLlm: LocalLlmProvider,
+): ProviderRegistry {
   const providers = new ProviderRegistry(engine.policy);
   providers.register(propProvider);
   providers.register(new PolyHavenProvider());
-  providers.register(new LocalLlmProvider());
+  providers.register(localLlm);
   providers.register(new MeshyByokProvider({ vault: engine.vault }));
   return providers;
 }
@@ -328,6 +338,12 @@ async function runTask(
 
   const nativeEngine = services.engineFor(project);
   const sliceStep = sliceStepOf(task);
+  if (task.capability === "level.graybox_room" && task.payload.level) {
+    writeFileAtomicSync(
+      pathBroker.resolveRelative("Assets/Zoawu/game-plan.json"),
+      `${JSON.stringify(task.payload.level, null, 2)}\n`,
+    );
+  }
   if (sliceStep && nativeEngine.buildSlice) {
     try {
       const built = await nativeEngine.buildSlice(sliceStep, pathBroker);

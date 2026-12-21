@@ -65,7 +65,8 @@ legend {
 }
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -232,7 +233,16 @@ select {
   max-width: 240px;
   text-overflow: ellipsis;
 }
-input::placeholder {
+textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  resize: vertical;
+}
+input::placeholder,
+textarea::placeholder {
   color: #8b9499;
 }
 .field {
@@ -647,6 +657,149 @@ dd {
   gap: 8px;
 }
 
+/* ---------- game ---------- */
+.game {
+  grid-template-columns: 324px minmax(0, 1fr) 352px;
+}
+.game .inspector fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.found {
+  display: grid;
+  gap: 6px;
+}
+.found ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+  color: var(--muted);
+  list-style: disc;
+}
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.item > select {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+.item-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.item .wide {
+  flex-basis: 100%;
+}
+.item:has(.wide) > select {
+  flex-basis: calc(100% - 32px);
+}
+.item:has(.wide) .item-tools {
+  margin-left: 32px;
+}
+.item:has(.wide) {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.item .field span {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.item-tools {
+  display: flex;
+  gap: 6px;
+}
+.item-tools input {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.item-tools input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.item-tools input::-webkit-color-swatch {
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: var(--r-control);
+}
+.item-tools .btn {
+  padding: 0 9px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.swatches.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+.stage-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 24px;
+  color: #ced4d6;
+  text-align: center;
+}
+.stage-empty p {
+  max-width: 34ch;
+}
+.stage-empty svg {
+  width: 44px;
+  height: 44px;
+}
+.floor {
+  position: absolute;
+  inset: 84px 20px 20px;
+  width: calc(100% - 40px);
+  height: calc(100% - 104px);
+}
+.floor-room {
+  fill: #171b1e;
+  stroke-width: 0.2;
+}
+.floor-exit {
+  fill: rgb(19 22 24 / 0.6);
+}
+.floor-object {
+  stroke: rgb(255 255 255 / 0.35);
+  stroke-width: 0.03;
+}
+.floor-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 0.07;
+  stroke-dasharray: 0.22 0.14;
+  stroke-linejoin: round;
+}
+.floor-player {
+  fill: var(--text);
+}
+.floor-goal circle {
+  fill: var(--accent);
+}
+.floor-goal text {
+  fill: var(--on-accent);
+  font-size: 0.34px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
 /* ---------- pages ---------- */
 .page {
   display: grid;
@@ -961,6 +1114,10 @@ dialog .actions {
 @media (max-width: 1180px) {
   .create {
     grid-template: minmax(0, 1fr) minmax(0, 38%) / 324px minmax(0, 1fr);
+    grid-template-areas: "settings stage" "settings inspector";
+  }
+  .game {
+    grid-template: minmax(0, 1fr) minmax(0, 1fr) / 324px minmax(0, 1fr);
     grid-template-areas: "settings stage" "settings inspector";
   }
   .settings {

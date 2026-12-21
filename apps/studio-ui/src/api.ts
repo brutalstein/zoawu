@@ -1,4 +1,5 @@
-import type { AssetRevision, ForgeKit, ForgeSpec } from "@zoawu/contracts";
+import type { AssetRevision, ForgeKit, ForgeSpec, GddRevision, PlanIdea } from "@zoawu/contracts";
+import type { Draft } from "@zoawu/core/studio";
 
 declare global {
   interface Window {
@@ -22,6 +23,13 @@ export interface BudgetSummary {
   reserved_micros: number;
   settled_micros: number;
   available_micros: number;
+}
+
+export type GddItem = GddRevision;
+
+export interface LocalModel {
+  name: string;
+  license: string;
 }
 
 export interface TaskItem {
@@ -125,7 +133,7 @@ export const studioApi = {
   doctor: () => request<DoctorData>("/v1/doctor"),
   listProjects: () => request<{ projects: ProjectSummary[] }>("/v1/projects"),
   getProject: (id: string) =>
-    request<{ project: ProjectSummary; budget: BudgetSummary; gdd: Record<string, unknown> | null }>(
+    request<{ project: ProjectSummary; budget: BudgetSummary; gdd: GddItem | null }>(
       `/v1/projects/${encodeURIComponent(id)}`,
     ),
   createProject: (input: { name: string; root_path: string; engine_id: string; max_micros: number }) =>
@@ -141,11 +149,17 @@ export const studioApi = {
     }),
   listTasks: (projectId: string) =>
     request<{ tasks: TaskItem[] }>(`/v1/projects/${encodeURIComponent(projectId)}/tasks`),
-  planSignalBelow: (projectId: string) =>
-    request<{ gdd_revision: number; tasks: TaskItem[] }>(
-      `/v1/projects/${encodeURIComponent(projectId)}/plan-signal-below`,
-      { method: "POST" },
-    ),
+  localModels: () => request<{ models: LocalModel[] }>("/v1/local-models"),
+  draftPlan: (projectId: string, brief: string, model: string) =>
+    request<Draft>(`/v1/projects/${encodeURIComponent(projectId)}/plan/draft`, {
+      method: "POST",
+      body: JSON.stringify({ brief, model }),
+    }),
+  approvePlan: (projectId: string, brief: string, idea: PlanIdea) =>
+    request<{ gdd_revision: number; tasks: TaskItem[] }>(`/v1/projects/${encodeURIComponent(projectId)}/plan`, {
+      method: "POST",
+      body: JSON.stringify({ brief, idea }),
+    }),
   runAll: (projectId: string) =>
     request<{ executed: Array<{ task_id: string; state: string }> }>(
       `/v1/projects/${encodeURIComponent(projectId)}/run-all?wait=0`,

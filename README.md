@@ -10,9 +10,12 @@ Zoawu coordinates virtual studio workflows to turn a brief into editable, playab
 - **Phase 0 (Core No-Key Infrastructure — C01–C07)**: **COMPLETED & VERIFIED** — contracts, SQLite WAL durable DAG + crash recovery, safe path broker, Windows DPAPI vault, integer-micros budget ledger, mock adapters, authenticated loopback daemon, and `zoawu` CLI.
 - **Phase 1 (vertical proof on Unity 6, per [ADR-0002](docs/adr/ADR-0002-primary-live-engine-unity6-and-blender5.md))**: working end to end, with gaps listed below.
   - **Forge**: eight parametric prop kits built by local Blender (`workers/dcc/forge.py`), with baked PBR textures, two LODs, a preview render, and GLB validation. No model service, no credits, CC0 output.
-  - **Pipeline**: thirteen steps that turn a new, empty folder into a playable Unity game: style bible, eight props, room, Timeline intro, Windows build played to its ending, and a release bundle behind an approval. Change a prop in Create and the steps built on it are marked out of date, with one button to rebuild them.
-  - **Studio**: Create (describe or configure a prop, generate, inspect in 3D), Library, Pipeline, Providers, System.
-  - **Live T2 proof** (`pnpm t2:signal-below`, evidence in [phase-1-t2-evidence.json](docs/phase-1-t2-evidence.json)): the same pipeline on the sample project with Blender 5.3.1 and Unity `6000.4.8f1`. The packaged `SignalBelow.exe` plays itself from intro to ending. The run fails if any step leaves no real output, the ending is not reached, or a captured frame is blank.
+  - **Game plan from your brief**: write what the game is, in English or Turkish. Zoawu reads the place, goals, counts, colors, room size and time limit, draws the floor plan with the path the player walks, and lists what it cannot build. You edit and approve the plan before anything runs. The built-in reader is rule-based and offline; an installed Ollama model with an Apache 2.0 or MIT license can read the brief instead.
+  - **Pipeline**: the approved plan becomes the steps that turn a new, empty folder into a playable Unity game: style bible, props, room, Timeline intro, Windows build played to its ending, and a release bundle behind an approval. Approve a changed plan and finished props whose look did not change are kept. Change a prop in Create and the steps built on it are marked out of date, with one button to rebuild them.
+  - **Studio**: Game (brief, floor plan, plan editor), Create (describe or configure a prop, generate, inspect in 3D), Library, Pipeline, Providers, System.
+  - **Live T2 proof** (`pnpm t2:signal-below`, evidence in [phase-1-t2-evidence.json](docs/phase-1-t2-evidence.json)): the same pipeline on the sample project with Blender 5.3.1 and Unity `6000.4.8f1`. The packaged `Game.exe` plays itself from intro to ending. The run fails if any step leaves no real output, the ending is not reached, or a captured frame is blank.
+
+![Studio Game view: brief, floor plan and plan editor](docs/images/game-plan.webp)
 
 ![Studio Create view](docs/images/studio.webp)
 
@@ -20,12 +23,13 @@ Zoawu coordinates virtual studio workflows to turn a brief into editable, playab
 
 ### Known gaps
 
-- The pipeline builds one game, Signal Below, from a fixed plan. It does not yet plan a game from your own brief.
+- Every game is one closed first-person room: up to five goals (restart terminals, turn valves, collect keycards, crates or barrels), then the exit door. Enemies, weapons, characters, sound, several rooms and other camera views are not built. The Game screen says so when a brief asks for them.
+- The built-in reader matches words, so it can miss goals that are phrased in unusual ways. Check the plan before you approve it.
 - The room, intro and build steps need a Unity project. In other folders and for other engines they are only recorded or simulated, and Studio says so.
 - Rebuilding the room replaces the generated scene and scripts under `Assets/Zoawu`. The previous version is kept in `.zoawu-checkpoints`.
 - Close the project in the Unity Editor before running these steps. Unity allows one instance per project.
 - The prompt box matches words to a kit, colors, wear and size. It is not a text-to-3D model.
-- Poly Haven, Ollama and Meshy adapters exist and are tested offline, but Create does not use them yet, and Meshy has never run against a real account here.
+- Poly Haven and Meshy adapters exist and are tested offline, but no screen uses them yet, and Meshy has never run against a real account here.
 - Unreal is a secondary adapter with no live proof.
 
 ## Quick Start (Windows / Node 24+, Zero Credentials Required)
@@ -50,14 +54,14 @@ pnpm t2:signal-below   # run the whole pipeline on the sample project, write evi
 
 ```text
 packages/contracts/        Versioned JSON Schemas (Draft 2020-12), Zod validators & TS types
-packages/core/             SQLite WAL store (migrations 0001-0002), CAS task DAG, path broker, DPAPI vault, policy, micros ledger & StudioPlanner
+packages/core/             SQLite WAL store (migrations 0001-0002), CAS task DAG, path broker, DPAPI vault, policy, micros ledger, brief reader, room layout & StudioPlanner
 packages/provider-sdk/     Typed provider lifecycle contracts & entitlement routing
 packages/providers/        Forge (local Blender), synthetic mock, Poly Haven CC0, local Ollama LLM, Meshy BYOK adapters
 packages/engine-adapters/  EnginePort & DccPort, Unity / Unreal / Blender adapters, mock adapters, GLB validator & system doctor
 workers/dcc/               Headless Blender workers: forge.py (prop kits, kits.json) and prepare_asset.py (normalize, LODs, preview)
 services/local-daemon/     Authenticated 127.0.0.1 HTTP/JSON daemon + loopback Studio UI hosting
 apps/cli/                  Local-only `zoawu` CLI (doctor, project, task, plan, run, recover, export, serve)
-apps/studio-ui/            React 19 + Vite + three.js Studio UI (Create, Library, Pipeline, Providers, System)
+apps/studio-ui/            React 19 + Vite + three.js Studio UI (Game, Create, Library, Pipeline, Providers, System)
 samples/                   signal-below-unity, the generated Unity project
 docs/                      Phase -1 audit evidence & Architecture Decision Records (ADRs)
 roadmap/                   Research baseline & engineering specifications

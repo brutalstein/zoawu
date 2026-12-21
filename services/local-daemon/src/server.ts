@@ -4,6 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { PlanIdea } from "@zoawu/contracts";
 import {
   OrchestratorError,
   PolicyViolationError,
@@ -14,6 +15,7 @@ import {
 } from "@zoawu/core";
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
+import { draftWithLocalModel } from "./draft.js";
 import {
   createDefaultLocalServices,
   executeLeasedTask,
@@ -250,9 +252,22 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
-      const projPlanMatch = /^\/v1\/projects\/([^/]+)\/plan-signal-below$/.exec(url.pathname);
+      if (method === "GET" && url.pathname === "/v1/local-models") {
+        sendJson(res, 200, { models: await services.localLlm.listModels() });
+        return;
+      }
+
+      const projPlanMatch = /^\/v1\/projects\/([^/]+)\/plan(\/draft)?$/.exec(url.pathname);
       if (method === "POST" && projPlanMatch?.[1]) {
-        const plan = services.planner.planSignalBelowVerticalSlice(projPlanMatch[1]);
+        const project = engine.getProject(projPlanMatch[1]);
+        const body = await readJsonBody(req);
+        const brief = String(body.brief ?? "").trim();
+        if (brief.length < 3 || brief.length > 4000) throw new Error("The brief must be 3 to 4000 characters.");
+        if (projPlanMatch[2]) {
+          sendJson(res, 200, await draftWithLocalModel(services, project, brief, String(body.model ?? "")));
+          return;
+        }
+        const plan = services.planner.planGame(project.project_id, { brief, idea: body.idea as PlanIdea });
         sendJson(res, 201, plan);
         return;
       }

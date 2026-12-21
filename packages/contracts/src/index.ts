@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ForgeKitSchema, ForgeSpecSchema } from "./forge.js";
 import { AssetProvenanceSchema, AssetRevisionSchema, AssetValidationReportSchema } from "./asset.js";
 import { CreateProjectInputSchema, GddRevisionSchema, ProjectSchema } from "./project.js";
+import { GamePlanSchema, PlanIdeaSchema } from "./plan.js";
 import {
   ApprovalSchema,
   BudgetReservationSchema,
@@ -21,6 +22,7 @@ export * from "./common.js";
 export * from "./project.js";
 export * from "./asset.js";
 export * from "./forge.js";
+export * from "./plan.js";
 export * from "./task.js";
 export * from "./provider.js";
 
@@ -43,6 +45,8 @@ export const CONTRACT_REGISTRY = {
   DoctorReport: DoctorReportSchema,
   ForgeKit: ForgeKitSchema,
   ForgeSpec: ForgeSpecSchema,
+  PlanIdea: PlanIdeaSchema,
+  GamePlan: GamePlanSchema,
 } as const;
 
 export type ContractName = keyof typeof CONTRACT_REGISTRY;
