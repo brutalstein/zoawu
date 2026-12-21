@@ -140,7 +140,7 @@ describe("plan revisions", () => {
 
     expect(second.gdd_revision).toBe(2);
     expect(second.reused_asset_ids).not.toContain("security_door_01");
-    expect(second.reused_asset_ids).toHaveLength(first.tasks.length - 7);
+    expect(second.reused_asset_ids).toHaveLength(first.tasks.length - 8);
     expect(second.tasks.every((t) => t.payload.gdd_revision === 2 && !t.stale)).toBe(true);
     expect(second.tasks.find((t) => t.payload.asset_id === "security_door_01")?.state).toBe("READY");
     const oldRoom = first.tasks.find((t) => t.capability === "level.graybox_room")!;

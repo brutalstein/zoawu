@@ -318,11 +318,12 @@ export class ZoawuEngine {
     });
   }
 
+  /** The oldest ready step that `accept` agrees to. */
   leaseNextReadyTask(
     projectId: string,
     workerId: string,
     leaseMs = 30_000,
-    onlyTaskId?: string,
+    accept: (task: Task) => boolean = () => true,
   ): Task | undefined {
     return this.zdb.transaction(() => {
       this.promotePlannedTasks(projectId);
@@ -338,7 +339,6 @@ export class ZoawuEngine {
 
       for (const row of candidates) {
         const task = this.mapTask(row);
-        if (onlyTaskId && task.task_id !== onlyTaskId) continue;
         if (task.policy.requires_editor_lock) {
           const lock = this.zdb.db
             .prepare("SELECT * FROM editor_locks WHERE project_id = ?")
@@ -347,6 +347,9 @@ export class ZoawuEngine {
             // Editor busy: skip mutating tasks while allowing read-only tasks
             continue;
           }
+        }
+        if (!accept(task)) continue;
+        if (task.policy.requires_editor_lock) {
           this.zdb.db
             .prepare(
               `INSERT OR REPLACE INTO editor_locks (project_id, task_id, worker_id, acquired_at, lease_expires_at)
@@ -358,10 +361,17 @@ export class ZoawuEngine {
         this.zdb.db
           .prepare(
             `UPDATE tasks
-             SET state = 'RUNNING', attempt = attempt + 1, worker_id = ?, lease_expires_at = ?, updated_at = ?
+             SET state = 'RUNNING', attempt = attempt + 1, stale = ?, worker_id = ?, lease_expires_at = ?, updated_at = ?
              WHERE task_id = ?`,
           )
-          .run(workerId, leaseUntil, nowIso, task.task_id);
+          .run(
+            // It works with what is there now. What changes while it runs marks it stale again.
+            task.depends_on.some((dep) => this.getTask(dep).stale) ? 1 : 0,
+            workerId,
+            leaseUntil,
+            nowIso,
+            task.task_id,
+          );
 
         this.appendEvent(projectId, task.task_id, "task.leased", {
           task_id: task.task_id,
@@ -474,7 +484,7 @@ export class ZoawuEngine {
       this.zdb.db
         .prepare(
           `UPDATE tasks
-           SET state = ?, worker_id = NULL, lease_expires_at = NULL, stale = 0, result_json = ?, error_code = ?, error_message = ?, updated_at = ?
+           SET state = ?, worker_id = NULL, lease_expires_at = NULL, result_json = ?, error_code = ?, error_message = ?, updated_at = ?
            WHERE task_id = ?`,
         )
         .run(
@@ -618,7 +628,7 @@ export class ZoawuEngine {
    * Safe local zero-cost tasks within retry budget can then be resumed; paid tasks retain reserve
    * in RECONCILING state until reconciled to prevent double charges.
    */
-  recoverExpiredLeases(now = new Date()): Task[] {
+  recoverExpiredLeases(now = new Date(), stillRunning: { has(taskId: string): boolean } = new Set()): Task[] {
     return this.zdb.transaction(() => {
       const nowIso = now.toISOString();
       const rows = this.zdb.db
@@ -630,6 +640,7 @@ export class ZoawuEngine {
       const recovered: Task[] = [];
       for (const row of rows) {
         const task = this.mapTask(row);
+        if (stillRunning.has(task.task_id)) continue; // the computer slept through a heartbeat
         const exhausted = task.attempt >= task.policy.max_attempts;
         const nextState: TaskState = exhausted ? "FAILED" : "RECOVERING";
 
@@ -671,6 +682,21 @@ export class ZoawuEngine {
       }
       return recovered;
     });
+  }
+
+  /** Puts the free steps of a crashed run back in line. Paid steps wait for a person to reconcile them. */
+  resumeCrashedTasks(projectId: string, stillRunning?: { has(taskId: string): boolean }): void {
+    this.recoverExpiredLeases(new Date(), stillRunning);
+    for (const task of this.listTasks(projectId)) {
+      if (task.state !== "RECOVERING" || task.policy.max_cost_micros > 0) continue;
+      this.zdb.transaction(() => {
+        const open = this.zdb.db
+          .prepare("SELECT reservation_id FROM budget_reservations WHERE task_id = ? AND state = 'RECONCILING'")
+          .all(task.task_id) as Array<{ reservation_id: string }>;
+        for (const r of open) this.ledger.release(r.reservation_id);
+        this.resumeTask(task.task_id);
+      });
+    }
   }
 
   registerAsset(rawAsset: AssetRevision): AssetRevision {
@@ -797,8 +823,8 @@ export class ZoawuEngine {
     const consumers = tasks.filter(
       (task) =>
         task.inputs.some((inp) => inp.asset_id === assetId && inp.revision < newRevision) ||
-        // Steps that take whatever revision is current are out of date only once they have run.
-        (task.state === "SUCCEEDED" &&
+        // Steps that take whatever revision is current are out of date only once they have started.
+        ((task.state === "SUCCEEDED" || task.state === "RUNNING") &&
           Array.isArray(task.payload.shared_asset_ids) &&
           task.payload.shared_asset_ids.includes(assetId)),
     );

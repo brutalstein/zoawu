@@ -23,6 +23,8 @@ Native realtime sequence: actual engine actors, same rig/materials/location as g
 
 ## Shot pipeline
 
+The target style, the handover to play and the measured limits are in [07](../07-cinematic-studio.md).
+
 Story beats -> shot list (ID, duration, FPS, aspect ratio, focal length, framing, actor IDs, location, dialogue cue, transition) -> storyboard/previs -> native timeline -> lighting/camera -> animation/audio -> review -> render optional. Track timecode, subtitle timing, audio sample rate and shot transitions. Keep exposure, costume, props and world state consistent. Implement sequence triggers, input lock, skip, pause, subtitles, camera blend back to gameplay, persistence and re-entry rules. Test before/after scene state and packaged build.
 
 Render budget: preview 720p low samples; final target 1080p/4K only when requested and hardware permits. Use render queue, resumable image sequences and checksum. Preserve HDR/SDR color space and audio loudness. Avoid arbitrary AI video shots when a native shot is cheaper and consistent. Video generations charged by duration/resolution/audio/model; retries often dominate total cost. Reserve budget per shot and ask approval before premium generation.

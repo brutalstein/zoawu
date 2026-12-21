@@ -6,13 +6,14 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Task } from "../packages/contracts/src/index.js";
 import { SIGNAL_BELOW, writeFileAtomicSync, ZoawuEngine } from "../packages/core/src/index.js";
 import {
   COPLAY_UNITY_MCP_UPM_URL,
   discoverBlenderExecutable,
   readUnityProject,
 } from "../packages/engine-adapters/src/index.js";
-import { createLiveLocalServices, executeLeasedTask } from "../services/local-daemon/src/index.js";
+import { createLiveLocalServices, Departments } from "../services/local-daemon/src/index.js";
 
 const repoRoot = process.cwd();
 const projectDir = path.resolve(repoRoot, "samples", "signal-below-unity");
@@ -40,16 +41,17 @@ async function main() {
   const plan = services.planner.planGame(project.project_id, SIGNAL_BELOW);
   const release = plan.tasks.at(-1)!;
 
+  const nameOf = (task: Task) => String(task.payload.asset_id ?? task.capability);
+  const departments = new Departments(services, "t2");
+  const began = Date.now();
   async function runReady() {
-    for (;;) {
-      const leased = engine.leaseNextReadyTask(project.project_id, "t2");
-      if (!leased) return;
-      const started = Date.now();
-      const { task } = await executeLeasedTask(services, leased, "t2");
-      const name = task.payload.asset_id ?? task.capability;
-      if (task.state !== "SUCCEEDED") throw new Error(`${name} failed: ${task.error_message}`);
-      if (["recorded", "mock"].includes(String(task.result?.mode))) throw new Error(`${name} produced no real output.`);
-      console.log(`[T2] ${name} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+    const steps = await departments.run(project.project_id, {
+      onFinished: (task) => console.log(`[T2] ${((Date.now() - began) / 1000).toFixed(1)} s: ${nameOf(task)} ${task.state}`),
+    });
+    for (const { task_id } of steps) {
+      const task = engine.getTask(task_id);
+      if (task.state !== "SUCCEEDED") throw new Error(`${nameOf(task)} failed: ${task.error_message}`);
+      if (["recorded", "mock"].includes(String(task.result?.mode))) throw new Error(`${nameOf(task)} produced no real output.`);
     }
   }
   await runReady();
@@ -66,6 +68,13 @@ async function main() {
   const tasks = engine.listTasks(project.project_id);
   const unfinished = tasks.filter((t) => t.state !== "SUCCEEDED");
   if (unfinished.length > 0) throw new Error(`Not finished: ${unfinished.map((t) => t.capability).join(", ")}`);
+
+  // Seconds from the first step, as the event log recorded them.
+  const events = engine.listEvents(0, project.project_id);
+  const timeOf = (task: Task, type: string) =>
+    Date.parse(events.findLast((e) => e.task_id === task.task_id && e.event_type === type)!.created_at);
+  const first = Math.min(...tasks.map((t) => timeOf(t, "task.leased")));
+  const seconds = (at: number) => Math.round((at - first) / 100) / 10;
 
   const packaged = tasks.find((t) => t.payload.package_and_play)?.result;
   const exe = path.join(projectDir, "Builds", "Win64", "Game.exe");
@@ -87,7 +96,10 @@ async function main() {
       mode: "real",
     },
     steps: tasks.map((t) => ({
-      step: t.payload.asset_id ?? t.capability,
+      step: nameOf(t),
+      department: t.payload.department,
+      started_s: seconds(timeOf(t, "task.leased")),
+      finished_s: seconds(timeOf(t, "task.succeeded")),
       outputs: t.result?.outputs ?? [t.result?.relative_path],
     })),
     assets: engine.listAssetRevisions(project.project_id).map((a) => ({

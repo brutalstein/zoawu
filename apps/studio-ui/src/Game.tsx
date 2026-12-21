@@ -249,7 +249,7 @@ export function Game(props: {
               </button>
               <p className="hint">
                 {!approved
-                  ? `Adds ${newLooks.size + 6} steps to the pipeline. Nothing runs yet.`
+                  ? `Adds ${newLooks.size + 7} steps to the pipeline. Nothing runs yet.`
                   : changed.length === 0
                     ? `This is the approved plan, revision ${gdd?.gdd_revision}.`
                     : `Changed: ${changed.join(", ")}. ${kept} of ${newLooks.size} props stay as they are.`}

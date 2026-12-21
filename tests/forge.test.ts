@@ -131,7 +131,7 @@ describe("Forge: parametric prop generation", () => {
     for (const { project_id } of [project, second]) {
       planner.planGame(project_id, SIGNAL_BELOW);
       planner.planGame(project_id, SIGNAL_BELOW);
-      expect(engine.listTasks(project_id)).toHaveLength(14);
+      expect(engine.listTasks(project_id)).toHaveLength(15);
     }
     await close();
   });
@@ -190,7 +190,7 @@ describe("Forge: parametric prop generation", () => {
     new StudioPlanner(engine, loadForgeKits()).planGame(project.project_id, SIGNAL_BELOW);
     const door = engine.listTasks(project.project_id).find((t) => t.task_id.endsWith("_asset_security_door_01"))!;
     const attempt = async () => {
-      const leased = engine.leaseNextReadyTask(project.project_id, "w", undefined, door.task_id)!;
+      const leased = engine.leaseNextReadyTask(project.project_id, "w", undefined, (t) => t.task_id === door.task_id)!;
       return (await executeLeasedTask(services, leased, "w")).task;
     };
     const style = engine.leaseNextReadyTask(project.project_id, "w")!;

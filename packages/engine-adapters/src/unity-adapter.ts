@@ -31,6 +31,7 @@ const SLICE_TEMPLATE_DIR = path.resolve(
 const SLICE_SCENE = "Assets/Zoawu/Scenes/Room.unity";
 const SLICE_SEQUENCE = "Assets/Zoawu/Cinematics/Intro.playable";
 const SLICE_BUILD = "Builds/Win64/Game.exe";
+const SLICE_CODE = "Library/ScriptAssemblies/Assembly-CSharp.dll";
 const SLICE_FRAMES = ["intro.png", "intro-door.png", "play.png", "ending.png"];
 
 /** Third-party packages the generated project uses. Unity's own modules come with the editor. */
@@ -67,6 +68,19 @@ export interface UnityMcpProbeResult {
   url: string;
   blockedCapabilities: string[];
   detail: string;
+}
+
+function sameScripts(source: string, target: string): boolean {
+  if (!existsSync(target)) return false;
+  const scripts = readdirSync(source);
+  return (
+    readdirSync(target).filter((name) => !name.endsWith(".meta")).length === scripts.length &&
+    scripts.every(
+      (name) =>
+        existsSync(path.join(target, name)) &&
+        readFileSync(path.join(source, name)).equals(readFileSync(path.join(target, name))),
+    )
+  );
 }
 
 export function discoverUnityInstallations(searchRoots?: string[]): UnityInstallation[] {
@@ -395,38 +409,48 @@ export class RealUnityEngineAdapter implements EnginePort {
     return [reason ?? `Unity batchmode exited with code ${res.exitCode}. See Logs/${logName}.`];
   }
 
+  /** Puts the game's code and packages in the project. */
+  private installTemplate(pathBroker: SafePathBroker): void {
+    const manifestPath = pathBroker.resolveRelative("Packages/manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      dependencies: Record<string, string>;
+    };
+    manifest.dependencies["com.unity.cloud.gltfast"] ??= GLTFAST_VERSION;
+    manifest.dependencies["com.unity.timeline"] ??= TIMELINE_VERSION;
+    writeFileAtomicSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    for (const [from, to] of [
+      ["Runtime", "Assets/Zoawu/Scripts"],
+      ["Editor", "Assets/Zoawu/Editor"],
+    ] as const) {
+      const [source, target] = [path.join(SLICE_TEMPLATE_DIR, from), pathBroker.resolveRelative(to)];
+      // Unity compiles again whatever is written again.
+      if (sameScripts(source, target)) continue;
+      // Both folders are generated. Scripts of an older template would no longer compile next to these.
+      rmSync(target, { recursive: true, force: true });
+      cpSync(source, target, { recursive: true });
+    }
+  }
+
   async buildSlice(step: SliceStep, pathBroker: SafePathBroker): Promise<SliceStepResult> {
     const root = pathBroker.canonicalRoot;
-    if (step === "scene") {
+    if (step === "prepare" || step === "scene") {
       this.resolveInstallationForProject(root);
-      // Rebuilding replaces the scene, so edits made to it by hand stay recoverable.
-      this.createCheckpoint(pathBroker, `scene-${Date.now()}`);
-      const manifestPath = pathBroker.resolveRelative("Packages/manifest.json");
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-        dependencies: Record<string, string>;
-      };
-      manifest.dependencies["com.unity.cloud.gltfast"] ??= GLTFAST_VERSION;
-      manifest.dependencies["com.unity.timeline"] ??= TIMELINE_VERSION;
-      writeFileAtomicSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-      for (const [from, to] of [
-        ["Runtime", "Assets/Zoawu/Scripts"],
-        ["Editor", "Assets/Zoawu/Editor"],
-      ] as const) {
-        // Both folders are generated. Scripts of an older template would no longer compile next to these.
-        rmSync(pathBroker.resolveRelative(to), { recursive: true, force: true });
-        cpSync(path.join(SLICE_TEMPLATE_DIR, from), pathBroker.resolveRelative(to), { recursive: true });
-      }
+      // Both steps replace generated files, so edits made to those by hand stay recoverable.
+      this.createCheckpoint(pathBroker, `${step}-${Date.now()}`);
+      this.installTemplate(pathBroker);
     }
 
     const { method, outputs } = {
+      prepare: { method: undefined, outputs: [SLICE_CODE] }, // opening the project compiles it
       scene: { method: "BuildScene", outputs: [SLICE_SCENE] },
       sequence: { method: "AuthorIntro", outputs: [SLICE_SEQUENCE, SLICE_SCENE] },
       package: { method: "PackageWindows", outputs: [SLICE_BUILD] },
     }[step];
-    const errors = await this.runEditor(root, `zoawu-${step}.log`, [
-      "-executeMethod",
-      `Zoawu.Editor.ZoawuBuildRunner.${method}`,
-    ]);
+    const errors = await this.runEditor(
+      root,
+      `zoawu-${step}.log`,
+      method ? ["-executeMethod", `Zoawu.Editor.ZoawuBuildRunner.${method}`] : [],
+    );
     if (errors.length > 0) throw new Error(errors.join("; "));
     const missing = outputs.filter((file) => !existsSync(pathBroker.resolveRelative(file)));
     if (missing.length > 0) throw new Error(`Unity finished without writing ${missing.join(", ")}.`);

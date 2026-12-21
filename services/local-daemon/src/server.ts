@@ -15,10 +15,10 @@ import {
 } from "@zoawu/core";
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
+import { Departments } from "./departments.js";
 import { draftWithLocalModel } from "./draft.js";
 import {
   createDefaultLocalServices,
-  executeLeasedTask,
   type LocalRuntimeServices,
 } from "./executor.js";
 
@@ -166,13 +166,12 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const detectedUiDir = candidateUiDirs.find((dir) => existsSync(path.join(dir, "index.html")));
   const uiDistDir = options.uiDistDir ?? detectedUiDir;
 
-  // One heavy job at a time: Blender and Unity share the GPU and the project folder.
-  let queue: Promise<unknown> = Promise.resolve();
-  function enqueue<T>(job: () => Promise<T>): Promise<T> {
-    const run = queue.then(job);
-    queue = run.catch(() => undefined);
-    return run;
-  }
+  const departments = new Departments(services, `daemon-worker-${process.pid}`);
+  /** Work that Studio follows in the task list instead of waiting for the answer. */
+  const inBackground = (projectId: string, work: Promise<unknown>) =>
+    void work.catch((err: unknown) => {
+      console.error(redactSecrets(`Work on ${projectId} stopped: ${String(err)}`, [token]));
+    });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -289,47 +288,26 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
       const projRunMatch = /^\/v1\/projects\/([^/]+)\/run-once$/.exec(url.pathname);
       if (method === "POST" && projRunMatch?.[1]) {
-        const projectId = projRunMatch[1];
-        const workerId = `daemon-worker-${process.pid}`;
-        const out = await enqueue(async () => {
-          const leased = engine.leaseNextReadyTask(projectId, workerId);
-          return leased ? executeLeasedTask(services, leased, workerId) : undefined;
-        });
-        if (!out) {
+        const [step] = await departments.run(projRunMatch[1], { max: 1 });
+        if (!step) {
           sendJson(res, 200, { executed: false, task: null });
           return;
         }
-        sendJson(res, 200, { executed: true, task: out.task, evidence_id: out.evidenceId });
+        sendJson(res, 200, { executed: true, task: engine.getTask(step.task_id), evidence_id: step.evidence_id });
         return;
       }
 
       const projRunAllMatch = /^\/v1\/projects\/([^/]+)\/run-all$/.exec(url.pathname);
       if (method === "POST" && projRunAllMatch?.[1]) {
-        const workerId = `daemon-worker-${process.pid}`;
-        const executed: Array<{ task_id: string; state: string; evidence_id: string }> = [];
         const projectId = projRunAllMatch[1];
-        const run = enqueue(async () => {
-          for (;;) {
-            const leased = engine.leaseNextReadyTask(projectId, workerId);
-            if (!leased) break;
-            const out = await executeLeasedTask(services, leased, workerId);
-            executed.push({
-              task_id: out.task.task_id,
-              state: out.task.state,
-              evidence_id: out.evidenceId,
-            });
-          }
-        });
+        const run = departments.run(projectId);
         // A full slice takes minutes. Studio polls the task list instead of holding the request open.
         if (url.searchParams.get("wait") === "0") {
-          run.catch((err: unknown) => {
-            console.error(redactSecrets(`Pipeline run for ${projectId}: ${String(err)}`, [token]));
-          });
+          inBackground(projectId, run);
           sendJson(res, 202, { executed: [] });
           return;
         }
-        await run;
-        sendJson(res, 200, { executed });
+        sendJson(res, 200, { executed: await run });
         return;
       }
 
@@ -365,23 +343,12 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
             cloud_allowed: false,
             max_cost_micros: 0,
             max_attempts: 2,
-            requires_editor_lock: true,
+            requires_editor_lock: false,
             requires_approval: false,
           },
           idempotency_key: `forge:${randomUUID()}`,
         });
-        const workerId = `daemon-worker-${process.pid}`;
-        enqueue(async () => {
-          const leased = engine.leaseNextReadyTask(
-            project.project_id,
-            workerId,
-            undefined,
-            task.task_id,
-          );
-          if (leased) await executeLeasedTask(services, leased, workerId);
-        }).catch((err: unknown) => {
-          console.error(redactSecrets(`Forge job ${task.task_id}: ${String(err)}`, [token]));
-        });
+        inBackground(project.project_id, departments.run(project.project_id, { taskId: task.task_id }));
         sendJson(res, 202, { task });
         return;
       }
@@ -496,6 +463,8 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     // Strict loopback binding: NEVER expose 0.0.0.0
     server.listen(options.port ?? 0, "127.0.0.1", () => resolve());
   });
+
+  for (const { project_id } of engine.listProjects()) inBackground(project_id, departments.resume(project_id));
 
   const addr = server.address() as AddressInfo;
   const boundUrl = `http://127.0.0.1:${addr.port}`;

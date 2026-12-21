@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -179,6 +179,32 @@ describe("T2 Live Blender 5.x DCC & Unity 6 + CoplayDev/unity-mcp Integration", 
     await expect(failing("It looks like another Unity instance is running with this project open.")).rejects.toThrow(
       /open in the Unity Editor/,
     );
+
+    // The code is installed and compiled once. The scene step finds it in place and Unity keeps its work.
+    const scripts = path.join(dir, "Assets/Zoawu/Scripts");
+    const compiled = path.join(dir, "Library/ScriptAssemblies/Assembly-CSharp.dll");
+    const calls: string[][] = [];
+    const working = new RealUnityEngineAdapter({
+      installations: [fakeUnity],
+      runner: async (_exe, args) => {
+        calls.push(args);
+        mkdirSync(path.dirname(compiled), { recursive: true });
+        writeFileSync(compiled, "dll");
+        writeFileSync(path.join(scripts, "RoomGame.cs.meta"), "guid: kept");
+        writeFileSync(path.join(dir, "Assets/Zoawu/Scenes/Room.unity"), "scene");
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    writeFileSync(path.join(scripts, "FromAnOlderVersion.cs"), "does not compile");
+    mkdirSync(path.join(dir, "Assets/Zoawu/Scenes"), { recursive: true });
+    expect((await working.buildSlice("prepare", broker)).outputs).toEqual([
+      "Library/ScriptAssemblies/Assembly-CSharp.dll",
+    ]);
+    expect(calls[0]).not.toContain("-executeMethod");
+    expect(existsSync(path.join(scripts, "FromAnOlderVersion.cs"))).toBe(false);
+    await working.buildSlice("scene", broker);
+    expect(calls[1]).toContain("Zoawu.Editor.ZoawuBuildRunner.BuildScene");
+    expect(existsSync(path.join(scripts, "RoomGame.cs.meta"))).toBe(true);
 
     // C# error parser
     const parsed = parseUnityCompilerErrors(

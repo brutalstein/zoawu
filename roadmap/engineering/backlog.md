@@ -58,6 +58,8 @@ Status, 2026-12-22. The live engine is Unity 6 per ADR-0002, so the Unreal rows 
 
 Status, 2026-12-22. Started: audio. Every game gets background sound and effects synthesized locally (CC0), and the packaged game's own sound is recorded and checked. Music, voices and the other domains are open.
 
+S01 of [07 A studio that works like a studio](../07-cinematic-studio.md) is done: departments work at the same time. Next: S02 to S10, in that order. They cover the character, animation, world, audio, cinematic and game QA items below and set the quality they are measured against. The remaining items (model manager, installer, provider conformance and so on) follow or are pulled in when a step needs them.
+
 Add local model manager and ComfyUI runner, provider registry conformance, 3D retopology/LOD/PBR improvements, character rig and animation, world/PCG, TTS/audio, 10–15 min Signal Below, two native cinematics, game QA and performance profiles. Add project resume, native import/export, signed desktop installer, diagnostics, uninstall and rollback. P1 Godot path only after independent capability test. Each domain uses its production module and engineering/validation acceptance cases. User remains in control of cloud spend and license.
 
 Gate: two representative supported machines, deterministic critical path, provenance complete, no critical security failures, no unsupported engine/AI claims. Human playtest and test evidence required.

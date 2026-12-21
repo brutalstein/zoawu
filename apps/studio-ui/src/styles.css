@@ -955,6 +955,61 @@ dd {
   color: inherit;
   margin-top: 6px;
 }
+.departments {
+  display: grid;
+  gap: 10px;
+}
+.departments dl > div {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 7px 0;
+}
+.departments dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.departments dl {
+  gap: 0;
+}
+.departments ul {
+  position: relative;
+  text-align: left;
+}
+.departments li {
+  position: absolute;
+  height: 22px;
+  min-width: 3px;
+  overflow: hidden;
+  container-type: inline-size;
+  border-radius: 5px;
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--bg);
+}
+.departments li.is-run {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.departments li.is-bad {
+  background: var(--bad);
+  color: var(--on-accent);
+}
+.departments li span {
+  display: block;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Too short for a readable name. The tooltip still has it. */
+@container (max-width: 56px) {
+  .departments li span {
+    visibility: hidden;
+  }
+}
 .frames {
   display: grid;
   gap: 10px;
@@ -1213,6 +1268,10 @@ dialog .actions {
   }
   .gallery {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .departments dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
   .log li {
     grid-template-columns: 76px minmax(0, 1fr);

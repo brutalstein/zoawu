@@ -129,6 +129,8 @@ export async function executeLeasedTask(
   }, 10_000);
   try {
     return await runTask(services, task, workerId);
+  } catch (err) {
+    return failFrom(services, task, workerId, err);
   } finally {
     clearInterval(beat);
   }
@@ -495,6 +497,7 @@ async function runTask(
 }
 
 function sliceStepOf(task: Task): SliceStep | undefined {
+  if (task.capability === "engine.prepare_project") return "prepare";
   if (task.capability === "level.graybox_room") return "scene";
   if (task.capability === "cinematic.author_sequence") return "sequence";
   if (task.capability === "engine.compile_check" && task.payload.package_and_play) return "package";
@@ -537,7 +540,8 @@ function failFrom(
   err: unknown,
 ): { task: Task; evidenceId: string } {
   const current = services.engine.getTask(task.task_id);
-  if (current.state === "CANCELED") return { task: current, evidenceId: "" };
+  // Canceled, or already back in line, while the program was still running.
+  if (current.state !== "RUNNING" || current.worker_id !== workerId) return { task: current, evidenceId: "" };
   const code =
     err instanceof PolicyViolationError || err instanceof OrchestratorError
       ? err.code

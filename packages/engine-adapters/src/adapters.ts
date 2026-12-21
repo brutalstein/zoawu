@@ -21,7 +21,7 @@ export interface EngineImportResult {
 }
 
 /** scene: the playable room. sequence: the intro timeline. package: Windows build, played to its ending. */
-export type SliceStep = "scene" | "sequence" | "package";
+export type SliceStep = "prepare" | "scene" | "sequence" | "package";
 
 export interface SliceStepResult {
   mode: "real";

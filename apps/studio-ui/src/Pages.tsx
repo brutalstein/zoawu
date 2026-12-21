@@ -10,6 +10,7 @@ import {
   type TaskItem,
 } from "./api";
 import { formatBytes, Frame, latestRevisions, Recording, Thumb } from "./parts";
+import { timeline } from "./timeline";
 
 export function Library(props: { assets: AssetRevision[]; onOpen: (id: string) => void; onCreate: () => void }) {
   const latest = latestRevisions(props.assets);
@@ -41,6 +42,7 @@ export function Library(props: { assets: AssetRevision[]; onOpen: (id: string) =
 }
 
 const STEP_NAMES: Record<string, string> = {
+  "engine.prepare_project": "Game code",
   "design.style_bible": "Style bible",
   "audio.synthesize": "Sounds",
   "level.graybox_room": "Graybox room",
@@ -48,6 +50,8 @@ const STEP_NAMES: Record<string, string> = {
   "engine.compile_check": "Build and play",
   "release.export_bundle": "Release bundle",
 };
+
+const stepName = (task: TaskItem) => STEP_NAMES[task.capability] ?? String(task.payload.asset_id ?? task.capability);
 
 function stepState(task: TaskItem): { label: string; tone: string } {
   if (task.stale) return { label: "Out of date", tone: "warn" };
@@ -82,6 +86,54 @@ const NODE = { w: 176, h: 124, gapX: 44, gapY: 20 };
 /** Long columns, such as a room's worth of props, use low nodes so the whole graph stays in view. */
 const LOW = { h: 58, gapY: 10 };
 
+const duration = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  return ms < 9950 ? `${(ms / 1000).toFixed(1)} s` : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+};
+
+/** Who worked when. The parent refreshes every second while something runs, which moves the open bars. */
+function Departments({ tasks, events }: { tasks: TaskItem[]; events: JobEventItem[] }) {
+  const { rows, length, most } = timeline(tasks, events, Date.now());
+  if (length === 0) return null;
+  return (
+    <section className="departments">
+      <h2>Departments</h2>
+      <p className="lede">
+        {duration(length)} in all, with up to {most} {most === 1 ? "step" : "steps"} at once. Each bar is the last run of
+        a step. Time when nothing ran is left out.
+      </p>
+      <dl>
+        {rows.map(({ department, lanes, bars }) => (
+          <div key={department}>
+            <dt>{department}</dt>
+            <dd>
+              <ul style={{ height: lanes * 26 - 4 }}>
+                {bars.map(({ task, from, to, lane }) => {
+                  const label = `${stepName(task)}, ${duration(to - from)}`;
+                  return (
+                    <li
+                      key={task.task_id}
+                      className={`is-${stepState(task).tone}`}
+                      title={label}
+                      style={{
+                        left: `${(from / length) * 100}%`,
+                        width: `${((to - from) / length) * 100}%`,
+                        top: lane * 26,
+                      }}
+                    >
+                      <span>{label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 export function Pipeline(props: {
   projectId: string;
   tasks: TaskItem[];
@@ -108,6 +160,10 @@ export function Pipeline(props: {
     task.state === "FAILED" ||
     task.state === "CANCELED" ||
     (task.stale && !tasks.some((t) => t.stale && task.depends_on.includes(t.task_id)));
+
+  /** Steps that do not build on this one may keep running while it is made again. */
+  const laterRuns = (task: TaskItem): boolean =>
+    tasks.some((t) => t.depends_on.includes(task.task_id) && (t.state === "RUNNING" || laterRuns(t)));
 
   /** Nothing to approve until the steps before it have produced something current. */
   const approvable = (task: TaskItem) =>
@@ -218,7 +274,7 @@ export function Pipeline(props: {
                   style={{ left: x, top: y, width: NODE.w, height: h }}
                 >
                   {asset?.preview_hash && <Thumb asset={asset} size={low ? 40 : 72} />}
-                  <h2>{STEP_NAMES[task.capability] ?? String(task.payload.asset_id ?? task.capability)}</h2>
+                  <h2>{stepName(task)}</h2>
                   {low && canRerun(task) ? null : task.state === "APPROVAL_REQUIRED" && !waiting ? (
                     <button
                       type="button"
@@ -235,8 +291,8 @@ export function Pipeline(props: {
                     <button
                       type="button"
                       className="btn again"
-                      disabled={busy || running}
-                      aria-label={`Run ${STEP_NAMES[task.capability] ?? String(task.payload.asset_id)} again`}
+                      disabled={busy || laterRuns(task)}
+                      aria-label={`Run ${stepName(task)} again`}
                       onClick={() =>
                         void act(async () => {
                           await studioApi.rerunTask(task.task_id);
@@ -256,9 +312,11 @@ export function Pipeline(props: {
 
       {failed.map((task) => (
         <p key={task.task_id} className="hint bad" role="alert">
-          {STEP_NAMES[task.capability] ?? String(task.payload.asset_id)}: {task.error_message}
+          {stepName(task)}: {task.error_message}
         </p>
       ))}
+
+      <Departments tasks={tasks} events={events} />
 
       {frames.length > 0 && (
         <section className="frames">

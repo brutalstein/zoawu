@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "proof": "Phase 1 live T2 vertical slice: Signal Below, run through the Zoawu pipeline",
-  "recorded_at": "2026-12-21T21:27:53.128Z",
+  "recorded_at": "2026-12-21T21:51:25.536Z",
   "engine": {
     "id": "unity",
     "version": "6000.4.8f1",
@@ -16,12 +16,18 @@
   "steps": [
     {
       "step": "design.style_bible",
+      "department": "Art Director",
+      "started_s": 0,
+      "finished_s": 0,
       "outputs": [
         "Assets/Zoawu/style-bible.json"
       ]
     },
     {
       "step": "audio.synthesize",
+      "department": "Sound Designer",
+      "started_s": 0,
+      "finished_s": 0.4,
       "outputs": [
         "Assets/Zoawu/Audio/ambience.wav",
         "Assets/Zoawu/Audio/step_1.wav",
@@ -43,61 +49,100 @@
       ]
     },
     {
+      "step": "engine.prepare_project",
+      "department": "Gameplay Engineer",
+      "started_s": 0,
+      "finished_s": 13.5,
+      "outputs": [
+        "Library/ScriptAssemblies/Assembly-CSharp.dll"
+      ]
+    },
+    {
       "step": "security_door_01",
+      "department": "3D/Environment Artist",
+      "started_s": 0,
+      "finished_s": 17.2,
       "outputs": [
         "Assets/Imported/security_door_01.glb"
       ]
     },
     {
       "step": "wall_panel_01",
+      "department": "3D/Environment Artist",
+      "started_s": 0,
+      "finished_s": 17,
       "outputs": [
         "Assets/Imported/wall_panel_01.glb"
       ]
     },
     {
       "step": "bulkhead_light_01",
+      "department": "3D/Environment Artist",
+      "started_s": 0,
+      "finished_s": 16.4,
       "outputs": [
         "Assets/Imported/bulkhead_light_01.glb"
       ]
     },
     {
       "step": "power_terminal_01",
+      "department": "3D/Environment Artist",
+      "started_s": 0,
+      "finished_s": 14.6,
       "outputs": [
         "Assets/Imported/power_terminal_01.glb"
       ]
     },
     {
       "step": "access_keycard_01",
+      "department": "3D/Environment Artist",
+      "started_s": 14.6,
+      "finished_s": 27.8,
       "outputs": [
         "Assets/Imported/access_keycard_01.glb"
       ]
     },
     {
       "step": "fuel_barrel_01",
+      "department": "3D/Environment Artist",
+      "started_s": 16.4,
+      "finished_s": 30.2,
       "outputs": [
         "Assets/Imported/fuel_barrel_01.glb"
       ]
     },
     {
       "step": "supply_crate_01",
+      "department": "3D/Environment Artist",
+      "started_s": 17,
+      "finished_s": 31.2,
       "outputs": [
         "Assets/Imported/supply_crate_01.glb"
       ]
     },
     {
       "step": "valve_pipe_01",
+      "department": "3D/Environment Artist",
+      "started_s": 17.2,
+      "finished_s": 31.7,
       "outputs": [
         "Assets/Imported/valve_pipe_01.glb"
       ]
     },
     {
       "step": "level.graybox_room",
+      "department": "Level Designer",
+      "started_s": 31.7,
+      "finished_s": 43.1,
       "outputs": [
         "Assets/Zoawu/Scenes/Room.unity"
       ]
     },
     {
       "step": "cinematic.author_sequence",
+      "department": "Cinematic Director",
+      "started_s": 43.1,
+      "finished_s": 51.8,
       "outputs": [
         "Assets/Zoawu/Cinematics/Intro.playable",
         "Assets/Zoawu/Scenes/Room.unity"
@@ -105,12 +150,18 @@
     },
     {
       "step": "engine.compile_check",
+      "department": "QA Engineer",
+      "started_s": 51.8,
+      "finished_s": 79,
       "outputs": [
         "Builds/Win64/Game.exe"
       ]
     },
     {
       "step": "release.export_bundle",
+      "department": "Release Manager",
+      "started_s": 79.1,
+      "finished_s": 177.8,
       "outputs": [
         "Release/audit.json",
         "Release/NOTICES.txt",
@@ -185,7 +236,7 @@
     {
       "asset_id": "power_terminal_01",
       "relative_path": "Assets/Imported/power_terminal_01.glb",
-      "sha256": "c73d1a6eda1b11f1a9f04af1047627974bf258b6a8e157fdb8c86485ae66f18c",
+      "sha256": "d5780c3f7f814f5f966e978248fb015dc727ef07b0c13aaad1cdf6faf69e352c",
       "license": "cc0",
       "commercial_use": "allowed",
       "recipe": {
@@ -194,7 +245,7 @@
       "metrics": {
         "triangle_count": 896,
         "material_count": 1,
-        "bytes": 616032,
+        "bytes": 616020,
         "bounds_m": [
           0.8,
           0.5012,
@@ -298,15 +349,15 @@
     "rendered_frames": [
       {
         "file": "Builds/frames/intro.png",
-        "hash": "b14fc259aa5eb69cf18e59a6d129e555b2094f3ba6b344ed23202af01c9ee68c"
+        "hash": "3f96b96f37855ae2743448025bcf7a46dcff3c1a8b9281157d38320c36a370f5"
       },
       {
         "file": "Builds/frames/intro-door.png",
-        "hash": "3f0def70e99a1c0866f64153a3ed423ffeac456733539b214aa76d70d2c301a5"
+        "hash": "610c8d9b6cde72152f2bd1420136b6f70a3fdfbfc34d4d36aaa3f77908cab5e6"
       },
       {
         "file": "Builds/frames/play.png",
-        "hash": "4a892898db43319c29286544e6d6d7950a6bfe24191375d807fa53707eadc1d3"
+        "hash": "f4177b6f38f123dbd88f130dc1c107c6f12a5db551008e07f89f224cb0757d21"
       },
       {
         "file": "Builds/frames/ending.png",
@@ -315,7 +366,7 @@
     ],
     "recorded_sound": {
       "file": "Builds/frames/playthrough.wav",
-      "hash": "d61c7658fda4c75c47534b196520432ca3361591aab82fd054295b9546616dab"
+      "hash": "0fdcfdec881969a1112e310ca7a5401ce6b0ac072970b88a6613bf422e47d739"
     }
   },
   "release": {
@@ -323,11 +374,11 @@
     "files": [
       {
         "file": "Release/Signal-Below-Source.zip",
-        "bytes": 16646803
+        "bytes": 16647181
       },
       {
         "file": "Release/Signal-Below-Win64.zip",
-        "bytes": 75029353
+        "bytes": 75029383
       }
     ]
   }

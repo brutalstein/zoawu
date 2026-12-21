@@ -200,6 +200,16 @@ export class StudioPlanner {
       ambience: plan.ambience,
     });
 
+    // Opening and compiling the project takes a minute. Doing it now costs nothing: the modellers are busy.
+    const code = step(
+      "game_code",
+      "engine.prepare_project",
+      [],
+      "engine-project.v1",
+      { department: "Gameplay Engineer" },
+      { requires_editor_lock: true },
+    );
+
     const needed = new Map<string, ForgeSpec>();
     for (const { asset_id, forge } of [plan.door, plan.wall, plan.lamp, ...plan.objectives, ...plan.props]) {
       needed.set(asset_id, forge);
@@ -228,7 +238,6 @@ export class StudioPlanner {
           forge,
           max_triangles: kit.max_triangles,
         },
-        { requires_editor_lock: true },
       );
     });
     const kept = new Set(assets.map((t) => t.task_id));
@@ -239,7 +248,7 @@ export class StudioPlanner {
     const room = step(
       "level_graybox",
       "level.graybox_room",
-      [style, sound, ...assets].map((t) => t.task_id),
+      [style, sound, code, ...assets].map((t) => t.task_id),
       "level-graybox.v1",
       { department: "Level Designer", level, shared_asset_ids: [...needed.keys()] },
       { requires_editor_lock: true },
@@ -268,7 +277,7 @@ export class StudioPlanner {
       project_id: projectId,
       gdd_revision: gddRev,
       reused_asset_ids: reused,
-      tasks: [style, sound, ...assets, room, intro, qa, release],
+      tasks: [style, sound, code, ...assets, room, intro, qa, release],
     };
   }
 }

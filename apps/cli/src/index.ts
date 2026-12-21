@@ -5,7 +5,7 @@ import { SIGNAL_BELOW, writeFileAtomicSync, ZoawuEngine } from "@zoawu/core";
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import {
   createLiveLocalServices,
-  executeLeasedTask,
+  Departments,
   startLocalDaemon,
 } from "@zoawu/local-daemon";
 
@@ -244,18 +244,7 @@ export async function runCli(argv: string[]): Promise<CliResult> {
       const projectId = String(flags.project ?? "");
       if (!projectId) return { exitCode: 2, stdout: "", stderr: "Required flag: --project <id>" };
       const services = createLiveLocalServices(engine);
-      const workerId = `cli-worker-${process.pid}`;
-      const executed: Array<{ task_id: string; state: string; evidence_id: string }> = [];
-      for (;;) {
-        const leased = engine.leaseNextReadyTask(projectId, workerId);
-        if (!leased) break;
-        const out = await executeLeasedTask(services, leased, workerId);
-        executed.push({
-          task_id: out.task.task_id,
-          state: out.task.state,
-          evidence_id: out.evidenceId,
-        });
-      }
+      const executed = await new Departments(services, `cli-worker-${process.pid}`).run(projectId);
       return {
         exitCode: 0,
         stdout: asJson

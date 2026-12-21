@@ -22,7 +22,7 @@
 | Release Manager | Passing build, rights inventory | Packaging, store materials, AI disclosure draft, signed approvals |
 | Safety/License reviewer | Provenance and actions | Release allow/deny report with unresolved rights and risks |
 
-These are logical roles, not 17 paid models or unrestricted agents. Role capabilities scoped by task. Use shared memory and model/tool policy; allow one model for multiple roles with separate prompts and structured outputs. Independent reviewer or deterministic test must verify a worker's result.
+These are logical roles, not 17 paid models or unrestricted agents. Role capabilities scoped by task. Use shared memory and model/tool policy; allow one model for multiple roles with separate prompts and structured outputs. Independent reviewer or deterministic test must verify a worker's result. How the roles work at the same time and where they meet is in [07](07-cinematic-studio.md).
 
 ## Workflow DAG
 
