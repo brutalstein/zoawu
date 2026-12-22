@@ -1,18 +1,24 @@
 import type { GameReading, ToolGroup, ToolStatus, Toolset } from "@zoawu/contracts";
 import { BUILT_IN, chooseTools, type Pick } from "@zoawu/core/studio";
-import { ArrowSquareOut, CheckCircle, Circle, WarningCircle } from "@phosphor-icons/react";
+import {
+  ArrowSquareOut, Books, Check, Cube, Cpu, Engine, ExclamationMark, Eye, FilmSlate, FilmStrip, Fingerprint, Desktop, HardDrives, Lamp, MapTrifold, Memory, MicrophoneStage, PenNib, Person, SpeakerHigh, Sword, UsersThree, type Icon,
+} from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { studioApi, type DoctorData, type LocalModel } from "./api";
 import { Slider } from "./parts";
+import { Sign, SignPicker } from "./Sign";
 
-const GROUPS: Record<ToolGroup, string> = {
-  mind: "Reading and writing",
-  engine: "Engines",
-  make: "People and objects",
-  library: "Libraries",
-  voice: "Voices",
-  film: "Film",
+const GROUPS: Record<ToolGroup, [name: string, icon: Icon]> = {
+  mind: ["Reading and writing", PenNib],
+  engine: ["Engines", Engine],
+  make: ["People and objects", UsersThree],
+  library: ["Libraries", Books],
+  voice: ["Voices", MicrophoneStage],
+  film: ["Film", FilmStrip],
 };
+/** By the craft that `packages/core/src/toolset.ts` names. */
+const CRAFT_ICONS: Record<string, Icon> = { engine: Engine, people: Person, writing: PenNib, props: Cube, light: Lamp, voice: MicrophoneStage, film: FilmStrip };
+const PARTS: Record<string, Icon> = { "hardware.gpu": Cpu, "hardware.ram": Memory, "hardware.disk": HardDrives };
 const STATES: Record<ToolStatus["state"], string> = {
   ready: "Ready",
   off: "Off",
@@ -85,6 +91,13 @@ function Bring({ tool, desk }: { tool: ToolStatus; desk: ToolDesk }) {
   );
 }
 
+/** Whether it works, on the corner of its sign. */
+const Works = ({ state }: { state: ToolStatus["state"] }) => (
+  <i className="works" data-state={state}>
+    {state === "ready" ? <Check weight="bold" /> : state === "off" ? null : <ExclamationMark weight="bold" />}
+  </i>
+);
+
 const nameOf = (id: string, tools: ToolStatus[]) => (id === BUILT_IN ? "Zoawu itself" : (tools.find((t) => t.id === id)?.name ?? id));
 
 /** One tool per craft, picked for this game. Another one can be chosen for each. */
@@ -102,22 +115,29 @@ export function ToolsetPicker(props: {
     const tool = tools.find((t) => t.id === pick.tool);
     const better = tools.find((t) => t.id === pick.better);
     const options = [{ tool: pick.tool, state: pick.state }, ...pick.others];
+    // They keep their places whichever is chosen.
+    const order = [...tools.map((t) => t.id), BUILT_IN];
+    const Craft = CRAFT_ICONS[pick.craft] ?? Cube;
     const fixed = options.length === 1 || (pick.craft === "engine" && props.engine);
     return (
       <li key={pick.craft}>
-        <span>{pick.label}</span>
+        <span>
+          <Craft aria-hidden /> {pick.label}
+        </span>
         <div>
           {fixed ? (
-            <strong>{nameOf(pick.tool, tools)}</strong>
+            <strong>
+              <Sign of={pick.tool} /> {nameOf(pick.tool, tools)}
+            </strong>
           ) : (
-            <select aria-label={pick.label} value={pick.tool} onChange={(e) => props.onPick({ ...props.picks, [pick.craft]: e.target.value })}>
-              {options.map((o) => (
-                <option key={o.tool} value={o.tool}>
-                  {nameOf(o.tool, tools)}
-                  {o.state === "ready" ? "" : ` (${STATES[o.state].toLowerCase()})`}
-                </option>
-              ))}
-            </select>
+            <SignPicker
+              label={pick.label}
+              value={pick.tool}
+              options={options
+                .map((o) => ({ id: o.tool, name: nameOf(o.tool, tools), note: o.state === "ready" ? undefined : STATES[o.state].toLowerCase() }))
+                .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))}
+              onChange={(id) => props.onPick({ ...props.picks, [pick.craft]: id })}
+            />
           )}
           <small>{pick.why}</small>
         </div>
@@ -138,11 +158,11 @@ export function ToolsetPicker(props: {
 }
 
 const NEEDS = [
-  ["people", "People", ["None", "Far away", "In play", "Close-up"]],
-  ["realism", "Realism", ["Simple", "Plain", "Detailed", "Lifelike"]],
-  ["film", "Film scenes", ["None", "A few", "Many", "Directed"]],
-  ["speech", "Speech", ["None", "Lines", "Dialogue", "Acted"]],
-  ["combat", "Combat", ["None", "Rare", "Some", "The core"]],
+  ["people", "People", Person, ["None", "Far away", "In play", "Close-up"]],
+  ["realism", "Realism", Fingerprint, ["Simple", "Plain", "Detailed", "Lifelike"]],
+  ["film", "Film scenes", FilmSlate, ["None", "A few", "Many", "Directed"]],
+  ["speech", "Speech", SpeakerHigh, ["None", "Lines", "Dialogue", "Acted"]],
+  ["combat", "Combat", Sword, ["None", "Rare", "Some", "The core"]],
 ] as const;
 const VIEWS = { first: "Through the player's eyes", third: "Over the shoulder", fixed: "From a fixed camera" } as const;
 const SPACES = { room: "One room", building: "A building", open: "Open country or city" } as const;
@@ -153,7 +173,9 @@ export function ReadingFields({ reading, onChange }: { reading: GameReading; onC
     <>
       <div className="pair-fields">
         <label className="field">
-          <span>Seen</span>
+          <span>
+            <Eye aria-hidden /> Seen
+          </span>
           <select value={reading.view} onChange={(e) => onChange({ ...reading, view: e.target.value as GameReading["view"] })}>
             {Object.entries(VIEWS).map(([id, label]) => (
               <option key={id} value={id}>
@@ -163,7 +185,9 @@ export function ReadingFields({ reading, onChange }: { reading: GameReading; onC
           </select>
         </label>
         <label className="field">
-          <span>Takes place in</span>
+          <span>
+            <MapTrifold aria-hidden /> Takes place in
+          </span>
           <select value={reading.space} onChange={(e) => onChange({ ...reading, space: e.target.value as GameReading["space"] })}>
             {Object.entries(SPACES).map(([id, label]) => (
               <option key={id} value={id}>
@@ -174,8 +198,8 @@ export function ReadingFields({ reading, onChange }: { reading: GameReading; onC
         </label>
       </div>
       <div className="group">
-        {NEEDS.map(([key, label, words]) => (
-          <Slider key={key} label={label} min={0} max={3} step={1} value={reading[key]} shown={words[reading[key]]!} onChange={(value) => onChange({ ...reading, [key]: value })} />
+        {NEEDS.map(([key, label, icon, words]) => (
+          <Slider key={key} label={label} icon={icon} min={0} max={3} step={1} value={reading[key]} shown={words[reading[key]]!} onChange={(value) => onChange({ ...reading, [key]: value })} />
         ))}
       </div>
     </>
@@ -230,14 +254,19 @@ export function ToolsRoom(props: {
       ) : (
         <div className="tool-groups">
           {(Object.keys(GROUPS) as ToolGroup[]).map((group) => {
+            const [name, Mark] = GROUPS[group];
             const list = desk.tools!.filter((t) => t.group === group);
             return (
               <section key={group}>
-                <h2>{GROUPS[group]}</h2>
+                <h2>
+                  <Mark aria-hidden /> {name}
+                </h2>
                 <ul>
                   {list.map((tool) => (
                     <li key={tool.id} data-state={tool.state}>
-                      {tool.state === "ready" ? <CheckCircle weight="fill" aria-hidden /> : tool.state === "off" ? <Circle aria-hidden /> : <WarningCircle aria-hidden />}
+                      <Sign of={tool.id}>
+                        <Works state={tool.state} />
+                      </Sign>
                       <div>
                         <strong>
                           {tool.name} {tool.version && <small>{tool.version}</small>}
@@ -258,19 +287,34 @@ export function ToolsRoom(props: {
             );
           })}
           <section>
-            <h2>This computer</h2>
+            <h2>
+              <Desktop aria-hidden /> This computer
+            </h2>
             <ul>
               {report?.checks
                 .filter((c) => c.category === "hardware")
-                .map((c) => (
-                  <li key={c.id} data-state={c.status === "ok" ? "ready" : "stopped"}>
-                    {c.status === "ok" ? <CheckCircle weight="fill" aria-hidden /> : <WarningCircle aria-hidden />}
+                .map((c) => {
+                  const Part = PARTS[c.id] ?? Cpu;
+                  const state = c.status === "ok" ? "ready" : "stopped";
+                  return (
+                  <li key={c.id} data-state={state}>
+                    {/^NVIDIA/i.test(c.summary) ? (
+                      <Sign of="nvidia">
+                        <Works state={state} />
+                      </Sign>
+                    ) : (
+                      <span className="sign part" aria-hidden>
+                        <Part weight="fill" />
+                        <Works state={state} />
+                      </span>
+                    )}
                     <div>
                       <strong>{c.summary}</strong>
                       {c.detail && <small>{c.detail}</small>}
                     </div>
                   </li>
-                ))}
+                  );
+                })}
             </ul>
           </section>
         </div>

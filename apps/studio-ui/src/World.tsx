@@ -1,4 +1,4 @@
-import type { WorldPiece, WorldRecipe } from "@zoawu/contracts";
+import type { AssetRevision, WorldPiece, WorldRecipe } from "@zoawu/contracts";
 import {
   ArrowUUpLeft,
   ArrowUUpRight,
@@ -12,15 +12,17 @@ import {
   Tree,
   X,
 } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { worldApi, type WorldList, type WorldState } from "./api";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { worldApi, type OwnModel, type WorldList, type WorldState } from "./api";
 import { freeName } from "./eyeline";
 import { Live, type LivePress } from "./Live";
 import { Island, openFrom } from "./parts";
+import { OwnShelf, useModels } from "./Models";
 import { useWorld, useWorldPicture, type WorldHandle } from "./useWorld";
-import { AddPart, SkyPart, ThingsPart } from "./WorldParts";
+import { AddPart, ahead, SkyPart, ThingsPart } from "./WorldParts";
 import { Workspace } from "./Workspace";
 import { Tabs } from "./Tabs";
+import { Sign, SignPicker } from "./Sign";
 
 /** Who can draw a place from words: `claude`, or `ollama/<model>`, with a name to show. */
 export type Mind = readonly [id: string, name: string];
@@ -38,6 +40,8 @@ interface WorldProps {
   /** The mind of this game's tool set. */
   picked: string | undefined;
   brief: string | null;
+  /** What was made in Create. */
+  made: readonly AssetRevision[];
   notify: (message: string) => void;
 }
 
@@ -55,6 +59,7 @@ export function World(props: WorldProps) {
     return (
       <div className="page">
         <div className="empty">
+          <Sign of="unreal" />
           <h1>The world needs an Unreal project</h1>
           <p>Places are built live in Unreal Engine on this computer. Start a new game with Unreal, or add a folder that holds a .uproject file.</p>
         </div>
@@ -232,6 +237,20 @@ function Place(props: WorldProps & { id: string; places: ReactNode; wish: string
     },
   };
 
+  const models = useModels(props.projectId, props.notify);
+  const addModel = ({ id, name }: OwnModel) =>
+    acts.add({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36) || "model", what: "scan", scan: id, at: ahead(state) });
+  const [over, setOver] = useState(false);
+  const drop = async (event: DragEvent) => {
+    event.preventDefault();
+    setOver(false);
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+    if (!/\.glb$/i.test(file.name)) return props.notify("Bring a .glb file. Every model tool can save one.");
+    const model = await models.bring(file.name, file.arrayBuffer());
+    if (model) addModel(model);
+  };
+
   const keys = useRef<(event: globalThis.KeyboardEvent) => void>(undefined);
   keys.current = (event) => {
     if (playing || (event.target as Element).closest?.("input:not([type=range]), textarea, select, dialog")) return;
@@ -260,18 +279,34 @@ function Place(props: WorldProps & { id: string; places: ReactNode; wish: string
     <>
       <Tabs name="world-part" label="Part" tabs={PARTS} value={part} onChange={setPart} />
       <div className={part === "things" ? "part split" : "scroll part"} role="tabpanel" id="world-part" aria-labelledby={`world-part-${part}`} key={part}>
-        {part === "things" ? <ThingsPart {...partProps} toAdd={() => setPart("add")} /> : part === "add" ? <AddPart {...partProps} /> : <SkyPart {...partProps} />}
+        {part === "things" ? <ThingsPart {...partProps} toAdd={() => setPart("add")} /> : part === "add" ? <AddPart {...partProps} own={<OwnShelf projectId={props.projectId} models={models} made={props.made} onPick={addModel} />} /> : <SkyPart {...partProps} />}
       </div>
     </>
   );
   return (
+    <div
+      className="drop-room"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(e) => e.currentTarget.contains(e.relatedTarget as Node | null) || setOver(false)}
+      onDrop={(e) => void drop(e)}
+    >
     <Workspace
       name="world"
       sheets={[{ id: "place", label: "Place", side: "right", width: 348, children: sheet }]}
       shelf={<Shots world={world} recipe={recipe} projectId={props.projectId} id={props.id} canKeep={status === "ready" && !playing} />}
     >
-      <Stage world={world} recipe={recipe} drawing={drawing} minds={props.minds} places={props.places} open={open} playing={playing} status={status} name={recipe.name} />
+      <Stage world={world} recipe={recipe} drawing={drawing} minds={props.minds} places={props.places} open={open} playing={playing} status={status} name={recipe.name} place={`${props.projectId}/${props.id}`} taking={models.busy} />
     </Workspace>
+      {over && (
+        <div className="drop-here glass" role="status">
+          Drop the model into {recipe.name}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -334,6 +369,9 @@ function Stage(props: {
   playing: boolean;
   status: string;
   name: string;
+  place: string;
+  /** A model that is being taken in. */
+  taking: string | undefined;
 }) {
   const { world, recipe, drawing, open, playing, status } = props;
   const { state } = world;
@@ -342,7 +380,7 @@ function Stage(props: {
     Object.assign(finger, at);
     void world.touch({ phase, ...at, turn: finger.turn, lift: finger.lift });
   };
-  const says = drawing.busy ? `${drawing.mind?.[1] ?? "The writer"} is drawing the place. Go on working meanwhile` : working(state, recipe);
+  const says = drawing.busy ? `${drawing.mind?.[1] ?? "The writer"} is drawing the place. Go on working meanwhile` : props.taking ? `Taking in ${props.taking}` : working(state, recipe);
   const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : state?.problem;
 
   return (
@@ -350,6 +388,7 @@ function Stage(props: {
       <div className="backdrop picture live-room">
         <Live
           on={open}
+          place={props.place}
           playing={playing}
           label={`${props.name}, live. Drag things with the left button. Hold the right button to look around, with W, A, S and D to fly.`}
           onDown={(at) => {
@@ -411,7 +450,9 @@ function Stage(props: {
           <button type="button" className="btn primary big" onClick={() => void world.run("open")}>
             Open {props.name}
           </button>
-          <p>Unreal opens in the background, and you see it live here.</p>
+          <p>
+            <Sign of="unreal" /> Unreal opens in the background, and you see it live here.
+          </p>
         </div>
       )}
 
@@ -456,13 +497,7 @@ function Say({ drawing, minds }: { drawing: ReturnType<typeof useDrawing>; minds
     <form onSubmit={(e) => void submit(e)}>
       <input name="ask" aria-label="What should change" autoComplete="off" maxLength={2000} placeholder="Say what should change: rain, a parked van, more light at the door" value={ask} onChange={(e) => setAsk(e.target.value)} />
       {minds.length > 1 && (
-        <select name="mind" aria-label="Who draws" value={drawing.mind[0]} onChange={(e) => drawing.setMind(e.target.value)}>
-          {minds.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
+        <SignPicker bare label="Who draws" options={minds.map(([id, name]) => ({ id, name }))} value={drawing.mind[0]} onChange={drawing.setMind} />
       )}
       <button type="submit" className="btn icon" aria-label="Change it" title="Change it" disabled={!ask.trim() || drawing.busy}>
         <MagicWand aria-hidden />

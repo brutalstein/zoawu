@@ -2303,22 +2303,10 @@ dd {
 }
 .tool-groups li {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-  gap: 12px;
-}
-.tool-groups li > svg {
-  width: 20px;
-  height: 20px;
-  color: var(--faint);
-}
-.tool-groups [data-state="ready"] > svg {
-  color: var(--ok);
-}
-.tool-groups [data-state="missing"] > svg,
-.tool-groups [data-state="sign_in"] > svg,
-.tool-groups [data-state="stopped"] > svg {
-  color: var(--warn);
+  gap: 14px;
+  --sign: 38px;
 }
 .tool-groups li small {
   display: block;
@@ -2346,18 +2334,18 @@ dd {
   gap: 4px 14px;
 }
 .toolset li > span {
+  display: flex;
+  gap: 8px;
   padding-top: 8px;
   color: var(--muted);
 }
 .toolset strong {
   display: flex;
   align-items: center;
+  gap: 8px;
   min-height: 36px;
-  padding-left: 12px;
+  padding-left: 7px;
   font-weight: 650;
-}
-.toolset select {
-  width: 100%;
 }
 .toolset small {
   display: block;
@@ -2371,6 +2359,142 @@ dd {
 }
 .better small {
   padding-top: 0;
+}
+
+/* ---------- the signs of the programs ---------- */
+.sign {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--sign, 1.55em);
+  aspect-ratio: 1;
+  border-radius: 27%;
+  vertical-align: -0.38em;
+  /* Light catches the upper edge, as on everything else here. */
+  box-shadow: inset 0 0.5px 0 rgb(255 255 255 / 0.34), inset 0 0 0 0.5px rgb(255 255 255 / 0.12), 0 1px 3px rgb(0 0 0 / 0.36);
+}
+.sign > svg {
+  width: 64%;
+  height: 64%;
+}
+.sign.part {
+  background: var(--fill-3);
+  color: var(--muted);
+}
+.works {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--faint);
+  color: #0d0f12;
+  font-size: 10px;
+  outline: 2.5px solid #12161d;
+}
+.works[data-state="ready"] {
+  background: var(--ok);
+}
+.works:is([data-state="missing"], [data-state="sign_in"], [data-state="stopped"]) {
+  background: var(--warn);
+}
+.works[data-state="off"] {
+  width: 12px;
+  height: 12px;
+}
+.tool-groups li:is([data-state="missing"], [data-state="off"]) .sign > svg,
+.sign-picker label[data-off] .sign {
+  opacity: 0.55;
+}
+.sign-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sign-picker label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 13px 0 7px;
+  border-radius: 12px;
+  background: var(--fill);
+  color: var(--muted);
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, transform 0.3s var(--spring);
+}
+.sign-picker label:hover {
+  background: var(--fill-2, var(--fill));
+  color: inherit;
+}
+.sign-picker label:active {
+  transform: scale(0.97);
+}
+.sign-picker label:has(:checked) {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 72%, transparent);
+  color: var(--text, #fff);
+}
+.sign-picker label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sign-picker input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sign-picker[data-bare] {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.sign-picker[data-bare] label {
+  padding: 0 7px;
+  background: none;
+  filter: saturate(0.35) opacity(0.6);
+}
+.sign-picker[data-bare] label:is(:hover, :has(:checked)) {
+  filter: none;
+}
+.toolset li > span > svg {
+  flex: none;
+  width: 1.2em;
+  height: 1.4em;
+  opacity: 0.8;
+}
+.tool-groups h2 > svg,
+.field > span > svg,
+.slider > span > svg {
+  width: 1.2em;
+  height: 1.2em;
+  margin-right: 3px;
+  vertical-align: -0.24em;
+  opacity: 0.8;
+}
+.named {
+  display: inline-block;
+  margin: 0 12px 0 3px;
+  color: inherit;
+  white-space: nowrap;
+}
+.empty > .sign {
+  --sign: 56px;
+}
+.capsule > .sign {
+  --sign: 22px;
+  margin-left: 6px;
+}
+.capsule > .sign + select {
+  padding-left: 8px;
 }
 
 /* ---------- a new game ---------- */
@@ -2422,10 +2546,15 @@ dd {
 }
 .start-row.end {
   position: sticky;
-  bottom: -64px;
+  bottom: 16px;
   align-items: end;
-  padding-block: 28px 24px;
-  background: linear-gradient(transparent, #0f0f10 28px);
+  margin-inline: -20px;
+  padding: 16px 20px;
+  border-radius: var(--r);
+  background: var(--glass-thick, rgb(28 30 36 / 0.72));
+  -webkit-backdrop-filter: var(--blur-thick);
+  backdrop-filter: var(--blur-thick);
+  box-shadow: var(--rim), 0 12px 40px rgb(0 0 0 / 0.36);
 }
 @media (max-width: 860px) {
   .start-row.end {
@@ -2698,17 +2827,31 @@ dialog .actions {
   container-type: size;
   overflow: hidden;
 }
+.live .cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.5) saturate(0.85);
+  transition: opacity 0.6s;
+}
+.live[data-seen] .cover {
+  opacity: 0;
+}
 .live {
   position: absolute;
   top: 50%;
   left: 50%;
   width: max(100cqw, 177.778cqh);
   aspect-ratio: 16 / 9;
-  opacity: 0;
   transform: translate(-50%, -50%);
+}
+.live > div {
+  opacity: 0;
   transition: opacity 0.5s;
 }
-.live[data-seen] {
+.live[data-seen] > div {
   opacity: 1;
 }
 .live > div {
@@ -2733,7 +2876,7 @@ dialog .actions {
     width: calc(100% - 24px);
   }
   /* A finger types here: who draws is chosen on a wider screen, or among the tools. */
-  .say select {
+  .say .sign-picker {
     display: none;
   }
 }
@@ -2747,9 +2890,6 @@ dialog .actions {
   flex: 1;
   background: none;
   border-radius: 99px;
-}
-.say select {
-  max-width: 150px;
 }
 .say p {
   flex: 1;
@@ -2902,6 +3042,54 @@ dialog .actions {
 .cards button[aria-pressed="true"] {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
+.bring {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  height: 100%;
+  min-height: 134px;
+  border: 1.5px dashed rgb(255 255 255 / 0.22);
+  border-radius: var(--r-in);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, transform 0.3s var(--spring);
+}
+.bring:hover,
+.bring:focus-within {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.bring:active {
+  transform: scale(0.95);
+}
+.bring[data-busy] {
+  opacity: 0.6;
+  cursor: progress;
+}
+.bring input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.bring svg {
+  width: 22px;
+  height: 22px;
+}
+.drop-here {
+  position: absolute;
+  inset: calc(var(--top) + 8px) 12px 12px;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r);
+  font-size: 1.3rem;
+  font-weight: 650;
+  pointer-events: none;
+}
 .cards img,
 .cards .thumb-empty {
   width: 100%;
@@ -2977,144 +3165,27 @@ dialog .actions {
     opacity: 0;
   }
 }
-/* Whoever visits at New Year: small, behind everything, and never in the way. */
-.guests {
+/* How much of each is to be seen, as a width in px: the worker that draws them cannot read a style sheet. */
+.cue {
   position: absolute;
-  inset: 0;
-  overflow: clip;
-  isolation: isolate;
-  pointer-events: none;
-}
-.guests > * {
-  position: absolute;
-}
-.guests svg {
-  display: block;
-  width: 100%;
-  overflow: visible;
-}
-.land {
-  inset: auto 0 0;
-  width: 100%;
-  height: 170px;
-}
-.dust {
-  inset: 0;
-  z-index: 50;
-  width: 100%;
-  height: 100%;
-}
-.flier {
-  top: -24px;
-  left: -26px;
   visibility: hidden;
-  transform-origin: 50% 50%;
-  will-change: transform;
+  width: 100px;
+  height: 0;
 }
-.flier:last-child {
-  top: -30px;
-  left: -38px;
-}
-.walker {
-  --stride: 1.1s;
-  top: -46px;
-  left: -26px;
-  width: 52px;
-  transform-origin: 26px 46px;
-}
-.snowman {
-  top: 0;
-  left: 0;
-  width: 72px;
-}
-.snowman .head {
-  transform-origin: 198px 46px;
-  animation: look 11s ease-in-out infinite;
-}
-@keyframes look {
-  0%,
-  38%,
-  100% {
-    transform: none;
-  }
-  46%,
-  62% {
-    transform: rotate(-7deg);
-  }
-  70%,
-  84% {
-    transform: rotate(5deg);
-  }
-}
-.leg {
-  animation: gallop var(--stride) ease-in-out infinite;
-}
-.flier .bob {
-  animation: leap var(--stride) ease-in-out infinite;
-}
-@keyframes gallop {
-  0%,
-  100% {
-    transform: rotate(-38deg);
-  }
-  50% {
-    transform: rotate(34deg);
-  }
-}
-@keyframes leap {
-  0%,
-  100% {
-    transform: rotate(-3deg);
-  }
-  50% {
-    transform: rotate(3deg) translateY(-1.5px);
-  }
-}
-.flier .bob {
-  transform-origin: 28px 28px;
-}
-.walker .leg {
-  animation-name: step;
-}
-@keyframes step {
-  0%,
-  100% {
-    transform: rotate(-17deg);
-  }
-  50% {
-    transform: rotate(17deg);
-  }
-}
-.walker:not([data-does="walk"]) .leg {
-  animation: none;
-}
-.neck {
-  transform-origin: 39px 25px;
-  transition: transform 1.3s cubic-bezier(0.45, 0, 0.3, 1);
-}
-.walker[data-does="graze"] .neck {
-  transform: translate(1px, 5px) rotate(88deg);
+/* A room to read in. */
+.app[data-room="tools"] .flakes {
+  width: 40px;
 }
 /* The ground is where nothing else is: on the other pages the text runs over it, and it steps back. */
-.app:not(:has(.page)) :is(.land, .walker, .snowman) {
-  display: none;
+.app:is(:has(.page):not([data-room="new"]), :has(.start-split)) :is(.folk, .ground) {
+  width: 45px;
 }
-.app:has(.page):not([data-room="new"]) .guests > * {
-  opacity: 0.45;
+.app:not(:has(.page)) .ground {
+  width: 0;
 }
 @media (max-width: 760px), (max-height: 620px) {
-  .land,
-  .walker,
-  .snowman {
-    display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .flier {
-    display: none;
-  }
-  .guests * {
-    animation: none !important;
+  .ground {
+    width: 0 !important;
   }
 }
 .air,
@@ -3124,11 +3195,6 @@ dialog .actions {
 }
 .air {
   height: 100%;
-  transition: opacity 0.6s;
-}
-/* A room to read in. */
-.app[data-room="tools"] .air {
-  opacity: 0.4;
 }
 .on-glass {
   position: absolute;

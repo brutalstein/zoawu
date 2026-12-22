@@ -3,6 +3,7 @@ import type { ScanCard } from "@zoawu/providers";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "./executor.js";
 import type { Library } from "./library.js";
+import type { OwnModel } from "./models.js";
 import { askJson, type MindChoice } from "./minds.js";
 
 /** Flat, and every field always there: the strictest of the minds takes no other shape. */
@@ -71,9 +72,10 @@ export async function drawWorld(
   services: LocalRuntimeServices,
   library: Library,
   mind: MindChoice,
-  input: { project: Project; world: () => WorldRecipe; ask: string; brief?: string | undefined },
+  input: { project: Project; world: () => WorldRecipe; ask: string; brief?: string | undefined; own: readonly OwnModel[] },
 ): Promise<{ say: string; recipe: WorldRecipe; unknown: string[] }> {
-  const [things, surfaces] = await Promise.all([library.catalog("models"), library.catalog("textures")]);
+  const [scans, surfaces] = await Promise.all([library.catalog("models"), library.catalog("textures")]);
+  const things: Array<Pick<ScanCard, "id" | "size" | "parts">> = [...input.own, ...scans];
   const world = input.world();
   const answer = await askJson(services, mind, {
     project: input.project,
@@ -110,7 +112,7 @@ export function recipeOf(world: WorldRecipe, answer: Answer, /** How many things
     if (times > 1) pieces.delete(name);
     for (let i = 0; i < times; i++) {
       const id = times > 1 ? `${name.slice(0, 36)}-${i + 1}` : name;
-      const made = pieceOf(p, id, i, things, surfaces, unknown);
+      const made = pieceOf(p, id, i, things, surfaces, unknown, pieces.get(id));
       if (made?.what === "start") for (const [old, { what }] of pieces) if (what === "start") pieces.delete(old);
       if (made) pieces.set(id, made);
     }
@@ -129,14 +131,16 @@ export function recipeOf(world: WorldRecipe, answer: Answer, /** How many things
 
 type Answered = Answer["pieces"][number];
 function pieceOf(p: Answered, id: string, i: number, /** How many things each name holds. */
-  things: ReadonlyMap<string, number>, surfaces: ReadonlyMap<string, ScanCard>, unknown: Set<string>): WorldPiece | undefined {
+  things: ReadonlyMap<string, number>, surfaces: ReadonlyMap<string, ScanCard>, unknown: Set<string>, old: WorldPiece | undefined): WorldPiece | undefined {
   const base = { id, at: [p.x + i * p.step_x, p.y + i * p.step_y, p.z + i * p.step_z], turn: [p.pitch, p.yaw, 0] } as Pick<WorldPiece, "id" | "at"> & { turn: [number, number, number] };
   const loose = p.loose ? { loose: true } : {};
   switch (p.kind) {
     case "scan": {
       const [name = "", part = "0"] = p.scan.split("#");
       if (!(Number(part) < (things.get(name) ?? 0))) return void unknown.add(p.scan || id);
-      return { ...base, ...loose, what: "scan", scan: p.scan };
+      // How large somebody made it stays, as long as it is the same thing.
+      const size = old?.what === "scan" && old.scan === p.scan && old.size !== undefined ? { size: old.size } : {};
+      return { ...base, ...loose, ...size, what: "scan", scan: p.scan };
     }
     case "start":
       return { ...base, what: "start" };

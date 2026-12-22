@@ -1,0 +1,50 @@
+import { Cube, Waveform, type Icon } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
+import { signOf } from "./signs";
+
+/** Tools that have no sign of their own. */
+const PLAIN: Record<string, [icon: Icon, tile: string]> = {
+  voice: [Waveform, "linear-gradient(#ff8fa8, #d2466e)"],
+  unknown: [Cube, "linear-gradient(#626977, #3b404b)"],
+};
+
+/** The small tile that a program is known by. Its name always stands beside it or is said by what holds it. */
+export function Sign({ of, children }: { of: string; children?: ReactNode }) {
+  const sign = signOf(of);
+  const [Plain, tile] = PLAIN[of] ?? PLAIN.unknown!;
+  return (
+    <span className="sign" style={{ background: sign?.tile ?? tile, color: sign?.ink ?? "#fff" }} aria-hidden>
+      {sign ? (
+        <svg viewBox={`0 0 ${sign.box ?? 24} ${sign.box ?? 24}`}>
+          {sign.shapes.map(({ d, fill = "currentColor", line }) =>
+            line ? <path key={d} d={d} fill="none" stroke={fill} strokeWidth={line} strokeLinecap="square" strokeLinejoin="round" /> : <path key={d} d={d} fill={fill} />,
+          )}
+        </svg>
+      ) : (
+        <Plain weight="fill" />
+      )}
+      {children}
+    </span>
+  );
+}
+
+/** One of a few tools, by its sign. `bare`: the signs alone, where there is little room. */
+export function SignPicker(props: {
+  label: string;
+  options: ReadonlyArray<{ id: string; name: string; note?: string | undefined }>;
+  value: string;
+  bare?: boolean;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <div className="sign-picker" role="radiogroup" aria-label={props.label} data-bare={props.bare || undefined}>
+      {props.options.map(({ id, name, note }) => (
+        <label key={id} title={note ? `${name} (${note})` : name} data-off={note ? "" : undefined}>
+          <input type="radio" name={props.label} aria-label={note ? `${name}, ${note}` : name} checked={props.value === id} onChange={() => props.onChange(id)} />
+          <Sign of={id} />
+          {!props.bare && <span>{name}</span>}
+        </label>
+      ))}
+    </div>
+  );
+}

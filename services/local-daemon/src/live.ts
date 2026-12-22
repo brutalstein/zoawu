@@ -28,6 +28,8 @@ export class Live {
   private editor: WebSocket | undefined;
   private name = "";
   private count = 0;
+  /** Hears when the first page begins to watch, and when the last one leaves. */
+  onWatched: (watched: boolean) => void = () => undefined;
 
   constructor(private readonly server: Server) {
     server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
@@ -44,6 +46,10 @@ export class Live {
   address(part: "editor" | "watch"): string {
     const { port } = this.server.address() as AddressInfo;
     return `ws://127.0.0.1:${port}${part === "editor" ? EDITOR : WATCH}${this.tickets[part]}`;
+  }
+
+  get watched(): boolean {
+    return this.watchers.size > 0;
   }
 
   get on(): boolean {
@@ -94,6 +100,7 @@ export class Live {
   private watch(ws: WebSocket): void {
     const playerId = String(++this.count);
     this.watchers.set(playerId, ws);
+    if (this.watchers.size === 1) this.onWatched(true);
     send(ws, { type: "config", peerConnectionOptions: { iceServers: [] } });
     ws.on("message", (data) => {
       const message = read(data);
@@ -104,6 +111,7 @@ export class Live {
     });
     ws.on("close", () => {
       this.watchers.delete(playerId);
+      if (this.watchers.size === 0) this.onWatched(false);
       send(this.editor, { type: "playerDisconnected", playerId });
     });
     ws.on("error", () => ws.terminate());

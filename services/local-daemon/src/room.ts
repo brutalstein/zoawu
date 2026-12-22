@@ -69,7 +69,14 @@ export class Stage {
     private readonly openEditor: OpenEditor,
     /** The address where the editor sends its picture. */
     private readonly live: () => string,
+    /** Does a page show it right now? */
+    private readonly isWatched: () => boolean = () => false,
   ) {}
+
+  /** The editor saves the computer's strength while nobody looks at its picture. */
+  watched(): void {
+    if (this.editor) writeFileAtomicSync(path.join(path.dirname(this.editor.projectFile), "Saved", "zoawu-watched.json"), JSON.stringify(this.isWatched()));
+  }
 
   open(room: Room): void {
     this.problems.delete(room.out);
@@ -123,6 +130,7 @@ export class Stage {
     const process = this.openEditor({ projectFile: room.projectFile, log, roomFile: this.roomFile(room), live: this.live() });
     const editor = { process, projectFile: room.projectFile, for: room };
     this.editor = editor;
+    this.watched();
     const gone = (problem?: string) => {
       if (this.editor !== editor) return;
       this.editor = undefined;

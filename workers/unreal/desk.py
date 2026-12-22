@@ -60,7 +60,8 @@ class Desk:
         self.asks = room.get("ZOAWU_DESK")
         self.log, self.card, self.seen = [], {}, {}
         self.recipe = self.desk = None
-        self.quiet = time.time()
+        self.quiet = self.awake = time.time()
+        self.resting = False  # between two turns, with nothing to do
         os.makedirs(self.out, exist_ok=True)
 
     def read(self):
@@ -89,7 +90,7 @@ class Desk:
             self.seen[path] = stamp
             raise
         self.seen[path] = stamp
-        self.quiet = time.time()
+        self.quiet = self.awake = time.time()
         return data
 
     def say(self, status, part=None, **facts):
@@ -116,12 +117,15 @@ class Desk:
                 yield from self.turn()
             except Exception:
                 self.failed()
+                self.resting = True
                 while self.wanted() and not self.stirred():
                     yield
             if not self.wanted():
                 self.keep()
                 return
+            self.resting = True
             yield
+            self.resting = False
 
     def photograph(self, camera, path, size, settle=60, delay=0.5, called_away=None):
         """True when the picture is there, False when somebody called the photographer away before it was taken."""
@@ -141,14 +145,58 @@ class Desk:
         return True
 
 
+class Pace:
+    """How fast the editor draws. Left alone it draws as fast as the computer can, also for nobody, and takes the computer from
+    everybody else. It works, and answers a hand, at full speed; a picture that stands still needs less; one that nobody sees, nearly none."""
+
+    FULL, CALM, NEAR, ALONE = 60, 30, 15, 4
+
+    def __init__(self):
+        self.now = self.eye = None
+        self.watched, self.look_again = True, 0
+        self.sign = os.path.join(os.path.dirname(os.environ.get("ZOAWU_ROOM", "")), "zoawu-watched.json")
+        self.view = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+        self.levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+
+    def seen(self):
+        """The Studio says whether a page shows the picture."""
+        if time.time() > self.look_again:
+            self.look_again = time.time() + 0.2
+            try:
+                with open(self.sign, encoding="utf-8") as f:
+                    self.watched = bool(json.load(f))
+            except (OSError, json.JSONDecodeError):
+                pass
+        return self.watched
+
+    def keep(self, desk):
+        eye = [each.to_tuple() for each in self.view.get_level_viewport_camera_info() or ()]
+        if desk and eye != self.eye:
+            desk.awake = time.time()
+        self.eye = eye
+        still = time.time() - desk.awake if desk and desk.resting else 0
+        if still < 3 or self.levels.is_in_play_in_editor():
+            rate = self.FULL
+        elif self.seen():
+            rate = self.CALM
+        else:
+            rate = self.NEAR if still < 30 else self.ALONE
+        if rate != self.now:
+            self.now = rate
+            console(f"t.MaxFPS {rate}")
+
+
 def run(rooms):
     """Works through the desks that `rooms` gives, one after the other, and closes the editor after the last."""
     unreal.EditorPythonScripting.set_keep_python_script_alive(True)
     # The Studio is sent the viewport, and the game is played in it. A second sender for the game would push the first one out.
     console("PixelStreaming2.Editor.AutoStreamPIE 0")
 
+    pace, at = Pace(), [None]
+
     def work():
         for desk in rooms:
+            at[0] = desk
             try:
                 yield from desk.work()
             except Exception:
@@ -164,5 +212,7 @@ def run(rooms):
             unreal.unregister_slate_post_tick_callback(handle)
             unreal.EditorPythonScripting.set_keep_python_script_alive(False)
             unreal.SystemLibrary.quit_editor()
+            return
+        pace.keep(at[0])
 
     handle = unreal.register_slate_post_tick_callback(tick)

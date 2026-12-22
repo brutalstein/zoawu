@@ -1,6 +1,7 @@
 import type { Config, PixelStreaming } from "@epicgames-ps/lib-pixelstreamingfrontend-ue5.8";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { worldApi } from "./api";
+import { coverOf, keepCover } from "./cover";
 
 export interface LivePress {
   /** 0 to 1 from the top left of the picture. */
@@ -8,6 +9,8 @@ export interface LivePress {
   y: number;
 }
 interface LiveProps {
+  /** Whose picture it is: the last one is kept under this name. */
+  place: string;
   /** The editor is up and sends its picture. */
   on: boolean;
   /** The game runs: mouse and keys are the player's, and the mouse stays in the picture. */
@@ -21,11 +24,32 @@ interface LiveProps {
   children?: ReactNode;
 }
 
+const PATIENCE_MS = 20_000;
+/** False when the page has been out of sight for a while: the editor need not draw for it then. */
+function useShown(): boolean {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const look = () => {
+      clearTimeout(timer);
+      if (document.hidden) timer = setTimeout(() => setShown(false), PATIENCE_MS);
+      else setShown(true);
+    };
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, []);
+  return shown;
+}
+
 /**
  * The editor's own viewport, live. The left button is the hand of the Studio; the right one turns the
  * camera, and with W A S D it flies: that goes to the editor directly, without a way around.
  */
 export function Live(props: LiveProps) {
+  const shown = useShown();
   const host = useRef<HTMLDivElement>(null);
   const stream = useRef<{ config: Config; player: PixelStreaming }>(undefined);
   const [seen, setSeen] = useState(false);
@@ -33,8 +57,9 @@ export function Live(props: LiveProps) {
   now.current = props;
   const held = useRef(false);
 
+  const on = props.on && (shown || props.playing);
   useEffect(() => {
-    if (!props.on) return;
+    if (!on) return;
     let stopped = false;
     let again: ReturnType<typeof setTimeout>;
     const start = async () => {
@@ -71,7 +96,33 @@ export function Live(props: LiveProps) {
       setSeen(false);
       end();
     };
-  }, [props.on]);
+  }, [on]);
+
+  // The last picture stays for the time without the editor.
+  const [cover, setCover] = useState<string>();
+  useEffect(() => {
+    let url: string | undefined;
+    let stale = false;
+    void coverOf(props.place)
+      .then((blob) => {
+        if (blob && !stale) setCover((url = URL.createObjectURL(blob)));
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+      setCover(undefined);
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [props.place, props.on]);
+  useEffect(() => {
+    if (!seen || props.playing) return;
+    const keep = () => {
+      const video = host.current?.querySelector("video");
+      if (video) void keepCover(props.place, video).catch(() => undefined);
+    };
+    const timer = setInterval(keep, 8000);
+    return () => clearInterval(timer);
+  }, [seen, props.playing, props.place]);
 
   const flag = (name: string, on: boolean) => stream.current?.config.setFlagEnabled(name as never, on);
   useEffect(() => {
@@ -136,6 +187,7 @@ export function Live(props: LiveProps) {
 
   return (
     <div className="live" data-seen={seen || undefined} onPointerDownCapture={press} onContextMenu={(e) => e.preventDefault()}>
+      {cover && <img className="cover" src={cover} alt="" />}
       <div ref={host} tabIndex={0} role="application" aria-label={props.label} />
       {props.children}
     </div>

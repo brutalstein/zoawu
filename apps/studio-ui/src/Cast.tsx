@@ -48,6 +48,7 @@ import { useCast, useCastFile, useCastPicture, type CastHandle } from "./useCast
 import { Playhead } from "./Playhead";
 import { Tabs } from "./Tabs";
 import { useRoom, Workspace } from "./Workspace";
+import { Sign } from "./Sign";
 
 const PARTS = [
   ["face", "Face", Smiley, FacePart],
@@ -109,6 +110,7 @@ export function Cast(props: { projectId: string; notify: (message: string) => vo
       {!list.stage ? (
         <div className="page">
           <div className="empty">
+            <Sign of="unreal" />
             <h1>The cast needs an Unreal project</h1>
             <p>People are made in Unreal Engine on this computer. Choose or add a project whose folder holds a .uproject file.</p>
           </div>
@@ -531,7 +533,9 @@ function Stage(props: {
           <button type="button" className="btn primary big" onClick={() => void cast.run("open")}>
             Bring {props.id} to the stage
           </button>
-          <p>Unreal opens in the background, without a window.</p>
+          <p>
+            <Sign of="unreal" /> Unreal opens in the background, without a window.
+          </p>
         </div>
       )}
 

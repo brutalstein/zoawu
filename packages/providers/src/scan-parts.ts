@@ -101,7 +101,7 @@ interface Thing {
 const volume = ({ low, high }: Pick<Thing, "low" | "high">) => low.reduce((v, l, i) => v * Math.max(0.001, high[i]! - l), 1);
 
 /** What touches is one thing. The largest comes first, and gives its name. */
-function thingsOf(gltf: Gltf): Thing[] {
+function thingsOf(gltf: Gltf, together = false): Thing[] {
   const things: Thing[] = [];
   for (const body of bodiesOf(gltf)) {
     const thing: Thing = { name: body.name, bodies: [body], low: [...body.low], high: [...body.high] };
@@ -109,7 +109,7 @@ function thingsOf(gltf: Gltf): Thing[] {
     for (let again = true; again; ) {
       again = false;
       for (const [i, other] of things.entries()) {
-        if (!other.bodies.some((o) => thing.bodies.some((t) => t.low.every((l, k) => l < o.high[k]! + TOUCH && t.high[k]! > o.low[k]! - TOUCH)))) continue;
+        if (!together && !other.bodies.some((o) => thing.bodies.some((t) => t.low.every((l, k) => l < o.high[k]! + TOUCH && t.high[k]! > o.low[k]! - TOUCH)))) continue;
         things.splice(i, 1);
         thing.bodies = [...other.bodies, ...thing.bodies];
         thing.low = thing.low.map((l, k) => Math.min(l, other.low[k]!)) as Vec;
@@ -144,10 +144,10 @@ export function partsOf(gltf: Gltf, size: readonly number[]): ScanPart[] {
   return things.map((t) => partOf(t, scale));
 }
 
-/** The same file with one mesh for each thing, `<id>_000`, `<id>_001` and so on, in the order of `partsOf`. */
-export function assemble(id: string, gltf: Gltf, bin: Buffer, size: readonly number[]): { gltf: Gltf; bin: Buffer; parts: ScanPart[] } {
+/** The same file with one mesh for each thing, `<id>_000`, `<id>_001` and so on, in the order of `partsOf`; or with one for all of it `together`. */
+export function assemble(id: string, gltf: Gltf, bin: Buffer, size: readonly number[], together = false): { gltf: Gltf; bin: Buffer; parts: ScanPart[] } {
   if (gltf.buffers?.length !== 1) throw new Error(`The model '${id}' is not in one piece.`);
-  const things = thingsOf(gltf);
+  const things = thingsOf(gltf, together);
   const scale = scaleOf(things, size);
   const accessors = [...gltf.accessors!];
   const bufferViews = [...gltf.bufferViews!];

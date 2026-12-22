@@ -29,6 +29,7 @@ import { hold, Springs } from "./motion";
 import { Segments, Slider, WARMTH } from "./parts";
 import { ScriptEditor, ScriptPanel, type Selected } from "./Script";
 import { Workspace } from "./Workspace";
+import { SignPicker } from "./Sign";
 
 const SIDES = [6, 8, 10, 12, 14] as const;
 const PROP_KITS = ["supply_crate", "fuel_barrel", "valve_pipe", "power_terminal", "bulkhead_light"];
@@ -102,7 +103,7 @@ export function Game(props: {
   const [work, setWork] = useState(() => startingWork(projectId, gdd));
   const [brief, setBrief] = useState(work?.brief ?? props.startBrief ?? "");
   /** Everybody who can read a brief right now: `zoawu`, `claude`, or `ollama/<model>`. */
-  const readers = [...props.minds, ["zoawu", "Built-in rules, instant"] as const];
+  const readers = [...props.minds, ["zoawu", "Built-in rules"] as const];
   const [asked, setReader] = useState<string>();
   const reader = readers.find(([id]) => id === asked)?.[0] ?? readers.find(([id]) => id.split("/")[0] === props.picked)?.[0] ?? "zoawu";
   const [busy, setBusy] = useState<"reading" | "saving">();
@@ -190,17 +191,11 @@ export function Game(props: {
             <small>English or Turkish. The place, goals, objects, colors, room size and time limit are read from it.</small>
           </label>
           {readers.length > 1 && (
-            <label className="field">
+            <div className="field">
               <span>Read it with</span>
-              <select name="reader" value={reader} onChange={(e) => setReader(e.target.value)}>
-                {readers.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              <SignPicker label="Read it with" options={readers.map(([id, name]) => ({ id, name }))} value={reader} onChange={setReader} />
               <small>{reader === "zoawu" ? "Works offline and gives the same plan every time." : "Takes about half a minute."}</small>
-            </label>
+            </div>
           )}
           {work && work.missing.length > 0 && (
             <div className="found">

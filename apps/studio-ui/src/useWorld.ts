@@ -11,7 +11,7 @@ type Finger = { phase: "down" | "move" | "up"; x: number; y: number; turn: numbe
 
 /** One place of the game: the recipe on screen, its way to disk, and the editor whose picture is on the stage. */
 export function useWorld(projectId: string, id: string, notify: (message: string) => void) {
-  const hands = useRef({ done: undefined as number | undefined, carrying: false }).current;
+  const hands = useRef({ done: undefined as number | undefined, carrying: false, asked: false }).current;
   const room = useRecipe<WorldRecipe, WorldState>(
     {
       read: () => worldApi.read(projectId, id),
@@ -27,7 +27,11 @@ export function useWorld(projectId: string, id: string, notify: (message: string
         const pieces = recipe.pieces
           .filter((p) => !did.gone.includes(p.id))
           .map((p) => (did.moved[p.id] ? ({ ...p, ...did.moved[p.id] } as WorldPiece) : p));
-        if (JSON.stringify(pieces) !== JSON.stringify(recipe.pieces)) room.change({ ...recipe, pieces }, "hands");
+        const asked = hands.asked;
+        hands.asked = false;
+        if (JSON.stringify(pieces) === JSON.stringify(recipe.pieces)) return;
+        if (asked) room.change({ ...recipe, pieces }, "hands");
+        else room.amend({ ...recipe, pieces });
       },
     },
     notify,
@@ -41,6 +45,7 @@ export function useWorld(projectId: string, id: string, notify: (message: string
   /** A finger in the picture. Presses and releases are never skipped, only the moves between them. */
   const touch = useCallback(async (hand: Finger) => {
     hands.carrying = hand.phase !== "up";
+    hands.asked = true;
     if (hand.phase !== "move") await finger.current?.settled();
     await finger.current?.(hand);
   }, []);
@@ -53,7 +58,10 @@ export function useWorld(projectId: string, id: string, notify: (message: string
     /** The camera goes to a piece, or to where a shot was taken from. */
     look: (to: { piece: string } | NonNullable<WorldRecipe["view"]>) =>
       ask({ look: "piece" in to ? { piece: to.piece, number: fresh() } : { at: to.at, to: to.to, number: fresh() } }),
-    moveApart: () => ask({ apart: fresh() }),
+    moveApart: () => {
+      hands.asked = true;
+      return ask({ apart: fresh() });
+    },
     play: (play: boolean) => ask({ play }),
     shoot: (name: string) => ask({ make: { [name]: fresh() } }),
   };

@@ -320,6 +320,14 @@ async function fileOf(route: string, name: string): Promise<Blob> {
   return res.blob();
 }
 
+/** A model that somebody brought into the game. A piece of a place names it like a scan. */
+export interface OwnModel {
+  id: string;
+  name: string;
+  size: number[];
+  picture: boolean;
+}
+
 const worldRoute = roomRoute("world");
 
 export const worldApi = {
@@ -336,6 +344,12 @@ export const worldApi = {
     request<{ say: string; recipe: WorldRecipe; unknown: string[] }>(worldRoute(projectId, id, "draw"), { method: "POST", body: JSON.stringify({ ask, ...mind }) }),
   file: (projectId: string, id: string, name: string) => fileOf(worldRoute(projectId, id, `file/${name}`), name),
   live: () => request<{ on: boolean; address: string }>("/v1/live"),
+  models: (projectId: string) => request<{ models: OwnModel[] }>(`/v1/projects/${projectId}/models`),
+  bringModel: (projectId: string, name: string, glb: ArrayBuffer) =>
+    request<{ model: OwnModel }>(`/v1/projects/${projectId}/models?name=${encodeURIComponent(name)}`, { method: "POST", body: glb, headers: { "content-type": "model/gltf-binary" } }),
+  modelPicture: (projectId: string, id: string) => fileOf(`/v1/projects/${projectId}/models/${id}/picture`, id),
+  keepModelPicture: (projectId: string, id: string, picture: Blob) =>
+    request<unknown>(`/v1/projects/${projectId}/models/${id}/picture`, { method: "PUT", body: picture, headers: { "content-type": "image/webp" } }),
   library: (kind: "things" | "surfaces") => request<{ cards: LibraryCard[] }>(`/v1/library?kind=${kind}`),
 };
 

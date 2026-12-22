@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Ride, Stroll } from "../apps/studio-ui/src/ride";
 import { chosenSeason, Ledge, seasonOf, SEASONS } from "../apps/studio-ui/src/seasons";
+import { signOf, SIGNS } from "../apps/studio-ui/src/signs";
 
 const on = (day: string) => seasonOf(new Date(`${day}T12:00:00`)).id;
 /** WCAG contrast of two colours given as #rrggbb. */
@@ -58,18 +59,23 @@ describe("who comes by at New Year", () => {
       const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
       const ride = new Ride(1440, 900, random);
       let [seconds, seen, before] = [0, 0, ride.at(0)];
-      while (ride.step(1 / 60)) {
+      // One look at the end of each flight: to ask at every step takes the test half a minute.
+      const most = { step: 0, high: Infinity, low: -Infinity };
+      while (seconds < 90 && ride.step(1 / 60)) {
         seconds += 1 / 60;
         const now = ride.at(0);
-        expect(Math.hypot(now.x - before.x, now.y - before.y)).toBeLessThan(6);
+        most.step = Math.max(most.step, Math.hypot(now.x - before.x, now.y - before.y));
         if (now.x > 0 && now.x < 1440) {
           seen += 1 / 60;
-          expect(now.y).toBeGreaterThan(-40);
-          expect(now.y).toBeLessThan(840);
+          most.high = Math.min(most.high, now.y);
+          most.low = Math.max(most.low, now.y);
         }
         before = now;
-        expect(seconds).toBeLessThan(90);
       }
+      expect(most.step).toBeLessThan(6);
+      expect(most.high).toBeGreaterThan(-40);
+      expect(most.low).toBeLessThan(840);
+      expect(seconds).toBeLessThan(90);
       expect(seen).toBeGreaterThan(5);
       ways.add(`${Math.round(before.x)} ${Math.round(before.y)} ${Math.round(seconds)}`);
     }
@@ -86,5 +92,14 @@ describe("who comes by at New Year", () => {
       expect(deer.x).toBeLessThan(902);
     }
     expect([...did].sort()).toEqual(["graze", "stand", "walk"]);
+  });
+});
+
+describe("the signs of the programs", () => {
+  it("knows a tool, a model by its family, and says so when it knows neither", () => {
+    expect(signOf("unreal")).toBe(SIGNS.unreal);
+    expect(signOf("ollama/qwen3:8b")).toBe(SIGNS.qwen);
+    expect(signOf("ollama/phi4")).toBe(SIGNS.ollama);
+    expect(signOf("something-else")).toBeUndefined();
   });
 });

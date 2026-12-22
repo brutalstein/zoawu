@@ -1,5 +1,5 @@
 import type { AssetRevision } from "@zoawu/contracts";
-import { Cube } from "@phosphor-icons/react";
+import { Cube, type Icon } from "@phosphor-icons/react";
 import {
   useCallback,
   useEffect,
@@ -166,7 +166,7 @@ function Range(props: Measure & { onChange: (value: number) => void }) {
 }
 
 /** The whole row is the handle. It moves with the hand from where it was taken; Shift makes it ten times finer. */
-export function Slider(props: Measure & { onChange: (value: number) => void; paint?: string }) {
+export function Slider(props: Measure & { onChange: (value: number) => void; paint?: string; icon?: Icon }) {
   const row = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   latest.current = props;
@@ -222,7 +222,10 @@ export function Slider(props: Measure & { onChange: (value: number) => void; pai
       onMouseDown={(e) => e.preventDefault()}
     >
       <Range {...props} onChange={props.onChange} />
-      <span aria-hidden>{props.label}</span>
+      <span aria-hidden>
+        {props.icon && <props.icon />}
+        {props.label}
+      </span>
       <output aria-hidden>{props.shown}</output>
     </div>
   );

@@ -89,6 +89,12 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
     void save.current?.(next);
   }, [box, show]);
 
+  /** What the editor put right after a change belongs to that change: one undo takes both back. */
+  const amend = useCallback((next: R) => {
+    show(next);
+    void save.current?.(next);
+  }, [show]);
+
   const step = useCallback((from: "past" | "future") => {
     const next = box[from].pop();
     if (!next || !box.recipe) return;
@@ -145,6 +151,7 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
     recipe,
     state,
     change,
+    amend,
     after,
     /** The recipe at this moment, for what happens between two pictures of the page. */
     now: () => box.recipe,

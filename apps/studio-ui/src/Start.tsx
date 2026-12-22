@@ -4,6 +4,7 @@ import { ArrowLeft, FolderOpen } from "@phosphor-icons/react";
 import { useMemo, useState, type FormEvent } from "react";
 import { studioApi, type LocalModel, type ProjectSummary } from "./api";
 import { ReadingFields, ToolsetPicker, type ToolDesk } from "./Tools";
+import { Sign } from "./Sign";
 
 const EXAMPLES = [
   ["Rain over the harbour", "A tired field agent follows a courier through a harbour city at night in the rain. Third person, realistic, with a pistol, cover and acted scenes. Called Cold Water."],
@@ -109,7 +110,12 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
         </div>
         {brief.trim().length > 2 && (
           <p className="hint" aria-live="polite">
-            {now.kind}, made with {chosen.filter((p) => p.tool !== "zoawu").map((p) => tools.find((t) => t.id === p.tool)?.name ?? p.tool).filter((n, i, all) => all.indexOf(n) === i).join(", ")}.
+            {now.kind}, made with{" "}
+            {[...new Set(chosen.map((p) => p.tool))].filter((id) => id !== "zoawu").map((id) => (
+              <span key={id} className="named">
+                <Sign of={id} /> {tools.find((t) => t.id === id)?.name ?? id}
+              </span>
+            ))}
           </p>
         )}
       </form>

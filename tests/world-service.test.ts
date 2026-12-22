@@ -194,7 +194,11 @@ describe("the live picture", () => {
     const editor = (await open(editorAddress)) as WebSocket;
     editor.send(JSON.stringify({ type: "endpointId", id: "Editor" }));
     await heard(editor, "endpointIdConfirm");
+    // The editor draws at rest until a page looks at it.
+    const watched = () => JSON.parse(readFileSync(path.join(root, "Saved", "zoawu-watched.json"), "utf8")) as boolean;
+    expect(watched()).toBe(false);
     const page = (await open(address, daemon.url)) as WebSocket;
+    expect(watched()).toBe(true);
     const list = heard(page, "streamerList");
     page.send(JSON.stringify({ type: "listStreamers" }));
     expect((await list).ids).toEqual(["Editor"]);
@@ -207,6 +211,59 @@ describe("the live picture", () => {
     const left = heard(editor, "playerDisconnected");
     page.close();
     expect((await left).playerId).toBe(playerId);
+    expect(watched()).toBe(false);
     editor.close();
   });
+
+  it("takes in a model of the person's own, once, and asks nobody outside for it", async () => {
+    project("local-only");
+    const models = base.replace(/world$/, "models");
+    const bring = async (name: string, body: Uint8Array) => {
+      const res = await fetch(`${models}?name=${encodeURIComponent(name)}`, { method: "POST", headers: { authorization: `Bearer ${daemon.token}` }, body });
+      return { status: res.status, json: (await res.json()) as any };
+    };
+    const glb = twoCubes();
+    const { model } = (await bring("My_Taxi.glb", glb)).json;
+    // Two bodies that stand apart are one thing: it is one file of one person.
+    expect(model).toEqual({ id: "own_my-taxi", name: "My Taxi", size: [400, 100, 100], picture: false });
+    expect((await bring("other name", glb)).json.model.id).toBe("own_other-name");
+    expect((await bring("My Taxi", glb)).json.model.id).toBe("own_my-taxi");
+    expect(JSON.parse(readFileSync(path.join(root, "Scans/own_my-taxi/own_my-taxi.gltf"), "utf8")).buffers[0].uri).toBe("own_my-taxi.bin");
+    expect(JSON.parse(readFileSync(path.join(root, "Scans/own_my-taxi/source.json"), "utf8")).license).toBe("unknown");
+
+    expect((await bring("x", Buffer.from("PK not a model, not at all"))).json.error.message).toMatch(/not a \.glb/);
+    expect((await bring("x", glb.subarray(0, glb.length - 40))).json.error.message).toMatch(/ends in the middle/);
+
+    const picture = `${models}/own_my-taxi/picture`;
+    const headers = { authorization: `Bearer ${daemon.token}` };
+    expect((await fetch(picture, { method: "PUT", headers, body: "<svg/>" })).status).toBe(400);
+    expect((await fetch(picture, { method: "PUT", headers, body: "RIFF1234WEBPVP8 " })).status).toBe(200);
+    expect((await fetch(picture, { headers })).headers.get("content-type")).toBe("image/webp");
+    expect((await fetch(`${models}/own_none/picture`, { headers })).status).toBeGreaterThanOrEqual(400);
+
+    await call("POST", "", { id: "alley", name: "Alley" });
+    const { recipe, revision } = (await call("GET", "/alley")).json;
+    await call("PUT", "/alley", { revision, recipe: { ...recipe, pieces: [{ id: "taxi", what: "scan", scan: "own_my-taxi", at: [0, 0, 0], size: 2 }] } });
+    const { json } = await call("GET", "/alley/state");
+    expect([json.coming, json.failed, shelf.fetched]).toEqual([[], {}, []]);
+  });
 });
+
+/** Two cubes of a metre, three metres apart, as one .glb. */
+function twoCubes(): Buffer {
+  const points = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((c) => [0, 1, 2].map((i) => ((c >> i) & 1 ? 0.5 : -0.5)));
+  const bin = Buffer.alloc(96);
+  points.forEach((n, i) => bin.writeFloatLE(n, i * 4));
+  const text = JSON.stringify({
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0, 1] }],
+    nodes: [{ mesh: 0 }, { mesh: 0, translation: [3, 0, 0] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 8, type: "VEC3", min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] }],
+    bufferViews: [{ buffer: 0, byteLength: 96 }],
+    buffers: [{ byteLength: 96 }],
+  });
+  const json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
+  const head = (...n: number[]) => Buffer.from(new Uint32Array(n).buffer);
+  return Buffer.concat([head(0x46546c67, 2, 28 + json.length + bin.length, json.length, 0x4e4f534a), json, head(bin.length, 0x004e4942), bin]);
+}

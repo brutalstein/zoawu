@@ -4,6 +4,7 @@ export * from "./executor.js";
 export * from "./draw.js";
 export * from "./folders.js";
 export * from "./library.js";
+export * from "./models.js";
 export * from "./live.js";
 export * from "./room.js";
 export * from "./world.js";

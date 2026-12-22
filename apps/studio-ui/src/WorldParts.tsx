@@ -4,6 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode 
 import { worldApi, type LibraryCard, type WorldState } from "./api";
 import { Slider, WARMTH } from "./parts";
 import type { WorldHandle } from "./useWorld";
+import { Sign } from "./Sign";
 
 export interface WorldPartProps {
   world: WorldHandle;
@@ -265,7 +266,7 @@ function LampMeasures({ piece, pitch, set, turn }: { piece: Light; pitch: number
 // ---------------------------------------------------------------- what can come here
 
 /** The floor in front of the camera, where a new thing is seen at once. */
-function ahead(state: WorldState | undefined): [number, number, number] {
+export function ahead(state: WorldState | undefined): [number, number, number] {
   const view = state?.view;
   if (!view) return [0, 0, 0];
   const [from, to] = [view.at, view.to];
@@ -276,7 +277,7 @@ function ahead(state: WorldState | undefined): [number, number, number] {
   return [Math.round(from[0] + (way[0] / long) * far), Math.round(from[1] + (way[1] / long) * far), 0];
 }
 
-export function AddPart({ add, state }: WorldPartProps) {
+export function AddPart({ add, state, own }: WorldPartProps & { own: ReactNode }) {
   const at = () => ahead(state);
   const shape = (kind: Shape["shape"], size: Shape["size"]) => () => add({ id: kind, what: "shape", shape: kind, size, at: at() });
   const light = (kind: Light["light"], more: Partial<Light>) => () => add({ id: kind, what: "light", light: kind, lumens: 3000, kelvin: 3000, ...more, at: [at()[0], at()[1], 260] });
@@ -302,6 +303,7 @@ export function AddPart({ add, state }: WorldPartProps) {
           ))}
         </div>
       </Group>
+      <Group title="Your own models">{own}</Group>
       <Group title="Scans of real things">
         <Shelf kind="things" onPick={(card) => add({ id: card.id.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 36), what: "scan", scan: card.id, at: at() })} />
       </Group>
@@ -368,7 +370,9 @@ function Shelf({ kind, chosen, onPick }: { kind: Kind; chosen?: string | undefin
           <ArrowsOut aria-hidden /> Show more of {found.length}
         </button>
       )}
-      {cards && <p className="hint">From Poly Haven, free for any use.</p>}
+      {cards && <p className="hint">
+          <Sign of="polyhaven" /> From Poly Haven, free for any use.
+        </p>}
     </>
   );
 }

@@ -11,12 +11,13 @@ import {
   WarningCircle,
   XCircle,
 } from "@phosphor-icons/react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { loadArtifact, studioApi, type TaskItem } from "./api";
 import { formatBytes, Island, latestRevisions, Segments, Slider, Thumb } from "./parts";
 import { clampSize, interpretPrompt } from "@zoawu/core/studio";
 import type { ViewerHandle, ViewMode } from "./Viewer";
 import { Backdrop, Workspace } from "./Workspace";
+import { Sign } from "./Sign";
 
 const Viewer = lazy(() => import("./Viewer"));
 
@@ -287,7 +288,9 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
             <Lightning weight="fill" aria-hidden />
             {busy ? "Generating…" : "Generate"}
           </button>
-          <p className="hint">Runs in Blender on this computer. Free.</p>
+          <p className="hint">
+            <Sign of="blender" /> Runs in Blender on this computer. Free.
+          </p>
         </div>
     </>
   );
@@ -323,7 +326,7 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
                 <Fact label="Materials" value={String(asset.quality_metrics.material_count)} />
                 <Fact label="File size" value={formatBytes(asset.quality_metrics.bytes)} />
                 <Fact label="License" value={asset.provenance.license_classification.toUpperCase()} />
-                <Fact label="Made with" value={asset.provenance.provider_id} />
+                <Fact label="Made with" value={<MadeWith provider={asset.provenance.provider_id} />} />
                 <Fact label="Saved to" value={asset.local_relative_path.replaceAll("/", "/\u200b")} />
               </dl>
               {lods.length > 1 && (
@@ -467,7 +470,17 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+/** The provider names itself for the records; here it is the program that a person knows. */
+function MadeWith({ provider }: { provider: string }) {
+  const [id, name] = /forge|blender/.test(provider) ? ["blender", "Blender"] : [provider, provider];
+  return (
+    <>
+      <Sign of={id} /> {name}
+    </>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div>
       <dt>{label}</dt>

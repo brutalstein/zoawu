@@ -16,11 +16,12 @@ import { Cast } from "./Cast";
 import { Create } from "./Create";
 import { Game } from "./Game";
 import { Library, Pipeline } from "./Pages";
-import { Island, useThumb } from "./parts";
+import { Island, latestRevisions, useThumb } from "./parts";
 import { SeasonPicker, useSeason, Weather } from "./Season";
 import { Start } from "./Start";
 import { mindsOf, ToolsRoom, useTools } from "./Tools";
 import { World } from "./World";
+import { Sign } from "./Sign";
 
 /** The rooms where something is made, in the order it is made in, and the one that is about this computer. */
 const VIEWS = [
@@ -119,6 +120,7 @@ export function App() {
     }
   }, [projectId]);
 
+  const activeEngine = projects?.find((p) => p.project_id === projectId)?.engine.id;
   const working = data?.tasks.some((t) => t.state === "RUNNING" || (t.state === "READY" && t.payload.forge)) ?? false;
   useEffect(() => {
     void refresh();
@@ -157,11 +159,12 @@ export function App() {
           <span className="brand" translate="no">
             zoawu
           </span>
+          {activeEngine && <Sign of={activeEngine} />}
           {projects && projects.length > 0 && (
             <select name="project" aria-label="Game" value={projectId} onChange={(e) => openProject(e.target.value)}>
               {projects.map((p) => (
                 <option key={p.project_id} value={p.project_id}>
-                  {p.name}
+                  <Sign of={p.engine.id} /> {p.name}
                 </option>
               ))}
             </select>
@@ -222,7 +225,7 @@ export function App() {
               }}
             />
           ) : route.view === "world" ? (
-            <World key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} brief={ready.brief} notify={setNotice} />
+            <World key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} brief={ready.brief} made={latestRevisions(ready.assets)} notify={setNotice} />
           ) : route.view === "cast" ? (
             <Cast key={ready.id} projectId={ready.id} notify={setNotice} />
           ) : route.view === "create" ? (

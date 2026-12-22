@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Project, WorldRecipe } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
 import { PolyHaven, type ScanCard, type ScanKind } from "@zoawu/providers";
+import { isOwn } from "./models.js";
 import type { Tools } from "./tools.js";
 
 const DAY_MS = 86_400_000;
@@ -127,7 +128,7 @@ export class Library {
 function needs(world: WorldRecipe): Array<{ kind: ScanKind; id: string }> {
   const found = new Map<string, ScanKind>();
   for (const piece of world.pieces) {
-    if (piece.what === "scan") found.set(piece.scan.split("#")[0]!, "models");
+    if (piece.what === "scan" && !isOwn(piece.scan)) found.set(piece.scan.split("#")[0]!, "models");
     if (piece.what === "shape" && piece.surface) found.set(piece.surface, "textures");
   }
   return [...found].map(([id, kind]) => ({ id, kind }));

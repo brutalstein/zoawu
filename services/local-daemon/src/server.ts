@@ -26,6 +26,7 @@ import { Library } from "./library.js";
 import { Live } from "./live.js";
 import type { MindChoice } from "./minds.js";
 import { readBrief } from "./read.js";
+import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "./models.js";
 import { openUnreal, Stage, type OpenEditor } from "./room.js";
 import { World } from "./world.js";
 
@@ -62,6 +63,24 @@ const MIME_BY_EXT: Record<string, string> = {
   ".woff2": "font/woff2",
   ".glb": "model/gltf-binary",
 };
+
+function readBytes(req: IncomingMessage, most: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > most) {
+        reject(new Error(`The file is larger than ${most / 1_048_576} MB.`));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
 
 function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -462,6 +481,25 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
+      const modelMatch = /^\/v1\/projects\/([^/]+)\/models(?:\/([^/]+)\/picture)?$/.exec(url.pathname);
+      if (modelMatch?.[1]) {
+        const [, projectId, id] = modelMatch;
+        if (!id && method === "GET") {
+          sendJson(res, 200, { models: models.list(projectId) });
+          return;
+        } else if (!id && method === "POST") {
+          sendJson(res, 201, { model: models.bring(projectId, url.searchParams.get("name") ?? "", await readBytes(req, MAX_MODEL_BYTES)) });
+          return;
+        } else if (id && method === "GET") {
+          sendFile(res, models.picture(projectId, id));
+          return;
+        } else if (id && method === "PUT") {
+          models.keepPicture(projectId, id, await readBytes(req, MAX_PICTURE_BYTES));
+          sendJson(res, 200, {});
+          return;
+        }
+      }
+
       const worldMatch = /^\/v1\/projects\/([^/]+)\/world(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/.exec(url.pathname);
       if (worldMatch?.[1]) {
         const [, projectId, id, action, file] = worldMatch;
@@ -501,6 +539,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
             world: () => world.read(projectId, id).recipe,
             ask: briefOf({ brief: body.ask }),
             brief: brief?.kind === "brief" ? brief.text : undefined,
+            own: models.list(projectId),
           });
           sendJson(res, 200, drawn);
           return;
@@ -660,10 +699,12 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
   const { programs = {} } = options;
   const live = new Live(server);
-  const stage = new Stage(programs.openEditor ?? openUnreal, () => live.address("editor"));
+  const stage = new Stage(programs.openEditor ?? openUnreal, () => live.address("editor"), () => live.watched);
+  live.onWatched = () => stage.watched();
   const cast = new Cast(engine, stage, options.homeDir, programs.record ?? recordLines);
   const library = programs.library ?? new Library(engine, services.tools, options.homeDir);
   const world = new World(engine, stage, library, programs.bringPlayer);
+  const models = new Models(engine);
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
