@@ -108,6 +108,18 @@ A first version of this and of the measurements above exists in the local Emberw
 - **Compare.** Before and after, any revision, and a reference picture next to the live one with the same crop.
 - **Look.** The picture fills the window; controls float at its edge and appear for what is selected. Tripo and Higgsfield are studied for clarity and speed, not for their look. Our own design language is written down before the screens are built.
 
+## Checkpoint, 2026-12-22
+
+The first person is a field agent, made in Unreal 5.9 with MetaHuman from `samples/cast-unreal/cast/agent.json` by `workers/unreal/cast.py`.
+
+- Done: face, skin in 4K, hair, beard, brows, eyes, face rig. The owner looked at the close-ups in side light, firelight and daylight, and accepted the face.
+- Measured on the owner's computer (RTX 5070 Laptop, 8 GB): a changed skin, brow or eye is on screen and photographed in 1 to 2 s, another base face in about 3 s, hair in 7 to 16 s. The editor uses 5.4 GB of video memory. A new rig takes about 150 s and the 4K maps about 80 s, both on Epic's service.
+- Not measured: frame time in play, and the face in motion.
+- Known faults: hair at the back of the head has a soft double edge, the far shoulder strap has grain in shadow, daylight has no ground.
+- Not decided: S05a compares three bases. Only MetaHuman in Unreal has been tried, so there is no ADR yet.
+
+Next, in this order: face in motion (blink, look, talk); body, shirt, holster and wool coat with cloth in the wind; pistol grip and aim; shooting range; film that turns into play.
+
 ## Work order
 
 These steps refine S05 to S07 and come in this order.

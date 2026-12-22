@@ -1,0 +1,9 @@
+# Epic's content stays on the computer of whoever made it. Recipes and scripts are ours.
+Binaries/
+Build/
+Content/
+DerivedDataCache/
+Intermediate/
+Saved/
+# Written by the editor.
+Config/DefaultInput.ini

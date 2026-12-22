@@ -1,0 +1,407 @@
+{
+ "name": "Agent",
+ "body": {
+  "height": 183
+ },
+ "face": {
+  "mix": {
+   "Bruce": 0.5,
+   "Victor": 0.25,
+   "Lorenzo": 0.25
+  },
+  "sculpt": [
+   {
+    "why": "the nose was broken once: the bridge went to his left and healed with a bump",
+    "at": 6,
+    "radius": 1.6,
+    "move": [
+     0.22,
+     0.12,
+     0
+    ]
+   },
+   {
+    "at": 45,
+    "radius": 0.1,
+    "move": [
+     0.1,
+     0,
+     0
+    ]
+   },
+   {
+    "at": 67,
+    "radius": 0.1,
+    "move": [
+     0.12,
+     0,
+     0
+    ]
+   },
+   {
+    "at": 64,
+    "radius": 1.2,
+    "move": [
+     -0.12,
+     -0.05,
+     -0.06
+    ]
+   },
+   {
+    "why": "nobody is the same on both sides",
+    "at": 51,
+    "radius": 0.9,
+    "move": [
+     0,
+     0,
+     -0.07
+    ]
+   },
+   {
+    "at": 3,
+    "radius": 0.8,
+    "move": [
+     -0.05,
+     0,
+     -0.06
+    ]
+   },
+   {
+    "why": "a harder jaw",
+    "at": 46,
+    "radius": 1.5,
+    "move": [
+     0.2,
+     0,
+     -0.1
+    ]
+   },
+   {
+    "at": 68,
+    "radius": 1.5,
+    "move": [
+     -0.2,
+     0,
+     -0.1
+    ]
+   }
+  ]
+ },
+ "head": {
+  "eyelashes": {
+   "type": "SHORT_FINE"
+  }
+ },
+ "skin": {
+  "skin": {
+   "u": 0.3,
+   "v": 0.3,
+   "face_texture_index": 93,
+   "body_texture_index": 2,
+   "roughness": 1.0
+  },
+  "accents": {
+   "under_eye": {
+    "redness": 0.68,
+    "saturation": 0.6,
+    "lightness": 0.36
+   },
+   "nose": {
+    "redness": 0.63,
+    "saturation": 0.6,
+    "lightness": 0.47
+   },
+   "cheeks": {
+    "redness": 0.66,
+    "saturation": 0.55,
+    "lightness": 0.48
+   },
+   "ears": {
+    "redness": 0.6,
+    "saturation": 0.6,
+    "lightness": 0.47
+   },
+   "lips": {
+    "redness": 0.45,
+    "saturation": 0.35,
+    "lightness": 0.45
+   }
+  }
+ },
+ "eyes": {
+  "both": {
+   "iris": {
+    "pattern": "IRIS003",
+    "primary_color_u": 0.9,
+    "primary_color_v": 0.45,
+    "secondary_color_u": 0.7,
+    "secondary_color_v": 0.45,
+    "global_saturation": 0.9
+   }
+  }
+ },
+ "wear": {
+  "Hair": {
+   "item": "WI_Hair_S_SideSweptFringe",
+   "set": {
+    "Melanin": 0.78,
+    "Redness": 0.22
+   }
+  },
+  "Eyebrows": {
+   "item": "WI_Eyebrows_M_Messy",
+   "set": {
+    "Melanin": 0.75,
+    "Redness": 0.25
+   }
+  },
+  "Beard": {
+   "item": "WI_Beard_M_Stubble"
+  },
+  "Mustache": {
+   "item": "WI_Mustache_S_Stubble"
+  },
+  "Peachfuzz": {
+   "item": "WI_Peachfuzz_M_Thin"
+  }
+ },
+ "eyes_at": [
+  51,
+  35,
+  53,
+  37
+ ],
+ "looks": {
+  "side": [
+   {
+    "class": "RectLight",
+    "at": [
+     125,
+     45,
+     30
+    ],
+    "aim": [
+     0,
+     0,
+     -2
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 40,
+     "use_temperature": true,
+     "temperature": 6300,
+     "source_width": 90,
+     "source_height": 120,
+     "attenuation_radius": 1000
+    }
+   },
+   {
+    "class": "RectLight",
+    "at": [
+     -110,
+     -120,
+     45
+    ],
+    "aim": [
+     0,
+     0,
+     0
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 18,
+     "use_temperature": true,
+     "temperature": 7500,
+     "source_width": 40,
+     "source_height": 120,
+     "attenuation_radius": 1000
+    }
+   },
+   {
+    "class": "RectLight",
+    "at": [
+     -120,
+     160,
+     0
+    ],
+    "aim": [
+     0,
+     0,
+     0
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 4,
+     "source_width": 150,
+     "source_height": 150,
+     "attenuation_radius": 1000
+    }
+   }
+  ],
+  "fire": [
+   {
+    "class": "RectLight",
+    "at": [
+     55,
+     95,
+     -55
+    ],
+    "aim": [
+     0,
+     0,
+     -4
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 14,
+     "use_temperature": true,
+     "temperature": 2500,
+     "source_width": 45,
+     "source_height": 35,
+     "attenuation_radius": 1000
+    }
+   },
+   {
+    "class": "RectLight",
+    "at": [
+     -90,
+     -130,
+     90
+    ],
+    "aim": [
+     0,
+     0,
+     0
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 20,
+     "use_temperature": true,
+     "temperature": 8500,
+     "source_width": 120,
+     "source_height": 120,
+     "attenuation_radius": 1000
+    }
+   }
+  ],
+  "day": [
+   {
+    "class": "SkyAtmosphere"
+   },
+   {
+    "class": "DirectionalLight",
+    "turn": [
+     -38,
+     -125,
+     0
+    ],
+    "set": {
+     "intensity": 5,
+     "light_source_angle": 6,
+     "atmosphere_sun_light": true
+    }
+   },
+   {
+    "class": "SkyLight",
+    "set": {
+     "real_time_capture": true,
+     "intensity": 1.4
+    }
+   }
+  ]
+ },
+ "shots": [
+  {
+   "name": "side",
+   "look": "side",
+   "bearing": 20,
+   "distance": 80,
+   "lens": 100,
+   "aperture": 22,
+   "height": 0,
+   "look_at": [
+    0,
+    0,
+    -3
+   ],
+   "size": [
+    1280,
+    1600
+   ],
+   "grade": {
+    "auto_exposure_bias": -2.7
+   }
+  },
+  {
+   "name": "fire",
+   "look": "fire",
+   "bearing": -25,
+   "distance": 80,
+   "lens": 100,
+   "aperture": 22,
+   "height": -3,
+   "look_at": [
+    0,
+    0,
+    -3
+   ],
+   "size": [
+    1280,
+    1600
+   ],
+   "grade": {
+    "auto_exposure_bias": -2.6,
+    "white_temp": 5000
+   }
+  },
+  {
+   "name": "day",
+   "look": "day",
+   "bearing": 32,
+   "distance": 80,
+   "lens": 100,
+   "aperture": 22,
+   "height": 0,
+   "look_at": [
+    0,
+    0,
+    -3
+   ],
+   "size": [
+    1280,
+    1600
+   ],
+   "grade": {
+    "auto_exposure_bias": 0.2
+   }
+  },
+  {
+   "name": "macro",
+   "look": "side",
+   "bearing": 24,
+   "distance": 60,
+   "lens": 170,
+   "aperture": 22,
+   "height": 0,
+   "look_at": [
+    1,
+    0,
+    -1.5
+   ],
+   "size": [
+    1920,
+    1200
+   ],
+   "settle": 90,
+   "grade": {
+    "auto_exposure_bias": -2.7
+   }
+  }
+ ],
+ "rig": {
+  "type": "JOINTS_AND_BLEND_SHAPES"
+ },
+ "textures": {
+  "size": "RES4K"
+ }
+}
