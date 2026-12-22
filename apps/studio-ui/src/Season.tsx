@@ -151,11 +151,20 @@ function hang(root: HTMLElement, season: Season, still: boolean): () => void {
     { passive: true, signal },
   );
   addEventListener("pointerdown", (e) => tell({ is: "knock", x: e.clientX, y: e.clientY }), { passive: true, signal });
-  const look = () => tell({ is: "away", away: !document.hasFocus() });
-  for (const name of ["focus", "blur"]) addEventListener(name, look, { signal });
+  // Nobody moves a hand for a minute, or works in another window: half as many pictures are enough.
+  let away: boolean | undefined;
+  let rest: ReturnType<typeof setTimeout>;
+  const look = () => {
+    clearTimeout(rest);
+    rest = setTimeout(() => set(true), 60_000);
+    set(!document.hasFocus());
+  };
+  const set = (next: boolean) => next !== away && tell({ is: "away", away: (away = next) });
+  for (const name of ["focus", "blur", "pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(name, look, { passive: true, signal });
   look();
   return () => {
     end.abort();
+    clearTimeout(rest);
     watch.disconnect();
     worker.terminate();
     for (const canvas of canvases) canvas.remove();

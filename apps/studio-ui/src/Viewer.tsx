@@ -33,7 +33,24 @@ interface Stage {
   sun: THREE.DirectionalLight;
   model: THREE.Group | null;
   frame(flat?: boolean): void;
+  /** Something looks different now. `cast`: the shadow as well. */
+  touch(cast?: boolean): void;
 }
+
+/** The light of a studio takes a third of a second to work out, so it is kept, and its renderer with it. */
+let kept: { renderer: THREE.WebGLRenderer; room: THREE.Texture } | undefined;
+function studio() {
+  if (kept && !kept.renderer.getContext().isContextLost()) return kept;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  return (kept = { renderer, room });
+}
+const SPIN_BEAT = 1000 / 60 - 2;
 
 const overrides: Partial<Record<ViewMode, THREE.Material>> = {
   clay: new THREE.MeshStandardMaterial({ color: "#b9b6ae", roughness: 0.75 }),
@@ -66,16 +83,12 @@ export default function Viewer(props: ViewerProps) {
 
   useEffect(() => {
     const element = host.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    const { renderer, room } = studio();
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.shadowMap.enabled = true;
     element.append(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const room = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    scene.environment = room.texture;
+    scene.environment = room;
     scene.environmentIntensity = 0.75;
 
     const sun = new THREE.DirectionalLight("#fff3e2", 2.6);
@@ -97,6 +110,21 @@ export default function Viewer(props: ViewerProps) {
     controls.enableDamping = true;
     controls.autoRotateSpeed = 1.1;
 
+    // It draws when there is something new to see, and rests when there is not.
+    let frame = 0;
+    let changed = false;
+    let last = 0;
+    const draw = (now: number) => {
+      frame = 0;
+      const { autoRotate } = controls;
+      if (autoRotate && !changed && now - last < SPIN_BEAT) return void (frame = requestAnimationFrame(draw));
+      const seconds = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      changed = false;
+      controls.update(seconds); // says `change` when the camera still glides, and that asks for the next one
+      renderer.render(scene, camera);
+      if (autoRotate) frame ||= requestAnimationFrame(draw);
+    };
     const stage: Stage = {
       scene,
       controls,
@@ -137,6 +165,12 @@ export default function Viewer(props: ViewerProps) {
         shadow.near = radius * 0.5;
         shadow.far = radius * 14;
         shadow.updateProjectionMatrix();
+        stage.touch(true);
+      },
+      touch(cast = false) {
+        if (cast) renderer.shadowMap.needsUpdate = true;
+        changed = true;
+        frame ||= requestAnimationFrame(draw);
       },
     };
     stageRef.current = stage;
@@ -151,21 +185,20 @@ export default function Viewer(props: ViewerProps) {
       camera.aspect = clientWidth / clientHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(clientWidth, clientHeight);
+      renderer.render(scene, camera); // at once: a new size empties the canvas
     });
     resize.observe(element);
-    renderer.setAnimationLoop(() => {
-      controls.update();
-      renderer.render(scene, camera);
-    });
+    controls.addEventListener("change", () => stage.touch());
 
     return () => {
       resize.disconnect();
-      renderer.setAnimationLoop(null);
+      cancelAnimationFrame(frame);
       controls.dispose();
       if (stage.model) disposeModel(stage.model);
-      room.dispose();
-      pmrem.dispose();
-      renderer.dispose();
+      floor.geometry.dispose();
+      floor.material.dispose();
+      gridHelper.dispose();
+      sun.dispose();
       renderer.domElement.remove();
       stageRef.current = null;
       latest.current.handle.current = null;
@@ -204,17 +237,24 @@ export default function Viewer(props: ViewerProps) {
   }, [modelKey]);
 
   useEffect(() => {
-    if (stageRef.current) applyMode(stageRef.current, mode);
+    if (!stageRef.current) return;
+    applyMode(stageRef.current, mode);
+    stageRef.current.touch();
   }, [mode]);
   useEffect(() => {
-    if (stageRef.current) stageRef.current.controls.autoRotate = spin;
+    if (!stageRef.current) return;
+    stageRef.current.controls.autoRotate = spin;
+    stageRef.current.touch();
   }, [spin]);
   useEffect(() => {
-    if (stageRef.current) stageRef.current.grid.visible = grid;
+    if (!stageRef.current) return;
+    stageRef.current.grid.visible = grid;
+    stageRef.current.touch();
   }, [grid]);
   const [sx, sy, sz] = stretch ?? [1, 1, 1];
   useEffect(() => {
     stageRef.current?.model?.scale.set(sx, sy, sz);
+    stageRef.current?.touch(true);
   }, [sx, sy, sz]);
 
   return <div ref={host} className="viewer" role="img" aria-label={label} />;

@@ -48,7 +48,7 @@ export type Cue =
     }
   | { is: "stroke"; x: number; y: number; at: number }
   | { is: "knock"; x: number; y: number }
-  /** The person works in another window, and has this one beside it. */
+  /** The person works in another window, or only looks on. */
   | { is: "away"; away: boolean };
 
 /** Slow things look the same 60 times a second as 300 times, which is what some screens ask for, and take a fifth of the work. */

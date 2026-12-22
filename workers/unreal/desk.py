@@ -178,7 +178,7 @@ class Pace:
         if still < 3 or self.levels.is_in_play_in_editor():
             rate = self.FULL
         elif self.seen():
-            rate = self.CALM
+            rate = self.CALM if still < 20 else self.NEAR
         else:
             rate = self.NEAR if still < 30 else self.ALONE
         if rate != self.now:
