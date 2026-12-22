@@ -74,7 +74,7 @@ const WORK: Record<string, string> = {
   eyes: "Changing the eyes",
   makeup: "Changing the makeup",
   wear: "Changing the hair",
-  rig: "Giving the face its joints. This takes about two minutes",
+  rig: "Giving the face its joints, so that it can move. This takes about two minutes",
   textures: "Making the skin in full detail. This takes about half a minute",
 };
 
@@ -513,6 +513,7 @@ function Stage(props: {
     : status === "opening" ? "Opening Unreal in the background. This takes about a minute"
     : status === "closing" ? `Putting ${props.id} away`
     : status === "working" ? (live?.of && making ? `Filming ${state?.part}: picture ${live.of[0]} of ${live.of[1]}` : (WORK[state?.part ?? ""] ?? `Photographing ${state?.part ?? ""}`))
+    : state?.coming?.length ? "Finer skin is on its way. Go on meanwhile"
     : undefined;
   const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : (state?.problem ?? state?.drawing?.problem);
   const framing = FRAMINGS.find(([, , f]) => Math.abs(f.tall - eyeline.tall) < 0.5 && Math.abs(f.aim - eyeline.aim) < 0.5)?.[0] ?? heading ?? "";
@@ -599,7 +600,7 @@ function Stage(props: {
 
       {open && !take && (
         <div className="stage-bar glass say upper">
-          <Say words={words} what={props.id} hint="Say what should change: ten years older, a broken nose, grey at the temples" />
+          <Say words={words} what={props.id} hint="Say what should change: ten years older, heavier, grey at the temples" />
         </div>
       )}
       {open && !take && (

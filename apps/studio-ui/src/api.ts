@@ -135,6 +135,8 @@ export interface CastState {
   eyes?: Vector;
   /** Slow parts that wait until a motion or a shot needs them. */
   owed?: string[];
+  /** What Epic's service works on while everything else goes on. */
+  coming?: string[];
   portraits?: [number, number];
   /** Every measure of the body as it is, also of what the recipe leaves open. */
   measures?: Record<string, number>;
@@ -211,8 +213,14 @@ function renew(): Promise<void> {
   return renewing;
 }
 
+/** What the person reads while the service is away. The notice goes by itself when it is back. */
+export const UNREACHABLE = "Cannot reach the local service.";
+
 async function ask(path: string, init?: RequestInit): Promise<Response> {
-  const once = (token: string) => fetch(path, { ...init, headers: { ...(init?.headers ?? {}), authorization: `Bearer ${token}` } });
+  const once = (token: string) =>
+    fetch(path, { ...init, headers: { ...(init?.headers ?? {}), authorization: `Bearer ${token}` } }).catch((error: Error) => {
+      throw error.name === "AbortError" ? error : new Error(UNREACHABLE);
+    });
   const before = getToken();
   const res = await once(before);
   if (res.status !== 401) return res;

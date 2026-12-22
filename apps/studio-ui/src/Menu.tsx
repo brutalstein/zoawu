@@ -120,11 +120,11 @@ interface Told {
   undo?: (() => unknown) | undefined;
   /** Another thing to do than to undo it. */
   yes?: string;
-  /** It is no news any more when `settled` is called with the same word. */
+  /** It is no news any more when `settled` is called with the same word. By itself, that is its text. */
   about?: string;
 }
 /** Says something in the one place for it, with the way back when there is one. */
-export const tell = (told: Told) => say?.(() => told);
+export const tell = (told: Told) => say?.(() => ({ about: told.text, ...told }));
 export const settled = (about: string) => say?.((told) => (told?.about === about ? undefined : told));
 export const complain = (error: unknown) => tell({ text: error instanceof Error ? error.message : String(error), bad: true });
 

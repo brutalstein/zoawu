@@ -61,6 +61,111 @@
   "size": "RES2K"
  },
  "looks": {
+  "studio": [
+   {
+    "why": "the main light: large, high and to the side, so that the face keeps its shape",
+    "class": "RectLight",
+    "at": [
+     95,
+     120,
+     55
+    ],
+    "aim": [
+     0,
+     0,
+     -6
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 46,
+     "use_temperature": true,
+     "temperature": 5400,
+     "source_width": 110,
+     "source_height": 110,
+     "attenuation_radius": 2000
+    }
+   },
+   {
+    "why": "a large soft light on the other side, so that no eye falls into the dark",
+    "class": "RectLight",
+    "at": [
+     -130,
+     120,
+     -5
+    ],
+    "aim": [
+     0,
+     0,
+     -6
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 13,
+     "use_temperature": true,
+     "temperature": 6000,
+     "source_width": 160,
+     "source_height": 160,
+     "attenuation_radius": 2000
+    }
+   },
+   {
+    "why": "from behind: it draws the edge of hair and shoulder",
+    "class": "RectLight",
+    "at": [
+     -105,
+     -125,
+     70
+    ],
+    "aim": [
+     0,
+     0,
+     -6
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 38,
+     "use_temperature": true,
+     "temperature": 6800,
+     "source_width": 40,
+     "source_height": 140,
+     "attenuation_radius": 2000
+    }
+   },
+   {
+    "why": "the wall and the floor of the photographer's room",
+    "class": "Backdrop",
+    "set": {
+     "color": [
+      0.2,
+      0.21,
+      0.23
+     ]
+    }
+   },
+   {
+    "why": "on the wall behind",
+    "class": "RectLight",
+    "at": [
+     150,
+     -330,
+     60
+    ],
+    "aim": [
+     0,
+     -700,
+     0
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 300,
+     "use_temperature": true,
+     "temperature": 6500,
+     "source_width": 100,
+     "source_height": 200,
+     "attenuation_radius": 2000
+    }
+   }
+  ],
   "side": [
    {
     "class": "RectLight",
@@ -271,6 +376,27 @@
   ]
  },
  "shots": [
+  {
+   "name": "portrait",
+   "look": "studio",
+   "bearing": 20,
+   "distance": 80,
+   "lens": 100,
+   "aperture": 22,
+   "height": 0,
+   "look_at": [
+    0,
+    0,
+    -3
+   ],
+   "size": [
+    1280,
+    1600
+   ],
+   "grade": {
+    "auto_exposure_bias": -2.7
+   }
+  },
   {
    "name": "side",
    "look": "side",

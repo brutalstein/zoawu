@@ -416,7 +416,7 @@ export function BodyPart(props: PartProps) {
 
 // ---------------------------------------------------------------- light
 
-const KINDS: Record<string, string> = { RectLight: "Lamp", DirectionalLight: "Sun", SkyLight: "Light of the sky", SkyAtmosphere: "Air" };
+const KINDS: Record<string, string> = { RectLight: "Lamp", DirectionalLight: "Sun", SkyLight: "Light of the sky", SkyAtmosphere: "Air", Backdrop: "Backdrop" };
 
 export function LightPart(props: PartProps) {
   const { recipe, cast, eyeline } = props;
@@ -630,6 +630,7 @@ function Lamp(props: { light: CastLight; name: string; set: (next: CastLight, ge
   const strength = number("intensity", 1);
   const [pitch, yaw] = light.turn ?? [0, 0, 0];
   const width = number("source_width", 60);
+  const paper = Array.isArray(light.set?.color) ? (light.set.color as number[]) : [0.18, 0.18, 0.19];
   return (
     <fieldset className="group">
       <legend>
@@ -670,6 +671,17 @@ function Lamp(props: { light: CastLight; name: string; set: (next: CastLight, ge
         <>
           <Slider label="Height of the sun" min={0} max={90} step={1} value={-pitch} shown={`${-pitch}°`} onChange={(n) => set({ ...light, turn: [-n, yaw, 0] }, "pitch")} />
         </>
+      )}
+      {light.class === "Backdrop" && (
+        <Slider
+          label="Dark to light"
+          min={0}
+          max={1}
+          step={0.01}
+          value={Math.sqrt(paper[1] ?? 0.2)}
+          shown={`${Math.round(Math.sqrt(paper[1] ?? 0.2) * 100)}%`}
+          onChange={(n) => set({ ...light, set: { ...light.set, color: paper.map((c) => Number(((c / Math.max(paper[1] ?? 0.2, 0.001)) * n * n).toFixed(4))) } }, "paper")}
+        />
       )}
       <button type="button" className="btn" onClick={props.remove}>
         <Trash aria-hidden /> Remove
@@ -824,7 +836,7 @@ export function VoicePart(props: PartProps) {
                 />
               </>
             )}
-            {stage && looking && !!cast.state?.owed?.length && <p className="hint">The face was reshaped. Its joints and skin maps are made first, which takes about two minutes.</p>}
+            {stage && looking && cast.state?.owed?.includes("rig") && <p className="hint">The face was reshaped. Its joints are made first, which takes about two minutes.</p>}
             {recordedFor && recordedFor !== order && <p className="hint warn">The text has changed since this recording.</p>}
             {props.voice.license !== "commercial" && (
               <p className="hint">{props.voice.name} may not be used commercially. It is fine for trying things out; a game that you sell needs another voice.</p>

@@ -11,12 +11,13 @@ import {
   type LocalModel,
   type ProjectSummary,
   type TaskItem,
+  UNREACHABLE,
 } from "./api";
 import { Cast } from "./Cast";
 import { Create } from "./Create";
 import { Game } from "./Game";
 import { Library } from "./Library";
-import { askName, menu, More, settled, tell, Voices } from "./Menu";
+import { askName, complain, menu, More, settled, tell, Voices } from "./Menu";
 import { Pipeline } from "./Pages";
 import { latestRevisions, useThumb } from "./parts";
 import { SeasonPicker, useSeason, Weather } from "./Season";
@@ -37,7 +38,6 @@ const VIEWS = [
   ["tools", "Tools", Toolbox],
 ] as const;
 const ROOMS = 6;
-const SERVICE = "service";
 type ViewId = (typeof VIEWS)[number][0] | "new";
 /** Rooms with a picture whose light and colours are judged: nothing falls over it. */
 const PICTURES: readonly ViewId[] = ["world", "cast", "create"];
@@ -95,7 +95,7 @@ export function App() {
         setProjects(p.projects);
         setKits(k.kits);
       },
-      (error: Error) => tell({ text: `Cannot reach the local service. ${error.message}`, bad: true, about: SERVICE }),
+      complain,
     );
   }, []);
 
@@ -126,9 +126,9 @@ export function App() {
         events: events.events,
         bible: bible.entries,
       });
-      settled(SERVICE);
+      settled(UNREACHABLE);
     } catch (error) {
-      tell({ text: `Cannot reach the local service. ${error instanceof Error ? error.message : String(error)}`, bad: true, about: SERVICE });
+      complain(error);
     }
   }, [projectId]);
 

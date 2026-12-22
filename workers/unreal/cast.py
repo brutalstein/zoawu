@@ -38,7 +38,7 @@ MAPS = [f"{part}_{kind}" for part in ("face", "body") for kind in ("albedo", "no
 
 
 class Person:
-    def __init__(self, name):
+    def __init__(self, name, shelf):
         self.maker = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
         path = f"{HOME}/{name}"
         self.asset = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
@@ -47,21 +47,40 @@ class Person:
             self.asset = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
                 asset_name=name, package_path=HOME, asset_class=unreal.MetaHumanCharacter, factory=unreal.new_object(type=unreal.MetaHumanCharacterFactoryNew)
             )
+        # Before it is opened for work: whoever is new would keep the engine's coloured chart in place of a skin.
+        self.asset.set_editor_property("preview_material_type", unreal.MetaHumanCharacterSkinPreviewMaterial.EDITABLE)
         if not self.maker.try_add_object_to_edit(self.asset):
             raise RuntimeError(f"{name} cannot be edited")
-        self.asset.preview_material_type = unreal.MetaHumanCharacterSkinPreviewMaterial.EDITABLE
         self.plain = list(self.maker.get_face_model_coefficients(self.asset))
         self.worn = {}
+        self.restless = False
+        self.fine = None  # since when the skin has its full maps
         self.actor = None
-        self.rigged = self.known  # to take a rig off takes 12 s, so only when there may be one
-        self.presets = {}
+        self.rigged = self.known  # to take a rig off takes half a minute, so only when there may be one
+        self.presets = os.path.join(shelf, "faces.json")  # the numbers of the library's faces: to open one takes seconds
+        self.stale = self.known  # a person from the disk, or back from the rig service, has the body of before
 
     def stand(self):
         if self.actor:
             unreal.get_editor_subsystem(unreal.EditorActorSubsystem).destroy_actor(self.actor)
-        self.maker.commit_body_state(self.asset)  # a person from the disk, or back from the rig service, has the body of before
+        self.restless = False
+        if self.stale:
+            self.maker.commit_body_state(self.asset)
+            self.stale = False
         self.actor = self.maker.spawn_meta_human_actor(self.asset, True)
         self.actor.set_actor_label("person")
+
+    def hair_moves(self, on):
+        """Whoever stands still wears the hair as it was cut. Let loose at a person who only just appeared, long hair falls through them."""
+        for hair in self.actor.get_components_by_class(unreal.GroomComponent):
+            settings = hair.get_editor_property("simulation_settings")
+            solver = settings.get_editor_property("solver_settings")
+            if settings.get_editor_property("override_settings") and solver.get_editor_property("enable_simulation") == on:
+                continue
+            solver.set_editor_property("enable_simulation", on)
+            settings.set_editor_property("solver_settings", solver)
+            settings.set_editor_property("override_settings", True)
+            hair.set_editor_property("simulation_settings", settings)
 
     def landmarks(self):
         return [(v.x, v.y, v.z) for v in self.maker.get_face_landmarks(self.asset)]
@@ -88,6 +107,7 @@ class Person:
             known[name].target_measurement = size
         self.maker.set_body_constraints(self.asset, limits)
         self.maker.commit_body_state(self.asset)
+        self.stale = False
         got = self.measures()
         missed = [f"{name} {size} became {got[name]}" for name, size in data.items() if abs(got[name] - size) > 0.02 * max(abs(size), 10)]
         if missed:
@@ -117,16 +137,26 @@ class Person:
             self.asset.set_editor_property("face_evaluation_settings", settings)
         self.maker.commit_face_state(self.asset)
 
+    def numbers(self):
+        if not os.path.exists(self.presets):
+            return {}
+        with open(self.presets, encoding="utf-8") as f:
+            return json.load(f)
+
     def preset(self, name):
-        if name not in self.presets:
+        known = self.numbers()
+        if len(known.get(name, [])) != len(self.plain):  # a new face, or a new engine with another model of a face
             other = find(name)
             if not self.maker.try_add_object_to_edit(other):
                 raise RuntimeError(f"preset {name} cannot be read")
             try:
-                self.presets[name] = list(self.maker.get_face_model_coefficients(other))
+                known[name] = list(self.maker.get_face_model_coefficients(other))
             finally:
                 self.maker.remove_object_to_edit(other)
-        return self.presets[name]
+            with open(self.presets + ".new", "w", encoding="utf-8") as f:
+                json.dump(known, f)
+            os.replace(self.presets + ".new", self.presets)
+        return known[name]
 
     def skin(self, data):
         settings = unreal.MetaHumanCharacterSkinSettings()
@@ -165,6 +195,7 @@ class Person:
                 raise RuntimeError(f"{piece['item']} does not go on {slot}")
             chosen.set_single_slot_selection(slot, key)
             self.worn[slot] = (piece["item"], key)
+            self.restless = True
         self.maker.on_edit_preview_collection(self.asset)
         self.maker.assemble_for_preview(self.asset)
         for slot, piece in data.items():
@@ -175,10 +206,10 @@ class Person:
                 turn(knobs[name], value)
 
     def rig(self, data):
-        """Epic's service gives the face its joints and shapes. The first request asks for a sign-in in the browser."""
-        self.rigged = True
+        """Epic's service gives the face its joints and shapes, while the editor goes on. The first request asks for a sign-in in the browser."""
+        self.rigged = self.stale = True
         kind = getattr(unreal.MetaHumanRigType, data["type"].upper())
-        self.maker.request_auto_rigging(self.asset, unreal.MetaHumanCharacterAutoRiggingRequestParams(blocking=True, report_progress=False, rig_type=kind))
+        self.maker.request_auto_rigging(self.asset, unreal.MetaHumanCharacterAutoRiggingRequestParams(blocking=False, report_progress=False, rig_type=kind))
 
     def textures(self, data):
         """Epic's service gives the skin its maps in full resolution. Needs the sign-in of the rig."""
@@ -188,10 +219,19 @@ class Person:
             wanted.set_editor_property(name, getattr(unreal.RequestTextureResolution, data["size"].upper()))
         settings.desired_texture_sources_resolutions = wanted
         self.maker.commit_skin_settings(self.asset, settings)
-        self.maker.request_texture_sources(self.asset, unreal.MetaHumanCharacterTextureRequestParams(blocking=True, report_progress=False))
-        # Neither request says whether it worked. Only a person with a rig and full maps can be built.
-        if not self.maker.can_build_meta_human(self.asset, True):
-            raise RuntimeError("Epic's service gave no rig or no skin maps. Is somebody signed in?")
+        self.fine = None
+        self.maker.request_texture_sources(self.asset, unreal.MetaHumanCharacterTextureRequestParams(blocking=False, report_progress=False))
+
+    def has(self, part):
+        """Is it there? The service does not say when it is done, nor that it failed."""
+        if part == "rig":  # the engine says so only of somebody whose skin is there too
+            return self.maker.can_build_meta_human(self.asset, False)
+        if not self.asset.get_editor_property("has_high_resolution_textures"):
+            self.fine = None
+            return False
+        # shortcut: face and body come apart, and the engine tells only of the first; some seconds later both are there.
+        self.fine = self.fine or time.time()
+        return time.time() - self.fine > 4
 
     def save(self):
         unreal.EditorAssetLibrary.save_loaded_asset(self.asset)
@@ -401,6 +441,9 @@ def write_curves(clip, moments, curves):
 # ---------------------------------------------------------------- the set: lights, camera, picture
 
 
+BACKDROP = 700.0  # cm from the person to the wall of the photographer's room
+
+
 class Set:
     def __init__(self):
         self.stage = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -418,6 +461,9 @@ class Set:
             self.stage.destroy_actor(actor)
         self.look, self.lit = (things, centre), []
         for thing in things:
+            if thing["class"] == "Backdrop":
+                self.lit += self.backdrop(centre, thing.get("set", {}).get("color", [0.18, 0.18, 0.19]))
+                continue
             at = [c + a for c, a in zip(centre, thing.get("at", (0, 0, 0)))]
             actor = self.put(thing["class"], at)
             if "aim" in thing:
@@ -433,6 +479,21 @@ class Set:
             if "scale" in thing:
                 actor.set_actor_scale3d(unreal.Vector(*thing["scale"]))
             self.lit.append(actor)
+
+    def backdrop(self, centre, colour):
+        """A photographer's room all around the person, so that whoever walks around them always has it behind."""
+        paper = None
+        for mesh, z, scale in (("/Engine/EngineSky/SM_SkySphere", 0.0, None), ("/Engine/BasicShapes/Plane", 0.0, (30, 30, 1))):
+            actor = self.put("StaticMeshActor", (centre[0], centre[1], z))
+            part = actor.static_mesh_component
+            part.set_mobility(unreal.ComponentMobility.MOVABLE)
+            part.set_static_mesh(unreal.load_asset(mesh))
+            wide = part.static_mesh.get_bounds().sphere_radius
+            actor.set_actor_scale3d(unreal.Vector(*(scale or [BACKDROP / wide] * 3)))
+            paper = paper or part.create_dynamic_material_instance(0, unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial"))
+            paper.set_vector_parameter_value("Color", unreal.LinearColor(*colour, 1.0))
+            part.set_material(0, paper)
+            yield actor
 
     def frame(self, shot, centre):
         """The camera by meaning: bearing from the person's front, height of the lens over the eyes, distance."""
@@ -473,11 +534,15 @@ class Set:
 
 
 class Desk(desk.Desk):
-    PARTS = ["body", "face", "head", "skin", "eyes", "makeup", "wear", "rig", "textures"]
+    PARTS = ["body", "face", "head", "skin", "eyes", "makeup", "wear", "textures", "rig"]
+    STILL = PARTS[:-1]  # who does not move needs no joints
     # What a part stands on: when that is made again, so is the part.
-    NEEDS = {"face": ["body"], "rig": ["body", "face"], "textures": ["skin", "rig"]}
-    # Minutes at Epic's service. With the Studio open they wait until a motion or an ordered shot needs them.
-    LATE = ["rig", "textures"]
+    NEEDS = {"face": ["body"], "rig": ["body", "face"], "textures": ["skin"]}
+    # Minutes at Epic's service. With the Studio open the joints wait until something moves: whoever has them takes half a minute
+    # to be reshaped. The full skin stands in nobody's way, so it comes by itself as soon as the hands rest.
+    LATE = ["textures", "rig"]
+    EARLY = [p for p in PARTS if p not in ("textures", "rig")]
+    SERVICE = 420  # s that Epic's service may take
 
     def __init__(self, room):
         super().__init__(room)
@@ -486,23 +551,29 @@ class Desk(desk.Desk):
         self.done, self.filled = {}, {}
         self.shown, self.pictures, self.unsaved = None, 0, False
         self.person = self.set = self.score = None
+        self.coming, self.refused = {}, None  # what is on its way from Epic's service: part -> what was asked for, and of whom
+        self.signed = os.path.join(self.shelf, "signed-in")  # the service knows this computer, so nothing asks for a password by surprise
 
     def work(self):
         self.say("working", "stage")
+        t = time.time()
         levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         stage = f"{HOME}/Stage"
         levels.load_level(stage) if unreal.EditorAssetLibrary.does_asset_exist(stage) else levels.new_level(stage)
         yield from wait(5)
         self.set = Set()
-        self.person = Person(self.read()["name"])
+        os.makedirs(self.shelf, exist_ok=True)
+        self.person = Person(self.read()["name"], self.shelf)
         if self.person.known and os.path.exists(self.made):
             with open(self.made, encoding="utf-8") as f:
                 self.done = json.load(f)
+            self.person.rigged = "rig" in self.done
             self.done.pop("wear", None)  # the keys of what is worn are only known in the session that chose it
         self.person.stand()
         self.score = Score(self.person.actor, os.path.dirname(self.recipe_path))
         yield from wait(5)
         self.catalog()
+        self.log.append(f"stage: {time.time() - t:.2f} s")
         yield from self.turns()
         self.leave()
 
@@ -516,7 +587,7 @@ class Desk(desk.Desk):
         recipe = self.news(self.recipe_path)
         if recipe:
             self.recipe = recipe
-            yield from self.make(recipe, [p for p in self.PARTS if not (self.asks and p in self.LATE)])
+            yield from self.make(recipe, self.EARLY if self.asks else self.PARTS)
             if not self.asks:
                 yield from self.shoot(recipe["shots"])
         if not self.asks or not os.path.exists(self.asks):
@@ -533,6 +604,13 @@ class Desk(desk.Desk):
                 self.shown = None  # the camera stood somewhere else
                 return
         self.keep()
+        if self.arrived():
+            yield from self.make(self.recipe, self.EARLY)
+            return
+        owed = self.recipe.get("textures")
+        if owed and owed != self.done.get("textures") and "textures" not in self.coming and self.refused != owed and os.path.exists(self.signed) and time.time() - self.quiet > 6:
+            self.send("textures", owed)
+            self.say("ready", coming=list(self.coming))
         if time.time() - self.quiet > 45:
             yield from self.portray()
 
@@ -540,24 +618,35 @@ class Desk(desk.Desk):
         started, changed = time.time(), []
         for part in parts:
             data = recipe.get(part, {})
-            if data != self.done.get(part, {}) and (data or part not in self.LATE):
+            if part in self.LATE:
+                continue
+            if data != self.done.get(part, {}):
                 self.say("working", part)
                 yield
                 for old in [part] + [p for p in self.PARTS if part in self.NEEDS.get(p, [])]:
                     self.done.pop(old, None)
                 t = time.time()
-                try:
-                    getattr(self.person, part)(data)
-                except Exception:
-                    if part == "textures":  # a rig that failed says nothing; it shows here
-                        self.done.pop("rig", None)
-                    raise
+                getattr(self.person, part)(data)
                 self.done[part] = data
                 changed.append(part)
                 self.log.append(f"{part}: {time.time() - t:.2f} s")
                 yield
-        if {"body", "face", "rig"} & set(changed):
+        late = [p for p in self.LATE if p in parts and recipe.get(p) and recipe[p] != self.done.get(p)]
+        if "rig" in late and "textures" not in late and not self.person.asset.get_editor_property("has_high_resolution_textures"):
+            late.insert(0, "textures")
+        for part in late:
+            if part not in self.coming:
+                self.send(part, recipe[part])
+        while late and any(p in self.coming for p in late) and (self.wanted() or not self.asks):
+            self.say("working", late[-1], coming=list(self.coming))
+            yield from wait(10)
+            changed += self.arrived()
+        if late and any(recipe[p] != self.done.get(p) for p in late) and (self.wanted() or not self.asks):  # somebody who was changed meanwhile
+            yield from self.make(recipe, parts)
+            return
+        if {"body", "face", "rig"} & set(changed) or self.person.restless:
             # Somebody who already stands there keeps the bones of the old body, and the neck comes off the shoulders.
+            # New hair that is put on them does not know how it lies, and falls down like a curtain.
             self.score.rest()
             self.person.stand()
             self.score.actor = self.person.actor
@@ -569,7 +658,35 @@ class Desk(desk.Desk):
             self.log.append(f"changed {changed}: {time.time() - started:.1f} s")
         points = self.person.landmarks()
         owed = [p for p in self.LATE if recipe.get(p) and recipe[p] != self.done.get(p)]
-        self.say("ready", landmarks=points, eyes=self.eyes(recipe, points), owed=owed, measures=self.person.measures())
+        self.say("ready", landmarks=points, eyes=self.eyes(recipe, points), owed=owed, coming=list(self.coming), measures=self.person.measures())
+
+    def send(self, part, data):
+        """Ask Epic's service. It works from who the person is now."""
+        getattr(self.person, part)(data)
+        self.coming[part] = {"data": data, "of": {p: self.done.get(p) for p in ("body", "face", "skin")}, "since": time.time()}
+
+    def arrived(self):
+        """The parts that came from the service since the last look."""
+        came = []
+        for part, order in list(self.coming.items()):
+            took = time.time() - order["since"]
+            if self.person.has(part):
+                del self.coming[part]
+                came.append(part)
+                self.done[part] = order["data"]
+                # What came belongs to who the person was. Whoever was changed meanwhile is made again.
+                for old in [p for p in self.NEEDS[part] if order["of"][p] != self.done.get(p)]:
+                    self.done.pop(old, None)
+                    self.done.pop(part, None)
+                self.shown, self.unsaved = None, True
+                self.log.append(f"{part}: {took:.0f} s at the service")
+                with open(self.signed, "w", encoding="utf-8"):
+                    pass
+            elif took > self.SERVICE:
+                self.refused = order["data"]
+                self.coming.clear()
+                raise RuntimeError("Epic's service gave no joints or no skin. Is somebody signed in?")
+        return came
 
     def keep(self):
         """The person goes to disk. With the Studio open that waits until the picture is there: it takes half a second."""
@@ -586,7 +703,7 @@ class Desk(desk.Desk):
             wanted = self.wish(shot)
             if number is None and wanted == self.done.get("shot " + shot["name"]):
                 continue
-            yield from self.make(self.recipe, self.PARTS)
+            yield from self.make(self.recipe, self.PARTS if "motion" in shot else self.STILL)
             self.say("working", shot["name"])
             motion = yield from self.arrange(shot)
             whole = (yield from self.film(shot, motion, number)) if "film" in shot else (yield from self.photograph(shot))
@@ -604,6 +721,7 @@ class Desk(desk.Desk):
     def arrange(self, shot):
         self.set.light(self.recipe["looks"][shot["look"]], self.card["eyes"])
         self.set.frame(shot, self.card["eyes"])
+        self.person.hair_moves("motion" in shot)
         if "motion" not in shot:
             self.score.rest()
             return None
@@ -676,7 +794,6 @@ class Desk(desk.Desk):
         """What can be chosen: for the Studio's pickers, and for whoever writes a recipe."""
         registry = unreal.AssetRegistryHelpers.get_asset_registry()
         kinds = {}
-        os.makedirs(self.shelf, exist_ok=True)
         for a in registry.get_assets_by_path(LIBRARY[0], recursive=True) or []:
             folder, name = str(a.package_path).split("/Optional/", 1)[-1], str(a.asset_name)
             if "Bindings" in folder or "Clothing" in folder or "Presets" in folder:
@@ -700,6 +817,11 @@ class Desk(desk.Desk):
         """While nobody asks for anything: a portrait of the next face of the library that has none yet."""
         registry, maker = unreal.AssetRegistryHelpers.get_asset_registry(), self.person.maker
         faces = [a for a in registry.get_assets_by_path(LIBRARY[0] + "/Presets", recursive=True) or [] if str(a.asset_class_path.asset_name) == "MetaHumanCharacter"]
+        known = self.person.numbers()
+        unread = [str(a.asset_name) for a in faces if str(a.asset_name) not in known]
+        if unread:
+            self.person.preset(unread[0])
+            return
         left = [a for a in faces if not os.path.exists(os.path.join(self.shelf, f"{a.asset_name}.png"))]
         if not left:
             self.quiet = float("inf")

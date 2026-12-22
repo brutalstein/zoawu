@@ -33,6 +33,13 @@ interface Room {
 /** Opens the editor with the worker. It goes from desk to desk as `roomFile` says, and closes when that desk is gone. */
 export type OpenEditor = (input: { projectFile: string; log: string; roomFile: string; live: string }) => ChildProcess;
 
+/** A game made here names MetaHuman as optional, and the editor then leaves it out. So it is asked for by name wherever it is installed. */
+function plugins(): string[] {
+  const always = ["PythonScriptPlugin", "EditorScriptingUtilities", "PixelStreaming2"];
+  const people = path.join(unreal().rootDir, "Engine", "Plugins", "MetaHuman", "MetaHumanCharacter");
+  return existsSync(people) ? [...always, "MetaHumanCharacter"] : always;
+}
+
 /** What the browser sees of the editor. The picture has this size from start to end: a change of it brings the graphics driver down. */
 const PICTURE = { width: 1920, height: 1080 };
 const TOOLBAR = 31; // the editor's own bar over the picture, which is not sent
@@ -43,7 +50,7 @@ export const openUnreal: OpenEditor = ({ projectFile, log, roomFile, live }) =>
     [
       projectFile,
       `-ExecutePythonScript=${path.join(WORKERS, "unreal", "studio.py")}`,
-      "-EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities,PixelStreaming2",
+      `-EnablePlugins=${plugins().join(",")}`,
       "-nosplash",
       "-unattended",
       "-RenderOffscreen",
