@@ -3,6 +3,7 @@ import { ForgeKitSchema, ForgeSpecSchema } from "./forge.js";
 import { AssetProvenanceSchema, AssetRevisionSchema, AssetValidationReportSchema } from "./asset.js";
 import { CreateProjectInputSchema, GddRevisionSchema, ProjectSchema } from "./project.js";
 import { BibleEntrySchema } from "./bible.js";
+import { CastDeskSchema, CastRecipeSchema } from "./cast.js";
 import { GamePlanSchema, PlanIdeaSchema } from "./plan.js";
 import {
   ApprovalSchema,
@@ -25,6 +26,7 @@ export * from "./asset.js";
 export * from "./forge.js";
 export * from "./plan.js";
 export * from "./bible.js";
+export * from "./cast.js";
 export * from "./task.js";
 export * from "./provider.js";
 
@@ -50,6 +52,8 @@ export const CONTRACT_REGISTRY = {
   PlanIdea: PlanIdeaSchema,
   GamePlan: GamePlanSchema,
   BibleEntry: BibleEntrySchema,
+  CastRecipe: CastRecipeSchema,
+  CastDesk: CastDeskSchema,
 } as const;
 
 export type ContractName = keyof typeof CONTRACT_REGISTRY;

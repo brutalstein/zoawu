@@ -1,0 +1,323 @@
+{
+ "name": "Starter",
+ "face": {
+  "mix": {
+   "Bruce": 1
+  }
+ },
+ "head": {
+  "eyelashes": {
+   "type": "SHORT_THIN"
+  }
+ },
+ "skin": {
+  "skin": {
+   "u": 0.4,
+   "v": 0.4,
+   "face_texture_index": 20,
+   "body_texture_index": 0,
+   "roughness": 1.0
+  }
+ },
+ "eyes": {
+  "both": {
+   "iris": {
+    "pattern": "IRIS003",
+    "primary_color_u": 0.6,
+    "primary_color_v": 0.4,
+    "global_saturation": 1
+   }
+  }
+ },
+ "wear": {
+  "Hair": {
+   "item": "WI_Hair_S_SideSweptFringe",
+   "set": {
+    "Melanin": 0.6,
+    "Redness": 0.3
+   }
+  },
+  "Eyebrows": {
+   "item": "WI_Eyebrows_M_Messy",
+   "set": {
+    "Melanin": 0.6,
+    "Redness": 0.3
+   }
+  },
+  "Peachfuzz": {
+   "item": "WI_Peachfuzz_M_Thin"
+  }
+ },
+ "eyes_at": [
+  51,
+  35,
+  53,
+  37
+ ],
+ "rig": {
+  "type": "JOINTS_AND_BLEND_SHAPES"
+ },
+ "textures": {
+  "size": "RES2K"
+ },
+ "looks": {
+  "side": [
+   {
+    "class": "RectLight",
+    "at": [
+     125,
+     45,
+     30
+    ],
+    "aim": [
+     0,
+     0,
+     -2
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 40,
+     "use_temperature": true,
+     "temperature": 6300,
+     "source_width": 90,
+     "source_height": 120,
+     "attenuation_radius": 1000
+    }
+   },
+   {
+    "class": "RectLight",
+    "at": [
+     -110,
+     -120,
+     45
+    ],
+    "aim": [
+     0,
+     0,
+     0
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 18,
+     "use_temperature": true,
+     "temperature": 7500,
+     "source_width": 40,
+     "source_height": 120,
+     "attenuation_radius": 1000
+    }
+   },
+   {
+    "class": "RectLight",
+    "at": [
+     -120,
+     160,
+     0
+    ],
+    "aim": [
+     0,
+     0,
+     0
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 4,
+     "source_width": 150,
+     "source_height": 150,
+     "attenuation_radius": 1000
+    }
+   }
+  ],
+  "fire": [
+   {
+    "class": "RectLight",
+    "at": [
+     55,
+     95,
+     -55
+    ],
+    "aim": [
+     0,
+     0,
+     -4
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 14,
+     "use_temperature": true,
+     "temperature": 2500,
+     "source_width": 45,
+     "source_height": 35,
+     "attenuation_radius": 1000
+    }
+   },
+   {
+    "class": "RectLight",
+    "at": [
+     -90,
+     -130,
+     90
+    ],
+    "aim": [
+     0,
+     0,
+     0
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 20,
+     "use_temperature": true,
+     "temperature": 8500,
+     "source_width": 120,
+     "source_height": 120,
+     "attenuation_radius": 1000
+    }
+   }
+  ],
+  "day": [
+   {
+    "class": "SkyAtmosphere"
+   },
+   {
+    "class": "DirectionalLight",
+    "turn": [
+     -38,
+     -125,
+     0
+    ],
+    "set": {
+     "intensity": 5,
+     "light_source_angle": 6,
+     "atmosphere_sun_light": true
+    }
+   },
+   {
+    "class": "SkyLight",
+    "set": {
+     "real_time_capture": true,
+     "intensity": 1.4
+    }
+   }
+  ],
+  "night": [
+   {
+    "why": "the street lamp, high on his left and a little ahead",
+    "class": "RectLight",
+    "at": [
+     95,
+     70,
+     95
+    ],
+    "aim": [
+     0,
+     0,
+     -4
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 34,
+     "use_temperature": true,
+     "temperature": 2900,
+     "source_width": 26,
+     "source_height": 26,
+     "attenuation_radius": 1500
+    }
+   },
+   {
+    "why": "the wet sky behind him, over the other shoulder",
+    "class": "RectLight",
+    "at": [
+     -120,
+     -110,
+     40
+    ],
+    "aim": [
+     0,
+     0,
+     -6
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 26,
+     "use_temperature": true,
+     "temperature": 9000,
+     "source_width": 60,
+     "source_height": 140,
+     "attenuation_radius": 1500
+    }
+   },
+   {
+    "why": "a lit shop window across the street: the light in his eyes and the shadow side",
+    "class": "RectLight",
+    "at": [
+     -45,
+     170,
+     -6
+    ],
+    "aim": [
+     0,
+     0,
+     0
+    ],
+    "set": {
+     "intensity_units": "candelas",
+     "intensity": 9,
+     "use_temperature": true,
+     "temperature": 6200,
+     "source_width": 70,
+     "source_height": 45,
+     "attenuation_radius": 1500
+    }
+   }
+  ]
+ },
+ "shots": [
+  {
+   "name": "side",
+   "look": "side",
+   "bearing": 20,
+   "distance": 80,
+   "lens": 100,
+   "aperture": 22,
+   "height": 0,
+   "look_at": [
+    0,
+    0,
+    -3
+   ],
+   "size": [
+    1280,
+    1600
+   ],
+   "grade": {
+    "auto_exposure_bias": -2.7
+   }
+  },
+  {
+   "name": "day",
+   "look": "day",
+   "bearing": 32,
+   "distance": 80,
+   "lens": 100,
+   "aperture": 22,
+   "height": 0,
+   "look_at": [
+    0,
+    0,
+    -3
+   ],
+   "size": [
+    1280,
+    1600
+   ],
+   "grade": {
+    "auto_exposure_bias": 0.2
+   }
+  }
+ ],
+ "motions": {
+  "wait": {
+   "Face": "mhc_mh001_fmn_f_idle",
+   "Body": "mhc_mh001_fmn_b_idle"
+  }
+ }
+}

@@ -1,5 +1,6 @@
-import type { AssetRevision, ForgeKit, ForgeSpec, GddRevision, PlanIdea } from "@zoawu/contracts";
+import type { AssetRevision, CastRecipe, CastView, ForgeKit, ForgeSpec, GddRevision, PlanIdea } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
+import type { Picture, Vector } from "./eyeline";
 
 declare global {
   interface Window {
@@ -112,6 +113,37 @@ export interface JobEventItem {
   created_at: string;
 }
 
+export interface CastList {
+  /** The project folder holds an Unreal project. */
+  stage: boolean;
+  people: Array<{ id: string; open: boolean }>;
+  voice: { name: string; license: string } | null;
+}
+
+export interface CastCatalog {
+  library: Record<string, string[]>;
+  body: Array<{ name: string; min: number; max: number; now: number }>;
+  iris: string[];
+  lashes: string[];
+}
+
+export interface CastState {
+  status: "closed" | "opening" | "working" | "ready" | "failed";
+  part?: string | null;
+  log?: string[];
+  picture?: Picture;
+  landmarks?: Vector[];
+  eyes?: Vector;
+  /** Slow parts that wait until a motion or a shot needs them. */
+  owed?: string[];
+  portraits?: [number, number];
+  revision: string;
+  recording: boolean;
+  problem: string | null;
+  /** File name of each picture, film and recording to the time it was made. */
+  takes: Record<string, number>;
+}
+
 function getToken(): string {
   return window.__ZOAWU_BOOTSTRAP__?.token ?? "";
 }
@@ -220,6 +252,29 @@ export const studioApi = {
     request<{ events: JobEventItem[] }>(
       `/v1/events?after=${after}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`,
     ),
+};
+
+const castRoute = (projectId: string, id?: string, action?: string) =>
+  `/v1/projects/${encodeURIComponent(projectId)}/cast${id ? `/${encodeURIComponent(id)}` : ""}${action ? `/${action}` : ""}`;
+
+export const castApi = {
+  list: (projectId: string) => request<CastList>(castRoute(projectId)),
+  create: (projectId: string, id: string, from?: string) =>
+    request<{ id: string }>(castRoute(projectId), { method: "POST", body: JSON.stringify({ id, from }) }),
+  read: (projectId: string, id: string) =>
+    request<{ recipe: CastRecipe; revision: string; catalog: CastCatalog | null }>(castRoute(projectId, id)),
+  save: (projectId: string, id: string, revision: string, recipe: CastRecipe) =>
+    request<{ revision: string }>(castRoute(projectId, id), { method: "PUT", body: JSON.stringify({ revision, recipe }) }),
+  state: (projectId: string, id: string) => request<CastState>(castRoute(projectId, id, "state")),
+  run: (projectId: string, id: string, action: "open" | "close" | "record") =>
+    request<CastState>(castRoute(projectId, id, action), { method: "POST" }),
+  ask: (projectId: string, id: string, ask: { view?: CastView; make?: string; stop?: string }) =>
+    request<unknown>(castRoute(projectId, id, "desk"), { method: "POST", body: JSON.stringify(ask) }),
+  file: async (projectId: string, id: string, name: string): Promise<Blob> => {
+    const res = await fetch(castRoute(projectId, id, `file/${name}`), { headers: { authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw new Error(`There is no ${name}.`);
+    return res.blob();
+  },
 };
 
 export function formatMicros(micros: number): string {

@@ -1,7 +1,11 @@
 {
  "name": "Agent",
  "body": {
-  "height": 183
+  "height": 183,
+  "masculine/feminine": -1.2,
+  "muscularity": 0.6,
+  "fat": -0.4,
+  "neck": 39
  },
  "face": {
   "mix": {
@@ -94,11 +98,11 @@
  },
  "skin": {
   "skin": {
-   "u": 0.3,
+   "u": 0.30000000000000004,
    "v": 0.3,
    "face_texture_index": 93,
    "body_texture_index": 2,
-   "roughness": 1.0
+   "roughness": 1
   },
   "accents": {
    "under_eye": {
@@ -164,6 +168,12 @@
   "Peachfuzz": {
    "item": "WI_Peachfuzz_M_Thin"
   }
+ },
+ "rig": {
+  "type": "JOINTS_AND_BLEND_SHAPES"
+ },
+ "textures": {
+  "size": "RES4K"
  },
  "eyes_at": [
   51,
@@ -383,39 +393,38 @@
  },
  "shots": [
   {
-   "name": "side",
    "look": "side",
    "bearing": 20,
-   "distance": 80,
-   "lens": 100,
-   "aperture": 22,
    "height": 0,
+   "distance": 80,
    "look_at": [
     0,
     0,
     -3
    ],
+   "lens": 100,
+   "aperture": 22,
    "size": [
     1280,
     1600
    ],
    "grade": {
     "auto_exposure_bias": -2.7
-   }
+   },
+   "name": "side"
   },
   {
-   "name": "fire",
    "look": "fire",
    "bearing": -25,
-   "distance": 80,
-   "lens": 100,
-   "aperture": 22,
    "height": -3,
+   "distance": 80,
    "look_at": [
     0,
     0,
     -3
    ],
+   "lens": 100,
+   "aperture": 22,
    "size": [
     1280,
     1600
@@ -423,42 +432,42 @@
    "grade": {
     "auto_exposure_bias": -2.6,
     "white_temp": 5000
-   }
+   },
+   "name": "fire"
   },
   {
-   "name": "day",
    "look": "day",
    "bearing": 32,
-   "distance": 80,
-   "lens": 100,
-   "aperture": 22,
    "height": 0,
+   "distance": 80,
    "look_at": [
     0,
     0,
     -3
    ],
+   "lens": 100,
+   "aperture": 22,
    "size": [
     1280,
     1600
    ],
    "grade": {
     "auto_exposure_bias": 0.2
-   }
+   },
+   "name": "day"
   },
   {
-   "name": "macro",
    "look": "side",
    "bearing": 24,
-   "distance": 60,
-   "lens": 170,
-   "aperture": 22,
    "height": 0,
+   "distance": 60,
    "look_at": [
     1,
     0,
     -1.5
    ],
+   "lens": 170,
+   "aperture": 22,
    "size": [
     1920,
     1200
@@ -466,99 +475,73 @@
    "settle": 90,
    "grade": {
     "auto_exposure_bias": -2.7
-   }
+   },
+   "name": "macro"
   },
   {
-   "name": "wait",
    "look": "side",
    "motion": "wait",
-   "film": {
-    "seconds": 4
-   },
    "bearing": 20,
-   "distance": 80,
-   "lens": 85,
-   "aperture": 22,
    "height": 0,
+   "distance": 80,
    "look_at": [
     0,
     0,
     -4
    ],
+   "lens": 85,
+   "aperture": 22,
    "size": [
     864,
     1080
    ],
    "grade": {
     "auto_exposure_bias": -2.7
-   }
-  },
-  {
-   "name": "night",
-   "look": "night",
-   "motion": "british",
-   "bearing": -14,
-   "distance": 112,
-   "lens": 100,
-   "aperture": 11,
-   "focus_nearer": 1.5,
-   "height": -1,
-   "look_at": [
-    0,
-    0,
-    -2.5
-   ],
-   "size": [
-    1920,
-    1080
-   ],
-   "grade": {
-    "auto_exposure_bias": -2.55
    },
-   "at": 2.0,
-   "settle": 40
-  },
-  {
-   "name": "british",
-   "look": "night",
-   "motion": "british",
-   "bearing": -14,
-   "distance": 112,
-   "lens": 100,
-   "aperture": 11,
-   "focus_nearer": 1.5,
-   "height": -1,
-   "look_at": [
-    0,
-    0,
-    -2.5
-   ],
-   "size": [
-    1920,
-    1080
-   ],
-   "grade": {
-    "auto_exposure_bias": -2.55
-   },
+   "name": "wait",
    "film": {
-    "seconds": 7.4
+    "seconds": 4
    }
   },
   {
-   "name": "american",
    "look": "night",
-   "motion": "american",
+   "motion": "line-01",
+   "at": 2,
    "bearing": -14,
-   "distance": 112,
-   "lens": 100,
-   "aperture": 11,
-   "focus_nearer": 1.5,
    "height": -1,
+   "distance": 112,
    "look_at": [
     0,
     0,
     -2.5
    ],
+   "lens": 100,
+   "aperture": 11,
+   "focus_nearer": 1.5,
+   "size": [
+    1920,
+    1080
+   ],
+   "settle": 40,
+   "grade": {
+    "auto_exposure_bias": -2.55
+   },
+   "name": "night"
+  },
+  {
+   "look": "night",
+   "motion": "line-01",
+   "bearing": -14,
+   "height": -1,
+   "distance": 112,
+   "look_at": [
+    0,
+    0,
+    -2.5
+   ],
+   "lens": 100,
+   "aperture": 11,
+   "focus_nearer": 1.5,
    "size": [
     1920,
     1080
@@ -566,110 +549,37 @@
    "grade": {
     "auto_exposure_bias": -2.55
    },
-   "film": {
-    "seconds": 7.4
-   }
-  },
-  {
-   "name": "irish",
-   "look": "night",
-   "motion": "irish",
-   "bearing": -14,
-   "distance": 112,
-   "lens": 100,
-   "aperture": 11,
-   "focus_nearer": 1.5,
-   "height": -1,
-   "look_at": [
-    0,
-    0,
-    -2.5
-   ],
-   "size": [
-    1920,
-    1080
-   ],
-   "grade": {
-    "auto_exposure_bias": -2.55
-   },
+   "name": "line-01",
    "film": {
     "seconds": 7.4
    }
   }
  ],
- "rig": {
-  "type": "JOINTS_AND_BLEND_SHAPES"
- },
- "textures": {
-  "size": "RES4K"
- },
  "motions": {
   "wait": {
    "Face": "mhc_mh001_fmn_f_idle",
    "Body": "mhc_mh001_fmn_b_idle"
   },
-  "british": {
-   "speech": {
-    "file": "voice/british.wav",
-    "says": "(sigh) Three hours in the rain, and nobody came. Yeah... they knew I was coming.",
-    "set": {
-     "mood": "SADNESS",
-     "mood_intensity": 0.35
-    },
-    "at": 1.0,
-    "scale": {
-     "brow": 0.5
-    },
-    "voice": {
-     "instruction": "A British man in his mid thirties with a warm low voice. He is talking to a colleague he trusts, casually, like a real person in a conversation: relaxed, a little tired, wry, with lively natural intonation.",
-     "seed": 12,
-     "cfg-scale": 1.5
-    }
-   },
+  "line-01": {
    "Face": "mhc_mh001_fmn_f_idle",
-   "Body": "mhc_mh001_fmn_b_idle"
-  },
-  "american": {
+   "Body": "mhc_mh001_fmn_b_idle",
    "speech": {
-    "file": "voice/american.wav",
+    "file": "voice/line-01.wav",
     "says": "(sigh) Three hours in the rain, and nobody came. Yeah... they knew I was coming.",
-    "set": {
-     "mood": "SADNESS",
-     "mood_intensity": 0.35
-    },
-    "at": 1.0,
-    "scale": {
-     "brow": 0.5
-    },
-    "voice": {
-     "instruction": "An American man in his mid thirties with a warm low voice. He is talking to a colleague he trusts, casually, like a real person in a conversation: relaxed, a little tired, wry, with lively natural intonation.",
-     "seed": 14,
-     "cfg-scale": 1.5
-    }
-   },
-   "Face": "mhc_mh001_fmn_f_idle",
-   "Body": "mhc_mh001_fmn_b_idle"
-  },
-  "irish": {
-   "speech": {
-    "file": "voice/irish.wav",
-    "says": "(sigh) Three hours in the rain, and nobody came. Yeah... they knew I was coming.",
-    "set": {
-     "mood": "SADNESS",
-     "mood_intensity": 0.35
-    },
-    "at": 1.0,
-    "scale": {
-     "brow": 0.5
-    },
     "voice": {
      "instruction": "A man in his mid thirties with a light Irish accent and a warm baritone voice. He is talking to a colleague he trusts, casually, like a real person in a conversation: relaxed, a little tired, wry, with lively natural intonation.",
      "seed": 12,
      "cfg-scale": 1.5
+    },
+    "set": {
+     "mood": "SADNESS",
+     "mood_intensity": 0.35
+    },
+    "at": 1,
+    "scale": {
+     "brow": 0.5
     }
-   },
-   "Face": "mhc_mh001_fmn_f_idle",
-   "Body": "mhc_mh001_fmn_b_idle"
+   }
   }
  }
 }

@@ -4,7 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PlanIdea } from "@zoawu/contracts";
+import { CastViewSchema, type PlanIdea } from "@zoawu/contracts";
 import {
   OrchestratorError,
   PolicyViolationError,
@@ -15,6 +15,8 @@ import {
 } from "@zoawu/core";
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
+import { ZodError } from "zod";
+import { Cast, type CastTools } from "./cast.js";
 import { Departments } from "./departments.js";
 import { draftWithLocalModel } from "./draft.js";
 import {
@@ -29,6 +31,7 @@ export interface DaemonOptions {
   uiDistDir?: string;
   port?: number;
   bearerToken?: string;
+  castTools?: CastTools;
 }
 
 export interface StartedDaemon {
@@ -167,6 +170,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const uiDistDir = options.uiDistDir ?? detectedUiDir;
 
   const departments = new Departments(services, `daemon-worker-${process.pid}`);
+  const cast = new Cast(engine, options.homeDir, options.castTools);
   /** Work that Studio follows in the task list instead of waiting for the answer. */
   const inBackground = (projectId: string, work: Promise<unknown>) =>
     void work.catch((err: unknown) => {
@@ -360,6 +364,54 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
+      const castMatch = /^\/v1\/projects\/([^/]+)\/cast(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/.exec(url.pathname);
+      if (castMatch?.[1]) {
+        const [, projectId, id, action, file] = castMatch;
+        if (!id) {
+          if (method === "GET") {
+            sendJson(res, 200, cast.list(projectId));
+            return;
+          }
+          if (method === "POST") {
+            const body = await readJsonBody(req);
+            const from = typeof body.from === "string" ? body.from : undefined;
+            sendJson(res, 201, cast.create(projectId, String(body.id ?? ""), from));
+            return;
+          }
+        } else if (method === "GET" && action === "file" && file) {
+          const { bytes, type } = cast.file(projectId, id, decodeURIComponent(file));
+          res.writeHead(200, {
+            "content-type": type,
+            "content-length": bytes.byteLength,
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+          });
+          res.end(bytes);
+          return;
+        } else if (method === "GET" && !action) {
+          sendJson(res, 200, cast.read(projectId, id));
+          return;
+        } else if (method === "GET" && action === "state") {
+          sendJson(res, 200, cast.status(projectId, id));
+          return;
+        } else if (method === "PUT" && !action) {
+          const body = await readJsonBody(req);
+          sendJson(res, 200, cast.save(projectId, id, String(body.revision ?? ""), body.recipe));
+          return;
+        } else if (method === "POST" && action === "desk") {
+          const body = await readJsonBody(req);
+          const name = (value: unknown) => (typeof value === "string" ? value : undefined);
+          const view = body.view === undefined ? undefined : CastViewSchema.parse(body.view);
+          sendJson(res, 200, cast.ask(projectId, id, { view, make: name(body.make), stop: name(body.stop) }));
+          return;
+        } else if (method === "POST" && (action === "open" || action === "close" || action === "record")) {
+          if (action === "record") inBackground(projectId, cast.record(projectId, id));
+          else cast[action](projectId, id);
+          sendJson(res, 202, cast.status(projectId, id));
+          return;
+        }
+      }
+
       const artifactMatch = /^\/v1\/artifacts\/([a-f0-9]{64})$/.exec(url.pathname);
       if (method === "GET" && artifactMatch?.[1]) {
         if (!engine.artifacts.has(artifactMatch[1])) {
@@ -461,7 +513,8 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         sendJson(res, status, { error: { code: err.code, message: safeMessage } });
         return;
       }
-      sendJson(res, 400, { error: { code: "BAD_REQUEST", message: safeMessage } });
+      const message = err instanceof ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" ") : safeMessage;
+      sendJson(res, 400, { error: { code: "BAD_REQUEST", message } });
     }
   });
 
@@ -497,6 +550,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     endpointFile,
     close: () =>
       new Promise<void>((resolve, reject) => {
+        cast.closeAll();
         server.close((err) => (err ? reject(err) : resolve()));
       }),
   };

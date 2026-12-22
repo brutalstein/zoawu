@@ -1440,6 +1440,14 @@ dialog .actions {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .cast-pulse {
+    animation: cast-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes cast-pulse {
+    50% {
+      opacity: 0.25;
+    }
+  }
   .job-bar {
     animation: sweep 1.6s var(--ease) infinite;
   }
@@ -1586,5 +1594,365 @@ dialog .actions {
   }
   .log span:last-child {
     grid-column: 2;
+  }
+}
+
+/* ---------- cast ---------- */
+.cast {
+  display: grid;
+  grid-template: minmax(0, 1fr) 112px / minmax(0, 1fr) 348px;
+  grid-template-areas: "stage panel" "reel panel";
+  gap: 10px;
+  height: 100%;
+}
+.cast-stage {
+  grid-area: stage;
+  position: relative;
+  min-width: 0;
+  border-radius: var(--r);
+  background: #000;
+  overflow: hidden;
+}
+.cast-picture {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.cast-picture:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--r);
+}
+.cast-picture[data-over="spot"],
+.cast-picture[data-drag="pull"] {
+  cursor: move;
+}
+.cast-picture[data-drag="orbit"] {
+  cursor: grabbing;
+}
+.cast-picture[data-idle] {
+  cursor: default;
+}
+.cast-picture img,
+.cast-picture video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.cast-picture video {
+  padding-bottom: 66px;
+}
+.cast-picture[data-idle] img {
+  opacity: 0.45;
+}
+.cast-spots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.cast-picture:hover .cast-spots,
+.cast-picture:focus-visible .cast-spots,
+.cast-picture[data-drag] .cast-spots {
+  opacity: 1;
+}
+.cast-spots circle {
+  fill: rgb(255 255 255 / 0.6);
+}
+.cast-spots [data-kind] circle {
+  fill: rgb(0 0 0 / 0.25);
+  stroke: #fff;
+  stroke-width: 2;
+}
+.cast-spots [data-kind="chosen"] circle {
+  stroke: var(--accent);
+}
+.cast-spots line {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.btn.icon {
+  width: 34px;
+  padding: 0;
+}
+.cast-top {
+  position: absolute;
+  inset: 14px 14px auto;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.cast-top > * {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+.cast-top select {
+  font-weight: 600;
+}
+.cast-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  border-radius: var(--r);
+  background: rgb(27 31 34 / 0.92);
+  transform: translateX(-50%);
+}
+.cast-bar strong {
+  padding: 0 8px;
+}
+.cast-lens {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.cast-lens select {
+  color: var(--text);
+}
+.cast-says {
+  position: absolute;
+  top: 62px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(460px, calc(100% - 28px));
+  padding: 9px 13px;
+  border-radius: var(--r-control);
+  background: rgb(27 31 34 / 0.92);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.cast-pulse {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.cast-open {
+  position: absolute;
+  bottom: 12%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(340px, calc(100% - 32px));
+  color: #c3c9cc;
+  font-size: 13px;
+  text-align: center;
+  transform: translateX(-50%);
+}
+.cast-panel {
+  grid-area: panel;
+}
+.cast-tabs {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  padding: 8px 8px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.cast-tabs button {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 8px 0 6px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.cast-tabs svg {
+  width: 20px;
+  height: 20px;
+}
+.cast-tabs button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+.cast-tabs button[aria-selected="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+.cast-tabs button[aria-selected="true"] svg {
+  color: var(--accent);
+}
+.cast-group {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.cast-group .segments span {
+  padding: 0 6px;
+}
+.cast-group audio {
+  width: 100%;
+  height: 40px;
+}
+.cast-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.btn[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+}
+.cast-mix {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 10px;
+}
+.cast-mix > img,
+.cast-mix > .thumb-empty {
+  width: 44px;
+  height: 52px;
+  border-radius: var(--r-control);
+  background: #000;
+  object-fit: cover;
+}
+.cast-shelf {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.cast-shelf button {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 0 0 8px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.25;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background 0.15s, color 0.15s;
+}
+.cast-shelf button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.cast-shelf button[aria-pressed="true"] {
+  color: var(--text);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.cast-shelf img,
+.cast-shelf .thumb-empty {
+  width: 100%;
+  aspect-ratio: 1;
+  background: #0b0d0e;
+  object-fit: cover;
+  font-size: 22px;
+}
+.cast-reel {
+  grid-area: reel;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.cast-reel ul {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hover) transparent;
+}
+.cast-keep {
+  display: grid;
+  flex: none;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  width: 112px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--raised);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.cast-keep svg {
+  width: 24px;
+  height: 24px;
+}
+.cast-keep:hover:not(:disabled) {
+  background: var(--hover);
+}
+.cast-keep:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.cast-reel li button {
+  position: relative;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-control);
+  background: #000;
+  cursor: pointer;
+  overflow: hidden;
+}
+.cast-reel li button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.cast-reel li img {
+  display: block;
+  width: 132px;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 0.15s;
+}
+.cast-reel li button[aria-pressed="true"] img {
+  opacity: 0.75;
+}
+.cast-reel li .thumb-empty {
+  width: 132px;
+  height: 100%;
+  background: var(--surface);
+}
+.cast-reel li button > span:last-child {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 18px 9px 7px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
+  font-size: 12.5px;
+  font-weight: 500;
+}
+@media (max-width: 1080px) {
+  .cast {
+    grid-template: minmax(360px, 60dvh) 96px auto / minmax(0, 1fr);
+    grid-template-areas: "stage" "reel" "panel";
+    height: auto;
+  }
+  main:has(.cast) {
+    overflow-y: auto;
+  }
+  .cast-bar {
+    flex-wrap: wrap;
+    justify-content: center;
   }
 }

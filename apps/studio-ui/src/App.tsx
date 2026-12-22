@@ -1,5 +1,5 @@
 import type { AssetRevision, ForgeKit } from "@zoawu/contracts";
-import { Cube, GameController, Gauge, PlugsConnected, Plus, SquaresFour, TreeStructure, X } from "@phosphor-icons/react";
+import { Cube, GameController, Gauge, PlugsConnected, Plus, SquaresFour, TreeStructure, UserFocus, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   formatMicros,
@@ -11,12 +11,14 @@ import {
   type ProjectSummary,
   type TaskItem,
 } from "./api";
+import { Cast } from "./Cast";
 import { Create } from "./Create";
 import { Game } from "./Game";
 import { Library, Pipeline, Providers, System } from "./Pages";
 
 const VIEWS = [
   ["game", "Game", GameController],
+  ["cast", "Cast", UserFocus],
   ["create", "Create", Cube],
   ["library", "Library", SquaresFour],
   ["pipeline", "Pipeline", TreeStructure],
@@ -179,6 +181,8 @@ export function App() {
               go("pipeline");
             }}
           />
+        ) : route.view === "cast" ? (
+          <Cast key={ready.id} projectId={ready.id} notify={setNotice} />
         ) : route.view === "create" ? (
           <Create
             key={ready.id}

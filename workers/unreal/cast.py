@@ -4,6 +4,8 @@
       ZOAWU_RECIPE  the recipe (JSON)
       ZOAWU_OUT     folder for the pictures, state.json and catalog.json
       ZOAWU_WATCH   "1": stay open, and apply every change of the recipe while the person is on screen
+      ZOAWU_DESK    what the Studio asks (JSON, contract CastDesk): stay open while that file is there, show the
+                    asked view at once and after every change, and make a shot only when it is ordered
 
 The recipe is the only truth. Its parts are applied one by one, and after a change only the parts
 that differ are applied again. Names inside a part are the engine's own property names, so whatever
@@ -73,16 +75,23 @@ class Person:
         self.plain = list(self.maker.get_face_model_coefficients(self.asset))
         self.worn = {}
         self.actor = None
+        self.rigged = self.known  # to take a rig off takes 12 s, so only when there may be one
+        self.presets = {}
 
     def stand(self):
+        if self.actor:
+            unreal.get_editor_subsystem(unreal.EditorActorSubsystem).destroy_actor(self.actor)
         self.actor = self.maker.spawn_meta_human_actor(self.asset, True)
         self.actor.set_actor_label("person")
 
     def landmarks(self):
         return [(v.x, v.y, v.z) for v in self.maker.get_face_landmarks(self.asset)]
 
+    def measures(self):
+        return {str(c.name).lower().replace(" ", "_"): round(c.target_measurement, 2) for c in self.maker.get_body_constraints(self.asset)}
+
     def body(self, data):
-        limits = self.maker.get_body_constraints(self.asset)
+        limits = list(self.maker.get_body_constraints(self.asset))  # a list: the engine's array hands out copies
         known = {str(c.name).lower().replace(" ", "_"): c for c in limits}
         for c in limits:
             c.is_active = False
@@ -93,6 +102,10 @@ class Person:
             known[name].target_measurement = size
         self.maker.set_body_constraints(self.asset, limits)
         self.maker.commit_body_state(self.asset)
+        got = self.measures()
+        missed = [f"{name} {size} became {got[name]}" for name, size in data.items() if abs(got[name] - size) > 0.02 * max(abs(size), 10)]
+        if missed:
+            unreal.log_warning(f"body: {', '.join(missed)}")
 
     def face(self, data):
         """A mix of known faces, then hands on the clay. Always from the same start, so a change never piles up."""
@@ -102,7 +115,9 @@ class Person:
         for name, share in mix.items():
             for i, c in enumerate(self.preset(name)):
                 shape[i] += c * share / total
-        self.maker.remove_face_rig(self.asset)
+        if self.rigged:
+            self.maker.remove_face_rig(self.asset)
+            self.rigged = False
         self.maker.set_face_model_coefficients(self.asset, shape)
         points = self.landmarks()
         moves = {}
@@ -119,13 +134,15 @@ class Person:
         self.maker.commit_face_state(self.asset)
 
     def preset(self, name):
-        other = find(name)
-        if not self.maker.try_add_object_to_edit(other):
-            raise RuntimeError(f"preset {name} cannot be read")
-        try:
-            return list(self.maker.get_face_model_coefficients(other))
-        finally:
-            self.maker.remove_object_to_edit(other)
+        if name not in self.presets:
+            other = find(name)
+            if not self.maker.try_add_object_to_edit(other):
+                raise RuntimeError(f"preset {name} cannot be read")
+            try:
+                self.presets[name] = list(self.maker.get_face_model_coefficients(other))
+            finally:
+                self.maker.remove_object_to_edit(other)
+        return self.presets[name]
 
     def skin(self, data):
         settings = unreal.MetaHumanCharacterSkinSettings()
@@ -175,6 +192,7 @@ class Person:
 
     def rig(self, data):
         """Epic's service gives the face its joints and shapes. The first request asks for a sign-in in the browser."""
+        self.rigged = True
         kind = getattr(unreal.MetaHumanRigType, data["type"].upper())
         self.maker.request_auto_rigging(self.asset, unreal.MetaHumanCharacterAutoRiggingRequestParams(blocking=True, report_progress=False, rig_type=kind))
 
@@ -253,9 +271,15 @@ class Score:
             self.reel.close_level_sequence()
             self.playing = None
 
+    def recorded(self, motion):
+        """When the line of a motion was recorded: a new recording is a new motion."""
+        path = os.path.join(self.folder, motion["speech"]["file"]) if motion and "speech" in motion else ""
+        return os.path.getmtime(path) if os.path.exists(path) else None
+
     def play(self, motion):
         """A generator: the solver of a speech works while the editor goes on."""
-        if motion == self.playing:
+        now = (motion, self.recorded(motion))
+        if now == self.playing:
             return
         self.rest()
         clips = yield from self.compose(motion)
@@ -273,7 +297,7 @@ class Score:
             params.set_editor_property("animation", clip)
             section.set_editor_property("params", params)
         self.reel.open_level_sequence(self.sheet)
-        self.playing = motion
+        self.playing = now
         yield from wait(5)
 
     def at(self, seconds):
@@ -400,17 +424,19 @@ def write_curves(clip, moments, curves):
 class Set:
     def __init__(self):
         self.stage = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-        self.look = None
+        self.look = None  # what is lit now, and around which place
         self.lit = []
         self.camera = self.put("CineCameraActor")
 
     def put(self, kind, at=(0, 0, 0), turn=(0, 0, 0)):
         return self.stage.spawn_actor_from_class(getattr(unreal, kind), unreal.Vector(*at), unreal.Rotator(*turn), True)
 
-    def light(self, name, things, centre):
+    def light(self, things, centre):
+        if self.look == (things, centre):
+            return
         for actor in self.lit:
             self.stage.destroy_actor(actor)
-        self.look, self.lit = name, []
+        self.look, self.lit = (things, centre), []
         for thing in things:
             at = [c + a for c, a in zip(centre, thing.get("at", (0, 0, 0)))]
             actor = self.put(thing["class"], at)
@@ -450,6 +476,18 @@ class Set:
             grade.set_editor_property(name, worth(grade.get_editor_property(name), value))
         lens.post_process_settings = grade
 
+    def map(self, points, view):
+        """Where the landmarks are in the picture (0..1, and cm from the lens), and which way a pull on it goes."""
+        turn, at = self.camera.get_actor_rotation(), self.camera.get_actor_location()
+        axes = [(v.x, v.y, v.z) for v in (turn.get_right_vector(), turn.get_up_vector(), turn.get_forward_vector())]
+        zoom = view.get("lens", 85.0) / 36.0  # picture widths per cm, one cm from the lens
+        tall = view["size"][1] / view["size"][0]
+        spots = []
+        for p in points:
+            right, up, deep = [sum(a * (c - o) for a, c, o in zip(axis, p, (at.x, at.y, at.z))) for axis in axes]
+            spots.append([round(0.5 + right / deep * zoom, 4), round(0.5 - up / deep * zoom / tall, 4), round(deep, 2)] if deep > 0 else None)
+        return {"spots": spots, "right": axes[0], "up": axes[1], "toward": [-c for c in axes[2]], "width_cm": view["distance"] / zoom}
+
 
 # ---------------------------------------------------------------- the work, a step per editor tick
 
@@ -458,13 +496,19 @@ class Desk:
     PARTS = ["body", "face", "head", "skin", "eyes", "makeup", "wear", "rig", "textures"]
     # What a part stands on: when that is made again, so is the part.
     NEEDS = {"face": ["body"], "rig": ["body", "face"], "textures": ["skin", "rig"]}
+    # Minutes at Epic's service. With the Studio open they wait until a motion or an ordered shot needs them.
+    LATE = ["rig", "textures"]
 
     def __init__(self):
         self.recipe_path = os.environ["ZOAWU_RECIPE"]
         self.out = os.environ["ZOAWU_OUT"]
         self.watch = os.environ.get("ZOAWU_WATCH") == "1"
+        self.asks = os.environ.get("ZOAWU_DESK")
         self.made = os.path.join(self.out, "made.json")  # the parts that the saved person already has
-        self.done, self.log = {}, []
+        self.shelf = os.path.join(os.path.dirname(self.out), "library")  # pictures of what can be chosen
+        self.done, self.log, self.card, self.seen = {}, [], {}, {}
+        self.recipe = self.desk = self.shown = None
+        self.filled, self.pictures, self.quiet, self.unsaved = {}, 0, time.time(), False
         self.person = self.set = self.score = None
         os.makedirs(self.out, exist_ok=True)
 
@@ -472,21 +516,48 @@ class Desk:
         with open(self.recipe_path, encoding="utf-8") as f:
             return json.load(f)
 
-    def say(self, **state):
+    def stirred(self):
+        """Somebody changed the recipe or asks for something else."""
+        return any(p and os.path.exists(p) and os.stat(p).st_mtime_ns != self.seen.get(p) for p in (self.recipe_path, self.asks))
+
+    def news(self, path):
+        """What the file says, if it says something new. Half a file means that somebody is still writing it."""
+        stamp = os.stat(path).st_mtime_ns
+        if stamp == self.seen.get(path):
+            return None
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, PermissionError):
+            if time.time() - stamp / 1e9 < 2:
+                return None
+            self.seen[path] = stamp
+            raise
+        self.seen[path] = stamp
+        self.quiet = time.time()
+        return data
+
+    def say(self, status, part=None, **facts):
+        """state.json: how it goes, and everything known so far about the person and the picture."""
+        self.card.update(facts)
         path = os.path.join(self.out, "state.json")
         with open(path + ".new", "w", encoding="utf-8") as f:
-            json.dump({**state, "log": self.log[-40:]}, f, indent=1)
-        os.replace(path + ".new", path)
+            json.dump({**self.card, "status": status, "part": part, "log": self.log[-40:]}, f)
+        for _ in range(50):
+            try:
+                return os.replace(path + ".new", path)
+            except PermissionError:  # Windows: somebody is reading it at this moment
+                time.sleep(0.01)
 
     def work(self):
         """A generator: every yield gives the editor a tick to draw, load and compile."""
-        recipe = self.read()
+        self.say("working", "stage")
         levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         stage = f"{HOME}/Stage"
         levels.load_level(stage) if unreal.EditorAssetLibrary.does_asset_exist(stage) else levels.new_level(stage)
         yield from wait(5)
         self.set = Set()
-        self.person = Person(recipe["name"])
+        self.person = Person(self.read()["name"])
         if self.person.known and os.path.exists(self.made):
             with open(self.made, encoding="utf-8") as f:
                 self.done = json.load(f)
@@ -495,29 +566,51 @@ class Desk:
         self.score = Score(self.person.actor, os.path.dirname(self.recipe_path))
         yield from wait(5)
         self.catalog()
-        seen = None
         while True:
-            stamp = os.path.getmtime(self.recipe_path)
-            if stamp != seen and time.time() - stamp > 0.3:  # not while somebody is still writing it
-                seen = stamp
-                try:
-                    yield from self.make(self.read())
-                except Exception:
-                    self.log.append(traceback.format_exc())
-                    unreal.log_error(self.log[-1])
-                    self.say(status="failed")
-                    if not self.watch:
-                        return
-            if not self.watch:
+            try:
+                yield from self.turn()
+            except Exception:
+                self.log.append(traceback.format_exc())
+                unreal.log_error(self.log[-1])
+                self.say("failed")
+                while (self.watch or self.asks and os.path.exists(self.asks)) and not self.stirred():
+                    yield  # the same again would fail again
+            if not (self.watch or self.asks and os.path.exists(self.asks)):
+                self.keep()
                 return
             yield
 
-    def make(self, recipe):
+    def turn(self):
+        recipe = self.news(self.recipe_path)
+        if recipe:
+            self.recipe = recipe
+            yield from self.make(recipe, [p for p in self.PARTS if not (self.asks and p in self.LATE)])
+            if not self.asks:
+                yield from self.shoot(recipe["shots"])
+        if not self.asks or not os.path.exists(self.asks):
+            return
+        self.desk = self.news(self.asks) or self.desk
+        view = self.desk["view"]
+        if view and self.shown != (self.wish(view), "fine"):
+            yield from self.show(view)
+            return
+        for name, number in self.desk["make"].items():
+            if self.filled.get(name) != number:
+                self.filled[name] = number
+                yield from self.shoot([s for s in self.recipe["shots"] if s["name"] == name], number)
+                self.shown = None  # the camera stood somewhere else
+                return
+        self.keep()
+        if time.time() - self.quiet > 45:
+            yield from self.portray()
+
+    def make(self, recipe, parts):
         started, changed = time.time(), []
-        for part in self.PARTS:
+        for part in parts:
             data = recipe.get(part, {})
-            if data and data != self.done.get(part):
-                self.say(status="working", part=part)
+            if data != self.done.get(part, {}) and (data or part not in self.LATE):
+                self.say("working", part)
+                yield
                 for old in [part] + [p for p in self.PARTS if part in self.NEEDS.get(p, [])]:
                     self.done.pop(old, None)
                 t = time.time()
@@ -531,39 +624,89 @@ class Desk:
                 changed.append(part)
                 self.log.append(f"{part}: {time.time() - t:.2f} s")
                 yield
+        if "body" in changed or "face" in changed:
+            # Somebody who already stands there keeps the bones of the old body, and the neck comes off the shoulders.
+            self.score.rest()
+            self.person.stand()
+            self.score.actor = self.person.actor
+            yield
         if changed:
+            self.shown, self.unsaved = None, True
+            if not self.asks:
+                self.keep()
+            self.log.append(f"changed {changed}: {time.time() - started:.1f} s")
+        points = self.person.landmarks()
+        owed = [p for p in self.LATE if recipe.get(p) and recipe[p] != self.done.get(p)]
+        self.say("ready", landmarks=points, eyes=self.eyes(recipe, points), owed=owed, measures=self.person.measures())
+
+    def keep(self):
+        """The person goes to disk. With the Studio open that waits until the picture is there: it takes half a second."""
+        if self.unsaved:
             self.person.save()
             with open(self.made, "w", encoding="utf-8") as f:
                 json.dump({part: self.done[part] for part in self.PARTS if part in self.done}, f)
-        points = self.person.landmarks()
-        eyes = self.eyes(recipe, points)
-        pictures = []
-        looks = recipe["looks"]
-        for shot in recipe["shots"]:
-            motion = recipe["motions"][shot["motion"]] if "motion" in shot else None
-            wanted = [shot, looks[shot["look"]], motion]
-            if changed or wanted != self.done.get("shot " + shot["name"]):
-                self.set.light(shot["look"], looks[shot["look"]], eyes)
-                self.set.frame(shot, eyes)
-                if motion:
-                    yield from self.score.play(motion)
-                    yield from self.score.at(shot.get("at", 0))
-                else:
-                    self.score.rest()
-                yield from self.film(shot, motion) if "film" in shot else self.photograph(shot)
-                self.done["shot " + shot["name"]] = wanted
+            self.unsaved = False
+
+    def shoot(self, shots, number=None):
+        """The shots that differ from their picture, or the one that was ordered."""
+        started, pictures = time.time(), []
+        for shot in shots:
+            wanted = self.wish(shot)
+            if number is None and wanted == self.done.get("shot " + shot["name"]):
+                continue
+            yield from self.make(self.recipe, self.PARTS)
+            self.say("working", shot["name"])
+            motion = yield from self.arrange(shot)
+            whole = (yield from self.film(shot, motion, number)) if "film" in shot else (yield from self.photograph(shot))
+            if whole:
+                self.done["shot " + shot["name"]] = self.wish(shot)
                 pictures.append(shot["name"])
-        self.log.append(f"changed {changed}, pictures {pictures}: {time.time() - started:.1f} s")
-        self.say(status="ready", landmarks=points, eyes=eyes)
+        self.log.append(f"pictures {pictures}: {time.time() - started:.1f} s")
+        self.say("ready")
+
+    def wish(self, shot):
+        """Everything a picture depends on: when this is the same, so is the picture."""
+        motion = self.recipe["motions"][shot["motion"]] if "motion" in shot else None
+        return json.dumps([shot, self.recipe["looks"][shot["look"]], motion, self.score.recorded(motion), [self.recipe.get(p) for p in self.PARTS]])
+
+    def arrange(self, shot):
+        self.set.light(self.recipe["looks"][shot["look"]], self.card["eyes"])
+        self.set.frame(shot, self.card["eyes"])
+        if "motion" not in shot:
+            self.score.rest()
+            return None
+        motion = self.recipe["motions"][shot["motion"]]
+        yield from self.score.play(motion)
+        yield from self.score.at(shot.get("at", 0))
+        return motion
+
+    def show(self, view):
+        """The live view: half the size at once, the whole as soon as nobody asks for something else."""
+        wish = self.wish(view)
+        if "motion" in view:
+            yield from self.make(self.recipe, self.PARTS)
+        yield from self.arrange(view)
+        small = [max(64, n // 2) for n in view["size"]]
+        for quality, size, settle in (("quick", small, 3), ("fine", view["size"], view.get("settle", 40))):
+            if self.shown == (wish, quality):
+                continue
+            if not (yield from self.photograph({**view, "name": "view-next", "size": size, "settle": settle, "delay": 0.0}, self.stirred if quality == "fine" else None)):
+                return
+            self.pictures += 1
+            os.replace(os.path.join(self.out, "view-next.png"), os.path.join(self.out, f"view-{self.pictures}.png"))
+            old = os.path.join(self.out, f"view-{self.pictures - 4}.png")
+            if os.path.exists(old):
+                os.remove(old)
+            self.shown = (wish, quality)
+            self.say("ready", picture={"file": f"view-{self.pictures}.png", "quality": quality, "view": view, **self.set.map(self.card["landmarks"], view)})
+            yield
 
     def eyes(self, recipe, points):
         between = recipe.get("eyes_at")
-        if between:
-            chosen = [points[i] for i in between]
-            return [sum(p[k] for p in chosen) / len(chosen) for k in range(3)]
-        return [sum(p[k] for p in points) / len(points) for k in range(3)]
+        chosen = [points[i] for i in between] if between else points
+        return [sum(p[k] for p in chosen) / len(chosen) for k in range(3)]
 
-    def film(self, shot, motion):
+    def film(self, shot, motion, number=None):
         """Picture after picture of the motion, each at its exact time, joined with the sound of the speech."""
         film, rate = shot["film"], shot["film"].get("rate", 30)
         folder = os.path.join(self.out, shot["name"])
@@ -571,27 +714,35 @@ class Desk:
         os.makedirs(folder)
         count = int(film["seconds"] * rate)
         for i in range(count):
+            if number is not None:
+                self.desk = (self.news(self.asks) if os.path.exists(self.asks) else {**self.desk, "make": {}}) or self.desk
+                if self.desk["make"].get(shot["name"]) != number:
+                    self.log.append(f"{shot['name']}: stopped at {i} of {count}")
+                    return False
             yield from self.score.at(shot.get("at", 0) + i / rate)
             yield from self.photograph({**shot, "name": f"{shot['name']}/{i:04}", "settle": 2 if i else 60, "delay": 0.0})
-            if i % rate == 0:
-                self.say(status="working", part=f"film {shot['name']} {i}/{count}")
+            self.say("working", shot["name"], picture={"file": f"{shot['name']}/{i:04}.png", "quality": "film", "of": [i + 1, count]})
         joiner = shutil.which("ffmpeg")
         if not joiner:
             self.log.append(f"{shot['name']}: ffmpeg is not installed, so the film stays {count} pictures")
-            return
+            return True
         sound = []
         if "speech" in motion:
             late = motion["speech"].get("at", 1.0) - shot.get("at", 0)
             place = f"adelay={round(late * 1000)}:all=1" if late >= 0 else f"atrim=start={-late},asetpts=PTS-STARTPTS"
             sound = ["-i", os.path.join(self.score.folder, motion["speech"]["file"]), "-af", place + ",apad", "-c:a", "aac", "-b:a", "192k"]
         command = [joiner, "-v", "error", "-y", "-framerate", str(rate), "-i", os.path.join(folder, "%04d.png"), *sound]
-        command += ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-t", str(count / rate), folder + ".mp4"]
+        command += ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", str(count / rate), folder + ".mp4"]
         subprocess.run(command, check=True, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return True
 
-    def photograph(self, shot):
-        settle = shot.get("settle", 60)
+    def photograph(self, shot, called_away=None):
+        """True when the picture is there, False when somebody called the photographer away before it was taken."""
         unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).pilot_level_actor(self.set.camera)
-        yield from wait(settle)
+        for _ in range(shot.get("settle", 60)):
+            if called_away and called_away():
+                return False
+            yield
         path = os.path.join(self.out, shot["name"] + ".png")
         if os.path.exists(path):
             os.remove(path)
@@ -601,18 +752,78 @@ class Desk:
             if time.time() > limit:
                 raise TimeoutError(f"no picture for {shot['name']}")
             yield
+        return True
 
     def catalog(self):
         """What can be chosen: for the Studio's pickers, and for whoever writes a recipe."""
         registry = unreal.AssetRegistryHelpers.get_asset_registry()
         kinds = {}
+        os.makedirs(self.shelf, exist_ok=True)
         for a in registry.get_assets_by_path(LIBRARY[0], recursive=True) or []:
-            folder = str(a.package_path).split("/Optional/", 1)[-1]
+            folder, name = str(a.package_path).split("/Optional/", 1)[-1], str(a.asset_name)
             if "Bindings" in folder or "Clothing" in folder or "Presets" in folder:
-                kinds.setdefault(folder, []).append(str(a.asset_name))
+                kinds.setdefault(folder, []).append(name)
+            picture = os.path.join(self.shelf, f"{name}.png")
+            if name.startswith("WI_") and not os.path.exists(picture):
+                export(a.get_asset().get_editor_property("thumbnail_image"), picture)
+        patterns = sorted(p for p in dir(unreal.MetaHumanCharacterEyesIrisPattern) if p.isupper())
+        lashes = [t for t in dir(unreal.MetaHumanCharacterEyelashesType) if t.isupper()]
         measures = [{"name": str(c.name), "min": c.min_measurement, "max": c.max_measurement, "now": c.target_measurement} for c in self.person.maker.get_body_constraints(self.person.asset)]
         with open(os.path.join(self.out, "catalog.json"), "w", encoding="utf-8") as f:
-            json.dump({"library": kinds, "body": measures}, f, indent=1)
+            json.dump({"library": kinds, "body": measures, "iris": patterns, "lashes": lashes}, f, indent=1)
+
+    def portray(self):
+        """While nobody asks for anything: a portrait of the next face of the library that has none yet."""
+        registry, maker = unreal.AssetRegistryHelpers.get_asset_registry(), self.person.maker
+        faces = [a for a in registry.get_assets_by_path(LIBRARY[0] + "/Presets", recursive=True) or [] if str(a.asset_class_path.asset_name) == "MetaHumanCharacter"]
+        left = [a for a in faces if not os.path.exists(os.path.join(self.shelf, f"{a.asset_name}.png"))]
+        if not left:
+            self.quiet = float("inf")
+            return
+        name, face = str(left[0].asset_name), left[0].get_asset()
+        self.say("ready", portraits=[len(faces) - len(left), len(faces)])
+        self.score.rest()
+        maker.try_add_object_to_edit(face)
+        rays(False)  # somebody who comes and goes while rays are traced takes the graphics driver down
+        yield from wait(5)
+        actor = maker.spawn_meta_human_actor(face, True)
+        try:
+            actor.set_actor_location(unreal.Vector(0, AWAY, 0), False, True)
+            maker.assemble_for_preview(face)
+            yield from wait(10)
+            points = [(v.x, v.y + AWAY, v.z) for v in maker.get_face_landmarks(face)]
+            eyes = self.eyes(self.recipe, points)
+            self.set.light(PORTRAIT_LIGHT, eyes)
+            self.set.frame(PORTRAIT, eyes)
+            yield from self.photograph({**PORTRAIT, "name": "portrait"})
+            os.replace(os.path.join(self.out, "portrait.png"), os.path.join(self.shelf, f"{name}.png"))
+        finally:
+            self.set.stage.destroy_actor(actor)
+            maker.remove_object_to_edit(face)
+            self.shown = None
+            yield from wait(10)
+            rays(True)
+        self.say("ready", portraits=[len(faces) - len(left) + 1, len(faces)])
+
+
+AWAY = -2000  # cm behind the person, where the portraits are taken
+PORTRAIT = {"bearing": 22, "distance": 92, "lens": 100, "aperture": 22, "look_at": [0, 0, -2], "size": [384, 480], "settle": 60, "delay": 0.0, "grade": {"auto_exposure_bias": -2.7}}
+PORTRAIT_LIGHT = [
+    {"class": "RectLight", "at": at, "aim": [0, 0, 0], "set": {"intensity_units": "candelas", "intensity": power, "use_temperature": True, "temperature": warmth, "source_width": 120, "source_height": 120, "attenuation_radius": 1000}}
+    for at, power, warmth in (([105, 110, 45], 40, 5600), ([-110, 130, 10], 12, 6500), ([-90, -130, 60], 22, 7500))
+]
+
+
+def rays(on):
+    unreal.SystemLibrary.execute_console_command(None, f"r.RayTracing.ForceAllRayTracingEffects {-1 if on else 0}")
+    unreal.SystemLibrary.execute_console_command(None, f"r.Lumen.HardwareRayTracing {int(on)}")
+
+
+def export(texture, path):
+    task = unreal.AssetExportTask()
+    for key, now in {"object": texture, "filename": path, "automated": True, "prompt": False, "exporter": unreal.TextureExporterPNG()}.items():
+        task.set_editor_property(key, now)
+    unreal.Exporter.run_asset_export_task(task)
 
 
 def wait(ticks):
@@ -633,7 +844,7 @@ def main():
         except Exception:
             desk.log.append(traceback.format_exc())
             unreal.log_error(desk.log[-1])
-            desk.say(status="failed")
+            desk.say("failed")
             leave()
 
     def leave():
