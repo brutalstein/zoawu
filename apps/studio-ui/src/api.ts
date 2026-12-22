@@ -1,4 +1,4 @@
-import type { AssetRevision, CastRecipe, CastView, ForgeKit, ForgeSpec, GddRevision, PlanIdea } from "@zoawu/contracts";
+import type { AssetRevision, CastRecipe, CastView, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Toolset, ToolStatus } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
 import type { Picture, Vector } from "./eyeline";
 
@@ -65,20 +65,6 @@ export interface CameraItem {
   worst_step_cm: number;
   worst_turn_deg: number;
   same_world: string[];
-}
-
-export interface ProviderItem {
-  id: string;
-  provider: string;
-  status: string;
-  capabilities: string[];
-  access_modes: string[];
-  rights: {
-    code_license: string;
-    output_license: string;
-    commercial_use: string;
-  };
-  price: { amount_micros: number | null; unit: string };
 }
 
 export interface DoctorCheck {
@@ -184,7 +170,6 @@ export function loadArtifact(hash: string): Promise<ArrayBuffer> {
 }
 
 export const studioApi = {
-  health: () => request<{ mode: "live" | "mock"; offline_mode: boolean }>("/v1/health"),
   listKits: () => request<{ kits: ForgeKit[] }>("/v1/kits"),
   forge: (projectId: string, assetId: string, spec: ForgeSpec) =>
     request<{ task: TaskItem }>(`/v1/projects/${encodeURIComponent(projectId)}/forge`, {
@@ -194,18 +179,29 @@ export const studioApi = {
   doctor: () => request<DoctorData>("/v1/doctor"),
   listProjects: () => request<{ projects: ProjectSummary[] }>("/v1/projects"),
   getProject: (id: string) =>
-    request<{ project: ProjectSummary; budget: BudgetSummary; gdd: GddItem | null }>(
+    request<{ project: ProjectSummary; budget: BudgetSummary; gdd: GddItem | null; brief: string | null; toolset: Toolset | null }>(
       `/v1/projects/${encodeURIComponent(id)}`,
     ),
-  createProject: (input: { name: string; root_path: string; engine_id: string; max_micros: number }) =>
+  changeProject: (id: string, body: { privacy?: string; toolset?: Toolset }) =>
+    request<{ project: ProjectSummary }>(`/v1/projects/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
+  tools: (again: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools${again ? "?again=1" : ""}`),
+  allowTool: (id: string, on: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/allow`, { method: "POST", body: JSON.stringify({ on }) }),
+  startTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/start`, { method: "POST" }),
+  readBrief: (brief: string, mind?: { tool: string; model?: string | undefined }) =>
+    request<{ title: string; reading: GameReading; folder: string }>("/v1/read", { method: "POST", body: JSON.stringify({ brief, ...mind }) }),
+  pickFolder: () => request<{ folder: string | null }>("/v1/pick-folder", { method: "POST" }),
+  createProject: (input: { name: string; root_path: string; engine: string; brief: string; toolset: Toolset }) =>
     request<{ project: ProjectSummary }>("/v1/projects/create", {
       method: "POST",
       body: JSON.stringify({
         name: input.name,
         root_path: input.root_path,
-        engine: { id: input.engine_id, version: "probe-required" },
-        privacy: "local-only",
-        budget: { currency: "USD", max_micros: input.max_micros },
+        engine: { id: input.engine, version: "probe-required" },
+        // Online tools need the person's switch in Tools as well.
+        privacy: "hybrid-consent",
+        budget: { currency: "USD", max_micros: 0 },
+        brief: input.brief,
+        toolset: input.toolset,
       }),
     }),
   listTasks: (projectId: string) =>
@@ -213,10 +209,10 @@ export const studioApi = {
   listBible: (projectId: string) =>
     request<{ entries: BibleEntryItem[] }>(`/v1/projects/${encodeURIComponent(projectId)}/bible`),
   localModels: () => request<{ models: LocalModel[] }>("/v1/local-models"),
-  draftPlan: (projectId: string, brief: string, model: string) =>
+  draftPlan: (projectId: string, brief: string, mind: { tool: string; model?: string | undefined }) =>
     request<Draft>(`/v1/projects/${encodeURIComponent(projectId)}/plan/draft`, {
       method: "POST",
-      body: JSON.stringify({ brief, model }),
+      body: JSON.stringify({ brief, ...mind }),
     }),
   approvePlan: (projectId: string, brief: string, idea: PlanIdea) =>
     request<{ gdd_revision: number; tasks: TaskItem[] }>(`/v1/projects/${encodeURIComponent(projectId)}/plan`, {
@@ -249,7 +245,6 @@ export const studioApi = {
     }),
   listAssets: (projectId: string) =>
     request<{ assets: AssetRevision[] }>(`/v1/assets/${encodeURIComponent(projectId)}/revisions`),
-  listProviders: () => request<{ providers: ProviderItem[] }>("/v1/providers/capabilities"),
   listEvents: (after: number, projectId?: string) =>
     request<{ events: JobEventItem[] }>(
       `/v1/events?after=${after}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`,

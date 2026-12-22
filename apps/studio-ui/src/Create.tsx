@@ -51,7 +51,6 @@ function saveAs(bytes: Blob, fileName: string) {
 
 interface CreateProps {
   projectId: string;
-  live: boolean;
   kits: ForgeKit[];
   assets: AssetRevision[];
   tasks: TaskItem[];
@@ -61,7 +60,7 @@ interface CreateProps {
   notify: (message: string) => void;
 }
 
-export function Create({ projectId, live, kits, assets, tasks, selectedId, onSelect, refresh, notify }: CreateProps) {
+export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, refresh, notify }: CreateProps) {
   const [settings, setSettings] = useState<Settings>(() => settingsFor(kits[0]!));
   const [name, setName] = useState(() => nextName(kits[0]!.id, assets));
   const [prompt, setPrompt] = useState("");
@@ -288,7 +287,7 @@ export function Create({ projectId, live, kits, assets, tasks, selectedId, onSel
             <Lightning weight="fill" aria-hidden />
             {busy ? "Generating…" : "Generate"}
           </button>
-          <p className="hint">{live ? "Runs in Blender on this computer. Free." : "Blender not found. Output is simulated."}</p>
+          <p className="hint">Runs in Blender on this computer. Free.</p>
         </div>
     </>
   );

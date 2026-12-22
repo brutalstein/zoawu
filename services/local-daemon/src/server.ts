@@ -4,7 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CastViewSchema, type PlanIdea } from "@zoawu/contracts";
+import { CastViewSchema, ToolsetSchema, type PlanIdea } from "@zoawu/contracts";
 import {
   OrchestratorError,
   PolicyViolationError,
@@ -18,16 +18,16 @@ import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
 import { ZodError } from "zod";
 import { Cast, type CastTools } from "./cast.js";
 import { Departments } from "./departments.js";
-import { draftWithLocalModel } from "./draft.js";
-import {
-  createDefaultLocalServices,
-  type LocalRuntimeServices,
-} from "./executor.js";
+import { draftWithMind } from "./draft.js";
+import type { LocalRuntimeServices } from "./executor.js";
+import { freeFolder, pickFolder } from "./folders.js";
+import type { MindChoice } from "./minds.js";
+import { readBrief } from "./read.js";
 
 export interface DaemonOptions {
   homeDir: string;
   engine: ZoawuEngine;
-  services?: LocalRuntimeServices;
+  services: LocalRuntimeServices;
   uiDistDir?: string;
   port?: number;
   bearerToken?: string;
@@ -101,6 +101,16 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload);
 }
 
+function briefOf(body: Record<string, unknown>): string {
+  const brief = String(body.brief ?? "").trim();
+  if (brief.length < 3 || brief.length > 4000) throw new Error("The brief must be 3 to 4000 characters.");
+  return brief;
+}
+const mindOf = (body: Record<string, unknown>): MindChoice => ({
+  tool: String(body.tool ?? "ollama"),
+  model: typeof body.model === "string" ? body.model : undefined,
+});
+
 function constantTimeTokenEquals(actual: string, expected: string): boolean {
   const a = Buffer.from(actual);
   const b = Buffer.from(expected);
@@ -159,7 +169,7 @@ function tryServeUiAsset(
  */
 export async function startLocalDaemon(options: DaemonOptions): Promise<StartedDaemon> {
   const token = options.bearerToken ?? randomBytes(32).toString("hex");
-  const services = options.services ?? createDefaultLocalServices(options.engine);
+  const { services } = options;
   const engine = options.engine;
   const moduleDir = path.dirname(fileURLToPath(import.meta.url));
   const candidateUiDirs = [
@@ -194,7 +204,6 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           ok: true,
           service: "zoawu-local-daemon",
           offline_mode: engine.offlineMode,
-          mode: services.mode,
           ui_enabled: Boolean(uiDistDir && existsSync(uiDistDir)),
         });
         return;
@@ -232,10 +241,17 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         (url.pathname === "/v1/projects/create" || url.pathname === "/v1/projects/adopt")
       ) {
         const body = await readJsonBody(req);
+        if (!body.root_path) body.root_path = freeFolder(String(body.name ?? ""));
+        const toolset = body.toolset === undefined ? undefined : ToolsetSchema.parse(body.toolset);
+        const brief = body.brief === undefined ? undefined : briefOf(body);
         const project = url.pathname.endsWith("/adopt")
           ? engine.adoptProject(body as never)
           : engine.createProject(body as never);
-        if (url.pathname.endsWith("/create")) services.prepareProject(project);
+        if (url.pathname.endsWith("/create")) await services.prepareProject(project);
+        engine.bible.write(project.project_id, [
+          ...(brief ? [{ entry_id: "brief.main", body: { kind: "brief" as const, text: brief } }] : []),
+          ...(toolset ? [{ entry_id: "tools.main", body: { kind: "tools" as const, ...toolset } }] : []),
+        ]);
         sendJson(res, 201, { project });
         return;
       }
@@ -245,7 +261,25 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const project = engine.getProject(projMatch[1]);
         const budget = engine.ledger.getSummary(project.project_id);
         const gdd = services.planner.getLatestGdd(project.project_id) ?? null;
-        sendJson(res, 200, { project, budget, gdd });
+        const tools = engine.bible.get(project.project_id, "tools.main")?.body;
+        const words = engine.bible.get(project.project_id, "brief.main")?.body;
+        sendJson(res, 200, {
+          project,
+          budget,
+          gdd,
+          brief: words?.kind === "brief" ? words.text : null,
+          toolset: tools?.kind === "tools" ? { reading: tools.reading, picks: tools.picks } : null,
+        });
+        return;
+      }
+      if (method === "PUT" && projMatch?.[1]) {
+        const body = await readJsonBody(req);
+        const { project_id } = engine.getProject(projMatch[1]);
+        if (body.privacy !== undefined) engine.setPrivacy(project_id, body.privacy as never);
+        if (body.toolset !== undefined) {
+          engine.bible.write(project_id, [{ entry_id: "tools.main", body: { kind: "tools", ...ToolsetSchema.parse(body.toolset) } }]);
+        }
+        sendJson(res, 200, { project: engine.getProject(project_id) });
         return;
       }
 
@@ -262,6 +296,30 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
+      if (method === "GET" && url.pathname === "/v1/tools") {
+        sendJson(res, 200, { tools: await services.tools.list(url.searchParams.get("again") === "1") });
+        return;
+      }
+      const toolMatch = /^\/v1\/tools\/([a-z]+)\/(allow|start)$/.exec(url.pathname);
+      if (method === "POST" && toolMatch?.[1]) {
+        const body = await readJsonBody(req);
+        if (toolMatch[2] === "allow") await services.tools.allow(toolMatch[1], body.on === true);
+        else services.tools.start(toolMatch[1]);
+        sendJson(res, 200, { tools: await services.tools.list(true) });
+        return;
+      }
+
+      // A game before it has a project: how the Studio understands it, and where its folder would go.
+      if (method === "POST" && url.pathname === "/v1/read") {
+        const body = await readJsonBody(req);
+        sendJson(res, 200, await readBrief(services, briefOf(body), body.tool ? mindOf(body) : undefined));
+        return;
+      }
+      if (method === "POST" && url.pathname === "/v1/pick-folder") {
+        sendJson(res, 200, { folder: await pickFolder() });
+        return;
+      }
+
       if (method === "GET" && url.pathname === "/v1/local-models") {
         sendJson(res, 200, { models: await services.localLlm.listModels() });
         return;
@@ -271,10 +329,9 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       if (method === "POST" && projPlanMatch?.[1]) {
         const project = engine.getProject(projPlanMatch[1]);
         const body = await readJsonBody(req);
-        const brief = String(body.brief ?? "").trim();
-        if (brief.length < 3 || brief.length > 4000) throw new Error("The brief must be 3 to 4000 characters.");
+        const brief = briefOf(body);
         if (projPlanMatch[2]) {
-          sendJson(res, 200, await draftWithLocalModel(services, project, brief, String(body.model ?? "")));
+          sendJson(res, 200, await draftWithMind(services, project, brief, mindOf(body)));
           return;
         }
         const plan = services.planner.planGame(project.project_id, { brief, idea: body.idea as PlanIdea });

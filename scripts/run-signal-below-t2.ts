@@ -13,7 +13,7 @@ import {
   discoverBlenderExecutable,
   readUnityProject,
 } from "../packages/engine-adapters/src/index.js";
-import { createLiveLocalServices, Departments } from "../services/local-daemon/src/index.js";
+import { createLocalServices, Departments } from "../services/local-daemon/src/index.js";
 import { oneTake } from "./one-take.js";
 
 const repoRoot = process.cwd();
@@ -26,8 +26,8 @@ const engine = new ZoawuEngine({
 });
 
 async function main() {
-  const services = createLiveLocalServices(engine);
-  if (services.mode !== "live") throw new Error("Blender not found. Install it before running the live T2 proof.");
+  const services = createLocalServices(engine, home);
+  if (!(await services.dcc.probe()).available) throw new Error("Blender not found. Install it before running the live T2 proof.");
 
   const project = engine.createProject({
     name: "Signal Below",
@@ -36,7 +36,7 @@ async function main() {
     privacy: "local-only",
     budget: { currency: "USD", max_micros: 0 },
   } as never);
-  services.prepareProject(project);
+  await services.prepareProject(project);
   if (!services.engineFor(project).buildSlice) throw new Error(`${projectDir} is not a Unity project.`);
 
   const first = services.planner.planGame(project.project_id, SIGNAL_BELOW);
@@ -51,7 +51,7 @@ async function main() {
     for (const { task_id } of steps) {
       const task = engine.getTask(task_id);
       if (task.state !== "SUCCEEDED") throw new Error(`${nameOf(task)} failed: ${task.error_message}`);
-      if (["recorded", "mock"].includes(String(task.result?.mode))) throw new Error(`${nameOf(task)} produced no real output.`);
+      if (!task.result?.mode) throw new Error(`${nameOf(task)} produced no real output.`);
     }
   }
   async function build(plan: typeof first) {

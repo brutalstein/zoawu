@@ -13,15 +13,9 @@ import {
 } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
 import { discoverUnrealInstallations } from "@zoawu/engine-adapters";
+import { voiceProgram, type VoiceProgram } from "./tools.js";
 
 const WORKERS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "workers");
-
-export interface VoiceProgram {
-  name: string;
-  cli: string;
-  model: string;
-  license: string;
-}
 
 /** The two programs of this computer that a cast needs. Tests put their own in place. */
 export interface CastTools {
@@ -97,15 +91,8 @@ export class Cast {
     private readonly tools: CastTools = localCastTools(),
   ) {}
 
-  /** The voice program, if somebody has put one on this computer: `<home>/tools/voice/voice.json`. */
   voice(): VoiceProgram | null {
-    const folder = path.join(this.homeDir, "tools", "voice");
-    const file = path.join(folder, "voice.json");
-    if (!existsSync(file)) return null;
-    const { name, cli, model, license } = JSON.parse(readFileSync(file, "utf8")) as Partial<VoiceProgram>;
-    if (!name || !cli || !model) return null;
-    const voice = { name, cli: path.resolve(folder, cli), model: path.resolve(folder, model), license: license ?? "unknown" };
-    return existsSync(voice.cli) && existsSync(voice.model) ? voice : null;
+    return voiceProgram(this.homeDir);
   }
 
   list(projectId: string) {

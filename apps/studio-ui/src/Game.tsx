@@ -1,4 +1,4 @@
-import { LANGUAGE_NAMES, type ForgeKit, type GamePlan, type PlanIdea } from "@zoawu/contracts";
+import { LANGUAGE_NAMES, type ForgeKit, type GamePlan, type PlanIdea, type ToolStatus } from "@zoawu/contracts";
 import {
   ambienceFile,
   assemblePlan,
@@ -90,26 +90,32 @@ export function Game(props: {
   projectId: string;
   projectName: string;
   gdd: GddItem | null;
+  /** What the person wrote when the game was begun. */
+  startBrief: string | null;
+  readers: ToolStatus[];
+  models: LocalModel[];
+  /** The reader of this game's tool set. */
+  picked: string | undefined;
   kits: ForgeKit[];
   onApproved: () => Promise<void>;
 }) {
   const { projectId, gdd, kits } = props;
   const [work, setWork] = useState(() => startingWork(projectId, gdd));
-  const [brief, setBrief] = useState(work?.brief ?? "");
-  const [models, setModels] = useState<LocalModel[]>([]);
-  const [reader, setReader] = useState("");
+  const [brief, setBrief] = useState(work?.brief ?? props.startBrief ?? "");
+  /** Everybody who can read a brief right now: `zoawu`, `claude`, or `ollama/<model>`. */
+  const readers = [
+    ...props.readers.filter((t) => t.group === "mind" && t.id !== "ollama" && t.state === "ready").map((t) => [t.id, t.name] as const),
+    ...props.models.filter((m) => m.license !== "unknown").map((m) => [`ollama/${m.name}`, `${m.name}, on this computer`] as const),
+    ["zoawu", "Built-in rules, instant"] as const,
+  ];
+  const [asked, setReader] = useState<string>();
+  const reader = readers.find(([id]) => id === asked)?.[0] ?? readers.find(([id]) => id.split("/")[0] === props.picked)?.[0] ?? "zoawu";
   const [busy, setBusy] = useState<"reading" | "saving">();
   const [error, setError] = useState<string>();
   const [view, setView] = useState<"room" | "script">("room");
   const [selected, setSelected] = useState<Selected>({ scene: "intro", line: "l1" });
   const idea = work?.idea;
 
-  useEffect(() => {
-    studioApi.localModels().then(
-      (r) => setModels(r.models),
-      () => undefined, // the built-in reader does not need them
-    );
-  }, []);
   function update(next: Work) {
     setWork(next);
     localStorage.setItem(draftKey(projectId), JSON.stringify(next));
@@ -146,9 +152,8 @@ export function Game(props: {
     setError(undefined);
     setBusy("reading");
     try {
-      const draft = reader
-        ? await studioApi.draftPlan(projectId, brief, reader)
-        : draftPlan(brief, kits, props.projectName);
+      const [tool = "", model] = reader.split(/\/(.*)/);
+      const draft = tool === "zoawu" ? draftPlan(brief, kits, props.projectName) : await studioApi.draftPlan(projectId, brief, { tool, model });
       update({ brief, ...draft, drafted: draft.idea });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -189,19 +194,17 @@ export function Game(props: {
             />
             <small>English or Turkish. The place, goals, objects, colors, room size and time limit are read from it.</small>
           </label>
-          {models.length > 0 && (
+          {readers.length > 1 && (
             <label className="field">
               <span>Read it with</span>
               <select name="reader" value={reader} onChange={(e) => setReader(e.target.value)}>
-                <option value="">Built-in rules, instant</option>
-                {models.map((m) => (
-                  <option key={m.name} value={m.name} disabled={m.license === "unknown"}>
-                    {m.name}
-                    {m.license === "unknown" ? " (license not stated)" : ""}
+                {readers.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
                   </option>
                 ))}
               </select>
-              <small>{reader ? "Runs in Ollama on this computer. Takes about half a minute." : "Works offline and gives the same plan every time."}</small>
+              <small>{reader === "zoawu" ? "Works offline and gives the same plan every time." : "Takes about half a minute."}</small>
             </label>
           )}
           {work && work.missing.length > 0 && (

@@ -29,6 +29,7 @@ export * from "./bible.js";
 export * from "./cast.js";
 export * from "./task.js";
 export * from "./provider.js";
+export * from "./tools.js";
 
 export const CONTRACT_REGISTRY = {
   Project: ProjectSchema,

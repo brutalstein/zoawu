@@ -64,7 +64,7 @@ export class Departments {
   constructor(
     private readonly services: LocalRuntimeServices,
     private readonly workerId: string,
-    private readonly measure: () => Promise<number> = services.mode === "live" ? measureBlenderSlots : async () => 4,
+    private readonly measure: () => Promise<number> = measureBlenderSlots,
   ) {}
 
   /** Resolves when nothing in the project can go on without the user. */

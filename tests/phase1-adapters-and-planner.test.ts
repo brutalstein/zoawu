@@ -19,13 +19,14 @@ import {
 } from "@zoawu/engine-adapters";
 import { startLocalDaemon } from "@zoawu/local-daemon";
 import {
-  buildSyntheticGlbBuffer,
+  
   LocalLlmProvider,
   MESHY_VAULT_KEY,
   MeshyByokProvider,
   PolyHavenProvider,
   loadForgeKits,
 } from "@zoawu/providers";
+import { buildSyntheticGlbBuffer, testServices } from "./support/doubles.js";
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -304,6 +305,7 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
     const daemon = await startLocalDaemon({
       homeDir,
       engine,
+      services: testServices(engine),
       uiDistDir: existsSync(uiDist) ? uiDist : undefined,
     });
 

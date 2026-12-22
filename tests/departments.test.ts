@@ -5,8 +5,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Task } from "@zoawu/contracts";
 import { SIGNAL_BELOW, ZoawuEngine } from "@zoawu/core";
 import type { EnginePort } from "@zoawu/engine-adapters";
-import { blenderSlotsFor, createDefaultLocalServices, Departments, startLocalDaemon } from "@zoawu/local-daemon";
+import { blenderSlotsFor, Departments, startLocalDaemon } from "@zoawu/local-daemon";
 import { afterEach, describe, expect, it } from "vitest";
+import { testServices } from "./support/doubles.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -39,7 +40,7 @@ function studio(blenderSlots = 3) {
     engine.close();
     rmSync(home, { recursive: true, force: true });
   });
-  const services = createDefaultLocalServices(engine);
+  const services = testServices(engine);
   const [blender, editor] = [new Gauge(), new Gauge()];
   let together = 0;
 

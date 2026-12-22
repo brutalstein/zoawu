@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PlanIdea } from "@zoawu/contracts";
 import { cuesOf, LINE_CHARS, SIGNAL_BELOW, subtitleProblems, syncProblems, wrap, ZoawuEngine } from "@zoawu/core";
-import { createDefaultLocalServices, Departments, executeLeasedTask, startLocalDaemon } from "@zoawu/local-daemon";
+import { Departments, executeLeasedTask, startLocalDaemon } from "@zoawu/local-daemon";
 import { afterEach, describe, expect, it } from "vitest";
+import { testServices } from "./support/doubles.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -22,7 +23,7 @@ function studio() {
     engine.close();
     rmSync(home, { recursive: true, force: true });
   });
-  const services = createDefaultLocalServices(engine);
+  const services = testServices(engine);
   const { project_id: id } = engine.createProject({
     name: "Signal Below",
     root_path: path.join(home, "game"),
@@ -170,7 +171,7 @@ describe("production bible", () => {
   it("serves the latest revision of every entry to Studio", async () => {
     const { home, engine, id, plan } = studio();
     plan();
-    const daemon = await startLocalDaemon({ homeDir: home, engine });
+    const daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine) });
     try {
       const get = (route: string) => fetch(`${daemon.url}${route}`, { headers: { authorization: `Bearer ${daemon.token}` } });
       const { entries } = (await (await get(`/v1/projects/${id}/bible`)).json()) as {

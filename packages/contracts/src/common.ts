@@ -88,7 +88,7 @@ export const PrivacyProfileSchema = z.enum([
 ]);
 export type PrivacyProfile = z.infer<typeof PrivacyProfileSchema>;
 
-export const EngineIdSchema = z.enum(["unreal", "godot", "unity", "mock"]);
+export const EngineIdSchema = z.enum(["unreal", "unity"]);
 export type EngineId = z.infer<typeof EngineIdSchema>;
 
 export function checkedAddMicros(a: number, b: number): number {

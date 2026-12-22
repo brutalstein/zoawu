@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PlanIdeaSchema, type PlanIdea } from "@zoawu/contracts";
 import { assemblePlan, draftPlan, ideaOf, layOut, SIGNAL_BELOW, StudioPlanner, ZoawuEngine } from "@zoawu/core";
-import { createDefaultLocalServices, startLocalDaemon } from "@zoawu/local-daemon";
+import { startLocalDaemon } from "@zoawu/local-daemon";
 import { loadForgeKits } from "@zoawu/providers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { testServices } from "./support/doubles.js";
 
 const kits = loadForgeKits();
 const SUBMARINE =
@@ -165,7 +166,7 @@ describe("plan revisions", () => {
 
   it("writes the approved room to the game project", async () => {
     const { engine, project_id, root, home } = fixture();
-    const daemon = await startLocalDaemon({ homeDir: home, engine });
+    const daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine) });
     const call = (route: string, body?: unknown) =>
       fetch(`${daemon.url}/v1/projects/${project_id}/${route}`, {
         method: "POST",
@@ -217,7 +218,7 @@ describe("local model as reader", () => {
   }
   async function draft(brief: string, model: string) {
     const { engine, project_id, home } = fixture();
-    const daemon = await startLocalDaemon({ homeDir: home, engine, services: createDefaultLocalServices(engine) });
+    const daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine) });
     try {
       const res = await fetch(`${daemon.url}/v1/projects/${project_id}/plan/draft`, {
         method: "POST",
@@ -250,6 +251,6 @@ describe("local model as reader", () => {
     ollama("MIT License", (plan) => ({ ...plan, goals: [] }));
     const broken = await draft(SUBMARINE, "small:1b");
     expect(broken.status).toBeGreaterThanOrEqual(400);
-    expect(JSON.stringify(broken.body)).toMatch(/no usable plan/);
+    expect(JSON.stringify(broken.body)).toMatch(/no usable answer/);
   });
 });

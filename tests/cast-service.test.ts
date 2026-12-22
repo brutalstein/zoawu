@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
 import { startLocalDaemon, type CastTools, type StartedDaemon } from "@zoawu/local-daemon";
+import { testServices } from "./support/doubles.js";
 
 /** Plays the editor: says that it is ready, copies the asked view into its state, and leaves with the desk. */
 const EDITOR = `
@@ -63,7 +64,7 @@ beforeEach(async () => {
       writeFileSync(path.join(root, "cast", "voice", "line-01.wav"), "RIFF");
     },
   };
-  daemon = await startLocalDaemon({ homeDir: home, engine, castTools });
+  daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine), castTools });
   const project = engine.adoptProject({
     name: "Cast test",
     root_path: root,

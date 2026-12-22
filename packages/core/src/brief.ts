@@ -15,7 +15,7 @@ type Action = PlanIdea["objectives"][number]["action"];
 type Colors = PlanIdea["colors"];
 
 /** Lower case without accents, so "Çalıştır", "calistir" and "ÇALIŞTIR" read the same. */
-const fold = (text: string) =>
+export const fold = (text: string) =>
   text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/ı/g, "i");
 
 const DEFAULT_COLORS: Colors = { background: "#05070A", wall: "#66727A", accent: "#FFC27A", signal: "#26E673" };
@@ -156,8 +156,10 @@ function goalAction(kit: string, clause: Clause, word: string): Action | undefin
   return kit === "supply_crate" && clause.activate ? "activate" : undefined;
 }
 
-const TITLE = /(?:called|titled|named|adı|ismi|adlı)\s+((?:\p{Lu}[\p{L}\d'’]*\s?){1,6})/u;
+const TITLE = /(?:[Cc]alled|[Tt]itled|[Nn]amed|[Aa]dı|[İi]smi|adlı)\s+((?:\p{Lu}[\p{L}\d'’]*\s?){1,6})/u;
 const QUOTED = /["“”«]([^"“”«»]{2,60})["“”»]/u;
+/** The name the brief gives its game, if it gives one. */
+export const titleOf = (brief: string) => (QUOTED.exec(brief)?.[1] ?? TITLE.exec(brief)?.[1])?.trim().slice(0, 60) || undefined;
 
 /**
  * Reads a brief, English or Turkish, into a plan by rules: no model, no network, the same answer
@@ -250,7 +252,7 @@ export function draftPlan(brief: string, kits: ForgeKit[], projectName: string):
     !fold(premise).match(/\w+/g)?.some((w) => COLLECT.test(w) || ACTIVATE.test(w) || /^(game|oyun|make|build|yap|player)/.test(w));
 
   const wanted: PlanIdea = {
-    title: (QUOTED.exec(brief)?.[1] ?? TITLE.exec(brief)?.[1] ?? projectName).trim().slice(0, 60),
+    title: titleOf(brief) ?? projectName.trim().slice(0, 60),
     genre: GENRES.find(([rule]) => rule.test(folded))?.[1] ?? "First-person adventure",
     language,
     colors,

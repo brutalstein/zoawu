@@ -2,6 +2,7 @@ import { HexColorSchema, LANGUAGE_NAMES, PlanIdeaSchema, type ForgeSpec, type La
 import { fitRoom, GOAL_KINDS, goalText, LANGUAGES, type Draft } from "@zoawu/core";
 import { loadForgeKits } from "@zoawu/providers";
 import { z } from "zod";
+import { askJson, unusable, type MindChoice } from "./minds.js";
 import type { LocalRuntimeServices } from "./executor.js";
 
 const Look = {
@@ -43,50 +44,24 @@ const forgeOf = (kit: string, look: { paint: string | null; glow: string | null;
 });
 
 /**
- * Lets an installed Ollama model improve on what the built-in reader found. Nothing leaves the
- * computer. Facts the reader is sure of (language, time limit, door, what cannot be built) stay, and
+ * Lets a language model improve on what the built-in reader found. Facts the reader is sure of (language, time limit, door, what cannot be built) stay, and
  * the answer goes through the same schema and layout checks as a plan written by hand.
  */
-export async function draftWithLocalModel(
+export async function draftWithMind(
   services: LocalRuntimeServices,
   project: Project,
   brief: string,
-  model: string,
+  mind: MindChoice,
 ): Promise<Draft> {
-  const { adapter } = await services.providers.route(
-    "gdd_draft",
-    {
-      projectPrivacy: project.privacy,
-      offlineMode: services.engine.offlineMode,
-      requestedAccessMode: "LOCAL",
-      requireCommercialRights: true,
-      cloudConsentGranted: false,
-      allowPaidFallback: false,
-      maxCostMicros: 0,
-    },
-    project.project_id,
-  );
-  const installed = (await services.localLlm.listModels()).find((m) => m.name === model);
-  if (!installed) throw new Error(`The local model '${model}' is not installed in Ollama.`);
-  if (installed.license === "unknown") {
-    throw new Error(`'${model}' does not state an Apache 2.0 or MIT license, so its output cannot go into a game.`);
-  }
-
   const found = services.planner.draft(brief, project.name);
   const named = Object.keys(found.idea.door).length > 1;
   const examples = GOAL_KINDS.slice(0, 4)
     .map(({ kit, action }) => `"${goalText(kit, action, 1)?.label[found.idea.language]}"`)
     .join(", ");
-  const job = await adapter.submit({
-    projectId: project.project_id,
-    taskId: "draft",
-    idempotencyKey: `draft:${Date.now()}`,
-    capability: "gdd_draft",
-    accessMode: "LOCAL",
-    params: {
-      model,
-      schema: z.toJSONSchema(ModelAnswerSchema, { target: "draft-7" }),
-      prompt: `Turn the brief into a plan for a very small first-person 3D game.
+  const answer = await askJson(services, mind, {
+    project,
+    schema: ModelAnswerSchema,
+    prompt: `Turn the brief into a plan for a very small first-person 3D game.
 
 The game is always: one closed room, one to five goals, and an exit door that opens when all goals are done. The player walks and presses one key to use things. There are no enemies, weapons, other characters, sounds, vehicles or outdoor areas.
 Objects that exist: power terminal, access keycard, supply crate, fuel barrel, valve on a pipe, wall lamp. Goals can only use these.
@@ -105,23 +80,8 @@ ${JSON.stringify({ goals: found.idea.objectives, props: found.idea.props, room_m
 
 Brief:
 ${brief}`,
-    },
   });
-  const { response } = JSON.parse((await adapter.download(job.providerJobId)).bytes.toString("utf8")) as {
-    response: string;
-  };
-
-  const unusable = (reason: string) =>
-    new Error(`The local model gave no usable plan (${reason}). Try again, or use the built-in reader.`);
-  let json: unknown;
-  try {
-    json = JSON.parse(response);
-  } catch {
-    throw unusable("incomplete answer");
-  }
-  const answer = ModelAnswerSchema.safeParse(json);
-  if (!answer.success) throw unusable(answer.error.issues[0]?.path.join(".") ?? "wrong shape");
-  const { door, goals, props, speaker, intro, ending, ...rest } = answer.data;
+  const { door, goals, props, speaker, intro, ending, ...rest } = answer;
   // Purpose, place and states come from the reader; the model writes what is said.
   const { characters, scenes } = found.idea.script;
   const voice = characters[0]!.id;
@@ -157,7 +117,7 @@ ${brief}`,
       .filter((prop, i) => props.findIndex((p) => p.kit === prop.kit && p.paint === prop.paint) === i)
       .map(({ kit, count, ...look }) => ({ forge: forgeOf(kit, look), count })),
   });
-  if (!idea.success) throw unusable(idea.error.issues[0]?.path.join(".") ?? "wrong shape");
+  if (!idea.success) throw unusable(mind, idea.error.issues[0]?.path.join(".") ?? "wrong shape");
   const fitted = fitRoom(idea.data, loadForgeKits());
   const grew = String(fitted.room_m) !== String(idea.data.room_m);
   return {

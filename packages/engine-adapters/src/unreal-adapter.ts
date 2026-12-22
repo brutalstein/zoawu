@@ -245,6 +245,13 @@ export class RealUnrealEngineAdapter implements EnginePort {
     };
   }
 
+  createProject(pathBroker: SafePathBroker, name: string): void {
+    const newest = this.installations[0];
+    if (!newest) throw new Error("Unreal Engine is not installed on this computer.");
+    const letters = name.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "").replace(/^[^A-Za-z]+/, "").slice(0, 20);
+    this.createMinimalProject({ pathBroker, projectName: letters.length > 1 ? letters : "Game", engineVersion: newest.version });
+  }
+
   /**
    * Matches the exact Unreal version required by `.uproject` without silently upgrading.
    */
@@ -372,7 +379,7 @@ export class RealUnrealEngineAdapter implements EnginePort {
    * Compiles all Blueprints headlessly via `UnrealEditor-Cmd -run=CompileAllBlueprints`.
    */
   async compileAndCheck(projectRoot: string): Promise<{
-    mode: "real" | "mock";
+    mode: "real";
     passed: boolean;
     errors: string[];
   }> {

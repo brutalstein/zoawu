@@ -28,10 +28,9 @@ import {
 } from "@zoawu/core";
 import {
   discoverBlenderExecutable,
-  MockBlenderDccAdapter,
-  MockUnrealEngineAdapter,
   RealBlenderDccAdapter,
   RealUnityEngineAdapter,
+  RealUnrealEngineAdapter,
   type DccPort,
   type EnginePort,
   type SliceStep,
@@ -42,76 +41,54 @@ import {
   loadForgeKits,
   LocalLlmProvider,
   MeshyByokProvider,
+  mindProviders,
   PolyHavenProvider,
-  SyntheticMockProvider,
 } from "@zoawu/providers";
+import { Tools } from "./tools.js";
 
 const SOUND_DIR = "Assets/Zoawu/Audio";
 /** Unity loads what is in a Resources folder by name, so the scene does not change with the words. */
 const WORDS_DIR = "Assets/Zoawu/Resources/Words";
 
 export interface LocalRuntimeServices {
-  /** "mock" never touches Blender or an engine; its results are labelled as such. */
-  mode: "live" | "mock";
   engine: ZoawuEngine;
   planner: StudioPlanner;
   providers: ProviderRegistry;
   localLlm: LocalLlmProvider;
+  tools: Tools;
   engineFor(project: Project): EnginePort;
-  /** Turns a new, empty project folder into a native engine project where that is supported. */
-  prepareProject(project: Project): void;
+  /** Turns a new, empty project folder into a native project of its engine, if that is installed. */
+  prepareProject(project: Project): Promise<void>;
   dcc: DccPort;
 }
 
-/** Deterministic services for tests and for machines without Blender. */
-export function createDefaultLocalServices(engine: ZoawuEngine): LocalRuntimeServices {
-  const mockEngine = new MockUnrealEngineAdapter();
+/** The programs of this computer. One that is missing says so when a step needs it. */
+export function createLocalServices(engine: ZoawuEngine, homeDir: string): LocalRuntimeServices {
   const localLlm = new LocalLlmProvider();
+  const engines = new Map<string, EnginePort>([
+    ["unity", new RealUnityEngineAdapter()],
+    ["unreal", new RealUnrealEngineAdapter()],
+  ]);
+  const engineFor = (project: Project) => {
+    const port = engines.get(project.engine.id);
+    if (!port) throw new OrchestratorError("ENGINE_UNKNOWN", `Zoawu does not work with the engine '${project.engine.id}'.`);
+    return port;
+  };
   return {
-    mode: "mock",
     engine,
     planner: new StudioPlanner(engine, loadForgeKits()),
-    providers: createProviders(
-      engine,
-      new SyntheticMockProvider({ id: "zoawu.mock_3d", accessModes: ["LOCAL"] }),
-      localLlm,
-    ),
+    providers: createProviders(engine, new ForgeProvider(discoverBlenderExecutable().executable), localLlm),
     localLlm,
-    engineFor: () => mockEngine,
-    prepareProject: () => undefined,
-    dcc: new MockBlenderDccAdapter(),
-  };
-}
-
-/**
- * Real Blender generation, plus the real Unity adapter for projects that are Unity projects.
- * Falls back to the labelled mock set when Blender is absent or ZOAWU_MOCK=1.
- */
-export function createLiveLocalServices(engine: ZoawuEngine): LocalRuntimeServices {
-  const blender = discoverBlenderExecutable().executable;
-  const mock = createDefaultLocalServices(engine);
-  if (!blender || process.env.ZOAWU_MOCK === "1") return mock;
-
-  const unity = new RealUnityEngineAdapter();
-  return {
-    mode: "live",
-    engine,
-    planner: mock.planner,
-    providers: createProviders(engine, new ForgeProvider(blender), mock.localLlm),
-    localLlm: mock.localLlm,
-    engineFor: (project) => {
-      const root = engine.getProjectPathBroker(project.project_id).canonicalRoot;
-      const isUnityProject = existsSync(path.join(root, "ProjectSettings", "ProjectVersion.txt"));
-      return project.engine.id === "unity" && isUnityProject ? unity : mock.engineFor(project);
-    },
-    prepareProject: (project) => {
+    tools: new Tools(homeDir),
+    engineFor,
+    prepareProject: async (project) => {
       const pathBroker = engine.getProjectPathBroker(project.project_id);
       const root = pathBroker.canonicalRoot;
-      const empty = !existsSync(root) || readdirSync(root).length === 0;
-      if (project.engine.id !== "unity" || !empty || unity.listInstallations().length === 0) return;
-      unity.createNativeUnityProject({ pathBroker, includeUnityMcp: false });
+      if (existsSync(root) && readdirSync(root).length > 0) return;
+      const port = engineFor(project);
+      if ((await port.probe()).available) port.createProject(pathBroker, project.name);
     },
-    dcc: new RealBlenderDccAdapter({ blenderExecutable: blender }),
+    dcc: new RealBlenderDccAdapter(),
   };
 }
 
@@ -125,6 +102,7 @@ function createProviders(
   providers.register(new PolyHavenProvider());
   providers.register(localLlm);
   providers.register(new MeshyByokProvider({ vault: engine.vault }));
+  for (const mind of mindProviders()) providers.register(mind);
   return providers;
 }
 
@@ -563,21 +541,10 @@ async function runTask(
     return { task: completed.task, evidenceId: completed.evidence.evidence_id };
   }
 
-  const completed = services.engine.completeTask({
-    taskId: task.task_id,
-    workerId,
-    result: { capability: task.capability, payload: task.payload, mode: "recorded" },
-    evidence: {
-      input_hashes: [],
-      output_hashes: [],
-      engine_or_provider_version: "zoawu-core@0.1.0",
-      policy_decision: "allowed",
-      cost_micros: 0,
-      passed: true,
-      summary: `Recorded plan step '${task.capability}'. No engine output was produced.`,
-    },
-  });
-  return { task: completed.task, evidenceId: completed.evidence.evidence_id };
+  throw new OrchestratorError(
+    "STEP_UNKNOWN",
+    `Nobody in the studio can do '${task.capability}' for ${project.engine.id === "unreal" ? "an Unreal" : "a Unity"} project.`,
+  );
 }
 
 /** A bible entry exactly as it stood when the step started (ADR-0003). */

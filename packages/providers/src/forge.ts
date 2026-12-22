@@ -96,12 +96,12 @@ export class ForgeProvider implements ProviderAdapter {
   private readonly finished = new Map<string, Buffer>();
 
   constructor(
-    private readonly blenderExecutable: string,
+    private readonly blenderExecutable: string | undefined,
     private readonly runner: CommandRunner = defaultCommandRunner,
   ) {}
 
   async probe() {
-    return { healthy: true, detail: `Headless Blender at ${this.blenderExecutable}` };
+    return { healthy: Boolean(this.blenderExecutable), detail: this.blenderExecutable ?? "Blender is not installed." };
   }
 
   async quote(req: {
@@ -130,6 +130,7 @@ export class ForgeProvider implements ProviderAdapter {
 
   async submit(req: ProviderSubmitRequest): Promise<ProviderJobHandle> {
     const { spec } = parseForgeSpec(req.params.forge);
+    if (!this.blenderExecutable) throw new ProviderAdapterError("permanent", "Blender is not installed on this computer. Tools shows where to get it.");
     const providerJobId = `forge_${createHash("sha256").update(req.idempotencyKey).digest("hex").slice(0, 16)}`;
     const work = mkdtempSync(path.join(os.tmpdir(), "zoawu-forge-"));
     try {

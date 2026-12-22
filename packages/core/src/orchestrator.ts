@@ -8,6 +8,7 @@ import {
   CreateProjectInputSchema,
   CreateTaskInputSchema,
   EvidenceRecordSchema,
+  PrivacyProfileSchema,
   type Approval,
   type AssetRevision,
   type CreateProjectInput,
@@ -152,6 +153,16 @@ export class ZoawuEngine {
       throw new OrchestratorError("PROJECT_NOT_FOUND", `Project not found: ${projectId}`);
     }
     return this.mapProject(row);
+  }
+
+  /** Whether the tools that need the internet may be used for this project at all. */
+  setPrivacy(projectId: string, privacy: Project["privacy"]): Project {
+    this.getProject(projectId);
+    this.zdb.db
+      .prepare("UPDATE projects SET privacy = ?, updated_at = ? WHERE project_id = ?")
+      .run(PrivacyProfileSchema.parse(privacy), new Date().toISOString(), projectId);
+    this.appendEvent(projectId, null, "project.privacy", { privacy });
+    return this.getProject(projectId);
   }
 
   getProjectPathBroker(projectId: string): SafePathBroker {

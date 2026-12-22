@@ -252,6 +252,10 @@ export class RealUnityEngineAdapter implements EnginePort {
     };
   }
 
+  createProject(pathBroker: SafePathBroker): void {
+    this.createNativeUnityProject({ pathBroker, includeUnityMcp: false });
+  }
+
   resolveInstallationForProject(projectRoot: string): {
     descriptor: UnityProjectDescriptor;
     installation: UnityInstallation;
@@ -373,7 +377,7 @@ export class RealUnityEngineAdapter implements EnginePort {
   }
 
   async compileAndCheck(projectRoot: string): Promise<{
-    mode: "real" | "mock";
+    mode: "real";
     passed: boolean;
     errors: string[];
   }> {

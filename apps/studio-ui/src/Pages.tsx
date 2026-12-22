@@ -1,13 +1,10 @@
 import { LANGUAGE_NAMES, type AssetRevision, type Language } from "@zoawu/contracts";
-import { ArrowClockwise, CheckCircle, Play, Prohibit, ShieldCheck, WarningCircle, XCircle } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { ArrowClockwise, Play, ShieldCheck } from "@phosphor-icons/react";
+import { useState } from "react";
 import {
-  formatMicros,
   studioApi,
   type BibleEntryItem,
-  type DoctorData,
   type JobEventItem,
-  type ProviderItem,
   type CameraItem, type SubtitleItem,
   type TaskItem,
 } from "./api";
@@ -66,8 +63,6 @@ function stepState(task: TaskItem): { label: string; tone: string } {
   if (task.stale) return { label: "Out of date", tone: "warn" };
   switch (task.state) {
     case "SUCCEEDED":
-      if (task.result?.mode === "recorded") return { label: "Recorded, no output", tone: "idle" };
-      if ((task.result?.model_mode ?? task.result?.mode) === "mock") return { label: "Simulated", tone: "idle" };
       return { label: "Done", tone: "ok" };
     case "RUNNING":
       return { label: "Running", tone: "run" };
@@ -588,106 +583,5 @@ export function Pipeline(props: {
         </Island>
       </section>
     </Workspace>
-  );
-}
-
-const ACCESS: Record<string, string> = {
-  LOCAL: "On this computer",
-  FREE_LIBRARY: "Free library, needs internet",
-  BYOK: "Your own API key",
-  MANAGED_CREDITS: "Zoawu credits",
-};
-
-export function Providers() {
-  const [providers, setProviders] = useState<ProviderItem[]>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    studioApi.listProviders().then(
-      (r) => setProviders(r.providers),
-      (e: Error) => setError(e.message),
-    );
-  }, []);
-  return (
-    <div className="page">
-      <h1>Providers</h1>
-      <p className="lede">
-        Create uses the local generator, and Game can read a brief with a local Ollama model. The other adapters are written and tested but not connected to a screen yet.
-      </p>
-      {error && <p className="hint bad">{error}</p>}
-      <div className="providers">
-        {providers?.map((p) => {
-          const inUse = p.id === "zoawu.forge";
-          return (
-            <article key={p.id} className={inUse ? "in-use" : undefined}>
-              <h2>{p.provider}</h2>
-              <p>{p.access_modes.map((m) => ACCESS[m] ?? m).join(", ")}</p>
-              <dl>
-                <div>
-                  <dt>Can do</dt>
-                  <dd>{p.capabilities.map((c) => c.replaceAll("_", " ")).join(", ")}</dd>
-                </div>
-                <div>
-                  <dt>Commercial use</dt>
-                  <dd>{p.rights.commercial_use}</dd>
-                </div>
-                <div>
-                  <dt>Price</dt>
-                  <dd>
-                    {p.price.amount_micros === null
-                      ? "Not verified"
-                      : p.price.amount_micros === 0
-                        ? "Free"
-                        : `About ${formatMicros(p.price.amount_micros)} per ${p.price.unit}`}
-                  </dd>
-                </div>
-              </dl>
-            </article>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-const CHECK_ICONS = {
-  ok: <CheckCircle weight="fill" className="ok" aria-label="Ready" />,
-  warn: <WarningCircle weight="fill" className="warn" aria-label="Warning" />,
-  missing: <XCircle weight="fill" className="bad" aria-label="Missing" />,
-  blocked: <Prohibit className="bad" aria-label="Blocked" />,
-};
-
-export function System() {
-  const [report, setReport] = useState<DoctorData>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    studioApi.doctor().then(setReport, (e: Error) => setError(e.message));
-  }, []);
-  const categories = [...new Set(report?.checks.map((c) => c.category))];
-  return (
-    <div className="page">
-      <h1>System</h1>
-      {error && <p className="hint bad">{error}</p>}
-      {!report && !error && <p className="lede">Checking this computer…</p>}
-      <div className="system">
-        {categories.map((category) => (
-          <section key={category}>
-            <h2>{category === "dcc" ? "3D tools" : category}</h2>
-            <ul className="checks">
-              {report?.checks
-                .filter((c) => c.category === category)
-                .map((c) => (
-                  <li key={c.id}>
-                    {CHECK_ICONS[c.status]}
-                    <span>
-                      {c.summary}
-                      {c.detail && <small>{c.detail}</small>}
-                    </span>
-                  </li>
-                ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-    </div>
   );
 }

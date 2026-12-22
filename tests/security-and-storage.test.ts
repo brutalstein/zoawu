@@ -15,7 +15,7 @@ import {
   ZoawuDatabase,
   ZoawuEngine,
 } from "@zoawu/core";
-import { SyntheticMockProvider } from "@zoawu/providers";
+import { FakeProvider } from "./support/doubles.js";
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -123,13 +123,13 @@ describe("C03 & C05: Storage, SafePathBroker (A08), DPAPI Vault, Policy (A09), B
 
   it("enforces deny-by-default rights, offline isolation, and no silent paid fallback (A09)", () => {
     const policy = new PolicyBroker();
-    const localMock = new SyntheticMockProvider({ id: "local.ok", accessModes: ["LOCAL"] });
-    const remoteByok = new SyntheticMockProvider({
+    const localMock = new FakeProvider({ id: "local.ok", accessModes: ["LOCAL"] });
+    const remoteByok = new FakeProvider({
       id: "remote.byok",
       accessModes: ["BYOK"],
       unitCostMicros: 500_000,
     });
-    const polyformProvider = new SyntheticMockProvider({
+    const polyformProvider = new FakeProvider({
       id: "bad.polyform",
       accessModes: ["LOCAL"],
       manifestOverrides: {
@@ -142,7 +142,7 @@ describe("C03 & C05: Storage, SafePathBroker (A08), DPAPI Vault, Policy (A09), B
         },
       },
     });
-    const nonCommercial = new SyntheticMockProvider({
+    const nonCommercial = new FakeProvider({
       id: "bad.noncomm",
       accessModes: ["LOCAL"],
       manifestOverrides: {

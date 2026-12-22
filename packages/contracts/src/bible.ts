@@ -2,6 +2,7 @@ import { z } from "zod";
 import { IsoUtcTimestampSchema, LanguageSchema, SafeIdSchema, SchemaVersionSchema } from "./common.js";
 import { ForgeSpecSchema, HexColorSchema } from "./forge.js";
 import { ShotSchema } from "./plan.js";
+import { ToolsetSchema } from "./tools.js";
 
 /** `script.intro`, `prop.security_door_01`: a kind, then names. */
 export const BibleIdSchema = z
@@ -69,6 +70,10 @@ export const BibleEntryBodySchema = z.discriminatedUnion("kind", [
     /** The layout the engine builds, as `layOut` returns it. */
     level: z.record(z.string(), z.unknown()),
   }),
+  /** The game in the words of the person who wants it. */
+  z.object({ kind: z.literal("brief"), text: z.string().trim().min(3).max(4000) }),
+  /** How the game was read, and the tool chosen for each craft. */
+  z.object({ kind: z.literal("tools"), ...ToolsetSchema.shape }),
   z.object({
     kind: z.literal("prop"),
     forge: ForgeSpecSchema,

@@ -1,0 +1,55 @@
+import { z } from "zod";
+import { SafeIdSchema } from "./common.js";
+
+/** What a tool is there for. The Studio shows them in this order. */
+export const ToolGroupSchema = z.enum(["mind", "engine", "make", "library", "voice", "film"]);
+export type ToolGroup = z.infer<typeof ToolGroupSchema>;
+
+/**
+ * `off` is a tool that works but sends something away from this computer, and that nobody has
+ * allowed yet. `sign_in` waits for the owner's own login in the tool itself.
+ */
+export const ToolStateSchema = z.enum(["ready", "off", "sign_in", "stopped", "missing"]);
+export type ToolState = z.infer<typeof ToolStateSchema>;
+
+export const ToolStatusSchema = z.object({
+  id: SafeIdSchema,
+  name: z.string(),
+  group: ToolGroupSchema,
+  /** One sentence for the person: what the Studio does with it. */
+  does: z.string(),
+  state: ToolStateSchema,
+  version: z.string().optional(),
+  /** Anything the person should know: how to sign in, which plan pays for it. */
+  note: z.string().optional(),
+  /** What leaves this computer while it is on. Tools without this work offline. */
+  sends: z.string().optional(),
+  /** The maker's page to get it from. */
+  get: z.string().url(),
+  /** What the button that brings it to `ready` says. Without one the page above is the way. */
+  action: z.string().optional(),
+});
+export type ToolStatus = z.infer<typeof ToolStatusSchema>;
+
+/** How strongly a game asks for something, from 0 (not at all) to 3 (it stands or falls with it). */
+const Need = z.number().int().min(0).max(3);
+export const GameReadingSchema = z.object({
+  /** Such as `third-person stealth action`. */
+  kind: z.string().trim().min(1).max(60),
+  view: z.enum(["first", "third", "fixed"]),
+  space: z.enum(["room", "building", "open"]),
+  people: Need.describe("0 nobody, 1 seen from afar, 2 in play, 3 faces in close-up"),
+  realism: Need.describe("0 stylized and simple, 3 as close to a photograph as a game gets"),
+  speech: Need.describe("0 no words, 3 acted scenes with voices"),
+  film: Need.describe("0 no scenes, 3 directed film scenes"),
+  combat: Need.describe("0 none, 3 the core of play"),
+});
+export type GameReading = z.infer<typeof GameReadingSchema>;
+export type GameNeed = "people" | "realism" | "speech" | "film" | "combat";
+
+/** What the Studio works with for one game: how it was read, and one tool per craft. */
+export const ToolsetSchema = z.object({
+  reading: GameReadingSchema,
+  picks: z.record(SafeIdSchema, SafeIdSchema),
+});
+export type Toolset = z.infer<typeof ToolsetSchema>;

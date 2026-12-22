@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SIGNAL_BELOW, StudioPlanner, ZoawuEngine } from "@zoawu/core";
-import { createDefaultLocalServices, executeLeasedTask, startLocalDaemon } from "@zoawu/local-daemon";
-import { buildSyntheticGlbBuffer, ForgeProvider, loadForgeKits, parseForgeSpec } from "@zoawu/providers";
+import { executeLeasedTask, startLocalDaemon } from "@zoawu/local-daemon";
+import { ForgeProvider, loadForgeKits, parseForgeSpec } from "@zoawu/providers";
+import { buildSyntheticGlbBuffer, testServices } from "./support/doubles.js";
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -29,7 +30,7 @@ async function daemonFixture() {
     privacy: "local-only",
     budget: { currency: "USD", max_micros: 0 },
   } as never);
-  const daemon = await startLocalDaemon({ homeDir, engine });
+  const daemon = await startLocalDaemon({ homeDir, engine, services: testServices(engine) });
   const call = (route: string, init: RequestInit = {}) =>
     fetch(`${daemon.url}${route}`, {
       ...init,
@@ -97,7 +98,7 @@ describe("Forge: parametric prop generation", () => {
 
   it("writes nothing to the project when the task is canceled while Blender runs", async () => {
     const { engine, project, close } = await daemonFixture();
-    const services = createDefaultLocalServices(engine);
+    const services = testServices(engine);
     const normalize = services.dcc.normalizeAndValidateGlb.bind(services.dcc);
     const task = engine.createTask({
       project_id: project.project_id,
@@ -182,7 +183,7 @@ describe("Forge: parametric prop generation", () => {
 
   it("can run a failed prop step again", async () => {
     const { engine, project, close } = await daemonFixture();
-    const services = createDefaultLocalServices(engine);
+    const services = testServices(engine);
     const normalize = services.dcc.normalizeAndValidateGlb.bind(services.dcc);
     services.dcc.normalizeAndValidateGlb = async () => {
       throw new Error("Blender crashed");

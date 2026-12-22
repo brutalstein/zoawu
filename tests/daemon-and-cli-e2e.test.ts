@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
 import { inspectGlbBuffer } from "@zoawu/engine-adapters";
 import { startLocalDaemon } from "@zoawu/local-daemon";
-import { buildSyntheticGlbBuffer } from "@zoawu/providers";
 import { runCli } from "../apps/cli/src/index.js";
+import { buildSyntheticGlbBuffer, testServices } from "./support/doubles.js";
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -38,7 +38,7 @@ describe("C06 & C07: Loopback Daemon API, Asset Validation (A03/A04) & Local CLI
 
   it("runs authenticated loopback daemon E2E: project -> DAG -> import -> events cursor -> audit export", async () => {
     const homeDir = makeTempDir("zoawu-daemon-home-");
-    const gameRoot = path.join(homeDir, "signal-below-mock");
+    const gameRoot = path.join(homeDir, "signal-below");
     mkdirSync(gameRoot, { recursive: true });
 
     const engine = new ZoawuEngine({
@@ -46,7 +46,7 @@ describe("C06 & C07: Loopback Daemon API, Asset Validation (A03/A04) & Local CLI
       artifactsDir: path.join(homeDir, "artifacts"),
       offlineMode: true,
     });
-    const daemon = await startLocalDaemon({ homeDir, engine });
+    const daemon = await startLocalDaemon({ homeDir, engine, services: testServices(engine) });
 
     try {
       // 1. Health endpoint works without auth
@@ -198,7 +198,7 @@ describe("C06 & C07: Loopback Daemon API, Asset Validation (A03/A04) & Local CLI
       "--root",
       gameRoot,
       "--json",
-    ]);
+    ], testServices);
     expect(created.exitCode).toBe(0);
     const projectId = JSON.parse(created.stdout).project_id as string;
 
@@ -219,8 +219,7 @@ describe("C06 & C07: Loopback Daemon API, Asset Validation (A03/A04) & Local CLI
     ]);
     expect(t1.exitCode).toBe(0);
 
-    process.env.ZOAWU_MOCK = "1"; // T0 stays offline and engine-free even where Blender exists
-    const runRes = await runCli(["run", "--home", homeDir, "--project", projectId, "--json"]);
+    const runRes = await runCli(["run", "--home", homeDir, "--project", projectId, "--json"], testServices);
     expect(runRes.exitCode).toBe(0);
     const runData = JSON.parse(runRes.stdout) as { executed: Array<{ state: string }> };
     expect(runData.executed[0]?.state).toBe("SUCCEEDED");

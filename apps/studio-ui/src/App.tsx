@@ -1,6 +1,6 @@
-import type { AssetRevision, ForgeKit } from "@zoawu/contracts";
-import { Cube, GameController, Gauge, PlugsConnected, Plus, SquaresFour, TreeStructure, UserFocus, X } from "@phosphor-icons/react";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import type { AssetRevision, ForgeKit, Toolset } from "@zoawu/contracts";
+import { Cube, GameController, Plus, SquaresFour, Toolbox, TreeStructure, UserFocus, X } from "@phosphor-icons/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatMicros,
   studioApi,
@@ -8,32 +8,34 @@ import {
   type BudgetSummary,
   type GddItem,
   type JobEventItem,
+  type LocalModel,
   type ProjectSummary,
   type TaskItem,
 } from "./api";
 import { Cast } from "./Cast";
 import { Create } from "./Create";
 import { Game } from "./Game";
-import { Library, Pipeline, Providers, System } from "./Pages";
-import { Island, openFrom, useThumb } from "./parts";
+import { Library, Pipeline } from "./Pages";
+import { Island, useThumb } from "./parts";
+import { Start } from "./Start";
+import { ToolsRoom, useTools } from "./Tools";
 
-/** The rooms where something is made, in the order it is made in, and the two that are about this computer. */
+/** The rooms where something is made, in the order it is made in, and the one that is about this computer. */
 const VIEWS = [
   ["game", "Game", GameController],
   ["cast", "Cast", UserFocus],
   ["create", "Create", Cube],
   ["library", "Library", SquaresFour],
   ["pipeline", "Pipeline", TreeStructure],
-  ["providers", "Providers", PlugsConnected],
-  ["system", "System", Gauge],
+  ["tools", "Tools", Toolbox],
 ] as const;
 const ROOMS = 5;
-type ViewId = (typeof VIEWS)[number][0];
+type ViewId = (typeof VIEWS)[number][0] | "new";
 
 /** `#/create/crate_01` keeps the view and the open prop across reloads. */
 function readHash(): { view: ViewId; assetId: string | undefined } {
   const [, view, assetId] = location.hash.split("/");
-  return { view: VIEWS.find(([id]) => id === view)?.[0] ?? "create", assetId: assetId || undefined };
+  return { view: view === "new" ? view : (VIEWS.find(([id]) => id === view)?.[0] ?? "game"), assetId: assetId || undefined };
 }
 function go(view: ViewId, assetId?: string) {
   location.hash = assetId ? `/${view}/${assetId}` : `/${view}`;
@@ -41,7 +43,10 @@ function go(view: ViewId, assetId?: string) {
 
 interface ProjectData {
   id: string;
+  project: ProjectSummary;
   budget: BudgetSummary;
+  brief: string | null;
+  toolset: Toolset | null;
   gdd: GddItem | null;
   assets: AssetRevision[];
   tasks: TaskItem[];
@@ -54,11 +59,11 @@ export function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>();
   const [activeId, setActiveId] = useState(() => localStorage.getItem("zoawu.project"));
   const [kits, setKits] = useState<ForgeKit[]>([]);
-  const [live, setLive] = useState(true);
+  const [models, setModels] = useState<LocalModel[]>([]);
   const [data, setData] = useState<ProjectData>();
   const [notice, setNotice] = useState<string>();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const projectId = (projects?.find((p) => p.project_id === activeId) ?? projects?.at(-1))?.project_id;
+  const desk = useTools(setNotice);
+  const projectId = (projects?.find((p) => p.project_id === activeId) ?? projects?.[0])?.project_id;
 
   useEffect(() => {
     const onHash = () => setRoute(readHash());
@@ -67,15 +72,19 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    Promise.all([studioApi.listProjects(), studioApi.listKits(), studioApi.health()]).then(
-      ([p, k, h]) => {
+    Promise.all([studioApi.listProjects(), studioApi.listKits()]).then(
+      ([p, k]) => {
         setProjects(p.projects);
         setKits(k.kits);
-        setLive(h.mode === "live");
       },
       (error: Error) => setNotice(`Cannot reach the local service. ${error.message}`),
     );
   }, []);
+
+  const ollama = desk.tools?.find((t) => t.id === "ollama")?.state;
+  useEffect(() => {
+    if (ollama === "ready") void studioApi.localModels().then((r) => setModels(r.models), () => undefined);
+  }, [ollama]);
 
   const refresh = useCallback(async () => {
     if (!projectId) return;
@@ -89,7 +98,10 @@ export function App() {
       ]);
       setData({
         id: projectId,
+        project: project.project,
         budget: project.budget,
+        brief: project.brief,
+        toolset: project.toolset,
         gdd: project.gdd,
         assets: assets.assets,
         tasks: tasks.tasks,
@@ -111,7 +123,7 @@ export function App() {
   function openProject(id: string) {
     localStorage.setItem("zoawu.project", id);
     setActiveId(id);
-    go(route.view);
+    if (route.view === "new") go("game");
   }
 
   const ready = data?.id === projectId ? data : undefined;
@@ -138,7 +150,7 @@ export function App() {
             zoawu
           </span>
           {projects && projects.length > 0 && (
-            <select name="project" aria-label="Project" value={projectId} onChange={(e) => openProject(e.target.value)}>
+            <select name="project" aria-label="Game" value={projectId} onChange={(e) => openProject(e.target.value)}>
               {projects.map((p) => (
                 <option key={p.project_id} value={p.project_id}>
                   {p.name}
@@ -146,7 +158,7 @@ export function App() {
               ))}
             </select>
           )}
-          <button type="button" className="btn icon" aria-label="New project" title="New project" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
+          <button type="button" className="btn icon" aria-label="New game" title="New game" onClick={() => go("new")}>
             <Plus aria-hidden />
           </button>
         </div>
@@ -154,11 +166,9 @@ export function App() {
           {VIEWS.slice(0, ROOMS).map(link)}
         </nav>
         <div className="capsule glass about">
-          {ready && (
+          {ready && ready.budget.max_micros > 0 && (
             <span className="spend num">
-              {ready.budget.max_micros === 0
-                ? "Paid services off"
-                : `Spent ${formatMicros(ready.budget.settled_micros)} of ${formatMicros(ready.budget.max_micros)}`}
+              Spent {formatMicros(ready.budget.settled_micros)} of {formatMicros(ready.budget.max_micros)}
             </span>
           )}
           <nav aria-label="This computer">{VIEWS.slice(ROOMS).map(link)}</nav>
@@ -166,27 +176,35 @@ export function App() {
       </header>
 
       <main key={route.view} id="main" tabIndex={-1} style={{ ["--way" as string]: trail.current.way }}>
-        {route.view === "system" ? (
-          <System />
-        ) : route.view === "providers" ? (
-          <Providers />
-        ) : projects?.length === 0 ? (
-          <div className="page">
-            <div className="empty">
-              <h1>Start with a project folder</h1>
-              <p>Generated props are saved there as GLB files, ready for your engine.</p>
-              <button type="button" className="btn primary" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
-                New project
-              </button>
-            </div>
-          </div>
+        {route.view === "tools" ? (
+          <ToolsRoom
+            desk={desk}
+            project={ready && { id: ready.id, name: ready.project.name, engine: ready.project.engine.id, privacy: ready.project.privacy, toolset: ready.toolset }}
+            onProjectChange={refresh}
+            notify={setNotice}
+          />
+        ) : route.view === "new" || projects?.length === 0 ? (
+          <Start
+            desk={desk}
+            models={models}
+            first={projects?.length === 0}
+            onBack={() => history.back()}
+            onCreated={(project) => {
+              setProjects((list) => [project, ...(list ?? [])]);
+              openProject(project.project_id);
+            }}
+          />
         ) : !ready || kits.length === 0 ? (
           <div className="loading" role="status" aria-label="Loading" />
         ) : route.view === "game" ? (
           <Game
             key={ready.id}
             projectId={ready.id}
-            projectName={projects?.find((p) => p.project_id === ready.id)?.name ?? "Untitled"}
+            projectName={ready.project.name}
+            startBrief={ready.brief}
+            readers={desk.tools ?? []}
+            models={models}
+            picked={ready.toolset?.picks.writing}
             gdd={ready.gdd}
             kits={kits}
             onApproved={async () => {
@@ -200,7 +218,6 @@ export function App() {
           <Create
             key={ready.id}
             projectId={ready.id}
-            live={live}
             kits={kits}
             assets={ready.assets}
             tasks={ready.tasks}
@@ -226,14 +243,6 @@ export function App() {
         )}
       </main>
 
-      <NewProject
-        dialog={dialog}
-        onCreated={(project) => {
-          setProjects((list) => [...(list ?? []), project]);
-          openProject(project.project_id);
-        }}
-      />
-
       <div className="notice">
         <Island tone="bad" alert>
           {notice && (
@@ -247,65 +256,5 @@ export function App() {
         </Island>
       </div>
     </div>
-  );
-}
-
-function NewProject(props: { dialog: RefObject<HTMLDialogElement | null>; onCreated: (project: ProjectSummary) => void }) {
-  const [error, setError] = useState<string>();
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = new FormData(form);
-    try {
-      const { project } = await studioApi.createProject({
-        name: String(values.get("name")),
-        root_path: String(values.get("root")),
-        engine_id: String(values.get("engine")),
-        max_micros: 0,
-      });
-      form.reset();
-      setError(undefined);
-      props.dialog.current?.close();
-      props.onCreated(project);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }
-  return (
-    <dialog ref={props.dialog} className="glass" aria-labelledby="new-project">
-      <form onSubmit={(e) => void submit(e)}>
-        <h2 id="new-project">New project</h2>
-        <label className="field">
-          <span>Name</span>
-          <input name="name" required maxLength={80} autoComplete="off" />
-        </label>
-        <label className="field">
-          <span>Folder</span>
-          <input name="root" required spellCheck={false} autoComplete="off" placeholder="C:\Games\MyGame…" />
-          <small>An empty folder becomes a new Unity project. An existing Unity project is used as it is.</small>
-        </label>
-        <label className="field">
-          <span>Engine</span>
-          <select name="engine" defaultValue="unity">
-            <option value="unity">Unity</option>
-            <option value="unreal">Unreal</option>
-            <option value="godot">Godot</option>
-          </select>
-        </label>
-        {error && (
-          <p className="hint bad" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" className="btn" onClick={() => props.dialog.current?.close()}>
-            Cancel
-          </button>
-          <button type="submit" className="btn primary">
-            Create project
-          </button>
-        </div>
-      </form>
-    </dialog>
   );
 }
