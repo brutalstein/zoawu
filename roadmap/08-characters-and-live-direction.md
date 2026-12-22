@@ -114,11 +114,14 @@ The first person is a field agent, made in Unreal 5.9 with MetaHuman from `sampl
 
 - Done: face, skin in 4K, hair, beard, brows, eyes, face rig. The owner looked at the close-ups in side light, firelight and daylight, and accepted the face.
 - Measured on the owner's computer (RTX 5070 Laptop, 8 GB): a changed skin, brow or eye is on screen and photographed in 1 to 2 s, another base face in about 3 s, hair in 7 to 16 s. The editor uses 5.4 GB of video memory. A new rig takes about 150 s and the 4K maps about 80 s, both on Epic's service.
-- Not measured: frame time in play, and the face in motion.
-- Known faults: hair at the back of the head has a soft double edge, the far shoulder strap has grain in shadow, daylight has no ground.
+- Done: the face in motion. A motion of the recipe names the clip under everything; a recorded line is solved into a face on this computer and blended into it. The head turns with the words through both neck bones, and eyes and blinks stay those of a real person. A shot with `film` becomes a video with sound.
+- Measured: neck of face and body in the same place to 0.001 cm at 32 moments; a film picture of 1920 x 1080 takes about 0.3 s, so 8 s of film take 80 s. Another light or lens is on screen in 2 s.
+- The voice is synthetic (Chatterbox, MIT, run on this computer) and is not a step of the Studio yet. Its words were checked by a speech recogniser, its sound only by the owner.
+- Not measured: frame time in play.
+- Known faults: gaze does not hold a point while the head turns, skin and hair are dry although it rains, hair does not swing, hair at the back of the head has a soft double edge, the far shoulder strap has grain in shadow, daylight has no ground.
 - Not decided: S05a compares three bases. Only MetaHuman in Unreal has been tried, so there is no ADR yet.
 
-Next, in this order: face in motion (blink, look, talk); body, shirt, holster and wool coat with cloth in the wind; pistol grip and aim; shooting range; film that turns into play.
+Next, in this order: body, shirt, holster and wool coat with cloth in the wind; pistol grip and aim; shooting range; film that turns into play.
 
 ## Work order
 

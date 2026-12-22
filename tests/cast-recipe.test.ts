@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +13,20 @@ describe("people made in Unreal", () => {
     expect(shots.length).toBeGreaterThan(0);
     for (const shot of shots) expect(Object.keys(recipe.looks)).toContain(shot.look);
     expect(new Set(shots.map((s) => s.name)).size).toBe(shots.length);
+  });
+
+  it.each(recipes)("%s only films motions it has, with recordings that are there", (file) => {
+    const recipe = JSON.parse(readFileSync(path.join(CAST, "cast", file), "utf8"));
+    const motions: Record<string, { speech?: { file: string } }> = recipe.motions ?? {};
+    for (const shot of recipe.shots) if (shot.motion || shot.film) expect(Object.keys(motions)).toContain(shot.motion);
+    for (const { speech } of Object.values(motions)) if (speech) expect(existsSync(path.join(CAST, "cast", speech.file))).toBe(true);
+  });
+
+  it("blends a spoken line into a motion", ({ skip }) => {
+    const run = spawnSync("python", ["-B", path.resolve("workers/unreal/blend.py")], { encoding: "utf8" });
+    if (run.error) skip();
+    expect(run.stderr).toBe("");
+    expect(run.stdout.trim()).toBe("ok");
   });
 
   it("keeps the token that the editor writes into the project settings out of the repo", () => {
