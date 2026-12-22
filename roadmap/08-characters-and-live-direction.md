@@ -100,13 +100,26 @@ A first version of this and of the measurements above exists in the local Emberw
 
 ## Live Studio
 
-- **The picture is the game.** The running game shows what the files say now and sends its picture to the Studio. Files are the only link. Script, camera and look are read again while it runs; a person or thing that was rebuilt is swapped in. First version in the sample; the Studio side is missing.
+- **The picture is the game.** The running game shows what the files say now and sends its picture to the Studio. Files are the only link. Script, camera and look are read again while it runs; a person or thing that was rebuilt is swapped in. First version for a person in Cast; a whole running game is still missing.
 - **Point and change.** A click on the person marks the region (brow, nose bridge, left hand, collar) and shows only its controls. Shape answers in the same frame in the browser, skin and light within a second in the game picture, a new Film build runs in the background while work goes on.
 - **While it is being made** every stage appears as soon as it exists: shape, skin, eyes, hair, clothes, movement. The user can stop at any stage and change it.
 - **Words work too.** "Older, broken nose, has not slept" becomes visible changes to the same controls, never a hidden new person.
 - **Direct the scene.** A timeline with lines, shots and light under the picture. Dragging a shot changes its meaning values, and the reason stays with it. Warnings for crossings, a hidden face or a hurried camera are on the timeline.
 - **Compare.** Before and after, any revision, and a reference picture next to the live one with the same crop.
-- **Look.** The picture fills the window; controls float at its edge and appear for what is selected. Tripo and Higgsfield are studied for clarity and speed, not for their look. Our own design language is written down before the screens are built.
+- **Look.** The picture fills the window; controls float at its edge and appear for what is selected. Tripo and Higgsfield are studied for clarity and speed, not for their look. Our own design language is below.
+
+### Design language
+
+First version, 2026-12-22, built after the owner asked for a new start with the `apple-design` skill.
+
+- **The stage is the room.** The picture, the floor plan or the graph of steps fills the window. Everything else is dark glass over it that can be moved, made wider or thrown aside.
+- **The hand leads.** What is held follows the pointer 1:1 from where it was taken. Let go, it keeps the speed of the hand and comes to rest. Every movement starts from where the thing is now, so it can be caught halfway. One small spring engine does this (`motion.ts`), tested without a browser.
+- **Nothing cuts.** The camera travels to a framing, a shot grows out of its card and goes back into it, a dialog comes out of its button.
+- **Change it where it is.** Lamps, sun and camera are dragged around the person seen from above, walls are pulled in the floor plan, skin tone and iris are points on the real colour chart, a step of the pipeline is picked in the graph.
+- **One colour.** Orange means what is running, chosen or next. The rest is grey, so the picture has the colour.
+- **For everyone.** Keyboard for every control, reduced motion, reduced transparency and more contrast as set in the system, and a phone layout with one sheet from below.
+
+Not done: a check with a screen reader, a light theme, the scene timeline (L04).
 
 ## Checkpoint, 2026-12-22
 
@@ -118,6 +131,7 @@ The first person is a field agent, made in Unreal 5.9 with MetaHuman from `sampl
 - Measured: neck of face and body in the same place to 0.001 cm at 32 moments; a film picture of 1920 x 1080 takes about 0.3 s, so 8 s of film take 80 s. Another light or lens is on screen in 2 s.
 - Voices speak English only and must sound like a person (owner, 2026-12-22). `workers/voice/say.py` records a line of the recipe with Breeze TTS 2 on this computer: the voice is invented from a description, nobody is copied. Its license allows no commercial use, so recordings stay out of the repo, and a game that is released needs another model or an actor.
 - Learned: a recording is never shifted in pitch. That took a voice from 3.94 to 2.88 on a predictor of how natural people find it (UTMOS, 1 to 5), and the owner heard a robot. "Exhausted, quiet" as direction gave a flat voice; a man talking to a colleague did not. The predictor is trained on read speech and does not judge acting, so the owner's ear decides.
+- Done: Cast in the Studio (first version of L01 and L03). The person is shaped by pulling the picture, and skin, eyes, hair, body, light, lens, voice and shots change on the live picture from Unreal. A new body drops the old face rig first: the rig keeps the head where it was made and left a gap at the neck.
 - Not measured: frame time in play.
 - Known faults: gaze does not hold a point while the head turns, skin and hair are dry although it rains, hair does not swing, hair at the back of the head has a soft double edge, the far shoulder strap has grain in shadow, daylight has no ground.
 - Not decided: S05a compares three bases. Only MetaHuman in Unreal has been tried, so there is no ADR yet.

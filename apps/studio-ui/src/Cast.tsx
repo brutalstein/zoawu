@@ -1,7 +1,7 @@
 import type { CastShot } from "@zoawu/contracts";
 import {
   ArrowClockwise,
-  ArrowCounterClockwise,
+  ArrowsInSimple,
   ArrowUUpLeft,
   ArrowUUpRight,
   Camera,
@@ -19,9 +19,11 @@ import {
   Stop,
   Trash,
   VideoCamera,
+  X,
 } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { castApi, type CastList } from "./api";
+import { BodyPart, EyesPart, FacePart, HairPart, LightPart, SkinPart, VoicePart, type PartProps } from "./CastParts";
 import {
   clamp,
   DETAILS,
@@ -34,16 +36,17 @@ import {
   regionOf,
   sculptBoth,
   spotAt,
-  underLight,
   viewOf,
   type Detail,
   type Eyeline,
   type Picture,
   type Region,
 } from "./eyeline";
-import { BodyPart, EyesPart, FacePart, HairPart, LightPart, SkinPart, VoicePart, type PartProps } from "./CastParts";
-import { Segments } from "./parts";
-import { useCast, useCastFile, type CastHandle } from "./useCast";
+import { calm, held, hold, project, Springs } from "./motion";
+import { Island, openFrom, Segments, useThumb } from "./parts";
+import { useCast, useCastFile, useCastPicture, type CastHandle } from "./useCast";
+import { Playhead } from "./Playhead";
+import { useRoom, Workspace } from "./Workspace";
 
 const PARTS = [
   ["face", "Face", Smiley, FacePart],
@@ -85,7 +88,7 @@ export function Cast(props: { projectId: string; notify: (message: string) => vo
     setChosen(next);
   };
   const people = (
-    <div className="cast-who">
+    <div className="capsule glass">
       {id && (
         <select name="person" aria-label="Person" value={id} onChange={(e) => choose(e.target.value)}>
           {list.people.map((p) => (
@@ -95,7 +98,7 @@ export function Cast(props: { projectId: string; notify: (message: string) => vo
           ))}
         </select>
       )}
-      <button type="button" className="btn icon" aria-label="New person" title="New person" onClick={() => dialog.current?.showModal()}>
+      <button type="button" className="btn icon" aria-label="New person" title="New person" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
         <Plus aria-hidden />
       </button>
     </div>
@@ -114,7 +117,7 @@ export function Cast(props: { projectId: string; notify: (message: string) => vo
           <div className="empty">
             <h1>Nobody is in the cast yet</h1>
             <p>Start with a plain person and change everything about them while you watch.</p>
-            <button type="button" className="btn primary" onClick={() => dialog.current?.showModal()}>
+            <button type="button" className="btn primary" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
               New person
             </button>
           </div>
@@ -140,7 +143,7 @@ function Person(props: {
   projectId: string;
   notify: (message: string) => void;
   voice: CastList["voice"];
-  people: React.ReactNode;
+  people: ReactNode;
 }) {
   const cast = useCast(props.projectId, props.id, props.notify);
   const { recipe, state } = cast;
@@ -148,11 +151,13 @@ function Person(props: {
   const [part, setPart] = useState<PartId>("face");
   const [eyeline, setEyeline] = useState<Eyeline>();
   const [detail, setDetail] = useState<Detail>("high");
-  const [stage, setStage] = useState({ width: 0, height: 0 });
+  const [stage, setStage] = useState({ width: 0, height: 0, free: 0 });
   const [spot, setSpot] = useState<number | null>(null);
   const [region, setRegion] = useState<Region>("cheeks");
   const [both, setBoth] = useState(true);
   const [take, setTake] = useState<string>();
+  /** The card that a shot was opened from, and goes back to. */
+  const [card, setCard] = useState<DOMRect>();
 
   useEffect(() => {
     if (!recipe || eyeline) return;
@@ -214,15 +219,40 @@ function Person(props: {
   function keepView() {
     if (!recipe || !eyeline) return;
     const name = freeName(recipe.shots.map((s) => s.name), "shot");
-    cast.change({ ...recipe, shots: [...recipe.shots, { ...viewOf(recipe, eyeline, pictureSize(stage, 2)), name, settle: 60 }] });
+    cast.change({ ...recipe, shots: [...recipe.shots, { ...viewOf(recipe, eyeline, pictureSize({ width: stage.free, height: stage.height }, 2)), name, settle: 60 }] });
     setTake(name);
     void cast.order({ make: name });
   }
 
+  const sheet = (
+    <>
+      <PartTabs part={part} onChange={showPart} />
+      <div className="scroll part" role="tabpanel" id="part" aria-labelledby={`part-${part}`} key={part}>
+        <Part {...partProps} />
+      </div>
+    </>
+  );
   return (
-    <div className="cast">
+    <Workspace
+      name="cast"
+      sheets={[{ id: "person", label: "Person", side: "right", width: 364, children: sheet }]}
+      shelf={
+        <Shots
+          cast={cast}
+          projectId={props.projectId}
+          id={props.id}
+          chosen={take}
+          onChoose={(name, from) => {
+            setCard(from);
+            setTake(name);
+          }}
+          onKeep={keepView}
+          canKeep={state?.status === "ready"}
+        />
+      }
+    >
       <Stage
-        {...{ cast, eyeline, setEyeline, detail, setDetail, setStage, spot, setSpot, both, part }}
+        {...{ cast, eyeline, setEyeline, detail, setDetail, setStage, spot, setSpot, both, part, card }}
         projectId={props.projectId}
         id={props.id}
         people={props.people}
@@ -237,77 +267,146 @@ function Person(props: {
           if (at && eyes) setRegion(regionOf(at, eyes));
         }}
       />
-      <aside className="panel cast-panel" aria-label="Person">
-        <div className="cast-tabs" role="tablist" aria-label="Part">
-          {PARTS.map(([p, label, Icon]) => (
-            <button key={p} type="button" role="tab" id={`part-${p}`} aria-selected={part === p} aria-controls="part" onClick={() => showPart(p)}>
-              <Icon aria-hidden weight={part === p ? "fill" : "regular"} />
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="scroll" role="tabpanel" id="part" aria-labelledby={`part-${part}`}>
-          <Part key={part} {...partProps} />
-        </div>
-      </aside>
-      <Reel cast={cast} projectId={props.projectId} id={props.id} chosen={take} onChoose={setTake} onKeep={keepView} canKeep={state?.status === "ready"} />
+    </Workspace>
+  );
+}
+
+function PartTabs(props: { part: PartId; onChange: (part: PartId) => void }) {
+  const { host } = useThumb<HTMLDivElement>(props.part);
+  function key(event: KeyboardEvent) {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    const next = PARTS[(PARTS.findIndex(([p]) => p === props.part) + by + PARTS.length) % PARTS.length]![0];
+    props.onChange(next);
+    document.getElementById(`part-${next}`)?.focus();
+  }
+  return (
+    <div ref={host} className="tabs" role="tablist" aria-label="Part" onKeyDown={key}>
+      {PARTS.map(([p, label, Icon]) => (
+        <button
+          key={p}
+          type="button"
+          role="tab"
+          id={`part-${p}`}
+          aria-selected={props.part === p}
+          aria-controls="part"
+          tabIndex={props.part === p ? 0 : -1}
+          data-on={props.part === p || undefined}
+          onClick={() => props.onChange(p)}
+        >
+          <Icon aria-hidden weight={props.part === p ? "fill" : "regular"} />
+          {label}
+        </button>
+      ))}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- the stage
 
+type Lens = "bearing" | "height" | "tall" | "aim";
+const TALL = [5, 260] as const;
+
+/** The camera as a thing with weight: it follows the hand, glides on when it is let go, and travels instead of cutting. */
+function useCamera(eyeline: Eyeline, setEyeline: (next: Eyeline) => void) {
+  const now = useRef({ eyeline, setEyeline });
+  now.current = { eyeline, setEyeline };
+  const springs = useRef<Springs<Lens>>(undefined);
+  springs.current ??= new Springs({ bearing: 0, height: 0, tall: 40, aim: 0 }, (v) => {
+    now.current.setEyeline({ ...now.current.eyeline, ...v, bearing: ((((v.bearing + 180) % 360) + 360) % 360) - 180 });
+  });
+  useEffect(() => () => springs.current?.stop(), []);
+  const s = springs.current;
+  /** Where it stands on screen, also when it is on its way. */
+  const take = () => {
+    s.stop();
+    const { bearing, height, tall, aim } = now.current.eyeline;
+    s.value = { bearing, height, tall, aim };
+    return s.value;
+  };
+  return {
+    take,
+    at: () => s.value,
+    set: (v: Partial<Record<Lens, number>>) => s.set(v),
+    glide: (v: Partial<Record<Lens, number>>, feel?: Parameters<typeof s.to>[1]) => s.to(v, feel),
+    /** The short way around. */
+    travel(to: Partial<Record<Lens, number>>, response = 0.6) {
+      const from = take();
+      const turn = to.bearing === undefined ? {} : { bearing: from.bearing + ((((to.bearing - from.bearing + 180) % 360) + 360) % 360) - 180 };
+      s.to({ ...to, ...turn }, { response });
+    },
+    zoom: (() => {
+      let goal = 0;
+      let at = 0;
+      return (delta: number) => {
+        const time = performance.now();
+        if (time - at > 250) goal = take().tall;
+        at = time;
+        goal = clamp(goal * Math.exp(delta * 0.0012), ...TALL);
+        s.to({ tall: goal }, { response: 0.22 });
+      };
+    })(),
+  };
+}
+
 function Stage(props: {
   cast: CastHandle;
   projectId: string;
   id: string;
-  people: React.ReactNode;
+  people: ReactNode;
   eyeline: Eyeline;
   setEyeline: (next: Eyeline) => void;
   detail: Detail;
   setDetail: (next: Detail) => void;
-  setStage: (size: { width: number; height: number }) => void;
+  setStage: (size: { width: number; height: number; free: number }) => void;
   part: PartId;
   spot: number | null;
   setSpot: (spot: number | null) => void;
   both: boolean;
   onPick: (spot: number) => void;
   take: CastShot | undefined;
+  card: DOMRect | undefined;
   backToLive: () => void;
   lookFrom: (shot: CastShot) => void;
 }) {
   const { cast, eyeline, take } = props;
   const { state, recipe } = cast;
   const box = useRef<HTMLDivElement>(null);
+  const covered = useRoom();
   const [room, setRoom] = useState({ width: 0, height: 0 });
-  const [drag, setDrag] = useState<{ kind: "orbit" | "pull"; x: number; y: number; dx: number; dy: number; spot: number | null }>();
+  const [pulling, setPulling] = useState<{ dx: number; dy: number; spot: number }>();
   const [hover, setHover] = useState<number | null>(null);
+  /** The framing that the camera is on its way to. */
+  const [heading, setHeading] = useState<string>();
+  const camera = useRef<ReturnType<typeof useCamera>>(undefined);
+  camera.current = useCamera(eyeline, props.setEyeline);
   const status = state?.status ?? "closed";
-  const open = status !== "closed" && status !== "opening";
+  const open = status !== "closed" && status !== "opening" && status !== "closing";
 
   useEffect(() => {
     const element = box.current;
     if (!element) return;
-    const watch = new ResizeObserver(() => {
-      const size = { width: element.clientWidth, height: element.clientHeight };
-      setRoom(size);
-      props.setStage(size);
-    });
+    const watch = new ResizeObserver(() => setRoom({ width: element.clientWidth, height: element.clientHeight }));
     watch.observe(element);
     return () => watch.disconnect();
   }, []);
+  const free = Math.max(200, room.width - Math.abs(covered.left - covered.right) - covered.left - covered.right);
+  useEffect(() => {
+    if (room.width) props.setStage({ ...room, free });
+  }, [room, free]);
 
   // A wheel listener of React cannot keep the page from scrolling.
-  const latest = useRef(props);
-  latest.current = props;
+  const latest = useRef({ open, take });
+  latest.current = { open, take };
   useEffect(() => {
     const element = box.current;
     if (!element) return;
     const zoom = (event: WheelEvent) => {
-      if (latest.current.take) return;
+      if (latest.current.take || !latest.current.open) return;
       event.preventDefault();
-      const { eyeline: now, setEyeline } = latest.current;
-      setEyeline({ ...now, tall: clamp(now.tall * Math.exp(event.deltaY * 0.0012), 5, 260) });
+      setHeading(undefined);
+      camera.current?.zoom(event.deltaY);
     };
     element.addEventListener("wheel", zoom, { passive: false });
     return () => element.removeEventListener("wheel", zoom);
@@ -317,117 +416,122 @@ function Stage(props: {
   const live = open ? state?.picture : undefined;
   const standIn = recipe?.shots.find((s) => !s.film && state?.takes[`${s.name}.png`]);
   const file = live?.file ?? (standIn && `${standIn.name}.png`);
-  const picture = useCastFile(props.projectId, props.id, file, live ? "" : state?.takes[file ?? ""]);
-  const shownFor = useRef<Picture>(undefined);
-  if (live?.spots) shownFor.current = live;
-  const map = live?.spots ? live : undefined;
-
-  const takeFile = take && `${take.name}.${take.film ? "mp4" : "png"}`;
-  const takeStamp = takeFile ? state?.takes[takeFile] : undefined;
-  const takeUrl = useCastFile(props.projectId, props.id, takeStamp ? takeFile : undefined, takeStamp);
+  const shown = useCastPicture(props.projectId, props.id, file, live ? "" : state?.takes[file ?? ""]);
+  // What is known about a picture arrives before the picture itself.
+  const known = useRef(new Map<string, Picture>()).current;
+  if (live && known.get(live.file) !== live) {
+    known.set(live.file, live);
+    if (known.size > 40) known.delete(known.keys().next().value!);
+  }
+  const about = open ? known.get(shown?.name ?? "") : undefined;
+  const map = about?.spots ? about : undefined;
   const making = status === "working" && live?.quality === "film";
 
+  // Nearer, farther, higher and lower are shown at once by moving the last picture. The next one then fits onto it.
+  const was = about?.view && about.quality !== "film" ? eyelineOf({ ...about.view, name: "" } as CastShot) : undefined;
+  const early = was && `translateY(${(((eyeline.aim - was.aim) / eyeline.tall) * 100).toFixed(3)}%) scale(${(was.tall / eyeline.tall).toFixed(4)})`;
+
   const shaping = props.part === "face" || props.part === "skin";
-  const place = (event: PointerEvent) => {
-    const rect = box.current!.getBoundingClientRect();
-    return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
-  };
   const nearest = (event: PointerEvent) => {
-    if (!map || !shaping) return null;
-    const { x, y } = place(event);
-    return spotAt(map, x, y);
+    const plate = box.current?.querySelector(".plate")?.getBoundingClientRect();
+    if (!map || !shaping || !plate) return null;
+    return spotAt(map, (event.clientX - plate.left) / plate.width, (event.clientY - plate.top) / plate.height);
   };
 
   function down(event: PointerEvent<HTMLDivElement>) {
     if (!open || take || event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const element = event.currentTarget;
     const spot = nearest(event);
-    setDrag({ kind: spot !== null && props.part === "face" ? "pull" : "orbit", x: event.clientX, y: event.clientY, dx: 0, dy: 0, spot });
     if (spot !== null) {
       props.setSpot(spot);
       props.onPick(spot);
     }
-  }
-  function move(event: PointerEvent<HTMLDivElement>) {
-    if (!drag) return setHover(nearest(event));
-    const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
-    if (drag.kind === "orbit") {
-      props.setEyeline({
-        ...eyeline,
-        bearing: ((eyeline.bearing - (dx - drag.dx) * 0.35 + 540) % 360) - 180,
-        height: clamp(eyeline.height + (dy - drag.dy) * eyeline.tall * 0.004, -eyeline.tall * 1.5, eyeline.tall * 1.5),
+    const from = { ...camera.current!.take() };
+    setHeading(undefined);
+    if (spot !== null && map && props.part === "face") {
+      element.dataset.held = "pull";
+      let last = { dx: 0, dy: 0, spot };
+      setPulling(last);
+      hold(event, element, {
+        move: (dx, dy) => setPulling((last = { dx, dy, spot })),
+        end: () => {
+          const by = pull(map, last.dx / room.width, last.dy / room.height);
+          const now = cast.recipe;
+          if (now) cast.change({ ...now, face: { ...now.face, sculpt: sculptBoth(now.face?.sculpt ?? [], state?.landmarks ?? [], spot, { by }, props.both) } });
+        },
+        over: () => {
+          delete element.dataset.held;
+          setPulling(undefined);
+        },
       });
+      return;
     }
-    setDrag({ ...drag, dx, dy });
-  }
-  function up() {
-    if (drag?.kind === "pull" && drag.spot !== null && map && recipe && Math.hypot(drag.dx, drag.dy) > 3) {
-      const by = pull(map, drag.dx / room.width, drag.dy / room.height);
-      cast.change({
-        ...recipe,
-        face: { ...recipe.face, sculpt: sculptBoth(recipe.face?.sculpt ?? [], state?.landmarks ?? [], drag.spot, { by }, props.both) },
-      });
-    }
-    setDrag(undefined);
+    element.dataset.held = "orbit";
+    const top = from.tall * 1.5;
+    hold(event, element, {
+      move: (dx, dy) => camera.current!.set({ bearing: from.bearing - dx * 0.35, height: held(from.height + dy * from.tall * 0.004, -top, top, from.tall * 0.4) }),
+      end: ({ x, y }) => {
+        const speed = { bearing: -x * 0.35, height: y * from.tall * 0.004 };
+        const { bearing, height } = camera.current!.at();
+        camera.current!.glide(
+          { bearing: bearing + project(speed.bearing, 0.994), height: clamp(height + project(speed.height), -top, top) },
+          { velocity: speed, response: 0.7 },
+        );
+      },
+      over: () => delete element.dataset.held,
+    });
   }
   function key(event: KeyboardEvent) {
-    const turn = { ArrowLeft: [8, 0], ArrowRight: [-8, 0], ArrowUp: [0, 0.06], ArrowDown: [0, -0.06] }[event.key];
-    if (!turn || take) return;
+    const turn = { ArrowLeft: [12, 0], ArrowRight: [-12, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] }[event.key];
+    if (!turn || take || !open) return;
     event.preventDefault();
-    props.setEyeline({ ...eyeline, bearing: eyeline.bearing + turn[0]!, height: eyeline.height + turn[1]! * eyeline.tall });
+    const { bearing, height, tall } = eyeline;
+    camera.current!.travel({ bearing: bearing + turn[0]!, height: clamp(height + turn[1]! * tall, -tall * 1.5, tall * 1.5) }, 0.3);
   }
 
   const says =
     state?.recording ? "Recording the line"
     : status === "opening" ? "Opening Unreal in the background. This takes about a minute"
+    : status === "closing" ? `Putting ${props.id} away`
     : status === "working" ? (live?.of && making ? `Filming ${state?.part}: picture ${live.of[0]} of ${live.of[1]}` : (WORK[state?.part ?? ""] ?? `Photographing ${state?.part ?? ""}`))
     : undefined;
   const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : state?.problem;
-  const framing = FRAMINGS.find(([, , f]) => Math.abs(f.tall - eyeline.tall) < 0.5 && Math.abs(f.aim - eyeline.aim) < 0.5)?.[0] ?? "";
+  const framing = FRAMINGS.find(([, , f]) => Math.abs(f.tall - eyeline.tall) < 0.5 && Math.abs(f.aim - eyeline.aim) < 0.5)?.[0] ?? heading ?? "";
 
   return (
-    <section className="cast-stage" aria-label="Stage">
+    <section className="stage dark" aria-label="Stage">
       <div
         ref={box}
-        className="cast-picture"
-        data-drag={drag?.kind}
+        className="backdrop picture"
         data-over={hover !== null && props.part === "face" ? "spot" : undefined}
-        data-idle={!open || undefined}
+        data-idle={!about || undefined}
         tabIndex={open && !take ? 0 : -1}
         role="application"
         aria-label={`Live picture of ${props.id}. Arrow keys turn the camera.`}
         onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={up}
-        onPointerCancel={() => setDrag(undefined)}
+        onPointerMove={(e) => e.buttons === 0 && setHover(nearest(e))}
         onPointerLeave={() => setHover(null)}
         onDoubleClick={() => props.setSpot(null)}
         onKeyDown={key}
       >
-        {take ? (
-          take.film && takeUrl && !making ? (
-            <video key={takeUrl} src={takeUrl} controls autoPlay loop />
-          ) : (
-            <img src={making ? picture : takeUrl} alt="" />
-          )
-        ) : (
-          picture && <img src={picture} alt="" draggable={false} />
-        )}
-        {map && !take && shaping && props.part === "face" && (
-          <Spots map={map} room={room} hover={hover} chosen={props.spot} drag={drag?.kind === "pull" ? drag : undefined} />
+        {shown && (
+          <div className="plate" style={{ transform: early }}>
+            <img src={shown.url} alt="" draggable={false} />
+            {map && !take && props.part === "face" && <Spots map={map} room={room} hover={hover} chosen={props.spot} drag={pulling} />}
+          </div>
         )}
       </div>
 
-      <div className="cast-top">
+      <div className="stage-left">
         {props.people}
-        <div className="cast-tools">
+        <div className="capsule glass">
           <button type="button" className="btn icon" aria-label="Undo" title="Undo" disabled={!cast.undo} onClick={cast.undo}>
             <ArrowUUpLeft aria-hidden />
           </button>
           <button type="button" className="btn icon" aria-label="Redo" title="Redo" disabled={!cast.redo} onClick={cast.redo}>
             <ArrowUUpRight aria-hidden />
           </button>
-          {status !== "closed" && (
+          {status !== "closed" && status !== "closing" && (
             <button type="button" className="btn icon" aria-label="Close the editor" title="Close the editor" onClick={() => void cast.run("close")}>
               <Power aria-hidden />
             </button>
@@ -435,8 +539,26 @@ function Stage(props: {
         </div>
       </div>
 
-      {status === "closed" && (
-        <div className="cast-open">
+      <Island busy={says !== undefined} tone={failure && !says ? "bad" : undefined}>
+        {(says || failure) && (
+          <>
+            <span>{says ?? failure}</span>
+            {making && (
+              <button type="button" className="btn" onClick={() => void cast.order({ stop: state?.part ?? "" })}>
+                <Stop aria-hidden weight="fill" /> Stop
+              </button>
+            )}
+            {!says && status === "failed" && cast.undo && (
+              <button type="button" className="btn" onClick={cast.undo}>
+                Undo the last change
+              </button>
+            )}
+          </>
+        )}
+      </Island>
+
+      {status === "closed" && !take && (
+        <div className="stage-ask">
           <button type="button" className="btn primary big" onClick={() => void cast.run("open")}>
             Bring {props.id} to the stage
           </button>
@@ -444,79 +566,182 @@ function Stage(props: {
         </div>
       )}
 
-      {(says || failure) && (
-        <div className="cast-says" role="status">
-          {says && <span className="cast-pulse" aria-hidden />}
-          <span className={failure && !says ? "bad" : undefined}>{says ?? failure}</span>
-          {making && (
-            <button type="button" className="btn" onClick={() => void cast.order({ stop: state?.part ?? "" })}>
-              <Stop aria-hidden weight="fill" /> Stop
-            </button>
-          )}
-          {!says && status === "failed" && cast.undo && (
-            <button type="button" className="btn" onClick={cast.undo}>
-              Undo the last change
-            </button>
-          )}
+      {open && !take && (
+        <div className="stage-bar glass">
+          <Segments
+            label="Framing"
+            options={FRAMINGS.map(([f, label]) => [f, label] as const)}
+            value={framing as (typeof FRAMINGS)[number][0]}
+            onChange={(f) => {
+              setHeading(f);
+              camera.current!.travel({ height: 0, ...FRAMINGS.find(([x]) => x === f)![2] });
+            }}
+          />
+          <button type="button" className="btn icon" aria-label="Camera to the front" title="Camera to the front" onClick={() => camera.current!.travel({ bearing: 0, height: 0 })}>
+            <ArrowsInSimple aria-hidden />
+          </button>
+          <select name="lens" aria-label="Lens" value={eyeline.lens} onChange={(e) => props.setEyeline({ ...eyeline, lens: Number(e.target.value) })}>
+            {[...new Set([...LENSES, eyeline.lens])].sort((a, b) => a - b).map((l) => (
+              <option key={l} value={l}>
+                {l} mm
+              </option>
+            ))}
+          </select>
+          <Segments label="Detail" options={DETAILS.map(([d, label]) => [d, label] as const)} value={props.detail} onChange={props.setDetail} />
         </div>
       )}
 
-      {take ? (
-        <div className="cast-bar">
-          <strong>{take.name}</strong>
-          <button type="button" className="btn" onClick={() => props.lookFrom(take)}>
-            <VideoCamera aria-hidden /> Look from here
-          </button>
-          <button type="button" className="btn" disabled={status !== "ready"} onClick={() => void cast.order({ make: take.name })}>
-            <ArrowClockwise aria-hidden /> Make again
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              if (recipe) cast.change({ ...recipe, shots: recipe.shots.filter((s) => s.name !== take.name) });
-              props.backToLive();
-            }}
-          >
-            <Trash aria-hidden /> Remove
-          </button>
-          <button type="button" className="btn primary" onClick={props.backToLive}>
-            Back to live
-          </button>
-        </div>
-      ) : (
-        open && (
-          <div className="cast-bar">
-            <Segments
-              label="Framing"
-              options={FRAMINGS.map(([f, label]) => [f, label] as const)}
-              value={framing as (typeof FRAMINGS)[number][0]}
-              onChange={(f) => props.setEyeline({ ...eyeline, height: 0, ...FRAMINGS.find(([x]) => x === f)![2] })}
-            />
-            <button
-              type="button"
-              className="btn icon"
-              aria-label="Camera to the front"
-              title="Camera to the front"
-              onClick={() => props.setEyeline({ ...eyeline, bearing: 0, height: 0 })}
-            >
-              <ArrowCounterClockwise aria-hidden />
-            </button>
-            <label className="cast-lens">
-              <span>Lens</span>
-              <select name="lens" value={eyeline.lens} onChange={(e) => props.setEyeline({ ...eyeline, lens: Number(e.target.value) })}>
-                {[...new Set([...LENSES, eyeline.lens])].sort((a, b) => a - b).map((l) => (
-                  <option key={l} value={l}>
-                    {l} mm
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Segments label="Detail" options={DETAILS.map(([d, label]) => [d, label] as const)} value={props.detail} onChange={props.setDetail} />
-          </div>
-        )
+      {take && (
+        <Take
+          key={take.name}
+          shot={take}
+          projectId={props.projectId}
+          id={props.id}
+          made={state?.takes[`${take.name}.${take.film ? "mp4" : "png"}`]}
+          newest={making && state?.part === take.name ? shown?.url : undefined}
+          from={props.card}
+          onClose={props.backToLive}
+          tools={
+            <>
+              <button type="button" className="btn" onClick={() => props.lookFrom(take)}>
+                <VideoCamera aria-hidden /> Look from here
+              </button>
+              <button type="button" className="btn" disabled={status !== "ready"} onClick={() => void cast.order({ make: take.name })}>
+                <ArrowClockwise aria-hidden /> Make again
+              </button>
+              <button
+                type="button"
+                className="btn icon"
+                aria-label={`Remove ${take.name}`}
+                title="Remove"
+                onClick={() => {
+                  if (recipe) cast.change({ ...recipe, shots: recipe.shots.filter((s) => s.name !== take.name) });
+                  props.backToLive();
+                }}
+              >
+                <Trash aria-hidden />
+              </button>
+            </>
+          }
+        />
       )}
     </section>
+  );
+}
+
+/** A shot grows out of its card and goes back into it. It can be taken and thrown away at any moment of that. */
+function Take(props: {
+  shot: CastShot;
+  projectId: string;
+  id: string;
+  made: number | undefined;
+  newest: string | undefined;
+  from: DOMRect | undefined;
+  onClose: () => void;
+  tools: ReactNode;
+}) {
+  const { shot, made } = props;
+  const url = useCastFile(props.projectId, props.id, made ? `${shot.name}.${shot.film ? "mp4" : "png"}` : undefined, made);
+  const layer = useRef<HTMLDivElement>(null);
+  const plate = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(true);
+  const [time, setTime] = useState(0);
+  const close = useRef(props.onClose);
+  close.current = props.onClose;
+
+  const springs = useRef<Springs<"open" | "x" | "y">>(undefined);
+  springs.current ??= new Springs({ open: 0, x: 0, y: 0 }, ({ open, x, y }, resting) => {
+    const element = plate.current;
+    if (!element || !layer.current) return;
+    const { offsetWidth: w, offsetHeight: h } = element;
+    const home = layer.current.getBoundingClientRect();
+    const from = props.from ?? new DOMRect(home.left + home.width / 2, home.top + home.height, 90, 60);
+    const small = from.width / w;
+    const dx = from.left + from.width / 2 - (home.left + element.offsetLeft + w / 2);
+    const dy = from.top + from.height / 2 - (home.top + element.offsetTop + h / 2);
+    const away = 1 - Math.min(0.35, Math.hypot(x, y) / 1400);
+    const scale = (small + (1 - small) * open) * away;
+    element.style.transform = `translate(${dx * (1 - open) + x}px, ${dy * (1 - open) + y}px) scale(${scale})`;
+    element.style.opacity = String(clamp(open * 3, 0, 1));
+    layer.current.style.setProperty("--dim", String(clamp(open, 0, 1) * (away * 2 - 1)));
+    if (resting && open < 0.01) close.current();
+  }, { open: 0.004, x: 0.5, y: 0.5 });
+  const s = springs.current;
+  useLayoutEffect(() => {
+    s.set({ open: 0 });
+    s.to({ open: 1 }, { response: 0.42 });
+    return () => s.stop();
+  }, []);
+  const back = (velocity: { x: number; y: number } = { x: 0, y: 0 }) => {
+    if (calm()) return close.current();
+    s.to({ open: 0, x: 0, y: 0 }, { velocity, response: 0.38, damping: velocity.x || velocity.y ? 0.9 : 1 });
+  };
+  useEffect(() => {
+    const leave = (event: globalThis.KeyboardEvent) => event.key === "Escape" && back();
+    addEventListener("keydown", leave);
+    return () => removeEventListener("keydown", leave);
+  }, []);
+
+  function down(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    s.stop();
+    const { x, y } = s.value;
+    hold(event, event.currentTarget, {
+      move: (dx, dy) => s.set({ x: x + dx, y: y + dy }),
+      end: (speed) => {
+        const reach = Math.hypot(s.value.x + project(speed.x), s.value.y + project(speed.y));
+        if (reach > 170) back(speed);
+        else s.to({ open: 1, x: 0, y: 0 }, { velocity: speed, damping: 0.82, response: 0.36 });
+      },
+      tap: () => {
+        s.to({ open: 1, x: 0, y: 0 });
+        if (video.current) void (video.current.paused ? video.current.play() : video.current.pause());
+      },
+    }, 6);
+  }
+  const seconds = shot.film?.seconds ?? 0;
+  return (
+    <div ref={layer} className="take" role="dialog" aria-label={shot.name}>
+      <div ref={plate} className="take-plate" style={{ ["--aspect" as string]: shot.size[0] / shot.size[1] }} onPointerDown={down}>
+        {props.newest ? (
+          <img src={props.newest} alt="" draggable={false} />
+        ) : !url ? (
+          <span className="thumb-empty">{shot.film ? <FilmSlate aria-hidden /> : <Camera aria-hidden />}</span>
+        ) : shot.film ? (
+          <video
+            ref={video}
+            src={url}
+            autoPlay
+            loop
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+          />
+        ) : (
+          <img src={url} alt="" draggable={false} />
+        )}
+      </div>
+      <div className="stage-bar glass">
+        <strong>{shot.name}</strong>
+        {shot.film && url && !props.newest && (
+          <Playhead
+            playing={playing}
+            onPlay={() => void (video.current?.paused ? video.current.play() : video.current?.pause())}
+            time={time}
+            seconds={seconds}
+            onSeek={(t) => {
+              if (video.current) video.current.currentTime = t;
+              setTime(t);
+            }}
+          />
+        )}
+        {props.tools}
+        <button type="button" className="btn icon" aria-label="Back to live" title="Back to live" onClick={() => back()}>
+          <X aria-hidden />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -525,14 +750,14 @@ function Spots(props: {
   room: { width: number; height: number };
   hover: number | null;
   chosen: number | null;
-  drag: { dx: number; dy: number; spot: number | null } | undefined;
+  drag: { dx: number; dy: number; spot: number } | undefined;
 }) {
   const { width, height } = props.room;
   const spots = props.map.spots ?? [];
   const depths = spots.flatMap((s) => (s ? [s[2]] : [])).sort((a, b) => a - b);
   const middle = depths[Math.floor(depths.length / 2)] ?? 0;
   return (
-    <svg className="cast-spots" viewBox={`0 0 ${width} ${height}`} aria-hidden>
+    <svg className="spots" viewBox={`0 0 ${width} ${height}`} aria-hidden>
       {spots.map((s, i) => {
         if (!s || s[2] > middle + 6) return null;
         const [x, y] = [s[0] * width, s[1] * height];
@@ -551,26 +776,26 @@ function Spots(props: {
 
 // ---------------------------------------------------------------- the shots
 
-function Reel(props: {
+function Shots(props: {
   cast: CastHandle;
   projectId: string;
   id: string;
   chosen: string | undefined;
-  onChoose: (name: string) => void;
+  onChoose: (name: string, from: DOMRect) => void;
   onKeep: () => void;
   canKeep: boolean;
 }) {
   const { recipe, state } = props.cast;
   return (
-    <section className="cast-reel" aria-label="Shots">
-      <button type="button" className="cast-keep" disabled={!props.canKeep} onClick={props.onKeep}>
-        <Camera aria-hidden />
-        Keep this view
+    <section className="shots" aria-label="Shots">
+      <button type="button" className="keep glass" disabled={!props.canKeep} title="Keep this view as a shot" onClick={props.onKeep}>
+        <Camera aria-hidden weight="fill" />
+        Keep view
       </button>
       <ul>
-        {recipe?.shots.map((shot) => (
+        {recipe?.shots.toReversed().map((shot) => (
           <li key={shot.name}>
-            <button type="button" aria-pressed={props.chosen === shot.name} onClick={() => props.onChoose(shot.name)}>
+            <button type="button" aria-pressed={props.chosen === shot.name} onClick={(e) => props.onChoose(shot.name, e.currentTarget.getBoundingClientRect())}>
               <Still projectId={props.projectId} id={props.id} shot={shot} made={state?.takes[`${shot.name}.${shot.film ? "mp4" : "png"}`]} />
               <span>
                 {shot.film && <Play aria-hidden weight="fill" />}
@@ -613,7 +838,7 @@ function NewPerson(props: {
     }
   }
   return (
-    <dialog ref={props.dialog} aria-labelledby="new-person">
+    <dialog ref={props.dialog} className="glass" aria-labelledby="new-person">
       <form onSubmit={(e) => void submit(e)}>
         <h2 id="new-person">New person</h2>
         <label className="field">

@@ -157,4 +157,15 @@ describe("the cast, from the panel to the editor", () => {
     expect((await until((s) => s.status === "closed")).problem).toContain("closed by itself");
     expect(existsSync(path.join(root, "Saved", "Cast", "agent", "desk.json"))).toBe(false);
   });
+
+  it("opens a new editor when somebody is called back while the old one still leaves", async () => {
+    await call("POST", "/agent/open");
+    const first = await until((s) => s.status === "ready");
+    expect((await call("POST", "/agent/close")).json.status).toBe("closing");
+    expect((await call("POST", "/agent/desk", { stop: "x" })).status).toBeGreaterThanOrEqual(400); // would call the old one back
+    expect((await call("POST", "/agent/open")).json.status).toBe("opening");
+    const second = await until((s) => s.status === "ready");
+    expect(second.pid).not.toBe(first.pid);
+    expect(second.problem).toBeNull();
+  });
 });

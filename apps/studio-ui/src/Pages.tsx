@@ -11,8 +11,10 @@ import {
   type CameraItem, type SubtitleItem,
   type TaskItem,
 } from "./api";
-import { formatBytes, Frame, latestRevisions, Recording, Thumb } from "./parts";
+import { Canvas } from "./Canvas";
+import { formatBytes, Frame, Island, latestRevisions, Recording, Segments, Thumb } from "./parts";
 import { timeline } from "./timeline";
+import { Workspace } from "./Workspace";
 
 export function Library(props: { assets: AssetRevision[]; onOpen: (id: string) => void; onCreate: () => void }) {
   const latest = latestRevisions(props.assets);
@@ -144,6 +146,57 @@ function Departments({ tasks, events }: { tasks: TaskItem[]; events: JobEventIte
   );
 }
 
+/** One step: what it waits for, what waits for it, and how it went. */
+function Step(props: { task: TaskItem; tasks: TaskItem[]; events: JobEventItem[]; assets: AssetRevision[]; onPick: (id: string) => void }) {
+  const { task, tasks } = props;
+  const bar = timeline(tasks, props.events, Date.now()).rows.flatMap((r) => r.bars).find((b) => b.task === task);
+  const asset = latestRevisions(props.assets).find((a) => a.asset_id === task.payload.asset_id);
+  const steps = (label: string, of: TaskItem[]) =>
+    of.length > 0 && (
+      <div className="group">
+        <h3>{label}</h3>
+        <div className="chips">
+          {of.map((t) => (
+            <button type="button" className="btn" key={t.task_id} onClick={() => props.onPick(t.task_id)}>
+              {stepName(t)}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  return (
+    <section className="step">
+      <h2>{stepName(task)}</h2>
+      {asset?.preview_hash && <Thumb asset={asset} size={220} />}
+      {task.error_message && <p className="error">{task.error_message}</p>}
+      <dl>
+        <div>
+          <dt>State</dt>
+          <dd>{stepState(task).label}</dd>
+        </div>
+        <div>
+          <dt>Made by</dt>
+          <dd>{String(task.payload.department ?? "Studio")}</dd>
+        </div>
+        {bar && (
+          <div>
+            <dt>Last run</dt>
+            <dd>{duration(bar.to - bar.from)}</dd>
+          </div>
+        )}
+        {task.attempt > 1 && (
+          <div>
+            <dt>Tries</dt>
+            <dd>{task.attempt}</dd>
+          </div>
+        )}
+      </dl>
+      {steps("Waits for", tasks.filter((t) => task.depends_on.includes(t.task_id)))}
+      {steps("Needed by", tasks.filter((t) => t.depends_on.includes(task.task_id)))}
+    </section>
+  );
+}
+
 /** What the steps build from, and which steps would be redone if an entry changed. */
 function Bible({ entries, tasks }: { entries: BibleEntryItem[]; tasks: TaskItem[] }) {
   if (entries.length === 0) return null;
@@ -211,9 +264,20 @@ export function Pipeline(props: {
 }) {
   const { projectId, assets, events, refresh, notify } = props;
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<string>("time");
+  const [picked, setPicked] = useState<string>();
   // Props made in Create are not part of a plan, and an older plan has been replaced.
   const revision = Math.max(0, ...props.tasks.map((t) => Number(t.payload.gdd_revision ?? 0)));
   const tasks = props.tasks.filter((t) => revision > 0 && t.payload.gdd_revision === revision);
+
+  const step = tasks.find((t) => t.task_id === picked);
+  const pick = (id: string) => {
+    setPicked(id);
+    setTab("step");
+  };
+  /** Lit are the picked step and what is tied to it. */
+  const lit = (task: TaskItem) =>
+    !step || task === step || step.depends_on.includes(task.task_id) || task.depends_on.includes(step.task_id);
 
   const running = tasks.some((t) => t.state === "RUNNING");
   const failed = tasks.filter((t) => t.state === "FAILED");
@@ -286,118 +350,16 @@ export function Pipeline(props: {
     }
   }
 
-  return (
-    <div className="page">
-      <div className="page-head">
-        <h1>{tasks.length > 0 && props.title ? props.title : "Pipeline"}</h1>
-        {tasks.length > 0 && (
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy || running || !tasks.some((t) => t.state === "READY")}
-            onClick={() => void act(() => studioApi.runAll(projectId))}
-          >
-            <Play weight="fill" aria-hidden /> {busy || running ? "Running…" : "Run ready steps"}
-          </button>
-        )}
-      </div>
-
-      {tasks.length === 0 ? (
-        <div className="empty">
-          <p>Nothing is planned yet. Describe a game and approve its plan, and the steps that build it appear here.</p>
-          <button type="button" className="btn primary" onClick={props.onPlan}>
-            Plan a game
-          </button>
-        </div>
-      ) : (
-        <div className="graph" tabIndex={0} role="region" aria-label="Production steps">
-          <div
-            style={{
-              width: columns.length * (NODE.w + NODE.gapX) - NODE.gapX,
-              height: graphHeight,
-            }}
-          >
-            <svg className="wires" aria-hidden width="100%" height="100%">
-              {tasks.flatMap((task) =>
-                tasks
-                  .filter((from) => task.depends_on.includes(from.task_id))
-                  .map((from) => {
-                    const a = spot(from);
-                    const b = spot(task);
-                    const x1 = a.x + NODE.w;
-                    const y1 = a.y + a.h / 2;
-                    const y2 = b.y + b.h / 2;
-                    const mid = b.x - NODE.gapX / 2;
-                    return (
-                      <path
-                        key={`${from.task_id}-${task.task_id}`}
-                        className={from.state === "SUCCEEDED" && !from.stale ? "done" : undefined}
-                        d={`M${x1} ${y1} H${mid - 10} C${mid} ${y1} ${mid} ${y2} ${b.x} ${y2}`}
-                      />
-                    );
-                  }),
-              )}
-            </svg>
-            {tasks.map((task) => {
-              const { x, y, h } = spot(task);
-              const low = h === LOW.h;
-              const waiting = task.state === "APPROVAL_REQUIRED" && !approvable(task);
-              const state = waiting ? { label: "Waiting", tone: "idle" } : stepState(task);
-              const asset = latestRevisions(assets).find((a) => a.asset_id === task.payload.asset_id);
-              return (
-                <article
-                  key={task.task_id}
-                  className={`node is-${state.tone}${low ? " low" : ""}`}
-                  style={{ left: x, top: y, width: NODE.w, height: h }}
-                >
-                  {asset?.preview_hash && <Thumb asset={asset} size={low ? 40 : 72} />}
-                  <h2>{stepName(task)}</h2>
-                  {low && canRerun(task) ? null : task.state === "APPROVAL_REQUIRED" && !waiting ? (
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => void act(() => studioApi.approveTask(projectId, task.task_id))}
-                    >
-                      <ShieldCheck aria-hidden /> Approve
-                    </button>
-                  ) : (
-                    <span className="state">{state.label}</span>
-                  )}
-                  {canRerun(task) && (
-                    <button
-                      type="button"
-                      className="btn again"
-                      disabled={busy || laterRuns(task)}
-                      aria-label={`Run ${stepName(task)} again`}
-                      onClick={() =>
-                        void act(async () => {
-                          await studioApi.rerunTask(task.task_id);
-                          await studioApi.runAll(projectId);
-                        })
-                      }
-                    >
-                      <ArrowClockwise aria-hidden /> Run again
-                    </button>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {failed.map((task) => (
-        <p key={task.task_id} className="hint bad" role="alert">
-          {stepName(task)}: {task.error_message}
-        </p>
-      ))}
-
-      <Departments tasks={tasks} events={events} />
-
-      <Bible entries={props.bible} tasks={tasks} />
-
-      {frames.length > 0 && (
+  const about = [
+    ["step", "Step", step && <Step task={step} tasks={tasks} events={events} assets={assets} onPick={pick} />],
+    ["time", "Time", timeline(tasks, events, 0).length > 0 && <Departments tasks={tasks} events={events} />],
+    ["reads", "Reads", props.bible.length > 0 && <Bible entries={props.bible} tasks={tasks} />],
+    [
+      "result",
+      "Result",
+      (frames.length > 0 || released.length > 0) && (
+        <>
+          {frames.length > 0 && (
         <section className="frames">
           <h2>Last playthrough</h2>
           <p className="lede">
@@ -430,9 +392,8 @@ export function Pipeline(props: {
           </div>
           {recording && <Recording hash={recording.hash} />}
         </section>
-      )}
-
-      {released.length > 0 && (
+          )}
+          {released.length > 0 && (
         <section className="files">
           <h2>Release</h2>
           <p className="lede">
@@ -447,9 +408,14 @@ export function Pipeline(props: {
             ))}
           </ul>
         </section>
-      )}
-
-      {events.length > 0 && (
+          )}
+        </>
+      ),
+    ],
+    [
+      "log",
+      "Activity",
+      events.length > 0 && (
         <section className="log">
           <h2>Activity</h2>
           <ol>
@@ -465,8 +431,163 @@ export function Pipeline(props: {
               ))}
           </ol>
         </section>
-      )}
-    </div>
+      ),
+    ],
+  ] as const;
+  const there = about.filter(([, , content]) => content);
+  const shown = there.find(([id]) => id === tab) ?? there.find(([id]) => id !== "step");
+
+  if (tasks.length === 0) {
+    return (
+      <div className="page">
+        <h1>Pipeline</h1>
+        <div className="empty">
+          <p>Nothing is planned yet. Describe a game and approve its plan, and the steps that build it appear here.</p>
+          <button type="button" className="btn primary" onClick={props.onPlan}>
+            Plan a game
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <Workspace
+      name="pipeline"
+      sheets={
+        shown
+          ? [
+              {
+                id: "about",
+                label: "Details",
+                side: "right",
+                width: 400,
+                children: (
+                  <>
+                    <div className="sheet-head">
+                      <Segments label="Details" options={there.map(([id, label]) => [id, label] as const)} value={shown[0]} onChange={setTab} />
+                    </div>
+                    <div className="scroll" key={shown[0] === "step" ? picked : shown[0]}>
+                      {shown[2]}
+                    </div>
+                  </>
+                ),
+              },
+            ]
+          : []
+      }
+    >
+      <section className="stage quiet" aria-label="Production steps">
+        <Canvas
+          label="Production steps. Drag to move around, scroll to come closer."
+          width={columns.length * (NODE.w + NODE.gapX) - NODE.gapX}
+          height={graphHeight}
+          onEmpty={() => {
+            setPicked(undefined);
+            if (tab === "step") setTab("time");
+          }}
+          tools={
+            <>
+              <strong>{props.title ?? "Pipeline"}</strong>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy || running || !tasks.some((t) => t.state === "READY")}
+            onClick={() => void act(() => studioApi.runAll(projectId))}
+          >
+            <Play weight="fill" aria-hidden /> {busy || running ? "Running…" : "Run ready steps"}
+          </button>
+            </>
+          }
+        >
+            <svg className="wires" aria-hidden width="100%" height="100%">
+              {tasks.flatMap((task) =>
+                tasks
+                  .filter((from) => task.depends_on.includes(from.task_id))
+                  .map((from) => {
+                    const a = spot(from);
+                    const b = spot(task);
+                    const x1 = a.x + NODE.w;
+                    const y1 = a.y + a.h / 2;
+                    const y2 = b.y + b.h / 2;
+                    const mid = b.x - NODE.gapX / 2;
+                    return (
+                      <path
+                        key={`${from.task_id}-${task.task_id}`}
+                        className={from.state === "SUCCEEDED" && !from.stale ? "done" : undefined}
+                        data-lit={step && (from === step || task === step) ? "" : undefined}
+                        data-dim={step && from !== step && task !== step ? "" : undefined}
+                        d={`M${x1} ${y1} H${mid - 10} C${mid} ${y1} ${mid} ${y2} ${b.x} ${y2}`}
+                      />
+                    );
+                  }),
+              )}
+            </svg>
+            {tasks.map((task) => {
+              const { x, y, h } = spot(task);
+              const low = h === LOW.h;
+              const waiting = task.state === "APPROVAL_REQUIRED" && !approvable(task);
+              const state = waiting ? { label: "Waiting", tone: "idle" } : stepState(task);
+              const asset = latestRevisions(assets).find((a) => a.asset_id === task.payload.asset_id);
+              return (
+                <article
+                  key={task.task_id}
+                  className={`node is-${state.tone}${low ? " low" : ""}`}
+                  data-picked={task === step || undefined}
+                  data-dim={lit(task) ? undefined : ""}
+                  style={{ left: x, top: y, width: NODE.w, height: h }}
+                >
+                  {asset?.preview_hash && <Thumb asset={asset} size={low ? 40 : 72} />}
+                  <h2>
+                    <button type="button" className="pick" aria-pressed={task === step} onClick={() => pick(task.task_id)}>
+                      {stepName(task)}
+                    </button>
+                  </h2>
+                  {low && canRerun(task) ? null : task.state === "APPROVAL_REQUIRED" && !waiting ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => void act(() => studioApi.approveTask(projectId, task.task_id))}
+                    >
+                      <ShieldCheck aria-hidden /> Approve
+                    </button>
+                  ) : (
+                    <span className="state">{state.label}</span>
+                  )}
+                  {canRerun(task) && (
+                    <button
+                      type="button"
+                      className="btn again"
+                      disabled={busy || laterRuns(task)}
+                      aria-label={`Run ${stepName(task)} again`}
+                      onClick={() =>
+                        void act(async () => {
+                          await studioApi.rerunTask(task.task_id);
+                          await studioApi.runAll(projectId);
+                        })
+                      }
+                    >
+                      <ArrowClockwise aria-hidden /> Run again
+                    </button>
+                  )}
+                </article>
+              );
+            })}
+        </Canvas>
+        <Island busy={running} tone={!running && failed.length > 0 ? "bad" : undefined}>
+          {running ? (
+            <span>{tasks.filter((t) => t.state === "RUNNING").map(stepName).join(", ")}</span>
+          ) : (
+            failed[0] && (
+              <span>
+                {stepName(failed[0])}: {failed[0].error_message}
+                {failed.length > 1 && <small>{failed.length - 1} more failed.</small>}
+              </span>
+            )
+          )}
+        </Island>
+      </section>
+    </Workspace>
   );
 }
 

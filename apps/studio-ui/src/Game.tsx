@@ -22,10 +22,13 @@ import {
   type Draft,
 } from "@zoawu/core/studio";
 import { MapTrifold, Play, Plus, Stop, Trash } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { studioApi, type GddItem, type LocalModel } from "./api";
-import { Segments, Slider } from "./parts";
+import { clamp } from "./eyeline";
+import { hold, Springs } from "./motion";
+import { Segments, Slider, WARMTH } from "./parts";
 import { ScriptEditor, ScriptPanel, type Selected } from "./Script";
+import { Workspace } from "./Workspace";
 
 const SIDES = [6, 8, 10, 12, 14] as const;
 const PROP_KITS = ["supply_crate", "fuel_barrel", "valve_pipe", "power_terminal", "bulkhead_light"];
@@ -169,9 +172,8 @@ export function Game(props: {
     }
   }
 
-  return (
-    <div className={`create game ${view}-view`}>
-      <section className="panel settings" aria-label="Brief">
+  const briefSheet = (
+    <>
         <form id="brief" className="scroll" onSubmit={(e) => void read(e)}>
           <label className="field">
             <strong>What is the game?</strong>
@@ -236,51 +238,16 @@ export function Game(props: {
             </button>
           )}
         </form>
-        <div className="generate">
+        <div className="sheet-foot">
           <button type="submit" form="brief" className={`btn big${idea ? "" : " primary"}`} disabled={busy !== undefined}>
             {busy === "reading" ? "Reading…" : idea ? "Plan again" : "Make a plan"}
           </button>
           {idea && <p className="hint">Replaces your edits to the plan.</p>}
         </div>
-      </section>
-
-      <section className="stage" aria-label={view === "room" ? "Floor plan" : "Script"}>
-        {idea && (
-          <div className="view-switch">
-            <Segments label="Show" options={VIEWS} value={view} onChange={setView} />
-          </div>
-        )}
-        {idea && built && view === "script" ? (
-          <form id="script" onSubmit={(e) => void approve(e)}>
-            <ScriptEditor
-              idea={idea}
-              level={built.level}
-              base={approved ? ideaOf(approved) : work.drafted}
-              onChange={(script) => patch({ script })}
-              selected={selected}
-              onSelect={setSelected}
-            />
-          </form>
-        ) : built && idea ? (
-          <>
-            <div className="stage-title">
-              <h1>{idea.title}</h1>
-              <p>
-                {idea.genre}, {idea.room_m.join(" × ")} m
-                {idea.time_limit_s > 0 && `, ${Math.floor(idea.time_limit_s / 60)}:${String(idea.time_limit_s % 60).padStart(2, "0")} to escape`}
-              </p>
-            </div>
-            <FloorPlan plan={built.plan} level={built.level} kits={kits} />
-          </>
-        ) : (
-          <div className="stage-empty">
-            <MapTrifold aria-hidden />
-            <p>Your floor plan appears here, with the path the player has to walk.</p>
-          </div>
-        )}
-      </section>
-
-      <aside className="panel inspector" aria-label={view === "room" ? "Plan" : "Voices and languages"}>
+    </>
+  );
+  const planSheet = (
+    <>
         {idea && built ? (
           <>
             <form id="plan" className="scroll" onSubmit={(e) => void approve(e)}>
@@ -297,7 +264,7 @@ export function Game(props: {
                 />
               )}
             </form>
-            <div className="generate">
+            <div className="sheet-foot">
               {[...built.problems, ...(error ? [error] : [])].map((problem) => (
                 <p key={problem} className="hint bad" role="alert">
                   {problem}
@@ -325,8 +292,52 @@ export function Game(props: {
             <p className="hint">{error ?? "Write a brief and make a plan. You can change every part of it before anything is built."}</p>
           </div>
         )}
-      </aside>
-    </div>
+    </>
+  );
+  return (
+    <Workspace
+      name="game"
+      sheets={[
+        { id: "brief", label: "Brief", side: "left", width: 332, children: briefSheet },
+        { id: "plan", label: view === "room" ? "Plan" : "Voices", side: "right", width: 372, children: planSheet },
+      ]}
+    >
+      <section className="stage quiet" aria-label={view === "room" ? "Floor plan" : "Script"}>
+        {idea && (
+          <div className="view-switch">
+            <Segments label="Show" options={VIEWS} value={view} onChange={setView} />
+          </div>
+        )}
+        {idea && built && view === "script" ? (
+          <form id="script" className="reading" onSubmit={(e) => void approve(e)}>
+            <ScriptEditor
+              idea={idea}
+              level={built.level}
+              base={approved ? ideaOf(approved) : work.drafted}
+              onChange={(script) => patch({ script })}
+              selected={selected}
+              onSelect={setSelected}
+            />
+          </form>
+        ) : built && idea ? (
+          <>
+            <div className="stage-title">
+              <h1>{idea.title}</h1>
+              <p>
+                {idea.genre}, {idea.room_m.join(" × ")} m
+                {idea.time_limit_s > 0 && `, ${Math.floor(idea.time_limit_s / 60)}:${String(idea.time_limit_s % 60).padStart(2, "0")} to escape`}
+              </p>
+            </div>
+            <FloorPlan plan={built.plan} level={built.level} kits={kits} resize={(room_m) => patch({ room_m })} />
+          </>
+        ) : (
+          <div className="stage-empty free">
+            <MapTrifold aria-hidden />
+            <p>Your floor plan appears here, with the path the player has to walk.</p>
+          </div>
+        )}
+      </section>
+    </Workspace>
   );
 }
 
@@ -528,6 +539,7 @@ function PlanFields({
           step={100}
           value={idea.lighting_kelvin}
           shown={`${idea.lighting_kelvin} K`}
+          paint={WARMTH}
           onChange={(lighting_kelvin) => patch({ lighting_kelvin })}
         />
       </fieldset>
@@ -592,16 +604,52 @@ function ItemTools(props: {
   );
 }
 
-/** Top view, exit door up. Drawn from the same layout the engine builds. */
-function FloorPlan({ plan, level, kits }: { plan: GamePlan; level: ReturnType<typeof layOut>["level"]; kits: ForgeKit[] }) {
+/** Top view, exit door up. Drawn from the same layout the engine builds. Its walls can be pulled. */
+function FloorPlan(props: {
+  plan: GamePlan;
+  level: ReturnType<typeof layOut>["level"];
+  kits: ForgeKit[];
+  resize: (room_m: PlanIdea["room_m"]) => void;
+}) {
+  const { plan, level, kits } = props;
   const { width: w, depth: d } = level;
   const y = (z: number) => -z;
   const forge = new Map([...plan.objectives, ...plan.props].map((a) => [a.asset_id, a.forge]));
   const paint = (id: string) => forge.get(id)?.paint ?? kits.find((k) => k.id === forge.get(id)?.kit)?.defaults.paint ?? "#888";
   const door = plan.door.forge.paint ?? kits.find((k) => k.id === "security_door")?.defaults.paint;
   const path = [level.spawn, ...level.stops.flatMap((s) => s.route), ...level.exit_route];
+
+  // The page stays as large as it was while a wall is pulled, and fits itself to the room afterwards.
+  const paper = useRef<SVGSVGElement>(null);
+  const [pulled, setPulled] = useState<[number, number]>();
+  const size = useRef<Springs<"w" | "d">>(undefined);
+  size.current ??= new Springs({ w, d }, (v) => paper.current?.setAttribute("viewBox", `${-v.w / 2 - 0.9} ${-v.d / 2 - 1.8} ${v.w + 1.8} ${v.d + 2.7}`), 0.002);
+  useLayoutEffect(() => size.current!.set(size.current!.value), []);
+  useEffect(() => {
+    if (!pulled) size.current!.to({ w, d }, { response: 0.5 });
+  }, [w, d, pulled]);
+  const nearest = (n: number) => SIDES.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a));
+  function pull(axis: 0 | 1, event: PointerEvent<SVGElement>) {
+    if (event.button !== 0) return;
+    const scale = paper.current!.getScreenCTM()!.a;
+    const from = [w, d] as [number, number];
+    let last = from;
+    size.current!.stop();
+    hold(event, event.currentTarget, {
+      move(dx, dy) {
+        // The room grows from its middle, so the wall under the hand moves half of what the room does.
+        const now = [...from] as [number, number];
+        now[axis] = clamp(from[axis] + (2 * (axis ? dy : dx)) / scale, SIDES[0], SIDES.at(-1)!);
+        setPulled(now);
+        const next = [...from] as [number, number];
+        next[axis] = nearest(now[axis]);
+        if (next[axis] !== last[axis]) props.resize((last = next) as PlanIdea["room_m"]);
+      },
+      over: () => setPulled(undefined),
+    });
+  }
   return (
-    <svg className="floor" viewBox={`${-w / 2 - 0.6} ${-d / 2 - 1.8} ${w + 1.2} ${d + 2.4}`} role="img" aria-label={describe(level)}>
+    <svg ref={paper} className="floor" role="img" aria-label={describe(level)}>
       <rect x={-1} y={-d / 2 - 1.5} width={2} height={1.5} className="floor-exit" />
       <rect x={-w / 2} y={-d / 2} width={w} height={d} className="floor-room" style={{ stroke: plan.colors.wall }} />
       <rect x={-0.7} y={-d / 2 - 0.12} width={1.4} height={0.24} fill={door} />
@@ -618,7 +666,7 @@ function FloorPlan({ plan, level, kits }: { plan: GamePlan; level: ReturnType<ty
           rx={0.05}
           fill={paint(o.asset_id)}
           className="floor-object"
-          transform={`translate(${o.x} ${y(o.z)}) rotate(${o.yaw})`}
+          style={{ transform: `translate(${o.x}px, ${y(o.z)}px) rotate(${o.yaw}deg)` }}
         />
       ))}
       <polyline className="floor-path" points={path.map((p) => `${p.x},${y(p.z)}`).join(" ")} />
@@ -627,12 +675,23 @@ function FloorPlan({ plan, level, kits }: { plan: GamePlan; level: ReturnType<ty
         const o = level.objects[s.object]!;
         const inward = o.x === 0 ? 0 : -Math.sign(o.x) * (o.size[1] / 2 + 0.34);
         return (
-          <g key={i} transform={`translate(${o.x + inward} ${y(o.z)})`} className="floor-goal">
+          <g key={i} style={{ transform: `translate(${o.x + inward}px, ${y(o.z)}px)` }} className="floor-goal">
             <circle r={0.27} />
             <text dy={0.12}>{o.goal + 1}</text>
           </g>
         );
       })}
+      {pulled && <rect x={-pulled[0] / 2} y={-pulled[1] / 2} width={pulled[0]} height={pulled[1]} className="floor-ghost" />}
+      <g className="floor-pull" onPointerDown={(e) => pull(0, e)} style={{ cursor: "ew-resize" }}>
+        <title>Pull to make the room wider or narrower</title>
+        <rect x={w / 2 - 0.4} y={-d / 2} width={0.8} height={d} />
+        <line x1={w / 2 + 0.38} x2={w / 2 + 0.38} y1={-0.6} y2={0.6} />
+      </g>
+      <g className="floor-pull" onPointerDown={(e) => pull(1, e)} style={{ cursor: "ns-resize" }}>
+        <title>Pull to make the room deeper or shallower</title>
+        <rect x={-w / 2} y={d / 2 - 0.4} width={w} height={0.8} />
+        <line x1={-0.6} x2={0.6} y1={d / 2 + 0.38} y2={d / 2 + 0.38} />
+      </g>
     </svg>
   );
 }

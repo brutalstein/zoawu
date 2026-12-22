@@ -13,9 +13,10 @@ import {
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { loadArtifact, studioApi, type TaskItem } from "./api";
-import { formatBytes, latestRevisions, Segments, Slider, Thumb } from "./parts";
+import { formatBytes, Island, latestRevisions, Segments, Slider, Thumb } from "./parts";
 import { clampSize, interpretPrompt } from "@zoawu/core/studio";
 import type { ViewerHandle, ViewMode } from "./Viewer";
+import { Backdrop, Workspace } from "./Workspace";
 
 const Viewer = lazy(() => import("./Viewer"));
 
@@ -167,10 +168,9 @@ export function Create({ projectId, live, kits, assets, tasks, selectedId, onSel
   ];
   const lastRevision = Math.max(0, ...assets.filter((a) => a.asset_id === name).map((a) => a.revision));
 
-  return (
-    <div className="create">
-      <section className="panel settings" aria-label="Prop settings">
-        <form className="describe" onSubmit={applyPrompt}>
+  const settingsSheet = (
+    <>
+        <form className="sheet-head describe" onSubmit={applyPrompt}>
           <label htmlFor="describe">Describe a prop</label>
           <div className="describe-row">
             <input
@@ -278,7 +278,7 @@ export function Create({ projectId, live, kits, assets, tasks, selectedId, onSel
           </fieldset>
         </form>
 
-        <div className="generate">
+        <div className="sheet-foot">
           {error && (
             <p className="hint bad" role="alert">
               {error}
@@ -290,84 +290,9 @@ export function Create({ projectId, live, kits, assets, tasks, selectedId, onSel
           </button>
           <p className="hint">{live ? "Runs in Blender on this computer. Free." : "Blender not found. Output is simulated."}</p>
         </div>
-      </section>
-
-      <section className="stage" aria-label="3D view">
-        <Suspense fallback={null}>
-          <Viewer
-            modelKey={shown?.hash ?? `kit:${kit.id}`}
-            load={load}
-            mode={mode}
-            spin={spin}
-            grid={grid}
-            {...(asset ? {} : { stretch })}
-            label={`3D view of ${asset?.asset_id ?? kit.label}`}
-            onError={(message) => notify(`Could not show the model. ${message}`)}
-            handle={viewer}
-          />
-        </Suspense>
-
-        <header className="stage-title">
-          <h1>{asset?.asset_id ?? kit.label}</h1>
-          <p>{asset ? `Revision ${asset.revision}` : "Kit preview. Colors and wear apply when you generate."}</p>
-        </header>
-
-        <div className="modes">
-          <Segments label="Surface view" options={VIEW_MODES} value={mode} onChange={setMode} />
-        </div>
-
-        <div className="tools">
-          <button type="button" aria-label="Rotate model" title="Rotate model" aria-pressed={spin} onClick={() => setSpin(!spin)}>
-            <ArrowsClockwise aria-hidden />
-          </button>
-          <button type="button" aria-label="Show grid" title="Show grid" aria-pressed={grid} onClick={() => setGrid(!grid)}>
-            <GridFour aria-hidden />
-          </button>
-          <button type="button" aria-label="Reset camera" title="Reset camera" onClick={() => viewer.current?.resetCamera()}>
-            <ArrowCounterClockwise aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Save image"
-            title="Save image"
-            onClick={() => {
-              const url = viewer.current?.snapshot();
-              if (!url) return;
-              void fetch(url)
-                .then((r) => r.blob())
-                .then((b) => saveAs(b, `${asset?.asset_id ?? kit.id}.png`));
-            }}
-          >
-            <Camera aria-hidden />
-          </button>
-        </div>
-
-        {busy && (
-          <JobStatus
-            task={job}
-            onCancel={(id) => void studioApi.cancelTask(id).then(refresh, (e: Error) => notify(e.message))}
-          />
-        )}
-
-        {library.length > 0 && (
-          <nav className="strip" aria-label="Project props">
-            {library.map((a) => (
-              <button
-                type="button"
-                key={a.asset_id}
-                aria-pressed={a.asset_id === selectedId}
-                aria-label={a.asset_id}
-                title={a.asset_id}
-                onClick={() => onSelect(a.asset_id)}
-              >
-                <Thumb asset={a} size={64} />
-              </button>
-            ))}
-          </nav>
-        )}
-      </section>
-
-      <aside className="panel inspector" aria-label="Details">
+    </>
+  );
+  const detailsSheet = (
         <div className="scroll">
           <h2>Details</h2>
           {asset && shown ? (
@@ -454,8 +379,92 @@ export function Create({ projectId, live, kits, assets, tasks, selectedId, onSel
             </>
           )}
         </div>
-      </aside>
-    </div>
+  );
+  return (
+    <Workspace
+      name="create"
+      sheets={[
+        { id: "settings", label: "Settings", side: "left", width: 332, children: settingsSheet },
+        { id: "details", label: "Details", side: "right", width: 300, children: detailsSheet },
+      ]}
+      shelf={
+        library.length > 0 && (
+          <nav className="strip" aria-label="Project props">
+            {library.map((a) => (
+              <button
+                type="button"
+                key={a.asset_id}
+                aria-pressed={a.asset_id === selectedId}
+                aria-label={a.asset_id}
+                title={a.asset_id}
+                onClick={() => onSelect(a.asset_id)}
+              >
+                <Thumb asset={a} size={64} />
+              </button>
+            ))}
+          </nav>
+        )
+      }
+    >
+      <section className="stage" aria-label="3D view">
+        <Backdrop>
+        <Suspense fallback={null}>
+          <Viewer
+            modelKey={shown?.hash ?? `kit:${kit.id}`}
+            load={load}
+            mode={mode}
+            spin={spin}
+            grid={grid}
+            {...(asset ? {} : { stretch })}
+            label={`3D view of ${asset?.asset_id ?? kit.label}`}
+            onError={(message) => notify(`Could not show the model. ${message}`)}
+            handle={viewer}
+          />
+        </Suspense>
+        </Backdrop>
+
+        <header className="stage-title">
+          <h1>{asset?.asset_id ?? kit.label}</h1>
+          <p>{asset ? `Revision ${asset.revision}` : "Kit preview, before colors and wear"}</p>
+        </header>
+
+        <div className="stage-bar glass">
+          <Segments label="Surface view" options={VIEW_MODES} value={mode} onChange={setMode} />
+        </div>
+
+        <div className="tools glass">
+          <button type="button" aria-label="Rotate model" title="Rotate model" aria-pressed={spin} onClick={() => setSpin(!spin)}>
+            <ArrowsClockwise aria-hidden />
+          </button>
+          <button type="button" aria-label="Show grid" title="Show grid" aria-pressed={grid} onClick={() => setGrid(!grid)}>
+            <GridFour aria-hidden />
+          </button>
+          <button type="button" aria-label="Reset camera" title="Reset camera" onClick={() => viewer.current?.resetCamera()}>
+            <ArrowCounterClockwise aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label="Save image"
+            title="Save image"
+            onClick={() => {
+              const url = viewer.current?.snapshot();
+              if (!url) return;
+              void fetch(url)
+                .then((r) => r.blob())
+                .then((b) => saveAs(b, `${asset?.asset_id ?? kit.id}.png`));
+            }}
+          >
+            <Camera aria-hidden />
+          </button>
+        </div>
+
+        <JobStatus
+          task={job}
+          busy={busy}
+          onCancel={(id) => void studioApi.cancelTask(id).then(refresh, (e: Error) => notify(e.message))}
+        />
+      </section>
+    </Workspace>
   );
 }
 
@@ -468,24 +477,30 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function JobStatus({ task, onCancel }: { task: TaskItem | undefined; onCancel: (taskId: string) => void }) {
+function JobStatus({ task, busy, onCancel }: { task: TaskItem | undefined; busy: boolean; onCancel: (taskId: string) => void }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
+    if (!busy) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [busy]);
   const seconds = task ? Math.max(0, Math.round((now - Date.parse(task.created_at)) / 1000)) : 0;
   return (
-    <div className="job">
-      <div className="job-bar" aria-hidden />
-      <strong role="status">{task?.state === "RUNNING" ? "Building mesh and baking textures" : "Waiting for Blender"}</strong>
-      <span className="num">{seconds}&nbsp;s</span>
-      {task && (
-        <button type="button" className="btn" onClick={() => onCancel(task.task_id)}>
-          Cancel
-        </button>
+    <Island busy={busy}>
+      {busy && (
+        <>
+          <span>
+            {task?.state === "RUNNING" ? "Building the mesh and baking its textures" : "Waiting for Blender"}
+            {seconds > 25 && <small>The first run prepares your graphics card and can take about two minutes.</small>}
+          </span>
+          <span className="num">{seconds}&nbsp;s</span>
+          {task && (
+            <button type="button" className="btn" onClick={() => onCancel(task.task_id)}>
+              Cancel
+            </button>
+          )}
+        </>
       )}
-      {seconds > 25 && <p>The first run prepares your graphics card and can take about two minutes.</p>}
-    </div>
+    </Island>
   );
 }

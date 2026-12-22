@@ -1,9 +1,11 @@
 import type { CastLight, CastRecipe, CastTouch } from "@zoawu/contracts";
-import { ArrowsClockwise, FilmSlate, Microphone, Plus, Trash, X } from "@phosphor-icons/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowsClockwise, FilmSlate, Lightbulb, Microphone, Plus, Sun, Trash, VideoCamera, X } from "@phosphor-icons/react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { CastList } from "./api";
-import { freeName, itemName, lampOf, mirrorOf, pick, placeLamp, put, REGIONS, sculptBoth, type Eyeline, type Region, type Vector } from "./eyeline";
-import { Segments, Slider } from "./parts";
+import { clamp, freeName, itemName, lampOf, mirrorOf, pick, placeLamp, put, REGIONS, sculptBoth, type Eyeline, type Region, type Vector } from "./eyeline";
+import { hold } from "./motion";
+import { Pad, Segments, Slider, WARMTH } from "./parts";
+import { Playhead } from "./Playhead";
 import { useCastFile, type CastHandle } from "./useCast";
 
 export interface PartProps {
@@ -27,7 +29,7 @@ type Path = ReadonlyArray<string | number>;
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
 /** A slider that is one number of the recipe. */
-function Knob(props: PartProps & { label: string; path: Path; plain: number; min?: number; max?: number; step?: number; shown?: (n: number) => string }) {
+function Knob(props: PartProps & { label: string; path: Path; plain: number; min?: number; max?: number; step?: number; paint?: string; shown?: (n: number) => string }) {
   const { min = 0, max = 1, step = 0.01 } = props;
   const found = pick(props.recipe, props.path);
   const value = typeof found === "number" ? found : props.plain;
@@ -40,14 +42,34 @@ function Knob(props: PartProps & { label: string; path: Path; plain: number; min
       step={step}
       value={value}
       shown={shown(value)}
+      {...(props.paint && { paint: props.paint })}
       onChange={(n) => props.cast.change(put(props.recipe, props.path, n), props.path.join("."))}
+    />
+  );
+}
+
+/** Two numbers of the recipe that make one colour, on a chart of that colour. */
+function Tint(props: PartProps & { label: string; x: readonly [string, Path]; y: readonly [string, Path]; plain?: number; paint: string }) {
+  const { plain = 0.5 } = props;
+  const measure = ([label, path]: readonly [string, Path]) => {
+    const found = pick(props.recipe, path);
+    const value = typeof found === "number" ? found : plain;
+    return { label, min: 0, max: 1, step: 0.005, value, shown: percent(value) };
+  };
+  return (
+    <Pad
+      label={props.label}
+      x={measure(props.x)}
+      y={measure(props.y)}
+      paint={props.paint}
+      onChange={(x, y) => props.cast.change(put(put(props.recipe, props.x[1], x), props.y[1], y), props.label)}
     />
   );
 }
 
 function Group(props: { title: string; children: ReactNode }) {
   return (
-    <fieldset className="cast-group">
+    <fieldset className="group">
       <legend>{props.title}</legend>
       {props.children}
     </fieldset>
@@ -119,7 +141,7 @@ export function FacePart(props: PartProps) {
 
       <Group title="Whose face it comes from">
         {mix.map(([name, share]) => (
-          <div key={name} className="cast-mix">
+          <div key={name} className="mix">
             <Portrait projectId={props.projectId} id={props.id} item={name} stamp={made} />
             <Slider
               label={itemName(name)}
@@ -145,7 +167,7 @@ export function FacePart(props: PartProps) {
           <Plus aria-hidden /> Mix in another face
         </button>
         {adding && (
-          <div className="cast-shelf">
+          <div className="shelf-grid">
             {faces
               .filter((f) => !recipe.face?.mix?.[f])
               .map((f) => (
@@ -173,6 +195,9 @@ export function FacePart(props: PartProps) {
 
 // ---------------------------------------------------------------- skin
 
+/** Light to dark from left to right, golden to rosy from top to bottom. A guide for the hand, the picture shows the skin. */
+const SKIN =
+  "linear-gradient(180deg, rgb(255 186 60 / 0.26), transparent 46%, rgb(255 40 96 / 0.2)), linear-gradient(90deg, #f6dcc6, #e0b18d 32%, #a9714c 60%, #5d3724 82%, #301b13)";
 const REGION_NAMES: Record<Region, string> = {
   scalp: "Scalp",
   forehead: "Forehead",
@@ -190,8 +215,7 @@ export function SkinPart(props: PartProps) {
   return (
     <>
       <Group title="Tone">
-        <Knob {...props} label="Light to dark" path={["skin", "skin", "u"]} plain={0.5} />
-        <Knob {...props} label="Golden to rosy" path={["skin", "skin", "v"]} plain={0.5} />
+        <Tint {...props} label="Tone of the skin" x={["Light to dark", ["skin", "skin", "u"]]} y={["Golden to rosy", ["skin", "skin", "v"]]} paint={SKIN} />
         <Knob {...props} label="Shine to matte" path={["skin", "skin", "roughness"]} plain={1.06} min={0.85} max={1.15} />
         <Knob
           {...props}
@@ -252,6 +276,16 @@ export function EyesPart(props: PartProps) {
   const iris = ["eyes", "both", "iris"] as const;
   const patterns = cast.catalog?.iris ?? [];
   const lashes = cast.catalog?.lashes ?? [];
+  const chart = useCastFile(props.projectId, props.id, cast.catalog ? "library/iris-colours.png" : undefined);
+  const colour = (name: string, key: string) =>
+    chart ? (
+      <Tint {...props} label={name} x={["Colour", [...iris, `${key}_u`]]} y={["Brightness", [...iris, `${key}_v`]]} paint={`url(${chart}) center / 100% 100%`} />
+    ) : (
+      <>
+        <Knob {...props} label={name} path={[...iris, `${key}_u`]} plain={0.5} />
+        <Knob {...props} label={`${name}, brightness`} path={[...iris, `${key}_v`]} plain={0.5} />
+      </>
+    );
   return (
     <>
       <Group title="Iris">
@@ -261,10 +295,8 @@ export function EyesPart(props: PartProps) {
           value={String(pick(recipe, [...iris, "pattern"]) ?? patterns[0])}
           onChange={(p) => cast.change(put(recipe, [...iris, "pattern"], p))}
         />
-        <Knob {...props} label="Outer colour" path={[...iris, "primary_color_u"]} plain={0.5} />
-        <Knob {...props} label="Outer brightness" path={[...iris, "primary_color_v"]} plain={0.5} />
-        <Knob {...props} label="Inner colour" path={[...iris, "secondary_color_u"]} plain={0.5} />
-        <Knob {...props} label="Inner brightness" path={[...iris, "secondary_color_v"]} plain={0.5} />
+        {colour("Outer colour", "primary_color")}
+        {colour("Inner colour, around the pupil", "secondary_color")}
         <Knob {...props} label="Strength of the colour" path={[...iris, "global_saturation"]} plain={2} max={4} />
         <Knob {...props} label="Dark ring" path={[...iris, "limbal_ring_size"]} plain={0.725} min={0.6} max={0.85} />
       </Group>
@@ -317,14 +349,14 @@ export function HairPart(props: PartProps) {
       <Segments label="Where" options={SLOTS.map(([s, label]) => [s, label] as const)} value={slot} onChange={setSlot} />
       {worn && (
         <Group title="Colour">
-          <Knob {...props} label="Light to dark" path={[...colour, "Melanin"]} plain={0.5} />
+          <Knob {...props} label="Light to dark" path={[...colour, "Melanin"]} plain={0.5} paint="linear-gradient(90deg, #eadbb6, #b98a4e 30%, #6b4426 58%, #1b120d)" />
           <Knob {...props} label="Red" path={[...colour, "Redness"]} plain={0.3} />
           <Knob {...props} label="Grey hairs" path={[...colour, "Whiteness"]} plain={0} />
           <Knob {...props} label="Shine to matte" path={[...colour, "Roughness"]} plain={0.3} />
         </Group>
       )}
       <Group title="Cut">
-        <div className="cast-shelf">
+        <div className="shelf-grid">
           <button type="button" aria-pressed={!worn} onClick={() => wear(undefined)}>
             <span className="thumb-empty">
               <X aria-hidden />
@@ -364,7 +396,7 @@ export function BodyPart(props: PartProps) {
             {...props}
             label={m.name}
             path={["body", m.key]}
-            plain={m.now}
+            plain={props.cast.state?.measures?.[m.key] ?? m.now}
             min={m.min}
             max={m.max}
             step={fine ? 0.01 : 0.5}
@@ -389,6 +421,7 @@ export function LightPart(props: PartProps) {
   const { recipe, cast, eyeline } = props;
   const look = eyeline.look;
   const lights = recipe.looks[look] ?? [];
+  const [chosen, setChosen] = useState(0);
   const setLights = (next: CastLight[], gesture = "") => cast.change({ ...recipe, looks: { ...recipe.looks, [look]: next } }, gesture);
   const setLight = (i: number, next: CastLight, gesture = "") => setLights(lights.map((l, k) => (k === i ? next : l)), `light.${i}.${gesture}`);
   const choose = (name: string) => {
@@ -398,7 +431,7 @@ export function LightPart(props: PartProps) {
   return (
     <>
       <Group title="Time and place">
-        <div className="cast-chips">
+        <div className="chips">
           {Object.keys(recipe.looks).map((name) => (
             <button key={name} type="button" className="btn" aria-pressed={name === look} onClick={() => choose(name)}>
               {name}
@@ -426,31 +459,158 @@ export function LightPart(props: PartProps) {
           onChange={(exposure) => props.setEyeline({ ...eyeline, exposure })}
         />
       </Group>
-      {lights.map((light, i) => (
-        <Lamp key={i} light={light} number={i + 1} set={(next, gesture) => setLight(i, next, gesture)} remove={() => setLights(lights.filter((_, k) => k !== i))} />
-      ))}
-      <button
-        type="button"
-        className="btn"
-        onClick={() =>
-          setLights([
-            ...lights,
-            {
-              class: "RectLight",
-              at: [100, 60, 30],
-              aim: [0, 0, 0],
-              set: { intensity_units: "candelas", intensity: 10, use_temperature: true, temperature: 5600, source_width: 60, source_height: 60, attenuation_radius: 1500 },
-            },
-          ])
-        }
-      >
-        <Plus aria-hidden /> Add a lamp
-      </button>
+      <Group title="Where the light comes from">
+        <LightMap
+          lights={lights}
+          chosen={chosen}
+          onChoose={setChosen}
+          onMove={(i, next) => setLight(i, next, "place")}
+          bearing={eyeline.bearing}
+          onTurn={(bearing) => props.setEyeline({ ...eyeline, bearing })}
+        />
+        <div className="chips">
+          {lights.map((l, i) => (
+            <button key={i} type="button" className="btn" aria-pressed={i === chosen} onClick={() => setChosen(i)}>
+              {lampName(lights, i)}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="btn icon"
+            aria-label="Add a lamp"
+            title="Add a lamp"
+            onClick={() => {
+              setChosen(lights.length);
+              setLights([
+                ...lights,
+                {
+                  class: "RectLight",
+                  at: [100, 60, 30],
+                  aim: [0, 0, 0],
+                  set: { intensity_units: "candelas", intensity: 10, use_temperature: true, temperature: 5600, source_width: 60, source_height: 60, attenuation_radius: 1500 },
+                },
+              ]);
+            }}
+          >
+            <Plus aria-hidden />
+          </button>
+        </div>
+      </Group>
+      {lights[chosen] && (
+        <Lamp
+          key={chosen}
+          light={lights[chosen]}
+          name={lampName(lights, chosen)}
+          set={(next, gesture) => setLight(chosen, next, gesture)}
+          remove={() => {
+            setLights(lights.filter((_, k) => k !== chosen));
+            setChosen(0);
+          }}
+        />
+      )}
     </>
   );
 }
 
-function Lamp(props: { light: CastLight; number: number; set: (next: CastLight, gesture: string) => void; remove: () => void }) {
+const lampName = (lights: readonly CastLight[], i: number) => {
+  const alike = lights.filter((l) => l.class === lights[i]!.class);
+  return `${KINDS[lights[i]!.class] ?? lights[i]!.class}${alike.length > 1 ? ` ${alike.indexOf(lights[i]!) + 1}` : ""}`;
+};
+
+/** The person from above, looking down the page, with every light and the camera where they are. Each can be taken and moved. */
+function LightMap(props: {
+  lights: CastLight[];
+  chosen: number;
+  onChoose: (i: number) => void;
+  onMove: (i: number, next: CastLight) => void;
+  bearing: number;
+  onTurn: (bearing: number) => void;
+}) {
+  const map = useRef<HTMLDivElement>(null);
+  const [NEAR, FAR] = [40, 600];
+  // Half a step nearer matters more than half a step farther, so the map is finer around the person.
+  const out = (away: number) => 0.2 + 0.68 * clamp(Math.log(away / NEAR) / Math.log(FAR / NEAR), 0, 1);
+  const away = (r: number) => Math.round(NEAR * (FAR / NEAR) ** clamp((r - 0.2) / 0.68, 0, 1));
+  const sunAt = (yaw: number) => (Math.atan2(-Math.cos((yaw * Math.PI) / 180), -Math.sin((yaw * Math.PI) / 180)) * 180) / Math.PI;
+  const style = (around: number, r: number) => ({
+    left: `${50 + 50 * r * Math.sin((around * Math.PI) / 180)}%`,
+    top: `${50 + 50 * r * Math.cos((around * Math.PI) / 180)}%`,
+  });
+  function take(event: PointerEvent<HTMLElement>, place: (around: number, r: number) => void) {
+    if (event.button !== 0) return;
+    const box = map.current!.getBoundingClientRect();
+    const own = event.currentTarget.getBoundingClientRect();
+    // From the middle of the puck, so that it does not jump under the hand.
+    const [x0, y0] = [own.left + own.width / 2 - box.left - box.width / 2, own.top + own.height / 2 - box.top - box.height / 2];
+    const element = event.currentTarget;
+    element.dataset.held = "";
+    hold(event, element, {
+      move: (dx, dy) => place(Math.round((Math.atan2(x0 + dx, y0 + dy) * 180) / Math.PI), Math.hypot(x0 + dx, y0 + dy) / (box.width / 2)),
+      over: () => delete element.dataset.held,
+    }, 2);
+  }
+  const keys = (event: KeyboardEvent, turn: (by: number) => void, step?: (by: number) => void) => {
+    const by = { ArrowLeft: -5, ArrowRight: 5 }[event.key];
+    const far = { ArrowUp: 1.08, ArrowDown: 1 / 1.08 }[event.key];
+    if (by === undefined && (far === undefined || !step)) return;
+    event.preventDefault();
+    if (by !== undefined) turn(by);
+    else step!(far!);
+  };
+  const wrap = (n: number) => ((((n + 180) % 360) + 360) % 360) - 180;
+  return (
+    <div ref={map} className="lightmap">
+      <svg viewBox="-50 -50 100 100" aria-hidden>
+        {[0.2, 0.54, 0.88].map((r) => (
+          <circle key={r} r={r * 50} />
+        ))}
+        <path d="M-5.2 0a5.2 5.8 0 1 0 10.4 0a5.2 5.8 0 1 0 -10.4 0M-1.5 5.4L0 8.2L1.5 5.4" className="head" />
+      </svg>
+      <button
+        type="button"
+        className="puck camera"
+        aria-label={`Camera, ${Math.round(props.bearing)} degrees around the person`}
+        title="Camera"
+        style={style(props.bearing, 0.94)}
+        onPointerDown={(e) => take(e, (around) => props.onTurn(around))}
+        onKeyDown={(e) => keys(e, (by) => props.onTurn(wrap(props.bearing + by)))}
+      >
+        <VideoCamera aria-hidden weight="fill" />
+      </button>
+      {props.lights.map((light, i) => {
+        const sun = !light.at && light.turn;
+        if (!light.at && !sun) return null;
+        const lamp = lampOf(light);
+        const around = sun ? sunAt(sun[1]) : lamp.around;
+        const place = (to: number, r?: number) =>
+          props.onMove(i, sun ? { ...light, turn: [sun[0], Math.round(sunAt(to)), 0] } : placeLamp(light, { around: to, ...(r !== undefined && { away: away(r) }) }));
+        const warm = Number(light.set?.temperature ?? 6500);
+        const name = lampName(props.lights, i);
+        return (
+          <button
+            key={i}
+            type="button"
+            className="puck"
+            aria-pressed={i === props.chosen}
+            aria-label={`${name}, ${Math.round(around)} degrees around the person${sun ? "" : `, ${Math.round(lamp.away)} cm away`}`}
+            title={name}
+            style={{ ...style(around, sun ? 0.94 : out(lamp.away)), ["--warm" as string]: `${clamp(((warm - 1800) / 10200) * 100, 0, 100)}%` }}
+            onPointerDown={(e) => {
+              props.onChoose(i);
+              take(e, place);
+            }}
+            onFocus={() => props.onChoose(i)}
+            onKeyDown={(e) => keys(e, (by) => place(wrap(around + by)), sun ? undefined : (by) => props.onMove(i, placeLamp(light, { away: clamp(lamp.away * by, NEAR, FAR) })))}
+          >
+            {sun ? <Sun aria-hidden weight="fill" /> : <Lightbulb aria-hidden weight="fill" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Lamp(props: { light: CastLight; name: string; set: (next: CastLight, gesture: string) => void; remove: () => void }) {
   const { light, set } = props;
   const number = (key: string, plain: number) => (typeof light.set?.[key] === "number" ? (light.set[key] as number) : plain);
   const put1 = (values: Record<string, number>, gesture: string) => set({ ...light, set: { ...light.set, ...values } }, gesture);
@@ -459,9 +619,9 @@ function Lamp(props: { light: CastLight; number: number; set: (next: CastLight, 
   const [pitch, yaw] = light.turn ?? [0, 0, 0];
   const width = number("source_width", 60);
   return (
-    <fieldset className="cast-group">
+    <fieldset className="group">
       <legend>
-        {KINDS[light.class] ?? light.class} {light.class === "RectLight" && props.number}
+        {props.name}
       </legend>
       {light.why && <p className="hint">{light.why.charAt(0).toUpperCase() + light.why.slice(1)}</p>}
       {"intensity" in (light.set ?? {}) && (
@@ -476,13 +636,11 @@ function Lamp(props: { light: CastLight; number: number; set: (next: CastLight, 
         />
       )}
       {"temperature" in (light.set ?? {}) && (
-        <Slider label="Warm to cold" min={1700} max={12000} step={50} value={number("temperature", 6500)} shown={`${number("temperature", 6500)} K`} onChange={(n) => put1({ temperature: n }, "warmth")} />
+        <Slider label="Warm to cold" min={1700} max={12000} step={50} value={number("temperature", 6500)} shown={`${number("temperature", 6500)} K`} paint={WARMTH} onChange={(n) => put1({ temperature: n }, "warmth")} />
       )}
       {light.at && (
         <>
-          <Slider label="Around the person" min={-180} max={180} step={1} value={lamp.around} shown={`${lamp.around}°`} onChange={(around) => set(placeLamp(light, { around }), "around")} />
           <Slider label="Height over the eyes" min={-150} max={300} step={5} value={lamp.height} shown={`${Math.round(lamp.height)} cm`} onChange={(height) => set(placeLamp(light, { height }), "height")} />
-          <Slider label="Distance" min={40} max={600} step={5} value={lamp.away} shown={`${Math.round(lamp.away)} cm`} onChange={(away) => set(placeLamp(light, { away }), "away")} />
         </>
       )}
       {"source_width" in (light.set ?? {}) && (
@@ -499,7 +657,6 @@ function Lamp(props: { light: CastLight; number: number; set: (next: CastLight, 
       {light.turn && (
         <>
           <Slider label="Height of the sun" min={0} max={90} step={1} value={-pitch} shown={`${-pitch}°`} onChange={(n) => set({ ...light, turn: [-n, yaw, 0] }, "pitch")} />
-          <Slider label="Direction" min={-180} max={180} step={1} value={yaw} shown={`${yaw}°`} onChange={(n) => set({ ...light, turn: [pitch, n, 0] }, "yaw")} />
         </>
       )}
       <button type="button" className="btn" onClick={props.remove}>
@@ -523,6 +680,7 @@ export function VoicePart(props: PartProps) {
   const sound = useCastFile(props.projectId, props.id, made ? speech.file : undefined, made);
   const [seconds, setSeconds] = useState(0);
   const [recordedFor, setRecordedFor] = useState<string>();
+  const voice = useRef<HTMLAudioElement>(null);
   const order = speech && JSON.stringify([speech.says, speech.voice]);
   const before = useRef(made);
   useEffect(() => {
@@ -574,11 +732,12 @@ export function VoicePart(props: PartProps) {
   const start = speech.at ?? 1;
   const length = start + seconds + 1;
   const looking = eyeline.motion === name;
+  const stage = cast.state?.status === "ready" || cast.state?.status === "working";
   const recording = cast.state?.recording ?? false;
   return (
     <>
       <Group title="Line">
-        <div className="cast-chips">
+        <div className="chips">
           {lines.map(([n]) => (
             <button key={n} type="button" className="btn" aria-pressed={n === name} onClick={() => setChosen(n)}>
               {n}
@@ -623,7 +782,20 @@ export function VoicePart(props: PartProps) {
                 <ArrowsClockwise aria-hidden /> Another take
               </button>
             </div>
-            {sound && <audio controls src={sound} aria-label={`Recording of ${name}`} onLoadedMetadata={(e) => setSeconds(e.currentTarget.duration)} />}
+            {sound && (
+              <>
+                <audio ref={voice} src={sound} onLoadedMetadata={(e) => setSeconds(e.currentTarget.duration)} />
+                <Line
+                  key={sound}
+                  voice={voice}
+                  start={start}
+                  length={length}
+                  at={looking ? (eyeline.at ?? 0) : 0}
+                  show={(at) => stage && props.setEyeline({ ...eyeline, motion: name, at })}
+                />
+              </>
+            )}
+            {stage && looking && !!cast.state?.owed?.length && <p className="hint">The face was reshaped. Its joints and skin maps are made first, which takes about two minutes.</p>}
             {recordedFor && recordedFor !== order && <p className="hint warn">The text has changed since this recording.</p>}
             {props.voice.license !== "commercial" && (
               <p className="hint">{props.voice.name} may not be used commercially. It is fine for trying things out; a game that you sell needs another voice.</p>
@@ -649,27 +821,67 @@ export function VoicePart(props: PartProps) {
       </Group>
       {made && (
         <Group title="On the stage">
-          <Slider
-            label="Moment"
-            min={0}
-            max={Math.max(1, length)}
-            step={0.05}
-            value={looking ? (eyeline.at ?? 0) : 0}
-            shown={looking ? `${(eyeline.at ?? 0).toFixed(1)} s` : "Not speaking"}
-            onChange={(at) => props.setEyeline({ ...eyeline, motion: name, at })}
-          />
-          {looking && (
-            <button type="button" className="btn" onClick={() => props.setEyeline({ ...eyeline, motion: undefined, at: undefined })}>
+          <div className="row">
+            <button type="button" className="btn" disabled={!looking} onClick={() => props.setEyeline({ ...eyeline, motion: undefined, at: undefined })}>
               Stand still
             </button>
-          )}
-          {!!cast.state?.owed?.length && <p className="hint">The face was reshaped. Its joints and skin maps are made first, which takes about two minutes.</p>}
-          <button type="button" className="btn primary" disabled={!seconds || cast.state?.status !== "ready"} onClick={() => props.film(name, length)}>
-            <FilmSlate aria-hidden /> Film it from this view
-          </button>
+            <button type="button" className="btn primary" disabled={!seconds || cast.state?.status !== "ready"} onClick={() => props.film(name, length)}>
+              <FilmSlate aria-hidden /> Film from this view
+            </button>
+          </div>
         </Group>
       )}
     </>
+  );
+}
+
+/** The line, heard and seen at once: the voice plays here, and the live picture follows as fast as it can be taken. */
+function Line(props: { voice: React.RefObject<HTMLAudioElement | null>; start: number; length: number; at: number; show: (at: number) => void }) {
+  const [playing, setPlaying] = useState(false);
+  const [time, setTime] = useState(props.at);
+  const latest = useRef(props);
+  latest.current = props;
+  const seek = (at: number) => {
+    setTime(at);
+    latest.current.show(at);
+    const sound = latest.current.voice.current;
+    if (sound) sound.currentTime = Math.max(0, at - latest.current.start);
+  };
+  useEffect(() => {
+    const sound = props.voice.current;
+    if (!playing || !sound) return;
+    const from = time >= props.length - 0.05 ? 0 : time;
+    const began = performance.now() - from * 1000;
+    let frame = 0;
+    const tick = () => {
+      const { start, length, show } = latest.current;
+      const at = (performance.now() - began) / 1000;
+      if (at >= length) return setPlaying(false);
+      if (sound.paused && at >= start && at < start + sound.duration) {
+        sound.currentTime = at - start;
+        void sound.play();
+      }
+      setTime(at);
+      show(at);
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(frame);
+      sound.pause();
+    };
+  }, [playing]);
+  return (
+    <Playhead
+      playing={playing}
+      onPlay={() => setPlaying(!playing)}
+      time={time}
+      seconds={props.length}
+      onSeek={(at) => {
+        setPlaying(false);
+        seek(at);
+      }}
+    />
   );
 }
 

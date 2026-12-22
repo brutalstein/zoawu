@@ -15,7 +15,9 @@ import { Cast } from "./Cast";
 import { Create } from "./Create";
 import { Game } from "./Game";
 import { Library, Pipeline, Providers, System } from "./Pages";
+import { Island, openFrom, useThumb } from "./parts";
 
+/** The rooms where something is made, in the order it is made in, and the two that are about this computer. */
 const VIEWS = [
   ["game", "Game", GameController],
   ["cast", "Cast", UserFocus],
@@ -25,6 +27,7 @@ const VIEWS = [
   ["providers", "Providers", PlugsConnected],
   ["system", "System", Gauge],
 ] as const;
+const ROOMS = 5;
 type ViewId = (typeof VIEWS)[number][0];
 
 /** `#/create/crate_01` keeps the view and the open prop across reloads. */
@@ -113,46 +116,56 @@ export function App() {
 
   const ready = data?.id === projectId ? data : undefined;
 
+  const link = ([id, label, Icon]: (typeof VIEWS)[number]) => (
+    <a key={id} href={`#/${id}`} aria-label={label} title={label} aria-current={route.view === id ? "page" : undefined} data-on={route.view === id || undefined}>
+      <Icon aria-hidden weight={route.view === id ? "fill" : "regular"} />
+      <span>{label}</span>
+    </a>
+  );
+  const place = VIEWS.findIndex(([id]) => id === route.view);
+  const trail = useRef({ place, way: 0 });
+  if (trail.current.place !== place) trail.current = { place, way: Math.sign(place - trail.current.place) };
+  const { host: rooms } = useThumb<HTMLElement>(route.view);
+
   return (
     <div className="app">
       <button type="button" className="btn skip" onClick={() => document.getElementById("main")?.focus()}>
         Skip to content
       </button>
       <header className="top">
-        <span className="brand" translate="no">
-          zoawu
-        </span>
-        {projects && projects.length > 0 && (
-          <select name="project" aria-label="Project" value={projectId} onChange={(e) => openProject(e.target.value)}>
-            {projects.map((p) => (
-              <option key={p.project_id} value={p.project_id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        )}
-        <button type="button" className="btn" aria-label="New project" onClick={() => dialog.current?.showModal()}>
-          <Plus aria-hidden /> <span>New project</span>
-        </button>
-        {ready && (
-          <span className="spend num">
-            {ready.budget.max_micros === 0
-              ? "Paid services off"
-              : `Spent ${formatMicros(ready.budget.settled_micros)} of ${formatMicros(ready.budget.max_micros)}`}
+        <div className="capsule glass">
+          <span className="brand" translate="no">
+            zoawu
           </span>
-        )}
+          {projects && projects.length > 0 && (
+            <select name="project" aria-label="Project" value={projectId} onChange={(e) => openProject(e.target.value)}>
+              {projects.map((p) => (
+                <option key={p.project_id} value={p.project_id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button type="button" className="btn icon" aria-label="New project" title="New project" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
+            <Plus aria-hidden />
+          </button>
+        </div>
+        <nav ref={rooms} className="capsule glass rooms" aria-label="Main">
+          {VIEWS.slice(0, ROOMS).map(link)}
+        </nav>
+        <div className="capsule glass about">
+          {ready && (
+            <span className="spend num">
+              {ready.budget.max_micros === 0
+                ? "Paid services off"
+                : `Spent ${formatMicros(ready.budget.settled_micros)} of ${formatMicros(ready.budget.max_micros)}`}
+            </span>
+          )}
+          <nav aria-label="This computer">{VIEWS.slice(ROOMS).map(link)}</nav>
+        </div>
       </header>
 
-      <nav className="rail" aria-label="Main">
-        {VIEWS.map(([id, label, Icon]) => (
-          <a key={id} href={`#/${id}`} aria-current={route.view === id ? "page" : undefined}>
-            <Icon aria-hidden weight={route.view === id ? "fill" : "regular"} />
-            {label}
-          </a>
-        ))}
-      </nav>
-
-      <main id="main" tabIndex={-1}>
+      <main key={route.view} id="main" tabIndex={-1} style={{ ["--way" as string]: trail.current.way }}>
         {route.view === "system" ? (
           <System />
         ) : route.view === "providers" ? (
@@ -162,7 +175,7 @@ export function App() {
             <div className="empty">
               <h1>Start with a project folder</h1>
               <p>Generated props are saved there as GLB files, ready for your engine.</p>
-              <button type="button" className="btn primary" onClick={() => dialog.current?.showModal()}>
+              <button type="button" className="btn primary" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
                 New project
               </button>
             </div>
@@ -221,11 +234,17 @@ export function App() {
         }}
       />
 
-      <div className="notice" role="alert" hidden={!notice}>
-        <span>{notice}</span>
-        <button type="button" aria-label="Dismiss" onClick={() => setNotice(undefined)}>
-          <X aria-hidden />
-        </button>
+      <div className="notice">
+        <Island tone="bad" alert>
+          {notice && (
+            <>
+              <span>{notice}</span>
+              <button type="button" className="btn icon" aria-label="Dismiss" onClick={() => setNotice(undefined)}>
+                <X aria-hidden />
+              </button>
+            </>
+          )}
+        </Island>
       </div>
     </div>
   );
@@ -253,7 +272,7 @@ function NewProject(props: { dialog: RefObject<HTMLDialogElement | null>; onCrea
     }
   }
   return (
-    <dialog ref={props.dialog} aria-labelledby="new-project">
+    <dialog ref={props.dialog} className="glass" aria-labelledby="new-project">
       <form onSubmit={(e) => void submit(e)}>
         <h2 id="new-project">New project</h2>
         <label className="field">

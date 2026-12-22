@@ -128,7 +128,7 @@ export interface CastCatalog {
 }
 
 export interface CastState {
-  status: "closed" | "opening" | "working" | "ready" | "failed";
+  status: "closed" | "opening" | "closing" | "working" | "ready" | "failed";
   part?: string | null;
   log?: string[];
   picture?: Picture;
@@ -137,6 +137,8 @@ export interface CastState {
   /** Slow parts that wait until a motion or a shot needs them. */
   owed?: string[];
   portraits?: [number, number];
+  /** Every measure of the body as it is, also of what the recipe leaves open. */
+  measures?: Record<string, number>;
   revision: string;
   recording: boolean;
   problem: string | null;

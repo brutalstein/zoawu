@@ -75,6 +75,8 @@ export function localCastTools(): CastTools {
 
 interface Table {
   editor: ChildProcess | undefined;
+  /** Asked to go: it still puts the person away. "again" opens a new one when it is gone. */
+  leaving: false | true | "again";
   recording: boolean;
   problem: string | undefined;
 }
@@ -159,7 +161,11 @@ export class Cast {
     const projectFile = this.projectFile(root);
     if (!projectFile) throw new OrchestratorError("NO_STAGE", "A cast needs an Unreal project (.uproject) in the project folder.");
     this.recipeBytes(root, id);
-    if (this.isOpen(projectId, id)) return;
+    if (this.isOpen(projectId, id)) {
+      const table = this.table(projectId, id);
+      if (table.leaving) table.leaving = "again";
+      return;
+    }
     // Two editors do not fit in one graphics card, and they would write the same assets.
     const busy = this.list(projectId).people.find((p) => p.open);
     if (busy) throw new OrchestratorError("CAST_BUSY", `${busy.id} is open. Close ${busy.id} first.`);
@@ -178,8 +184,18 @@ export class Cast {
     table.editor = editor;
     const gone = (problem: string | undefined) => {
       if (table.editor !== editor) return;
+      const { leaving } = table;
       table.editor = undefined;
-      if (existsSync(desk)) table.problem = problem ?? "The editor closed by itself. Its log is in Saved/Logs.";
+      table.leaving = false;
+      if (leaving === "again") {
+        try {
+          this.open(projectId, id);
+        } catch (error) {
+          table.problem = error instanceof Error ? error.message : String(error); // nobody waits for an answer here
+        }
+        return;
+      }
+      if (!leaving) table.problem = problem ?? "The editor closed by itself. Its log is in Saved/Logs.";
       rmSync(desk, { force: true });
     };
     editor.once("error", (error) => gone(error.message));
@@ -190,8 +206,11 @@ export class Cast {
   close(projectId: string, id: string): void {
     const root = this.engine.getProjectPathBroker(projectId);
     rmSync(this.deskFile(root, id), { force: true });
-    const editor = this.table(projectId, id).editor;
-    if (editor) setTimeout(() => editor.exitCode === null && editor.kill(), 30_000).unref();
+    const table = this.table(projectId, id);
+    const { editor } = table;
+    if (!editor) return;
+    table.leaving = true;
+    setTimeout(() => editor.exitCode === null && editor.kill(), 30_000).unref();
   }
 
   closeAll(): void {
@@ -204,7 +223,7 @@ export class Cast {
   /** What the person at the panel looks at, orders, or takes back. */
   ask(projectId: string, id: string, ask: { view?: CastView | undefined; make?: string | undefined; stop?: string | undefined }): CastDesk {
     const root = this.engine.getProjectPathBroker(projectId);
-    if (!this.isOpen(projectId, id)) throw new OrchestratorError("CAST_CLOSED", `${id} is not open.`);
+    if (!this.isOpen(projectId, id) || this.table(projectId, id).leaving) throw new OrchestratorError("CAST_CLOSED", `${id} is not open.`);
     const desk = this.desk(root, id) ?? EMPTY_DESK;
     const make = { ...desk.make };
     if (ask.make) make[ask.make] = (desk.make[ask.make] ?? Date.now()) + 1; // never a number that was used before
@@ -237,13 +256,13 @@ export class Cast {
 
   status(projectId: string, id: string) {
     const root = this.engine.getProjectPathBroker(projectId);
-    const { recording, problem } = this.table(projectId, id);
+    const { recording, problem, leaving } = this.table(projectId, id);
     const file = path.join(this.outDir(root, id), "state.json");
     const open = this.isOpen(projectId, id);
     const state = open && existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : null;
     return {
       ...state,
-      status: !open ? "closed" : (state?.status ?? "opening"),
+      status: !open ? "closed" : leaving === "again" ? "opening" : leaving ? "closing" : (state?.status ?? "opening"),
       revision: revisionOf(this.recipeBytes(root, id)),
       recording,
       problem: problem ?? null,
@@ -275,7 +294,7 @@ export class Cast {
   private table(projectId: string, id: string): Table {
     const key = `${projectId}\n${id}`;
     let table = this.tables.get(key);
-    if (!table) this.tables.set(key, (table = { editor: undefined, recording: false, problem: undefined }));
+    if (!table) this.tables.set(key, (table = { editor: undefined, leaving: false, recording: false, problem: undefined }));
     return table;
   }
 

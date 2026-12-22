@@ -29,6 +29,7 @@ from blend import line_on, nod, share, value  # noqa: E402
 
 HOME = "/Game/Zoawu/Cast"
 LIBRARY = ["/MetaHumanCharacter/Optional", "/Game"]
+IRIS_CHART = "/MetaHumanCharacter/Lookdev_UHM/Eye/Textures/T_iris_color_picker"  # u and v of an iris colour, as the engine reads them
 MAPS = [f"{part}_{kind}" for part in ("face", "body") for kind in ("albedo", "normal", "cavity")] + ["face_animated_maps", "body_masks"]
 
 
@@ -90,7 +91,14 @@ class Person:
     def measures(self):
         return {str(c.name).lower().replace(" ", "_"): round(c.target_measurement, 2) for c in self.maker.get_body_constraints(self.asset)}
 
+    def unrig(self):
+        """A rig keeps the head as it was when it was made. Whoever is reshaped, body or face, loses it first."""
+        if self.rigged:
+            self.maker.remove_face_rig(self.asset)
+            self.rigged = False
+
     def body(self, data):
+        self.unrig()
         limits = list(self.maker.get_body_constraints(self.asset))  # a list: the engine's array hands out copies
         known = {str(c.name).lower().replace(" ", "_"): c for c in limits}
         for c in limits:
@@ -115,9 +123,7 @@ class Person:
         for name, share in mix.items():
             for i, c in enumerate(self.preset(name)):
                 shape[i] += c * share / total
-        if self.rigged:
-            self.maker.remove_face_rig(self.asset)
-            self.rigged = False
+        self.unrig()
         self.maker.set_face_model_coefficients(self.asset, shape)
         points = self.landmarks()
         moves = {}
@@ -766,6 +772,11 @@ class Desk:
             picture = os.path.join(self.shelf, f"{name}.png")
             if name.startswith("WI_") and not os.path.exists(picture):
                 export(a.get_asset().get_editor_property("thumbnail_image"), picture)
+        colours = os.path.join(self.shelf, "iris-colours.png")
+        if not os.path.exists(colours):
+            chart = unreal.load_asset(IRIS_CHART)
+            if chart:
+                export(chart, colours)
         patterns = sorted(p for p in dir(unreal.MetaHumanCharacterEyesIrisPattern) if p.isupper())
         lashes = [t for t in dir(unreal.MetaHumanCharacterEyelashesType) if t.isupper()]
         measures = [{"name": str(c.name), "min": c.min_measurement, "max": c.max_measurement, "now": c.target_measurement} for c in self.person.maker.get_body_constraints(self.person.asset)]

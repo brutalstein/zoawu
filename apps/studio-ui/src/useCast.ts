@@ -159,7 +159,11 @@ export function useCast(projectId: string, id: string, notify: (message: string)
 export type CastHandle = ReturnType<typeof useCast>;
 
 /** Object URL of a picture, film or recording. The last one stays until the next has loaded, so nothing flickers. */
-export function useCastFile(projectId: string, id: string, name: string | undefined, stamp: string | number = ""): string | undefined {
+export const useCastFile = (projectId: string, id: string, name: string | undefined, stamp?: string | number) =>
+  useCastPicture(projectId, id, name, stamp)?.url;
+
+/** The same with the name of the file that is shown, which may still be the one before. */
+export function useCastPicture(projectId: string, id: string, name: string | undefined, stamp: string | number = ""): { name: string; url: string } | undefined {
   const [url, setUrl] = useState<{ name: string; url: string }>();
   useEffect(() => {
     if (!name) return;
@@ -184,5 +188,5 @@ export function useCastFile(projectId: string, id: string, name: string | undefi
       stale = true;
     };
   }, [projectId, id, name, stamp]);
-  return name ? url?.url : undefined;
+  return name ? url : undefined;
 }
