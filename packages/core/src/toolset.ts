@@ -41,6 +41,12 @@ export const CRAFTS: Craft[] = [
     tools: [{ tool: "metahuman", base: 9, engine: "unreal", why: "Faces and bodies that hold up in close-up, and speak" }],
   },
   {
+    id: "clothes",
+    label: "Clothes",
+    needs: "people",
+    tools: [{ tool: "fab", base: 8, engine: "unreal", why: "Ready clothes that fit every body, in any colour" }],
+  },
+  {
     id: "writing",
     label: "Reading and writing",
     tools: [

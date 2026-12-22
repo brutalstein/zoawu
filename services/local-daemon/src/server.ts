@@ -743,6 +743,14 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           const view = body.view === undefined ? undefined : CastViewSchema.parse(body.view);
           sendJson(res, 200, cast.ask(projectId, id, { view, make: name(body.make), stop: name(body.stop) }));
           return;
+        } else if (method === "GET" && action === "clothes") {
+          sendJson(res, 200, cast.clothes(projectId, id));
+          return;
+        } else if (method === "POST" && action === "clothes") {
+          const body = await readJsonBody(req);
+          const look = typeof body.look === "string" ? { words: body.look, more: body.more === true } : undefined;
+          sendJson(res, 202, cast.shop(projectId, id, { look, fetch: typeof body.fetch === "string" ? body.fetch : undefined, sign: body.sign === true }));
+          return;
         } else if (method === "POST" && action === "draw") {
           const body = await readJsonBody(req);
           sketch("cast", projectId, id, briefOf({ brief: body.ask }), mindOf(body));
@@ -870,7 +878,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const live = new Live(server);
   const stage = new Stage(programs.openEditor ?? openUnreal, () => live.address("editor"), () => live.watched);
   live.onWatched = () => stage.watched();
-  const cast = new Cast(engine, stage, options.homeDir, programs.record ?? recordLines);
+  const cast = new Cast(engine, stage, options.homeDir, programs.record ?? recordLines, services.tools);
   const library = programs.library ?? new Library(engine, services.tools, options.homeDir);
   const world = new World(engine, stage, library, programs.bringPlayer);
   const models = new Models(engine);

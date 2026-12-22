@@ -26,10 +26,13 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from blend import line_on, nod, share, value  # noqa: E402
 import desk  # noqa: E402
+import fab  # noqa: E402
 from desk import apply, console, kept, wait, worth  # noqa: E402
 
 HOME = "/Game/Zoawu/Cast"
 LIBRARY = ["/MetaHumanCharacter/Optional", "/Game"]
+FITTING = {f"{how}SkinWeights" for how in ("Prune", "Relax", "Hammer", "Clamp", "Normalize")} | {"ResizeUVs", "CustomRegionResizing"}  # how the engine fits cloth to a body, not how it looks
+GARMENTS = ["Outfits", "SkeletalMesh"]  # where clothes go. Several pieces go on the first
 IRIS_CHART = "/MetaHumanCharacter/Lookdev_UHM/Eye/Textures/T_iris_color_picker"  # u and v of an iris colour, as the engine reads them
 MAPS = [f"{part}_{kind}" for part in ("face", "body") for kind in ("albedo", "normal", "cavity")] + ["face_animated_maps", "body_masks"]
 
@@ -53,6 +56,7 @@ class Person:
             raise RuntimeError(f"{name} cannot be edited")
         self.plain = list(self.maker.get_face_model_coefficients(self.asset))
         self.worn = {}
+        self.closet, self.dressed, self.sewn = {}, [], {}  # piece -> its place and key, what is on, piece -> its colours as they came
         self.restless = False
         self.fine = None  # since when the skin has its full maps
         self.actor = None
@@ -205,6 +209,44 @@ class Person:
                     raise KeyError(f"{piece['item']} has no {name}; it has {sorted(knobs)}")
                 turn(knobs[name], value)
 
+    def clothes(self, data):
+        """What they have on, one piece over the other. A piece that is not in this game yet is left out."""
+        shelf = self.maker.get_preview_collection(self.asset)
+        chosen = shelf.default_instance
+        here = [piece for piece in data if fab.there(piece["item"])]
+        if [piece["item"] for piece in here] != self.dressed:
+            for slot in GARMENTS:
+                chosen.set_single_slot_selection(slot, unreal.MetaHumanPaletteItemKey())
+            for piece in here:
+                slot, key = self.hung(shelf, piece["item"])
+                if not chosen.try_add_slot_selection(unreal.MetaHumanPipelineSlotSelection(slot, key)):
+                    raise RuntimeError(f"{piece['item']} does not go over the rest")
+            self.maker.on_edit_preview_collection(self.asset)
+            self.maker.assemble_for_preview(self.asset)
+            self.dressed = [piece["item"] for piece in here]
+        for piece in here:
+            knobs = {str(k.name): k for k in chosen.get_instance_parameters(item_path=unreal.MetaHumanPaletteItemPath(item_key=self.closet[piece["item"]][1]))}
+            if piece["item"] not in self.sewn:
+                self.sewn[piece["item"]] = {name: worth_of(knob) for name, knob in knobs.items() if worth_of(knob) is not None}
+            plain = self.sewn[piece["item"]]
+            wanted = {**plain, **{name: value for name, value in piece.get("set", {}).items() if name in plain}}
+            for name, value in wanted.items():
+                if worth_of(knobs[name]) != value:
+                    turn(knobs[name], value)
+
+    def hung(self, shelf, item):
+        """The piece in the wardrobe of this person, and where it goes: the engine says no to every other place."""
+        if item not in self.closet:
+            asset = find(item)
+            for slot in GARMENTS:
+                key = shelf.try_add_item_from_wardrobe_item(slot, asset)
+                if key is not None:
+                    self.closet[item] = (slot, key)
+                    break
+            else:
+                raise RuntimeError(f"{item} is nothing to wear")
+        return self.closet[item]
+
     def rig(self, data):
         """Epic's service gives the face its joints and shapes, while the editor goes on. The first request asks for a sign-in in the browser."""
         self.rigged = self.stale = True
@@ -235,6 +277,18 @@ class Person:
 
     def save(self):
         unreal.EditorAssetLibrary.save_loaded_asset(self.asset)
+
+
+def worth_of(knob):
+    """What a knob of a piece of clothing stands at. None: it is no knob for a hand, such as a texture."""
+    kind = str(knob.type).upper()
+    if "BOOL" in kind:
+        return None if str(knob.name) in FITTING else knob.get_bool()
+    if "FLOAT" in kind:
+        return round(knob.get_float(), 4)
+    if "COLOR" in kind:
+        return [round(n, 4) for n in knob.get_color().to_tuple()]
+    return None
 
 
 def turn(knob, value):
@@ -534,7 +588,7 @@ class Set:
 
 
 class Desk(desk.Desk):
-    PARTS = ["body", "face", "head", "skin", "eyes", "makeup", "wear", "textures", "rig"]
+    PARTS = ["body", "face", "head", "skin", "eyes", "makeup", "wear", "clothes", "textures", "rig"]
     STILL = PARTS[:-1]  # who does not move needs no joints
     # What a part stands on: when that is made again, so is the part.
     NEEDS = {"face": ["body"], "rig": ["body", "face"], "textures": ["skin"]}
@@ -552,6 +606,7 @@ class Desk(desk.Desk):
         self.shown, self.pictures, self.unsaved = None, 0, False
         self.person = self.set = self.score = None
         self.coming, self.refused = {}, None  # what is on its way from Epic's service: part -> what was asked for, and of whom
+        self.fab = fab.Fab(self.out, self.shelf, export)
         self.signed = os.path.join(self.shelf, "signed-in")  # the service knows this computer, so nothing asks for a password by surprise
 
     def work(self):
@@ -569,6 +624,8 @@ class Desk(desk.Desk):
                 self.done = json.load(f)
             self.person.rigged = "rig" in self.done
             self.done.pop("wear", None)  # the keys of what is worn are only known in the session that chose it
+            if self.done.pop("clothes", None):
+                self.done["clothes"] = None  # something is on, but what?
         self.person.stand()
         self.score = Score(self.person.actor, os.path.dirname(self.recipe_path))
         yield from wait(5)
@@ -593,8 +650,16 @@ class Desk(desk.Desk):
         if not self.asks or not os.path.exists(self.asks):
             return
         self.desk = self.news(self.asks) or self.desk
+        self.fab.hear(self.desk.get("fab") or {})
+        self.fab.fill(self.recipe.get("clothes", []))
+        if self.fab.step():
+            came = [item for items in self.fab.told["came"].values() for item in items]
+            if any(piece["item"] in came and piece["item"] not in self.person.dressed for piece in self.recipe.get("clothes", [])):
+                self.done["clothes"] = None
+                yield from self.make(self.recipe, self.EARLY)
+            self.say("ready", fab=self.fab.told)
         view = self.desk["view"]
-        if view and self.shown != (self.wish(view), "fine"):
+        if view and "eyes" in self.card and self.shown != (self.wish(view), "fine"):
             yield from self.show(view)
             return
         for name, number in self.desk["make"].items():
@@ -658,7 +723,7 @@ class Desk(desk.Desk):
             self.log.append(f"changed {changed}: {time.time() - started:.1f} s")
         points = self.person.landmarks()
         owed = [p for p in self.LATE if recipe.get(p) and recipe[p] != self.done.get(p)]
-        self.say("ready", landmarks=points, eyes=self.eyes(recipe, points), owed=owed, coming=list(self.coming), measures=self.person.measures())
+        self.say("ready", landmarks=points, eyes=self.eyes(recipe, points), owed=owed, coming=list(self.coming), measures=self.person.measures(), clothes=self.person.sewn, lacking=[piece["item"] for piece in recipe.get("clothes", []) if not fab.there(piece["item"])])
 
     def send(self, part, data):
         """Ask Epic's service. It works from who the person is now."""

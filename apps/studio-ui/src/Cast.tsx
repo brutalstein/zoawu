@@ -19,6 +19,7 @@ import {
   Smiley,
   Stop,
   Trash,
+  TShirt,
   VideoCamera,
   X,
 } from "@phosphor-icons/react";
@@ -48,6 +49,7 @@ import { calm, held, hold, project, Springs } from "./motion";
 import { menu, More, type Acts } from "./Menu";
 import { Island, openFrom, Segments } from "./parts";
 import { useCast, useCastFile, useCastPicture, type CastHandle } from "./useCast";
+import { ClothesPart } from "./Clothes";
 import { Playhead } from "./Playhead";
 import { Tabs } from "./Tabs";
 import { useRoom, Workspace } from "./Workspace";
@@ -60,6 +62,7 @@ const PARTS = [
   ["eyes", "Eyes", Eye, EyesPart],
   ["hair", "Hair", Scissors, HairPart],
   ["body", "Body", PersonArmsSpread, BodyPart],
+  ["clothes", "Clothes", TShirt, ClothesPart],
   ["light", "Light", Lightbulb, LightPart],
   ["voice", "Voice", Microphone, VoicePart],
 ] as const;
@@ -74,6 +77,7 @@ const WORK: Record<string, string> = {
   eyes: "Changing the eyes",
   makeup: "Changing the makeup",
   wear: "Changing the hair",
+  clothes: "Getting dressed",
   rig: "Giving the face its joints, so that it can move. This takes about two minutes",
   textures: "Making the skin in full detail. This takes about half a minute",
 };

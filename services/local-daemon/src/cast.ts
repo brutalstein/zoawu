@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { CastDeskSchema, CastRecipeSchema, type CastDesk, type CastRecipe, type CastView } from "@zoawu/contracts";
+import { CastDeskSchema, CastRecipeSchema, FabIdSchema, type CastDesk, type CastRecipe, type CastView } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
 import { revisionOf, Rooms, unreal, WORKERS, type Stage } from "./room.js";
-import { voiceProgram, type VoiceProgram } from "./tools.js";
+import { voiceProgram, type Tools, type VoiceProgram } from "./tools.js";
 
 /** Records the lines of a recipe. Tests put their own in place. */
 export type Recorder = (input: { recipe: string; voice: VoiceProgram }) => Promise<void>;
@@ -44,6 +44,7 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
     stage: Stage,
     private readonly homeDir: string,
     private readonly recorder: Recorder = recordLines,
+    private readonly tools?: Tools,
   ) {
     super(engine, stage);
   }
@@ -102,8 +103,44 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
       const make = { ...desk.make };
       if (ask.make) make[ask.make] = (desk.make[ask.make] ?? Date.now()) + 1; // never a number that was used before
       if (ask.stop) delete make[ask.stop];
-      return { view: ask.view ?? desk.view, make };
+      return { ...desk, view: ask.view ?? desk.view, make };
     });
+  }
+
+  /** The clothes that this computer has, and what was last found on Fab. */
+  clothes(projectId: string, id: string) {
+    const read = <T>(file: string, none: T) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : none);
+    return {
+      on: this.barred(projectId) === null,
+      cards: Object.values(read<Record<string, unknown>>(path.join(this.shelf, "clothes.json"), {})),
+      found: read<unknown>(path.join(this.outDir(this.root(projectId), id), "fab.json"), null),
+    };
+  }
+
+  /** Looks for clothes on Fab, fetches a piece that is free, or opens Epic's sign-in. The open editor does it. */
+  shop(projectId: string, id: string, ask: { look?: { words: string; more: boolean } | undefined; fetch?: string | undefined; sign?: boolean | undefined }): CastDesk {
+    const barred = this.barred(projectId);
+    if (barred) throw barred;
+    return this.lay(projectId, id, (desk) => {
+      const n = Date.now();
+      return {
+        ...desk,
+        fab: {
+          ...desk.fab,
+          ...(ask.look && { look: { n, ...ask.look } }),
+          ...(ask.fetch && { fetch: { ...desk.fab?.fetch, [FabIdSchema.parse(ask.fetch)]: n } }),
+          ...(ask.sign && { sign: n }),
+        },
+      };
+    });
+  }
+
+  private barred(projectId: string): OrchestratorError | null {
+    if (!this.tools?.allowed().has("fab")) return new OrchestratorError("TOOL_OFF", "Fab is off. Turn it on, and ready clothes come from there.");
+    if (this.engine.offlineMode || this.engine.getProject(projectId).privacy === "local-only") {
+      return new OrchestratorError("PROJECT_LOCAL", "This game is set to stay on this computer, so nothing is fetched for it. Change that in Tools.");
+    }
+    return null;
   }
 
   /** Records the lines that changed. The Studio sees the end of it in `status`. */

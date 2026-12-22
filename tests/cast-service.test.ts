@@ -52,7 +52,7 @@ beforeEach(async () => {
       writeFileSync(path.join(root, "cast", "voice", "line-01.wav"), "RIFF");
     },
   };
-  daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine), programs });
+  daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine, home), programs });
   const project = engine.adoptProject({
     name: "Cast test",
     root_path: root,
@@ -90,6 +90,20 @@ describe("the cast, from the panel to the editor", () => {
     await call("POST", "/agent/desk", { stop: "night" });
     await until((s) => !("night" in s.ordered));
     expect((await call("POST", "/agent/desk", { view: { ...view, distance: "near" } })).status).toBe(400);
+  });
+
+  it("asks Fab for clothes only with the owner's word, and never for a game that stays on this computer", async () => {
+    await call("POST", "/agent/open");
+    expect((await call("GET", "/agent/clothes")).json).toEqual({ on: false, cards: [], found: null });
+    expect((await call("POST", "/agent/clothes", { look: "jacket" })).json.error.code).toBe("TOOL_OFF");
+    writeFileSync(path.join(home, "tools.json"), JSON.stringify({ allowed: ["fab"] }));
+    expect((await call("POST", "/agent/clothes", { look: "jacket" })).json.error.code).toBe("PROJECT_LOCAL");
+
+    const { recipe, revision } = (await call("GET", "/agent")).json;
+    const from = "9e04c752-1979-4723-b78f-6d24afc532bc";
+    const wearing = (clothes: unknown) => call("PUT", "/agent", { recipe: { ...recipe, clothes }, revision });
+    expect((await wearing([{ item: "/Game/Fab/WI_Coat", from: "../away" }])).status).toBe(400);
+    expect((await wearing([{ item: "/Game/Fab/WI_Coat", from, set: { ClothColor: [0, 0, 0, 1] } }])).status).toBe(200);
   });
 
   it("saves a change, and never over the change of somebody else", async () => {

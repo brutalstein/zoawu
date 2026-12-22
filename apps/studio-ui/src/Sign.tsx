@@ -15,7 +15,7 @@ export function Sign({ of, children }: { of: string; children?: ReactNode }) {
   return (
     <span className="sign" style={{ background: sign?.tile ?? tile, color: sign?.ink ?? "#fff" }} aria-hidden>
       {sign ? (
-        <svg viewBox={`0 0 ${sign.box ?? 24} ${sign.box ?? 24}`}>
+        <svg viewBox={typeof sign.box === "string" ? sign.box : `0 0 ${sign.box ?? 24} ${sign.box ?? 24}`}>
           {sign.shapes.map(({ d, fill = "currentColor", line }) =>
             line ? <path key={d} d={d} fill="none" stroke={fill} strokeWidth={line} strokeLinecap="square" strokeLinejoin="round" /> : <path key={d} d={d} fill={fill} />,
           )}

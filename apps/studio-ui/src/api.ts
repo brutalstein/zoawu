@@ -126,6 +126,24 @@ export interface CastCatalog {
   lashes: string[];
 }
 
+/** A piece of clothing of the wardrobe or of Fab. */
+export interface Garment {
+  id: string;
+  name: string;
+  by: string;
+  page?: string | null;
+  picture?: string | null;
+  license?: string[];
+  /** What came with it, once it is here. */
+  pieces?: Array<{ item: string; name: string; picture: string | null }>;
+}
+export interface Wardrobe {
+  /** Fab may be asked. */
+  on: boolean;
+  cards: Garment[];
+  found: { words: string; cards: Garment[]; more: boolean } | null;
+}
+
 export interface CastState {
   status: "closed" | "opening" | "closing" | "working" | "ready" | "failed";
   part?: string | null;
@@ -138,6 +156,12 @@ export interface CastState {
   /** What Epic's service works on while everything else goes on. */
   coming?: string[];
   portraits?: [number, number];
+  /** The knobs of every piece that was on, as they came. */
+  clothes?: Record<string, Record<string, boolean | number | number[]>>;
+  /** Pieces that this game does not have. */
+  lacking?: string[];
+  /** `coming`: listing to the MB that are here. `owed`: what waits for `need`. */
+  fab?: { n: number; looking: boolean; signing: boolean; coming: Record<string, number>; came: Record<string, string[]>; owed: string[]; need: "sign-in" | "terms" | null; problem: string | null };
   /** Every measure of the body as it is, also of what the recipe leaves open. */
   measures?: Record<string, number>;
   revision: string;
@@ -404,6 +428,10 @@ export const castApi = {
     request<CastState>(castRoute(projectId, id, action), { method: "POST" }),
   ask: (projectId: string, id: string, ask: { view?: CastView; make?: string; stop?: string }) =>
     request<unknown>(castRoute(projectId, id, "desk"), { method: "POST", body: JSON.stringify(ask) }),
+  clothes: (projectId: string, id: string) => request<Wardrobe>(castRoute(projectId, id, "clothes")),
+  /** `look`: words to look for on Fab. `fetch`: a listing. */
+  shop: (projectId: string, id: string, ask: { look?: string; more?: boolean; fetch?: string; sign?: boolean }) =>
+    request<unknown>(castRoute(projectId, id, "clothes"), { method: "POST", body: JSON.stringify(ask) }),
   file: (projectId: string, id: string, name: string) => fileOf(castRoute(projectId, id, `file/${name}`), name),
 };
 

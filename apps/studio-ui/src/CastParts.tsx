@@ -68,7 +68,7 @@ function Tint(props: PartProps & { label: string; x: readonly [string, Path]; y:
   );
 }
 
-function Group(props: { title: string; children: ReactNode }) {
+export function Group(props: { title: string; children: ReactNode }) {
   return (
     <fieldset className="group">
       <legend>{props.title}</legend>
@@ -77,7 +77,7 @@ function Group(props: { title: string; children: ReactNode }) {
   );
 }
 
-function Portrait(props: { projectId: string; id: string; item: string; stamp?: number | undefined }) {
+export function Portrait(props: { projectId: string; id: string; item: string; stamp?: number | undefined }) {
   const url = useCastFile(props.projectId, props.id, `library/${props.item}.png`, props.stamp);
   return url ? <img src={url} alt="" loading="lazy" /> : <span className="thumb-empty" aria-hidden>{itemName(props.item).charAt(0)}</span>;
 }

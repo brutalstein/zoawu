@@ -82,6 +82,16 @@ export const CastMotionSchema = z.looseObject({
 });
 export type CastMotion = z.infer<typeof CastMotionSchema>;
 
+/** A listing of Fab, as it goes into the names of files. */
+export const FabIdSchema = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+/** One piece of clothing: the engine's asset, the listing it came from, and its own knobs, such as the colour of the cloth. */
+export const CastPieceSchema = z.object({
+  item: LibraryItemSchema.startsWith("/"),
+  from: FabIdSchema.optional(),
+  set: PropertiesSchema.optional(),
+});
+export type CastPiece = z.infer<typeof CastPieceSchema>;
+
 export const CastRecipeSchema = z
   .looseObject({
     /** Name of the person's asset in the engine. */
@@ -98,6 +108,7 @@ export const CastRecipeSchema = z
     eyes: PropertiesSchema.optional(),
     makeup: PropertiesSchema.optional(),
     wear: z.record(PropertyNameSchema, z.object({ item: LibraryItemSchema, set: PropertiesSchema.optional() })).optional(),
+    clothes: z.array(CastPieceSchema).max(16).optional(),
     rig: PropertiesSchema.optional(),
     textures: z.object({ size: z.enum(["RES2K", "RES4K", "RES8K"]) }).optional(),
     eyes_at: z.array(z.number().int().min(0).max(500)).max(16).optional(),
@@ -123,5 +134,13 @@ export const CastDeskSchema = z.object({
   view: CastViewSchema.nullable(),
   /** Shot name to the number of the order. A number that is gone again is an order taken back. */
   make: z.record(CastIdSchema, z.number().int().min(1)),
+  /** What is asked of Fab. A new number is a new order. */
+  fab: z
+    .object({
+      look: z.object({ n: z.number().int(), words: z.string().trim().max(120), more: z.boolean() }).optional(),
+      fetch: z.record(FabIdSchema, z.number().int()).optional(),
+      sign: z.number().int().optional(),
+    })
+    .optional(),
 });
 export type CastDesk = z.infer<typeof CastDeskSchema>;

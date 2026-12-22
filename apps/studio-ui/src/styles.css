@@ -2937,6 +2937,94 @@ dialog .actions {
 .search input:not([type="range"], [type="color"], [type="radio"]) {
   padding-left: 34px;
 }
+.garment {
+  border-radius: var(--r-in);
+  background: var(--fill);
+}
+.garment + .garment {
+  margin-top: 6px;
+}
+.garment summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+}
+.garment summary::-webkit-details-marker {
+  display: none;
+}
+.garment summary:hover {
+  background: var(--fill);
+}
+.garment summary > :is(img, .thumb-empty) {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #0b0b0c;
+  object-fit: cover;
+}
+.garment summary > span:not(.thumb-empty) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.garment > :not(summary) {
+  margin: 6px 10px 10px;
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 6px;
+}
+.swatches:empty {
+  display: none;
+}
+.swatch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px 0 6px;
+  border-radius: 10px;
+  background: var(--fill);
+  font-size: 0.766rem;
+  cursor: pointer;
+}
+.swatch::before {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  content: "";
+}
+.swatch:hover {
+  background: var(--fill-2);
+}
+.swatch:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.offer {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
 .xyz {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

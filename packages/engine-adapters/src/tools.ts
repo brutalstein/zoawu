@@ -239,6 +239,15 @@ export function localTools({ voice }: { voice: () => string | undefined }): Tool
       },
     },
     {
+      id: "fab",
+      name: "Fab",
+      group: "library",
+      does: "Free ready clothes for people, from Epic's market.",
+      get: "https://www.fab.com",
+      sends: "The words you look for, and the names of what it downloads",
+      probe: async () => ({ state: "ready" }),
+    },
+    {
       id: "polyhaven",
       name: "Poly Haven",
       group: "library",
