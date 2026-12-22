@@ -1,0 +1,847 @@
+"""Builds and changes a place from a recipe, inside a running Unreal Editor, while somebody walks around in it.
+
+The recipe (contract WorldRecipe) is the only truth: the sky and a list of pieces. After a change only the
+pieces that differ are touched. The person at the Studio sees the viewport itself, live, and may also move
+things there by hand: what the hand did goes into state.json as `hands`, and the Studio writes it into the recipe.
+
+A piece is measured in cm, its place is where its middle stands on the ground: a thing keeps its feet
+on the floor when it is made bigger or changed for another.
+"""
+
+import math
+import os
+import time
+
+import unreal
+
+import desk
+from desk import apply, console, kept, wait
+
+HOME = "/Game/Zoawu/Worlds"
+SCANS = "/Game/Zoawu/Scans"
+SURFACE = "/Game/Zoawu/Surfaces"
+MASTER = "M_Surface_1"  # another number when the material below is changed: projects keep what they were made with
+PLAYER = "/Game/ThirdPerson/Blueprints/BP_ThirdPersonGameMode"  # who walks here, when the game has nobody of its own
+MARK = "zoawu"  # the tag of everything here that the recipe made; whatever else is in the level is left alone
+SHAPES = {"box": "Cube", "ball": "Sphere", "pillar": "Cylinder", "cone": "Cone", "sheet": "Plane"}
+FUNCTIONS = "/Engine/Functions/Engine_MaterialFunctions01/Texturing"
+# What belongs to the editor and not to the picture.
+CLEAR = ["LevelEditor.ToggleImmersive", "DisableAllScreenMessages", "ShowFlag.BillboardSprites 0", "ShowFlag.Grid 0", "ShowFlag.AudioRadius 0", "ShowFlag.LightRadius 0", "ShowFlag.CameraFrustums 0", "ShowFlag.Bounds 0", "ShowFlag.Volumes 0", "ShowFlag.ModeWidgets 0"]
+# Light in real units, and an eye that gets used to it. A project may have this off for its portraits.
+EYE = {"r.DefaultFeature.AutoExposure": "1", "r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange": "1"}
+
+
+def tools():
+    return unreal.AssetToolsHelpers.get_asset_tools()
+
+
+# ---------------------------------------------------------------- what things are made of
+
+
+def take_in(files, folder):
+    """The files as assets in the folder. Returns the paths of everything that is there now."""
+    tasks = []
+    for file in files:
+        task = unreal.AssetImportTask()
+        for key, value in {"filename": file, "destination_path": folder, "automated": True, "replace_existing": True, "save": True}.items():
+            task.set_editor_property(key, value)
+        tasks.append(task)
+    tools().import_asset_tasks(tasks)
+    return unreal.EditorAssetLibrary.list_assets(folder, recursive=True)
+
+
+def meshes(folder):
+    found = [unreal.load_asset(p) for p in sorted(unreal.EditorAssetLibrary.list_assets(folder, recursive=True))]
+    return [m for m in found if isinstance(m, unreal.StaticMesh)]
+
+
+def scan_mesh(folder, name):
+    """A scanned thing. One file may hold several, such as the pieces of a fence: `name#2` is the third of them, and
+    the Studio has named its mesh `name_002`."""
+    slug, _, number = name.partition("#")
+    place = f"{SCANS}/{slug}"
+    if not unreal.EditorAssetLibrary.does_directory_exist(place) or not meshes(place):
+        file = os.path.join(folder, slug, slug + ".gltf")
+        if not os.path.exists(file):
+            return None  # still on its way from the library
+        take_in([file], place)
+    found = meshes(place)
+    if not found:
+        raise RuntimeError(f"{slug} holds no model that Unreal can read")
+    mesh = found[int(number or 0) % len(found)]
+    nanite = mesh.get_editor_property("nanite_settings")
+    if not nanite.enabled:  # only what is used: a kit may hold a hundred pieces
+        nanite.enabled = True
+        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, nanite, True)
+        body = mesh.get_editor_property("body_setup")
+        body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+        unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    return mesh
+
+
+def scan_surface(folder, slug, tile):
+    """A scanned surface, laid over things in true size, whatever their form."""
+    place, name = f"{SURFACE}/{slug}", f"{MASTER}_{slug}_{round(tile)}"
+    made = kept(f"{place}/{name}")
+    if made:
+        return made
+    maps = {}
+    for kind in ("diff", "nor_dx", "arm"):
+        asset = kept(f"{place}/T_{slug}_{kind}")
+        if not asset:
+            file = os.path.join(folder, slug, f"T_{slug}_{kind}.jpg")
+            if not os.path.exists(file):
+                return None
+            take_in([file], place)
+            asset = unreal.load_asset(f"{place}/T_{slug}_{kind}")
+            asset.set_editor_property("srgb", kind == "diff")
+            if kind != "diff":
+                asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP if kind == "nor_dx" else unreal.TextureCompressionSettings.TC_MASKS)
+            unreal.EditorAssetLibrary.save_loaded_asset(asset)
+        maps[kind] = asset
+    made = tools().create_asset(name, place, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    library = unreal.MaterialEditingLibrary
+    library.set_material_instance_parent(made, master())
+    for kind, asset in maps.items():
+        library.set_material_instance_texture_parameter_value(made, kind, asset)
+    library.set_material_instance_scalar_parameter_value(made, "tile", tile)
+    unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
+def master():
+    """One material for all scanned surfaces: laid on from three sides in world size, and it gets wet."""
+    path = f"{SURFACE}/{MASTER}"
+    made = kept(path)
+    if made:
+        return made
+    library = unreal.MaterialEditingLibrary
+    made = tools().create_asset(MASTER, SURFACE, unreal.Material, unreal.MaterialFactoryNew())
+    P = unreal.MaterialProperty
+
+    def node(kind, x, y, **facts):
+        new = library.create_material_expression(made, getattr(unreal, "MaterialExpression" + kind), x, y)
+        for key, value in facts.items():
+            new.set_editor_property(key, value)
+        return new
+
+    def wire(a, out, b, into):
+        if not library.connect_material_expressions(a, out, b, into):
+            raise RuntimeError(f"{MASTER}: {into or b.get_name()} cannot be wired")
+
+    size = node("ScalarParameter", -1400, 0, parameter_name="tile", default_value=200.0)
+    sizes = node("AppendVector", -1200, 0)
+    wire(size, "", sizes, "A"), wire(size, "", sizes, "B")
+    sizes3 = node("AppendVector", -1050, 0)
+    wire(sizes, "", sizes3, "A"), wire(size, "", sizes3, "B")
+
+    def laid(kind, y, function, sort, stand_in):
+        picture = node("TextureObjectParameter", -1050, y, parameter_name=kind, texture=unreal.load_asset(stand_in), sampler_type=getattr(unreal.MaterialSamplerType, sort))
+        call = node("MaterialFunctionCall", -750, y)
+        call.set_material_function(unreal.load_asset(f"{FUNCTIONS}/{function}"))
+        wire(picture, "", call, "TextureObject")
+        wire(sizes3, "", call, "TextureSize")
+        return call
+
+    colour = laid("diff", 0, "WorldAlignedTexture", "SAMPLERTYPE_COLOR", "/Engine/EngineMaterials/DefaultDiffuse")
+    bumps = laid("nor_dx", 300, "WorldAlignedNormal", "SAMPLERTYPE_NORMAL", "/Engine/EngineMaterials/DefaultNormal")
+    rest = laid("arm", 600, "WorldAlignedTexture", "SAMPLERTYPE_MASKS", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks")
+    split = [node("ComponentMask", -450, 600 + 80 * i, r=i == 0, g=i == 1, b=i == 2, a=False) for i in range(3)]
+    for part in split:
+        wire(rest, "XYZ Texture", part, "")
+
+    # Wet stone is darker and shines: water fills the pores, most on what faces the sky.
+    wet = node("CollectionParameter", -900, 950, collection=weather(), parameter_name="wet")
+    up = node("VertexNormalWS", -1100, 1050)
+    top = node("ComponentMask", -950, 1050, r=False, g=False, b=True, a=False)
+    wire(up, "", top, "")
+    held = node("Saturate", -800, 1050)
+    wire(top, "", held, "")
+    soak = node("LinearInterpolate", -650, 1000, const_a=0.45, const_b=1.0)
+    wire(held, "", soak, "Alpha")
+    water = node("Multiply", -450, 950)
+    wire(wet, "", water, "A"), wire(soak, "", water, "B")
+    dark = node("LinearInterpolate", -300, 1000, const_a=1.0, const_b=0.5)
+    wire(water, "", dark, "Alpha")
+    tint = node("VectorParameter", -450, -200, parameter_name="tint", default_value=unreal.LinearColor(1, 1, 1, 1))
+    toned = node("Multiply", -300, -50)
+    wire(colour, "XYZ Texture", toned, "A"), wire(tint, "", toned, "B")
+    base = node("Multiply", -100, 0)
+    wire(toned, "", base, "A"), wire(dark, "", base, "B")
+    slick = node("Multiply", -300, 700, const_b=0.22)
+    wire(split[1], "", slick, "A")
+    rough = node("LinearInterpolate", -100, 650)
+    wire(split[1], "", rough, "A"), wire(slick, "", rough, "B"), wire(water, "", rough, "Alpha")
+    for source, out, into in ((base, "", P.MP_BASE_COLOR), (bumps, "XYZ Texture", P.MP_NORMAL), (split[0], "", P.MP_AMBIENT_OCCLUSION), (rough, "", P.MP_ROUGHNESS), (split[2], "", P.MP_METALLIC)):
+        if not library.connect_material_property(source, out, into):
+            raise RuntimeError(f"{MASTER}: {into} cannot be wired")
+    library.recompile_material(made)
+    unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
+def plain():
+    """What a shape is made of before it has a surface: matt and grey, so that the light on it can be judged."""
+    path = f"{SURFACE}/M_Plain"
+    made = kept(path)
+    if made:
+        return made
+    library = unreal.MaterialEditingLibrary
+    made = tools().create_asset("M_Plain", SURFACE, unreal.Material, unreal.MaterialFactoryNew())
+    colour = library.create_material_expression(made, unreal.MaterialExpressionConstant3Vector, -300, 0)
+    colour.set_editor_property("constant", unreal.LinearColor(0.3, 0.3, 0.3, 1))
+    rough = library.create_material_expression(made, unreal.MaterialExpressionConstant, -300, 200)
+    rough.set_editor_property("r", 0.8)
+    library.connect_material_property(colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    library.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    library.recompile_material(made)
+    unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
+def weather():
+    """What the weather does to every surface at once."""
+    path = f"{SURFACE}/Weather"
+    made = kept(path)
+    if not made:
+        made = tools().create_asset("Weather", SURFACE, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
+        wet = unreal.CollectionScalarParameter()
+        wet.set_editor_property("parameter_name", "wet")
+        made.set_editor_property("scalar_parameters", [wet])
+        unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
+# ---------------------------------------------------------------- the place
+
+
+class World:
+    def __init__(self, folder):
+        self.folder = folder  # where the Studio puts what it fetched
+        self.stage = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        for actor in self.stage.get_all_level_actors():
+            if MARK in [str(t) for t in actor.tags]:
+                self.stage.destroy_actor(actor)
+        self.air = {}
+        self.actors, self.done, self.owed = {}, {}, set()
+        self.held = {}  # what a hand moved, and when: the recipe is a moment behind the hand
+
+    def put(self, kind, name):
+        actor = self.stage.spawn_actor_from_class(getattr(unreal, kind) if isinstance(kind, str) else kind, unreal.Vector(0, 0, 0))
+        actor.tags = [MARK]
+        actor.set_actor_label(name)
+        return actor
+
+    # ---- the sky
+
+    def sky(self, data):
+        if not self.air:
+            self.moon = self.put("DirectionalLight", "sky moon")
+            for kind in ("DirectionalLight", "SkyAtmosphere", "VolumetricCloud", "SkyLight", "ExponentialHeightFog", "PostProcessVolume", "WindDirectionalSource"):
+                self.air[kind] = self.put(kind, f"sky {kind}")
+        part = {k: a.root_component if k in ("DirectionalLight", "SkyLight") else a.get_component_by_class(getattr(unreal, k + "Component")) for k, a in self.air.items() if k != "PostProcessVolume"}
+        for each in part.values():
+            each.set_mobility(unreal.ComponentMobility.MOVABLE)
+        high, turn = data["sun_height"], data["sun_bearing"]
+        day = min(1.0, max(0.0, (high + 6) / 12))  # 0 at night, 1 once the sun is up
+        # The sun goes on under the horizon: what is left of it in the sky is the dusk. The air itself keeps it off the ground then.
+        self.air["DirectionalLight"].set_actor_rotation(unreal.Rotator(pitch=-high, yaw=turn, roll=0), False)
+        part["DirectionalLight"].set_visibility(high > -18)
+        # The moon is high on the other side, and nearly half a million times weaker.
+        moon = self.moon.root_component
+        moon.set_mobility(unreal.ComponentMobility.MOVABLE)
+        self.moon.set_actor_rotation(unreal.Rotator(pitch=-38, yaw=turn + 160, roll=0), False)
+        moon.set_visibility(high < 0)
+        clouds, fog, rain = data["clouds"], data["fog"], data["rain"]
+        apply(part["DirectionalLight"], {
+            "intensity": 110000 * (1 - 0.9 * max(0, clouds - 0.6) / 0.4),
+            "use_temperature": True,
+            "temperature": 5800,
+            "atmosphere_sun_light": True,
+            "light_source_angle": 0.53 + 6 * max(0, clouds - 0.5),
+            "cast_cloud_shadows": True,
+            "volumetric_scattering_intensity": 1.0,
+        })
+        apply(moon, {
+            "intensity": 0.6 * min(1.0, max(0.0, -high / 6)),
+            "use_temperature": True,
+            "temperature": 8200,
+            "atmosphere_sun_light": True,
+            "atmosphere_sun_light_index": 1,
+            "light_source_angle": 0.53 + 6 * max(0, clouds - 0.5),
+            "cast_cloud_shadows": True,
+            "volumetric_scattering_intensity": 1.0,
+        })
+        apply(part["SkyLight"], {"real_time_capture": True, "intensity": 1.0})
+        apply(part["ExponentialHeightFog"], {
+            "fog_density": 0.004 + 0.12 * fog * fog,
+            "fog_height_falloff": 0.2 - 0.12 * fog,
+            "enable_volumetric_fog": True,
+            "volumetric_fog_extinction_scale": 1 + 3 * fog,
+            "volumetric_fog_distance": 9000,
+        })
+        self.air["VolumetricCloud"].set_actor_hidden_in_game(clouds < 0.03)
+        self.air["VolumetricCloud"].set_is_temporarily_hidden_in_editor(clouds < 0.03)
+        apply(part["VolumetricCloud"], {"layer_bottom_altitude": 5 - 3.5 * max(0, clouds - 0.5), "layer_height": 4 + 8 * clouds})
+        self.air["WindDirectionalSource"].set_actor_rotation(unreal.Rotator(0, 0, data["wind_bearing"]), False)
+        apply(part["WindDirectionalSource"], {"speed": data["wind"], "strength": data["wind"] / 10})
+        self.air["PostProcessVolume"].set_editor_property("unbound", True)
+        grade = self.air["PostProcessVolume"].get_editor_property("settings")
+        look = {
+            "auto_exposure_method": "AEM_HISTOGRAM",
+            "auto_exposure_min_brightness": -4.0,
+            "auto_exposure_max_brightness": 16.0,
+            "auto_exposure_bias": data["exposure"] - 2.2 * (1 - day),
+            "auto_exposure_speed_up": 20.0,
+            "auto_exposure_speed_down": 20.0,
+            "white_temp": data["warmth"],
+            "motion_blur_amount": 0.25,
+            "bloom_intensity": 0.5,
+            "vignette_intensity": 0.3,
+            "film_grain_intensity": 0.12,
+            **data.get("grade", {}),
+        }
+        for name, value in look.items():
+            grade.set_editor_property(f"override_{name}", True)
+            grade.set_editor_property(name, desk.worth(grade.get_editor_property(name), value))
+        self.air["PostProcessVolume"].set_editor_property("settings", grade)
+        rules = weather()
+        level = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+        unreal.MaterialLibrary.set_scalar_parameter_value(level, rules, "wet", max(data["wet"], rain))
+        for kind, more in data.get("set", {}).items():
+            apply(part[kind], more)
+
+    # ---- the pieces
+
+    def place(self, piece):
+        """Makes a piece, or brings the one that stands there in line. Says whether it is all there."""
+        name, what = piece["id"], piece["what"]
+        before = self.done.get(name)
+        if before == piece:
+            return
+        make = {k: v for k, v in piece.items() if k not in ("at", "turn", "size", "name")}
+        if before and make != {k: v for k, v in before.items() if k not in ("at", "turn", "size", "name")}:
+            self.drop(name)
+        actor = self.actors.get(name)
+        whole = True
+        if not actor:
+            actor, whole = getattr(self, "make_" + what)(piece)
+            self.actors[name] = actor
+            actor.set_actor_label(name)
+        if time.time() - self.held.get(name, 0) > 1:
+            self.stand(actor, piece)
+        self.owed.discard(name)
+        if whole:
+            self.done[name] = piece
+        else:
+            self.owed.add(name)
+            self.done[name] = {**piece, "waits": True}
+
+    def drop(self, name):
+        actor = self.actors.pop(name, None)
+        self.done.pop(name, None)
+        self.owed.discard(name)
+        if actor and unreal.SystemLibrary.is_valid(actor):
+            self.stage.destroy_actor(actor)
+
+    def stand(self, actor, piece):
+        """At its place: the middle of its underside, for a thing that has one."""
+        pitch, yaw, roll = piece.get("turn", [0, 0, 0])
+        turn = unreal.Rotator(pitch=pitch, yaw=yaw, roll=roll)
+        x, y, z = piece["at"]
+        mesh = getattr(actor, "static_mesh_component", None)
+        thing = mesh and mesh.get_editor_property("static_mesh")
+        if thing:
+            box = thing.get_bounding_box()
+            low, high = box.min, box.max
+            size = piece.get("size", 1)
+            if isinstance(size, list):
+                scale = [s / max(1e-3, h - l) if h - l > 1e-3 else 1 for s, l, h in zip(size, (low.x, low.y, low.z), (high.x, high.y, high.z))]
+            else:
+                scale = [size] * 3
+            foot = unreal.Vector((low.x + high.x) / 2 * scale[0], (low.y + high.y) / 2 * scale[1], low.z * scale[2])
+            back = unreal.MathLibrary.greater_greater_vector_rotator(foot, turn)
+            actor.set_actor_scale3d(unreal.Vector(*scale))
+            x, y, z = x - back.x, y - back.y, z - back.z
+        actor.set_actor_location_and_rotation(unreal.Vector(x, y, z), turn, False, True)
+
+    def foot(self, actor, piece):
+        """The other way: the place, turn and size of something that a hand has moved."""
+        at, turn, scale = actor.get_actor_location(), actor.get_actor_rotation(), actor.get_actor_scale3d()
+        found = {"turn": [round(turn.pitch, 2), round(turn.yaw, 2), round(turn.roll, 2)]}
+        mesh = getattr(actor, "static_mesh_component", None)
+        thing = mesh and mesh.get_editor_property("static_mesh")
+        if thing:
+            box = thing.get_bounding_box()
+            low, high = box.min, box.max
+            foot = unreal.Vector((low.x + high.x) / 2 * scale.x, (low.y + high.y) / 2 * scale.y, low.z * scale.z)
+            back = unreal.MathLibrary.greater_greater_vector_rotator(foot, turn)
+            at = unreal.Vector(at.x + back.x, at.y + back.y, at.z + back.z)
+            if isinstance(piece.get("size", 1), list):
+                sides = zip((scale.x, scale.y, scale.z), (low.x, low.y, low.z), (high.x, high.y, high.z), piece["size"])
+                found["size"] = [round(s * (h - l), 1) if h - l > 1e-3 else old for s, l, h, old in sides]
+            else:
+                found["size"] = round((scale.x + scale.y + scale.z) / 3, 3)
+        found["at"] = [round(at.x, 1), round(at.y, 1), round(at.z, 1)]
+        return found
+
+    def thing(self, piece, mesh):
+        actor = self.put("StaticMeshActor", piece["id"])
+        body = actor.static_mesh_component
+        body.set_mobility(unreal.ComponentMobility.MOVABLE)
+        body.set_static_mesh(mesh)
+        if piece.get("loose"):
+            body.set_simulate_physics(True)
+        elif not piece.get("solid", True):
+            body.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        return actor
+
+    def make_shape(self, piece):
+        actor = self.thing(piece, unreal.load_asset(f"/Engine/BasicShapes/{SHAPES[piece['shape']]}"))
+        surface = piece.get("surface")
+        look = scan_surface(self.folder, surface, piece.get("tile", 200)) if surface else None
+        actor.static_mesh_component.set_material(0, look or plain())
+        return actor, bool(look) or not surface
+
+    def make_scan(self, piece):
+        mesh = scan_mesh(self.folder, piece["scan"])
+        actor = self.thing(piece, mesh)
+        return actor, bool(mesh)
+
+    def make_asset(self, piece):
+        return self.thing(piece, unreal.load_asset(piece["asset"])), True
+
+    def make_light(self, piece):
+        """A lamp by what it is to the eye: how bright, how warm, how wide its cone, how large its face."""
+        kind = {"bulb": "PointLight", "spot": "SpotLight", "panel": "RectLight"}[piece["light"]]
+        actor = self.put(kind, piece["id"])
+        lamp = actor.root_component
+        lamp.set_mobility(unreal.ComponentMobility.MOVABLE)
+        facts = {"intensity_units": "LUMENS", "intensity": piece["lumens"], "attenuation_radius": piece.get("reach", 1500), "volumetric_scattering_intensity": 1.0, "cast_shadows": True}
+        colour = piece.get("colour")
+        facts.update({"light_color": [round(c * 255) for c in colour]} if colour else {"use_temperature": True, "temperature": piece.get("kelvin", 3200)})
+        if kind == "SpotLight":
+            wide = piece.get("cone", 45)
+            facts.update({"outer_cone_angle": wide, "inner_cone_angle": wide * 0.5})
+        if kind == "RectLight":
+            facts.update({"source_width": piece.get("wide", 100), "source_height": piece.get("tall", 30)})
+        apply(lamp, {**facts, **piece.get("set", {})})
+        return actor, True
+
+    def make_start(self, piece):
+        return self.put("PlayerStart", piece["id"]), True
+
+    def build(self, recipe):
+        """The recipe, step by step, the nearest things to the middle first. What is not there yet is owed."""
+        wanted = {p["id"]: p for p in recipe["pieces"]}
+        for name in [n for n in self.actors if n not in wanted]:
+            self.drop(name)
+        for piece in recipe["pieces"]:
+            if self.done.get(piece["id"]) != piece:
+                self.place(piece)
+                yield piece["id"]
+
+    def boxes(self):
+        """Every solid thing that is there: its name, its middle and half its size."""
+        for name, actor in self.actors.items():
+            piece = self.done[name]
+            if piece["what"] in ("scan", "asset") and piece.get("solid", True) and "waits" not in piece:
+                centre, half = actor.get_actor_bounds(False)
+                yield name, (centre.x, centre.y, centre.z), (half.x, half.y, half.z)
+
+    def clashes(self):
+        """Pairs of solid things that stand in each other by more than a thumb, each with how deep."""
+        boxes = list(self.boxes())
+        found = []
+        for i, (a, ca, ha) in enumerate(boxes):
+            for b, cb, hb in boxes[i + 1:]:
+                deep = overlap(ca, ha, cb, hb)
+                if deep > THUMB:
+                    found.append([a, b, round(deep)])
+        return sorted(found, key=lambda c: -c[2])[:20]
+
+    def trace(self, start, end, without=()):
+        """How far, where, which way the face looks, and whose it is."""
+        hit = unreal.SystemLibrary.line_trace_single(self.level(), start, end, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, list(without), unreal.DrawDebugTrace.NONE, True)
+        if not hit:
+            return None
+        facts = hit.to_tuple()
+        return facts[3], facts[5], facts[7], facts[9]
+
+    def blocked(self, actor, foot, yaw):
+        """Would it stand in something? Asked with a box a little smaller than the thing, turned as it is."""
+        mesh = getattr(actor, "static_mesh_component", None) and actor.static_mesh_component.get_editor_property("static_mesh")
+        if not mesh:
+            return False
+        box, scale = mesh.get_bounding_box(), actor.get_actor_scale3d()
+        half = (box.max - box.min) / 2
+        half = unreal.Vector(max(1, half.x * scale.x * 0.92), max(1, half.y * scale.y * 0.92), max(1, half.z * scale.z - 3))
+        middle = foot + unreal.Vector(0, 0, half.z + 5)
+        turn = unreal.Rotator(pitch=0, yaw=yaw, roll=0)
+        return bool(unreal.SystemLibrary.box_trace_single(self.level(), middle, middle + unreal.Vector(0, 0, 0.5), half, turn, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, [actor], unreal.DrawDebugTrace.NONE, True))
+
+    def level(self):
+        return unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+
+    def step_aside(self, name):
+        """Something new that came to stand in another thing on the same floor goes to the nearest free place beside it. Says where, or nothing."""
+        actor, piece = self.actors[name], self.done[name]
+        boxes = {n: (c, h) for n, c, h in self.boxes()}
+        if name not in boxes or piece.get("loose"):
+            return None
+        centre, half = boxes.pop(name)
+        beside = [n for n, (c, h) in boxes.items() if overlap(centre, half, c, h) > THUMB and abs((c[2] - h[2]) - (centre[2] - half[2])) < 5]
+        if not beside:
+            return None
+        found = self.foot(actor, piece)
+        foot = unreal.Vector(*found["at"])
+        up = unreal.Vector(0, 0, 15)
+        past = [actor, *(self.actors[n] for n in beside)]
+        for far in range(10, 310, 10):
+            for way in range(16):
+                step = unreal.Vector(math.cos(way * math.pi / 8) * far, math.sin(way * math.pi / 8) * far, 0)
+                spot = foot + step
+                there = (centre[0] + step.x, centre[1] + step.y, centre[2])
+                if any(overlap(there, half, c, h) > 0 for c, h in boxes.values()) or self.blocked(actor, spot, found["turn"][1]):
+                    continue
+                floor = self.trace(spot + up, spot - up, [actor])
+                if floor and abs(floor[1].z - foot.z) < 5 and not self.trace(foot + up, spot + up, past):
+                    self.stand(actor, {**piece, "at": [spot.x, spot.y, spot.z]})
+                    return self.foot(actor, piece)
+        return None
+
+
+THUMB = 8  # cm
+
+
+def overlap(ca, ha, cb, hb):
+    return min(x + y - abs(p - q) for x, y, p, q in zip(ha, hb, ca, cb))
+
+
+# ---------------------------------------------------------------- the hand
+
+
+class Hand:
+    """Carries one thing the way a hand would: it stands on what is under it, and does not go into what is beside it."""
+
+    LARGE = 800  # cm: walls and floors are picked, but a finger does not drag them away
+
+    def __init__(self, world, view, finger):
+        self.world, self.view = world, view
+        self.actor = self.name = None
+        start, ray = self.ray(finger["x"], finger["y"])
+        hit = world.trace(start, start + ray * 200000)
+        by_path = {a.get_path_name(): n for n, a in world.actors.items()}
+        far = hit[0] if hit else 200000
+        # Lamps and the start have no body. The nearest to the finger counts, when nothing stands in front of it.
+        near = 0.02
+        for name, actor in world.actors.items():
+            if world.done[name]["what"] in ("light", "start"):
+                to = actor.get_actor_location() - start
+                off = (to / max(1.0, to.length()) - ray).length()
+                if off < near and to.length() < far + 60:
+                    near, self.name = off, name
+        self.name = self.name or (by_path.get(hit[3].get_path_name()) if hit and hit[3] else None)
+        if not self.name:
+            return
+        self.actor, self.piece = world.actors[self.name], world.done[self.name]
+        foot = world.foot(self.actor, self.piece)
+        self.at, self.yaw = unreal.Vector(*foot["at"]), foot["turn"][1]
+        self.turn = foot["turn"]
+        self.floats = self.piece["what"] == "light"
+        self.above = 0.0 if self.floats else self.at.z - self.under(self.at)
+        if abs(self.above) < 3:
+            self.above = 0.0
+        self.half = self.actor.get_actor_bounds(False)[1]
+        self.fixed = max(self.half.x, self.half.y) * 2 > self.LARGE
+        on = self.screen(self.at)
+        self.off = (on[0] - finger["x"], on[1] - finger["y"]) if on else (0, 0)
+        self.first = (finger["x"], finger["y"])
+        self.moved = False
+        self.stuck = self.blocked(self.at)
+
+    def eye(self):
+        at, turn = self.view.get_level_viewport_camera_info()
+        return at, turn.get_forward_vector(), turn.get_right_vector(), turn.get_up_vector()
+
+    # The picture is 16:9 and as wide as the viewport's angle of 90 degrees.
+    def ray(self, x, y):
+        at, ahead, right, up = self.eye()
+        way = ahead + right * (2 * x - 1) + up * ((1 - 2 * y) * 9 / 16)
+        return at, way / way.length()
+
+    def screen(self, point):
+        at, ahead, right, up = self.eye()
+        to = point - at
+        deep = to.dot(ahead)
+        return ((to.dot(right) / deep + 1) / 2, (1 - to.dot(up) / deep * 16 / 9) / 2) if deep > 1 else None
+
+    def under(self, point):
+        hit = self.world.trace(point + unreal.Vector(0, 0, 20), point - unreal.Vector(0, 0, 100000), [self.actor])
+        return hit[1].z if hit else point.z
+
+    def blocked(self, foot):
+        return self.world.blocked(self.actor, foot, self.yaw)
+
+    def carry(self, finger):
+        turned, lift = finger.get("turn", 0), finger.get("lift", 0)
+        self.moved = self.moved or math.dist(self.first, (finger["x"], finger["y"])) > 0.004
+        if not (self.moved or turned or lift):
+            return  # a click is no move
+        spot = self.at
+        if self.moved and not self.fixed:
+            start, ray = self.ray(finger["x"] + self.off[0], finger["y"] + self.off[1])
+            hit = None if self.floats else self.world.trace(start, start + ray * 20000, [self.actor])
+            if hit:
+                spot, face = hit[1], hit[2]
+                if face.z < 0.5:  # a wall: in front of it, down on the floor
+                    spot = spot + face * (min(self.half.x, self.half.y) + 1)
+                spot = unreal.Vector(spot.x, spot.y, self.under(spot))
+            elif abs(ray.z) > 0.02 and 0 < (self.at.z - start.z) / ray.z < 20000:
+                spot = start + ray * ((self.at.z - start.z) / ray.z)
+            else:
+                return
+            spot.z += self.above
+        spot = unreal.Vector(spot.x, spot.y, spot.z + lift)
+        yaw = self.turn[1] + turned
+        self.yaw = yaw
+        if not self.stuck and self.blocked(spot):
+            return  # it waits where there was room last
+        piece = {**self.piece, "at": [spot.x, spot.y, spot.z], "turn": [self.turn[0], yaw, self.turn[2]]}
+        self.world.stand(self.actor, piece)
+
+
+# ---------------------------------------------------------------- the desk
+
+
+class Desk(desk.Desk):
+    def __init__(self, room):
+        super().__init__(room)
+        self.name = os.path.basename(self.out)
+        self.levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+        self.view = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+        self.world = self.camera = None
+        self.picked, self.hands, self.turned = None, 0, {}
+        self.hand, self.finger = None, 0
+        self.looked, self.filled, self.looking_for = None, {}, 0
+        self.changed = False
+        self.playing, self.before_play = False, None
+        self.new = set()  # what came since the place was opened, and has not found its place yet
+
+    def work(self):
+        self.say("working", "stage")
+        path = f"{HOME}/{self.name}"
+        self.levels.load_level(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else self.levels.new_level(path)
+        yield from wait(5)
+        self.levels.editor_set_viewport_realtime(True)
+        self.let_somebody_walk()
+        for line in CLEAR:
+            console(line)
+        eye = {name: unreal.SystemLibrary.get_console_variable_string_value(name) for name in EYE}
+        self.see(EYE)
+        self.world = World(os.path.join(os.path.dirname(os.path.dirname(self.recipe_path)), "Scans"))
+        yield from self.turns()
+        self.see(eye)
+
+    def let_somebody_walk(self):
+        unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/Game/ThirdPerson", "/Game/Characters", "/Game/Input"])
+        unreal.get_default_object(unreal.LevelEditorPlaySettings).set_editor_property("game_gets_mouse_control", True)  # keys go to the game from the start
+        settings = self.view.get_editor_world().get_world_settings()
+        player = unreal.EditorAssetLibrary.load_blueprint_class(PLAYER) if unreal.EditorAssetLibrary.does_asset_exist(PLAYER) else None
+        if player and not settings.get_editor_property("default_game_mode"):
+            settings.set_editor_property("default_game_mode", player)
+
+    def see(self, eye):
+        for name, value in eye.items():
+            console(f"{name} {value}")
+
+    def turn(self):
+        recipe = self.news(self.recipe_path)
+        if recipe:
+            yield from self.build(recipe)
+        elif self.world.owed and time.time() > self.looking_for:
+            self.looking_for = time.time() + 0.5
+            yield from self.build(self.recipe)
+        if not self.wanted():
+            return
+        asked = self.news(self.asks)
+        if asked:
+            yield from self.answer(asked)
+        played, self.playing = self.playing, self.levels.is_in_play_in_editor()
+        if self.before_play and played and not self.playing:
+            self.view.set_level_viewport_camera_info(*self.before_play)  # the game leaves the camera where the player was
+        if self.card.get("playing") != self.playing:
+            self.say(self.card.get("status", "ready"), playing=self.playing)
+        if not self.playing:
+            self.watch_hands()
+        if self.changed and time.time() - self.quiet > 20:
+            self.keep()
+
+    def build(self, recipe):
+        started, first = time.time(), self.recipe is None
+        if first or recipe["sky"] != self.recipe["sky"]:
+            self.world.sky(recipe["sky"])
+        count = len(recipe["pieces"])
+        if not first:
+            self.new |= {p["id"] for p in recipe["pieces"]} - {p["id"] for p in self.recipe["pieces"]}
+        self.recipe = recipe
+        shown = time.time()
+        for n, name in enumerate(self.world.build(recipe)):
+            if time.time() - shown > 0.05:
+                self.say("working", name, built=[n + 1, count], owed=sorted(self.world.owed))
+                yield
+                shown = time.time()
+                if self.stirred() and os.stat(self.recipe_path).st_mtime_ns != self.seen.get(self.recipe_path):
+                    return  # something newer is wanted already
+        self.changed = True
+        if first:
+            self.look(recipe.get("view") or {"at": [-600, -600, 260], "to": [0, 0, 120]})
+        self.turned = {}
+        self.log.append(f"built {count} pieces: {time.time() - started:.2f} s")
+        moved = {}
+        for name in sorted(self.new - self.world.owed):
+            self.new.discard(name)
+            place = name in self.world.actors and self.world.step_aside(name)
+            if place:
+                moved[name] = place
+        self.say("ready", owed=sorted(self.world.owed), clashes=self.world.clashes(), built=[count, count], **self.by_hand(moved, []))
+
+    def look(self, view):
+        at, to = unreal.Vector(*view["at"]), unreal.Vector(*view["to"])
+        self.levels.eject_pilot_level_actor()
+        self.view.set_level_viewport_camera_info(at, unreal.MathLibrary.find_look_at_rotation(at, to))
+
+    def answer(self, asked):
+        before, self.desk = self.desk or {}, asked
+        select = asked.get("select")
+        if select is not None and select != self.picked:
+            actors = [self.world.actors[n] for n in select if n in self.world.actors]
+            self.world.stage.set_selected_level_actors(actors)
+            self.picked = select
+        finger = asked.get("hand")
+        if finger and finger["number"] != self.finger and not self.playing:
+            self.finger = finger["number"]
+            self.touch(finger)
+        look = asked.get("look")
+        if look and look != self.looked:
+            self.looked = look
+            actor = self.world.actors.get(look.get("piece"))
+            if actor:
+                centre, half = actor.get_actor_bounds(False)
+                here, turn = self.view.get_level_viewport_camera_info()
+                far = max(120, 2.6 * math.sqrt(half.x**2 + half.y**2 + half.z**2))
+                ahead = turn.get_forward_vector()
+                at = [centre.x - ahead.x * far, centre.y - ahead.y * far, max(centre.z - ahead.z * far, 20)]
+                self.look({"at": at, "to": [centre.x, centre.y, centre.z]})
+            elif "at" in look:
+                self.look(look)
+        if asked.get("apart", 0) != before.get("apart", 0):
+            self.move_apart()
+        if asked.get("play", False) != before.get("play", False):
+            if asked.get("play"):
+                self.before_play = self.view.get_level_viewport_camera_info()
+                self.levels.editor_request_begin_play()
+            else:
+                self.levels.editor_request_end_play()
+            yield from wait(3)
+        for name, number in asked.get("make", {}).items():
+            if self.filled.get(name) != number:
+                self.filled[name] = number
+                shot = next((s for s in self.recipe.get("shots", []) if s["name"] == name), None)
+                if shot:
+                    yield from self.shoot(shot)
+
+    def move_apart(self):
+        moved = {}
+        for a, b, _ in self.world.clashes():
+            # The smaller one makes way, and the other when there is no room for it.
+            for name in sorted((a, b), key=lambda n: math.prod(self.world.actors[n].get_actor_bounds(False)[1].to_tuple())):
+                place = self.world.step_aside(name)
+                if place:
+                    moved[name] = place
+                    break
+        self.say("ready", clashes=self.world.clashes(), **self.by_hand(moved, []))
+
+    def shoot(self, shot):
+        self.say("working", shot["name"])
+        back = self.view.get_level_viewport_camera_info()
+        camera = self.world.put("CineCameraActor", "camera")
+        at, to = unreal.Vector(*shot["at"]), unreal.Vector(*shot["to"])
+        camera.set_actor_location_and_rotation(at, unreal.MathLibrary.find_look_at_rotation(at, to), False, True)
+        lens = camera.get_cine_camera_component()
+        lens.current_focal_length = shot.get("lens", 35.0)
+        lens.current_aperture = shot.get("aperture", 5.6)
+        focus = lens.focus_settings
+        focus.focus_method = unreal.CameraFocusMethod.MANUAL
+        focus.manual_focus_distance = math.dist(shot["at"], shot["to"])
+        lens.focus_settings = focus
+        try:
+            yield from self.photograph(camera, os.path.join(self.out, shot["name"] + ".png"), shot.get("size", [1920, 1080]))
+        finally:
+            self.levels.eject_pilot_level_actor()
+            self.world.stage.destroy_actor(camera)
+            self.view.set_level_viewport_camera_info(*back)
+        self.say("ready")
+
+    # ---- a finger in the picture
+
+    def touch(self, finger):
+        """Press takes hold of what is under the finger, a move carries it along over whatever is there, up lets go."""
+        if finger["phase"] == "down" or not self.hand:
+            if finger["phase"] != "up":
+                self.hand = Hand(self.world, self.view, finger)
+                self.world.stage.set_selected_level_actors([self.hand.actor] if self.hand.actor else [])
+        if self.hand and self.hand.actor and finger["phase"] != "down":
+            self.hand.carry(finger)
+        if finger["phase"] == "up":
+            self.hand = None
+
+    def watch_hands(self):
+        """What the person did in the picture itself: picked something, moved it, or took it away."""
+        by_actor = {a.get_path_name(): n for n, a in self.world.actors.items() if unreal.SystemLibrary.is_valid(a)}
+        picked = sorted(by_actor[a.get_path_name()] for a in self.world.stage.get_selected_level_actors() if a.get_path_name() in by_actor)
+        facts = {}
+        if picked != sorted(self.picked or []) or self.picked is None:
+            self.picked = picked
+            facts["picked"] = picked
+        moved, gone = {}, [n for n, a in self.world.actors.items() if not unreal.SystemLibrary.is_valid(a)]
+        for name in picked:
+            piece = self.world.done.get(name)
+            if not piece or "waits" in piece:
+                continue
+            now = self.world.foot(self.world.actors[name], piece)
+            was = self.turned.setdefault(name, now)
+            if now != was:
+                self.turned[name] = now
+                moved[name] = now
+        for name in gone:
+            self.world.drop(name)
+        facts.update(self.by_hand(moved, gone))
+        here, turn = self.view.get_level_viewport_camera_info()
+        ahead = turn.get_forward_vector()
+        eye = {"at": [round(here.x), round(here.y), round(here.z)], "to": [round(here.x + 300 * ahead.x), round(here.y + 300 * ahead.y), round(here.z + 300 * ahead.z)]}
+        if eye != self.card.get("view"):
+            facts["view"] = eye
+        if facts:
+            self.say(self.card.get("status") or "ready", **facts)
+
+    def by_hand(self, moved, gone):
+        """What the recipe has to hear of: it was done here, and not there."""
+        if not (moved or gone):
+            return {}
+        self.world.held.update(dict.fromkeys(moved, time.time()))
+        self.hands += 1
+        self.quiet = time.time()
+        self.changed = True
+        return {"hands": {"number": self.hands, "moved": {**self.card.get("hands", {}).get("moved", {}), **moved} if self.fresh() else moved, "gone": gone}}
+
+    def fresh(self):
+        """Moves of the last moments travel together, so that none is lost between two looks of the Studio."""
+        now, before = time.time(), getattr(self, "moved_at", 0)
+        self.moved_at = now
+        return now - before < 2
+
+    def keep(self):
+        if self.changed:
+            self.levels.save_current_level()
+            self.changed = False

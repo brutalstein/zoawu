@@ -2,9 +2,12 @@ import { execFile } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
 import { inspectGlbBuffer, type GlbBudgetRules } from "./glb-validator.js";
 import type { EngineImportResult, EnginePort, EngineProbeResult } from "./adapters.js";
+
+const GAME_TEMPLATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "templates", "unreal-game");
 
 export interface CommandExecutionResult {
   exitCode: number;
@@ -296,12 +299,30 @@ export class RealUnrealEngineAdapter implements EnginePort {
       Plugins: [
         { Name: "PythonScriptPlugin", Enabled: true },
         { Name: "Interchange", Enabled: true },
+        { Name: "MetaHumanCharacter", Enabled: true, Optional: true },
+        { Name: "HairStrands", Enabled: true },
       ],
     };
     writeFileAtomicSync(uprojectPath, `${JSON.stringify(content, null, 2)}\n`);
     mkdirSync(input.pathBroker.resolveRelative("Content/Zoawu"), { recursive: true });
-    mkdirSync(input.pathBroker.resolveRelative("Config"), { recursive: true });
+    cpSync(path.join(GAME_TEMPLATE, "Config"), input.pathBroker.resolveRelative("Config"), { recursive: true, force: false });
     return readUProject(input.pathBroker.canonicalRoot);
+  }
+
+  /**
+   * Somebody who can walk, run and jump, seen over the shoulder: the character that comes with the engine.
+   * Copied from the installed engine into the project, where it may be used but not handed on by itself.
+   */
+  bringPlayer(pathBroker: SafePathBroker): void {
+    const templates = path.join(this.resolveInstallationForProject(pathBroker.canonicalRoot).installation.rootDir, "Templates");
+    const packs = path.join(templates, "TemplateResources", "High");
+    for (const [from, to] of [
+      [path.join(templates, "TP_ThirdPersonBP", "Content", "ThirdPerson", "Blueprints"), "Content/ThirdPerson/Blueprints"],
+      ...["Characters", "Input", "LevelPrototyping"].map((pack) => [path.join(packs, pack, "Content"), `Content/${pack}`]),
+    ] as Array<[string, string]>) {
+      const target = pathBroker.resolveRelative(to);
+      if (existsSync(from) && !existsSync(target)) cpSync(from, target, { recursive: true });
+    }
   }
 
   /**

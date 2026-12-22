@@ -43,9 +43,10 @@ import {
   type Region,
 } from "./eyeline";
 import { calm, held, hold, project, Springs } from "./motion";
-import { Island, openFrom, Segments, useThumb } from "./parts";
+import { Island, openFrom, Segments } from "./parts";
 import { useCast, useCastFile, useCastPicture, type CastHandle } from "./useCast";
 import { Playhead } from "./Playhead";
+import { Tabs } from "./Tabs";
 import { useRoom, Workspace } from "./Workspace";
 
 const PARTS = [
@@ -226,7 +227,7 @@ function Person(props: {
 
   const sheet = (
     <>
-      <PartTabs part={part} onChange={showPart} />
+      <Tabs name="part" label="Part" tabs={PARTS} value={part} onChange={showPart} />
       <div className="scroll part" role="tabpanel" id="part" aria-labelledby={`part-${part}`} key={part}>
         <Part {...partProps} />
       </div>
@@ -268,38 +269,6 @@ function Person(props: {
         }}
       />
     </Workspace>
-  );
-}
-
-function PartTabs(props: { part: PartId; onChange: (part: PartId) => void }) {
-  const { host } = useThumb<HTMLDivElement>(props.part);
-  function key(event: KeyboardEvent) {
-    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    if (!by) return;
-    event.preventDefault();
-    const next = PARTS[(PARTS.findIndex(([p]) => p === props.part) + by + PARTS.length) % PARTS.length]![0];
-    props.onChange(next);
-    document.getElementById(`part-${next}`)?.focus();
-  }
-  return (
-    <div ref={host} className="tabs" role="tablist" aria-label="Part" onKeyDown={key}>
-      {PARTS.map(([p, label, Icon]) => (
-        <button
-          key={p}
-          type="button"
-          role="tab"
-          id={`part-${p}`}
-          aria-selected={props.part === p}
-          aria-controls="part"
-          tabIndex={props.part === p ? 0 : -1}
-          data-on={props.part === p || undefined}
-          onClick={() => props.onChange(p)}
-        >
-          <Icon aria-hidden weight={props.part === p ? "fill" : "regular"} />
-          {label}
-        </button>
-      ))}
-    </div>
   );
 }
 

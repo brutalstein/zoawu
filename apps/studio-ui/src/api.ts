@@ -1,4 +1,4 @@
-import type { AssetRevision, CastRecipe, CastView, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Toolset, ToolStatus } from "@zoawu/contracts";
+import type { AssetRevision, CastRecipe, CastView, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
 import type { Picture, Vector } from "./eyeline";
 
@@ -132,6 +132,49 @@ export interface CastState {
   takes: Record<string, number>;
 }
 
+export interface WorldList {
+  /** The project folder holds an Unreal project. */
+  stage: boolean;
+  places: Array<{ id: string; name: string; open: boolean }>;
+}
+
+export interface WorldState {
+  status: "closed" | "opening" | "closing" | "working" | "ready" | "failed";
+  part?: string | null;
+  log?: string[];
+  /** How many of the pieces stand. */
+  built?: [number, number];
+  /** Pieces whose scan is not there yet. */
+  owed?: string[];
+  /** Pairs that stand in each other, with how many cm deep. */
+  clashes?: Array<[string, string, number]>;
+  picked?: string[];
+  playing?: boolean;
+  /** Where the camera is. */
+  view?: NonNullable<WorldRecipe["view"]>;
+  /** What the person moved or took away in the picture itself. */
+  hands?: { number: number; moved: Record<string, { at: Vector; turn: Vector; size?: number | Vector }>; gone: string[] };
+  /** Scans on their way from the library, and those that did not come, with why. */
+  coming: string[];
+  failed: Record<string, string>;
+  revision: string;
+  problem: string | null;
+  takes: Record<string, number>;
+}
+
+export interface LibraryCard {
+  id: string;
+  name: string;
+  about: string;
+  tags: string[];
+  /** cm */
+  size: number[];
+  /** The things in it, when it holds several. `id#1` is the second of them. */
+  parts?: Array<{ name: string; size: number[] }>;
+  picture: string;
+  by: string[];
+}
+
 function getToken(): string {
   return window.__ZOAWU_BOOTSTRAP__?.token ?? "";
 }
@@ -251,8 +294,9 @@ export const studioApi = {
     ),
 };
 
-const castRoute = (projectId: string, id?: string, action?: string) =>
-  `/v1/projects/${encodeURIComponent(projectId)}/cast${id ? `/${encodeURIComponent(id)}` : ""}${action ? `/${action}` : ""}`;
+const roomRoute = (room: "cast" | "world") => (projectId: string, id = "", action = "") =>
+  `/v1/projects/${encodeURIComponent(projectId)}/${room}${id ? `/${encodeURIComponent(id)}` : ""}${action ? `/${action}` : ""}`;
+const castRoute = roomRoute("cast");
 
 export const castApi = {
   list: (projectId: string) => request<CastList>(castRoute(projectId)),
@@ -267,11 +311,32 @@ export const castApi = {
     request<CastState>(castRoute(projectId, id, action), { method: "POST" }),
   ask: (projectId: string, id: string, ask: { view?: CastView; make?: string; stop?: string }) =>
     request<unknown>(castRoute(projectId, id, "desk"), { method: "POST", body: JSON.stringify(ask) }),
-  file: async (projectId: string, id: string, name: string): Promise<Blob> => {
-    const res = await fetch(castRoute(projectId, id, `file/${name}`), { headers: { authorization: `Bearer ${getToken()}` } });
-    if (!res.ok) throw new Error(`There is no ${name}.`);
-    return res.blob();
-  },
+  file: (projectId: string, id: string, name: string) => fileOf(castRoute(projectId, id, `file/${name}`), name),
+};
+
+async function fileOf(route: string, name: string): Promise<Blob> {
+  const res = await fetch(route, { headers: { authorization: `Bearer ${getToken()}` } });
+  if (!res.ok) throw new Error(`There is no ${name}.`);
+  return res.blob();
+}
+
+const worldRoute = roomRoute("world");
+
+export const worldApi = {
+  list: (projectId: string) => request<WorldList>(worldRoute(projectId)),
+  create: (projectId: string, id: string, name: string) =>
+    request<{ id: string }>(worldRoute(projectId), { method: "POST", body: JSON.stringify({ id, name }) }),
+  read: (projectId: string, id: string) => request<{ recipe: WorldRecipe; revision: string }>(worldRoute(projectId, id)),
+  save: (projectId: string, id: string, revision: string, recipe: WorldRecipe) =>
+    request<{ revision: string }>(worldRoute(projectId, id), { method: "PUT", body: JSON.stringify({ revision, recipe }) }),
+  state: (projectId: string, id: string) => request<WorldState>(worldRoute(projectId, id, "state")),
+  run: (projectId: string, id: string, action: "open" | "close") => request<WorldState>(worldRoute(projectId, id, action), { method: "POST" }),
+  ask: (projectId: string, id: string, ask: WorldDesk) => request<unknown>(worldRoute(projectId, id, "desk"), { method: "POST", body: JSON.stringify(ask) }),
+  draw: (projectId: string, id: string, ask: string, mind: { tool: string; model?: string | undefined }) =>
+    request<{ say: string; recipe: WorldRecipe; unknown: string[] }>(worldRoute(projectId, id, "draw"), { method: "POST", body: JSON.stringify({ ask, ...mind }) }),
+  file: (projectId: string, id: string, name: string) => fileOf(worldRoute(projectId, id, `file/${name}`), name),
+  live: () => request<{ on: boolean; address: string }>("/v1/live"),
+  library: (kind: "things" | "surfaces") => request<{ cards: LibraryCard[] }>(`/v1/library?kind=${kind}`),
 };
 
 export function formatMicros(micros: number): string {

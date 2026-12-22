@@ -2,7 +2,7 @@ import type { GameReading, ToolGroup, ToolStatus, Toolset } from "@zoawu/contrac
 import { BUILT_IN, chooseTools, type Pick } from "@zoawu/core/studio";
 import { ArrowSquareOut, CheckCircle, Circle, WarningCircle } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
-import { studioApi, type DoctorData } from "./api";
+import { studioApi, type DoctorData, type LocalModel } from "./api";
 import { Slider } from "./parts";
 
 const GROUPS: Record<ToolGroup, string> = {
@@ -55,6 +55,12 @@ export function useTools(notify: (message: string) => void) {
   };
 }
 export type ToolDesk = ReturnType<typeof useTools>;
+
+/** Everybody who can read and write right now: `claude`, or `ollama/<model>`, each with a name to show. */
+export const mindsOf = (tools: readonly ToolStatus[] | undefined, models: readonly LocalModel[]) => [
+  ...(tools ?? []).filter((t) => t.group === "mind" && t.id !== "ollama" && t.state === "ready").map((t) => [t.id, t.name] as const),
+  ...models.filter((m) => m.license !== "unknown").map((m) => [`ollama/${m.name}`, `${m.name}, on this computer`] as const),
+];
 
 /** The one next step that brings a tool to work, or nothing when it does. */
 function Bring({ tool, desk }: { tool: ToolStatus; desk: ToolDesk }) {

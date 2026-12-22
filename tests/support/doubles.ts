@@ -2,6 +2,7 @@
  * Stand-ins for Blender, the engines and an online service, so that tests need none of them.
  * Nothing in the product imports this file.
  */
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
@@ -17,7 +18,7 @@ import {
   type GlbBudgetRules,
   type Tool,
 } from "@zoawu/engine-adapters";
-import { createLocalServices, Tools, type LocalRuntimeServices } from "@zoawu/local-daemon";
+import { createLocalServices, Tools, type LocalRuntimeServices, type OpenEditor } from "@zoawu/local-daemon";
 import {
   ProviderAdapterError,
   ProviderRegistry,
@@ -380,3 +381,20 @@ export class FakeProvider implements ProviderAdapter {
     };
   }
 }
+
+/** Plays the Unreal worker: sits at the desk it is told, says that it is ready, copies what is asked into its state, and leaves with the last desk. */
+const EDITOR = `
+const fs = require("fs"), path = require("path");
+setInterval(() => {
+  let desk, out, asked;
+  try {
+    ({ ZOAWU_DESK: desk, ZOAWU_OUT: out } = JSON.parse(fs.readFileSync(process.env.ZOAWU_ROOM, "utf8")));
+    if (!fs.existsSync(desk)) process.exit(0);
+    asked = JSON.parse(fs.readFileSync(desk, "utf8"));
+    const next = path.join(out, "state.new");
+    fs.writeFileSync(next, JSON.stringify({ pid: process.pid, status: "ready", log: [], picture: asked.view && { view: asked.view }, ordered: asked.make, asked }));
+    fs.renameSync(next, path.join(out, "state.json"));
+  } catch {}
+}, 20);`;
+export const fakeEditor: OpenEditor = ({ roomFile }) =>
+  spawn(process.execPath, ["-e", EDITOR], { env: { ...process.env, ZOAWU_ROOM: roomFile }, stdio: "ignore" });

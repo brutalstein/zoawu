@@ -42,7 +42,6 @@ import {
   LocalLlmProvider,
   MeshyByokProvider,
   mindProviders,
-  PolyHavenProvider,
 } from "@zoawu/providers";
 import { Tools } from "./tools.js";
 
@@ -99,7 +98,6 @@ function createProviders(
 ): ProviderRegistry {
   const providers = new ProviderRegistry(engine.policy);
   providers.register(propProvider);
-  providers.register(new PolyHavenProvider());
   providers.register(localLlm);
   providers.register(new MeshyByokProvider({ vault: engine.vault }));
   for (const mind of mindProviders()) providers.register(mind);

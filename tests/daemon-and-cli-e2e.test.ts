@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -34,6 +36,25 @@ describe("C06 & C07: Loopback Daemon API, Asset Validation (A03/A04) & Local CLI
 
     const corrupt = inspectGlbBuffer(Buffer.from("NOT_GLTF"));
     expect(corrupt.valid).toBe(false);
+  });
+
+  it("does not open a second Studio beside one that is there, and is not stopped by one that is gone", async () => {
+    const homeDir = makeTempDir("zoawu-daemon-twice-");
+    const other = createServer((_, res) => res.end(JSON.stringify({ ok: true, service: "zoawu-local-daemon" })));
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(other.address() as AddressInfo).port}`;
+    mkdirSync(path.join(homeDir, "run"));
+    writeFileSync(path.join(homeDir, "run", "endpoint.json"), JSON.stringify({ url, pid: process.pid + 1, token: "x" }));
+    const engine = new ZoawuEngine({ dbPath: path.join(homeDir, "zoawu.db"), artifactsDir: path.join(homeDir, "artifacts"), offlineMode: true });
+    const start = () => startLocalDaemon({ homeDir, engine, services: testServices(engine) });
+    try {
+      await expect(start()).rejects.toThrow(url);
+      other.closeAllConnections();
+      await new Promise((resolve) => other.close(resolve));
+      await (await start()).close();
+    } finally {
+      engine.close();
+    }
   });
 
   it("runs authenticated loopback daemon E2E: project -> DAG -> import -> events cursor -> audit export", async () => {

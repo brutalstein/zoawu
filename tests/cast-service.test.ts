@@ -1,22 +1,10 @@
-import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
-import { startLocalDaemon, type CastTools, type StartedDaemon } from "@zoawu/local-daemon";
-import { testServices } from "./support/doubles.js";
-
-/** Plays the editor: says that it is ready, copies the asked view into its state, and leaves with the desk. */
-const EDITOR = `
-const fs = require("fs"), path = require("path"), { ZOAWU_OUT: out, ZOAWU_DESK: desk } = process.env;
-setInterval(() => {
-  if (!fs.existsSync(desk)) process.exit(0);
-  const asked = JSON.parse(fs.readFileSync(desk, "utf8"));
-  const next = path.join(out, "state.new");
-  fs.writeFileSync(next, JSON.stringify({ pid: process.pid, status: "ready", log: [], picture: asked.view && { view: asked.view }, ordered: asked.make }));
-  try { fs.renameSync(next, path.join(out, "state.json")); } catch {}
-}, 20);`;
+import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
+import { fakeEditor, testServices } from "./support/doubles.js";
 
 const SAMPLE = path.resolve("samples/cast-unreal/cast/agent.json");
 let home: string;
@@ -34,9 +22,9 @@ async function call(method: string, route: string, body?: unknown) {
   });
   return { status: res.status, json: (await res.json()) as any };
 }
-async function until(check: (state: any) => boolean) {
+async function until(check: (state: any) => boolean, who = "agent") {
   for (let i = 0; i < 200; i++) {
-    const { json } = await call("GET", "/agent/state");
+    const { json } = await call("GET", `/${who}/state`);
     if (check(json)) return json;
     await new Promise((r) => setTimeout(r, 25));
   }
@@ -57,14 +45,14 @@ beforeEach(async () => {
   );
   engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: true });
   recorded = [];
-  const castTools: CastTools = {
-    openEditor: ({ env }) => spawn(process.execPath, ["-e", EDITOR], { env: { ...process.env, ...env }, stdio: "ignore" }),
-    record: async ({ recipe }) => {
+  const programs = {
+    openEditor: fakeEditor,
+    record: async ({ recipe }: { recipe: string }) => {
       recorded.push(JSON.parse(readFileSync(recipe, "utf8")).motions["line-01"].speech.says);
       writeFileSync(path.join(root, "cast", "voice", "line-01.wav"), "RIFF");
     },
   };
-  daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine), castTools });
+  daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine), programs });
   const project = engine.adoptProject({
     name: "Cast test",
     root_path: root,
@@ -159,14 +147,23 @@ describe("the cast, from the panel to the editor", () => {
     expect(existsSync(path.join(root, "Saved", "Cast", "agent", "desk.json"))).toBe(false);
   });
 
-  it("opens a new editor when somebody is called back while the old one still leaves", async () => {
+  it("goes on when somebody is called back while the editor still leaves, and from person to person", async () => {
     await call("POST", "/agent/open");
-    const first = await until((s) => s.status === "ready");
+    await until((s) => s.status === "ready");
     expect((await call("POST", "/agent/close")).json.status).toBe("closing");
     expect((await call("POST", "/agent/desk", { stop: "x" })).status).toBeGreaterThanOrEqual(400); // would call the old one back
-    expect((await call("POST", "/agent/open")).json.status).toBe("opening");
-    const second = await until((s) => s.status === "ready");
-    expect(second.pid).not.toBe(first.pid);
-    expect(second.problem).toBeNull();
+    // It is there again at once when the editor had not looked up yet.
+    expect(["opening", "ready"]).toContain((await call("POST", "/agent/open")).json.status);
+    expect((await until((s) => s.status === "ready")).problem).toBeNull();
+
+    await call("POST", "", { id: "twin", from: "agent" });
+    await call("POST", "/twin/open");
+    await until((s) => s.status === "ready", "twin");
+    expect((await call("GET", "")).json.people).toEqual([
+      { id: "agent", open: false },
+      { id: "twin", open: true },
+    ]);
+    await call("POST", "/twin/close");
+    await until((s) => s.status === "closed", "twin");
   });
 });

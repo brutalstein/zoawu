@@ -23,7 +23,7 @@ import {
   LocalLlmProvider,
   MESHY_VAULT_KEY,
   MeshyByokProvider,
-  PolyHavenProvider,
+  PolyHaven,
   loadForgeKits,
 } from "@zoawu/providers";
 import { buildSyntheticGlbBuffer, testServices } from "./support/doubles.js";
@@ -182,46 +182,28 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
   it("U05: tests Poly Haven CC0 SSRF guard, local Ollama loopback guard, and Meshy BYOK vault & redaction", async () => {
     // 1. Poly Haven CC0 happy path + SSRF block
     const glb = buildSyntheticGlbBuffer({ meshName: "CrateCC0", triangleCount: 64 });
-    const polyHaven = new PolyHavenProvider({
-      fetchFn: async (url) => {
-        const s = String(url);
-        if (s.includes("/files/crate_01")) {
-          return new Response(
-            JSON.stringify({ gltf: { "1k": { glb: { url: "https://dl.polyhaven.org/file/crate_01.glb" } } } }),
-            { status: 200 },
-          );
-        }
-        if (s.includes("/files/ssrf_asset")) {
-          return new Response(
-            JSON.stringify({ gltf: { "1k": { glb: { url: "https://evil.example/ssrf.glb" } } } }),
-            { status: 200 },
-          );
-        }
-        return new Response(glb, { status: 200 });
-      },
+    const answers: Record<string, unknown> = {
+      "assets?t=models": { crate_01: { name: "Crate", categories: ["collection: hidden_alley"], tags: ["wood"], dimensions: [600, 400, 350], authors: { Ann: "all" } }, "../x": {} },
+      "files/brick": Object.fromEntries(
+        ["Diffuse", "nor_dx", "arm"].map((map) => [map, { "2k": { jpg: { url: "https://dl.polyhaven.org/a.jpg", md5: "0cc175b9c0f1b6a831c399e269772661" } } }]),
+      ),
+      "files/ssrf_asset": { gltf: { "2k": { gltf: { url: "https://evil.example/ssrf.gltf" } } } },
+      "files/broken_one": { gltf: { "2k": { gltf: { url: "https://dl.polyhaven.org/a.jpg", md5: "00000000000000000000000000000000" } } } },
+    };
+    const asked: string[] = [];
+    const polyHaven = new PolyHaven(async (url) => {
+      asked.push(String(url));
+      const answer = answers[String(url).replace("https://api.polyhaven.com/", "")];
+      return new Response(answer ? JSON.stringify(answer) : "a", { status: 200 });
     });
-
-    const phJob = await polyHaven.submit({
-      projectId: "p1",
-      taskId: "t1",
-      idempotencyKey: "ph-1",
-      capability: "library_download_glb",
-      accessMode: "FREE_LIBRARY",
-      params: { asset_slug: "crate_01" },
-    });
-    const phDl = await polyHaven.download(phJob.providerJobId);
-    expect(phDl.bytes.equals(glb)).toBe(true);
-
-    await expect(
-      polyHaven.submit({
-        projectId: "p1",
-        taskId: "t2",
-        idempotencyKey: "ph-ssrf",
-        capability: "library_download_glb",
-        accessMode: "FREE_LIBRARY",
-        params: { asset_slug: "ssrf_asset" },
-      }),
-    ).rejects.toThrow(/SSRF guard blocked/i);
+    expect(await polyHaven.catalog("models")).toEqual([
+      { id: "crate_01", name: "Crate", about: "", tags: ["hidden alley", "wood"], size: [60, 40, 35], whole: [60, 40, 35], picture: "", by: ["Ann"] },
+    ]);
+    expect((await polyHaven.scan("textures", "brick")).map((f) => f.path)).toEqual(["T_brick_diff.jpg", "T_brick_nor_dx.jpg", "T_brick_arm.jpg"]);
+    await expect(polyHaven.scan("models", "ssrf_asset")).rejects.toThrow(/SSRF guard blocked/i);
+    await expect(polyHaven.scan("models", "broken_one")).rejects.toThrow(/damaged/);
+    await expect(polyHaven.scan("models", "../x")).rejects.toThrow(/not a name/);
+    expect(asked.join()).not.toContain("evil.example");
 
     // 2. Local LLM rejects non-loopback endpoints
     expect(() => new LocalLlmProvider({ baseUrl: "https://remote-llm.example" })).toThrow(

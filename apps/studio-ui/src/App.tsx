@@ -1,6 +1,6 @@
 import type { AssetRevision, ForgeKit, Toolset } from "@zoawu/contracts";
-import { Cube, GameController, Plus, SquaresFour, Toolbox, TreeStructure, UserFocus, X } from "@phosphor-icons/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Cube, GameController, Mountains, Plus, SquaresFour, Toolbox, TreeStructure, UserFocus, X } from "@phosphor-icons/react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   formatMicros,
   studioApi,
@@ -17,20 +17,25 @@ import { Create } from "./Create";
 import { Game } from "./Game";
 import { Library, Pipeline } from "./Pages";
 import { Island, useThumb } from "./parts";
+import { SeasonPicker, useSeason, Weather } from "./Season";
 import { Start } from "./Start";
-import { ToolsRoom, useTools } from "./Tools";
+import { mindsOf, ToolsRoom, useTools } from "./Tools";
+import { World } from "./World";
 
 /** The rooms where something is made, in the order it is made in, and the one that is about this computer. */
 const VIEWS = [
   ["game", "Game", GameController],
+  ["world", "World", Mountains],
   ["cast", "Cast", UserFocus],
   ["create", "Create", Cube],
   ["library", "Library", SquaresFour],
   ["pipeline", "Pipeline", TreeStructure],
   ["tools", "Tools", Toolbox],
 ] as const;
-const ROOMS = 5;
+const ROOMS = 6;
 type ViewId = (typeof VIEWS)[number][0] | "new";
+/** Rooms with a picture whose light and colours are judged: nothing falls over it. */
+const PICTURES: readonly ViewId[] = ["world", "cast", "create"];
 
 /** `#/create/crate_01` keeps the view and the open prop across reloads. */
 function readHash(): { view: ViewId; assetId: string | undefined } {
@@ -63,6 +68,7 @@ export function App() {
   const [data, setData] = useState<ProjectData>();
   const [notice, setNotice] = useState<string>();
   const desk = useTools(setNotice);
+  const look = useSeason();
   const projectId = (projects?.find((p) => p.project_id === activeId) ?? projects?.[0])?.project_id;
 
   useEffect(() => {
@@ -127,6 +133,7 @@ export function App() {
   }
 
   const ready = data?.id === projectId ? data : undefined;
+  const minds = useMemo(() => mindsOf(desk.tools, models), [desk.tools, models]);
 
   const link = ([id, label, Icon]: (typeof VIEWS)[number]) => (
     <a key={id} href={`#/${id}`} aria-label={label} title={label} aria-current={route.view === id ? "page" : undefined} data-on={route.view === id || undefined}>
@@ -140,7 +147,8 @@ export function App() {
   const { host: rooms } = useThumb<HTMLElement>(route.view);
 
   return (
-    <div className="app">
+    <div className="app" data-room={route.view}>
+      <Weather season={look.season} still={PICTURES.includes(route.view)} />
       <button type="button" className="btn skip" onClick={() => document.getElementById("main")?.focus()}>
         Skip to content
       </button>
@@ -172,75 +180,79 @@ export function App() {
             </span>
           )}
           <nav aria-label="This computer">{VIEWS.slice(ROOMS).map(link)}</nav>
+          <SeasonPicker {...look} />
         </div>
       </header>
 
       <main key={route.view} id="main" tabIndex={-1} style={{ ["--way" as string]: trail.current.way }}>
-        {route.view === "tools" ? (
-          <ToolsRoom
-            desk={desk}
-            project={ready && { id: ready.id, name: ready.project.name, engine: ready.project.engine.id, privacy: ready.project.privacy, toolset: ready.toolset }}
-            onProjectChange={refresh}
-            notify={setNotice}
-          />
-        ) : route.view === "new" || projects?.length === 0 ? (
-          <Start
-            desk={desk}
-            models={models}
-            first={projects?.length === 0}
-            onBack={() => history.back()}
-            onCreated={(project) => {
-              setProjects((list) => [project, ...(list ?? [])]);
-              openProject(project.project_id);
-            }}
-          />
-        ) : !ready || kits.length === 0 ? (
-          <div className="loading" role="status" aria-label="Loading" />
-        ) : route.view === "game" ? (
-          <Game
-            key={ready.id}
-            projectId={ready.id}
-            projectName={ready.project.name}
-            startBrief={ready.brief}
-            readers={desk.tools ?? []}
-            models={models}
-            picked={ready.toolset?.picks.writing}
-            gdd={ready.gdd}
-            kits={kits}
-            onApproved={async () => {
-              await refresh();
-              go("pipeline");
-            }}
-          />
-        ) : route.view === "cast" ? (
-          <Cast key={ready.id} projectId={ready.id} notify={setNotice} />
-        ) : route.view === "create" ? (
-          <Create
-            key={ready.id}
-            projectId={ready.id}
-            kits={kits}
-            assets={ready.assets}
-            tasks={ready.tasks}
-            selectedId={route.assetId}
-            onSelect={(id) => go("create", id)}
-            refresh={refresh}
-            notify={setNotice}
-          />
-        ) : route.view === "library" ? (
-          <Library assets={ready.assets} onOpen={(id) => go("create", id)} onCreate={() => go("create")} />
-        ) : (
-          <Pipeline
-            projectId={ready.id}
-            tasks={ready.tasks}
-            title={ready.gdd?.title}
-            onPlan={() => go("game")}
-            assets={ready.assets}
-            events={ready.events}
-            bible={ready.bible}
-            refresh={refresh}
-            notify={setNotice}
-          />
-        )}
+        <Fuse>
+          {route.view === "tools" ? (
+            <ToolsRoom
+              desk={desk}
+              project={ready && { id: ready.id, name: ready.project.name, engine: ready.project.engine.id, privacy: ready.project.privacy, toolset: ready.toolset }}
+              onProjectChange={refresh}
+              notify={setNotice}
+            />
+          ) : route.view === "new" || projects?.length === 0 ? (
+            <Start
+              desk={desk}
+              models={models}
+              first={projects?.length === 0}
+              onBack={() => history.back()}
+              onCreated={(project) => {
+                setProjects((list) => [project, ...(list ?? [])]);
+                openProject(project.project_id);
+              }}
+            />
+          ) : !ready || kits.length === 0 ? (
+            <div className="loading" role="status" aria-label="Loading" />
+          ) : route.view === "game" ? (
+            <Game
+              key={ready.id}
+              projectId={ready.id}
+              projectName={ready.project.name}
+              startBrief={ready.brief}
+              minds={minds}
+              picked={ready.toolset?.picks.writing}
+              gdd={ready.gdd}
+              kits={kits}
+              onApproved={async () => {
+                await refresh();
+                go("pipeline");
+              }}
+            />
+          ) : route.view === "world" ? (
+            <World key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} brief={ready.brief} notify={setNotice} />
+          ) : route.view === "cast" ? (
+            <Cast key={ready.id} projectId={ready.id} notify={setNotice} />
+          ) : route.view === "create" ? (
+            <Create
+              key={ready.id}
+              projectId={ready.id}
+              kits={kits}
+              assets={ready.assets}
+              tasks={ready.tasks}
+              selectedId={route.assetId}
+              onSelect={(id) => go("create", id)}
+              refresh={refresh}
+              notify={setNotice}
+            />
+          ) : route.view === "library" ? (
+            <Library assets={ready.assets} onOpen={(id) => go("create", id)} onCreate={() => go("create")} />
+          ) : (
+            <Pipeline
+              projectId={ready.id}
+              tasks={ready.tasks}
+              title={ready.gdd?.title}
+              onPlan={() => go("game")}
+              assets={ready.assets}
+              events={ready.events}
+              bible={ready.bible}
+              refresh={refresh}
+              notify={setNotice}
+            />
+          )}
+        </Fuse>
       </main>
 
       <div className="notice">
@@ -257,4 +269,26 @@ export function App() {
       </div>
     </div>
   );
+}
+
+/** A room that breaks takes only itself down. What was made is on disk already. */
+class Fuse extends Component<{ children: ReactNode }, { error?: Error }> {
+  override state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  override render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="page">
+        <div className="empty" role="alert">
+          <h1>This room stopped working</h1>
+          <p>Your work is saved. {this.state.error.message}</p>
+          <button type="button" className="btn primary" onClick={() => location.reload()}>
+            Load it again
+          </button>
+        </div>
+      </div>
+    );
+  }
 }

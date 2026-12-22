@@ -20,41 +20,18 @@ import shutil
 import subprocess
 import sys
 import time
-import traceback
 
 import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from blend import line_on, nod, share, value  # noqa: E402
+import desk  # noqa: E402
+from desk import apply, console, kept, wait, worth  # noqa: E402
 
 HOME = "/Game/Zoawu/Cast"
 LIBRARY = ["/MetaHumanCharacter/Optional", "/Game"]
 IRIS_CHART = "/MetaHumanCharacter/Lookdev_UHM/Eye/Textures/T_iris_color_picker"  # u and v of an iris colour, as the engine reads them
 MAPS = [f"{part}_{kind}" for part in ("face", "body") for kind in ("albedo", "normal", "cavity")] + ["face_animated_maps", "body_masks"]
-
-
-# ---------------------------------------------------------------- the engine's properties, as data
-
-
-def worth(now, value):
-    """The JSON value as the type the property holds now."""
-    if isinstance(value, dict):
-        apply(now, value)
-        return now
-    if isinstance(now, unreal.EnumBase):
-        return getattr(type(now), value.upper())
-    if isinstance(now, (unreal.LinearColor, unreal.Color)):
-        return type(now)(*value) if len(value) == 4 else type(now)(*value, 1.0 if isinstance(now, unreal.LinearColor) else 255)
-    if isinstance(now, (unreal.Vector, unreal.Vector2D, unreal.Rotator)):
-        return type(now)(*value)
-    if isinstance(value, str) and value.startswith("/") and not isinstance(now, (str, unreal.Name, unreal.Text)):
-        return unreal.load_asset(value)
-    return value
-
-
-def apply(target, data):
-    for name, value in data.items():
-        target.set_editor_property(name, worth(target.get_editor_property(name), value))
 
 
 # ---------------------------------------------------------------- the person
@@ -82,6 +59,7 @@ class Person:
     def stand(self):
         if self.actor:
             unreal.get_editor_subsystem(unreal.EditorActorSubsystem).destroy_actor(self.actor)
+        self.maker.commit_body_state(self.asset)  # a person from the disk, or back from the rig service, has the body of before
         self.actor = self.maker.spawn_meta_human_actor(self.asset, True)
         self.actor.set_actor_label("person")
 
@@ -401,10 +379,6 @@ class Score:
         return made.animation_sequence
 
 
-def kept(path):
-    return unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
-
-
 def mark(*things):
     return hashlib.sha256(json.dumps(things, sort_keys=True).encode()).hexdigest()[:10]
 
@@ -498,65 +472,22 @@ class Set:
 # ---------------------------------------------------------------- the work, a step per editor tick
 
 
-class Desk:
+class Desk(desk.Desk):
     PARTS = ["body", "face", "head", "skin", "eyes", "makeup", "wear", "rig", "textures"]
     # What a part stands on: when that is made again, so is the part.
     NEEDS = {"face": ["body"], "rig": ["body", "face"], "textures": ["skin", "rig"]}
     # Minutes at Epic's service. With the Studio open they wait until a motion or an ordered shot needs them.
     LATE = ["rig", "textures"]
 
-    def __init__(self):
-        self.recipe_path = os.environ["ZOAWU_RECIPE"]
-        self.out = os.environ["ZOAWU_OUT"]
-        self.watch = os.environ.get("ZOAWU_WATCH") == "1"
-        self.asks = os.environ.get("ZOAWU_DESK")
+    def __init__(self, room):
+        super().__init__(room)
         self.made = os.path.join(self.out, "made.json")  # the parts that the saved person already has
         self.shelf = os.path.join(os.path.dirname(self.out), "library")  # pictures of what can be chosen
-        self.done, self.log, self.card, self.seen = {}, [], {}, {}
-        self.recipe = self.desk = self.shown = None
-        self.filled, self.pictures, self.quiet, self.unsaved = {}, 0, time.time(), False
+        self.done, self.filled = {}, {}
+        self.shown, self.pictures, self.unsaved = None, 0, False
         self.person = self.set = self.score = None
-        os.makedirs(self.out, exist_ok=True)
-
-    def read(self):
-        with open(self.recipe_path, encoding="utf-8") as f:
-            return json.load(f)
-
-    def stirred(self):
-        """Somebody changed the recipe or asks for something else."""
-        return any(p and os.path.exists(p) and os.stat(p).st_mtime_ns != self.seen.get(p) for p in (self.recipe_path, self.asks))
-
-    def news(self, path):
-        """What the file says, if it says something new. Half a file means that somebody is still writing it."""
-        stamp = os.stat(path).st_mtime_ns
-        if stamp == self.seen.get(path):
-            return None
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (json.JSONDecodeError, PermissionError):
-            if time.time() - stamp / 1e9 < 2:
-                return None
-            self.seen[path] = stamp
-            raise
-        self.seen[path] = stamp
-        self.quiet = time.time()
-        return data
-
-    def say(self, status, part=None, **facts):
-        """state.json: how it goes, and everything known so far about the person and the picture."""
-        self.card.update(facts)
-        path = os.path.join(self.out, "state.json")
-        with open(path + ".new", "w", encoding="utf-8") as f:
-            json.dump({**self.card, "status": status, "part": part, "log": self.log[-40:]}, f)
-        for _ in range(50):
-            try:
-                return os.replace(path + ".new", path)
-            except PermissionError:  # Windows: somebody is reading it at this moment
-                time.sleep(0.01)
 
     def work(self):
-        """A generator: every yield gives the editor a tick to draw, load and compile."""
         self.say("working", "stage")
         levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
         stage = f"{HOME}/Stage"
@@ -572,19 +503,14 @@ class Desk:
         self.score = Score(self.person.actor, os.path.dirname(self.recipe_path))
         yield from wait(5)
         self.catalog()
-        while True:
-            try:
-                yield from self.turn()
-            except Exception:
-                self.log.append(traceback.format_exc())
-                unreal.log_error(self.log[-1])
-                self.say("failed")
-                while (self.watch or self.asks and os.path.exists(self.asks)) and not self.stirred():
-                    yield  # the same again would fail again
-            if not (self.watch or self.asks and os.path.exists(self.asks)):
-                self.keep()
-                return
-            yield
+        yield from self.turns()
+        self.leave()
+
+    def leave(self):
+        """The editor may go on in another room: nothing of this person stays open there."""
+        self.score.rest()
+        unreal.get_editor_subsystem(unreal.EditorActorSubsystem).destroy_actor(self.person.actor)
+        self.person.maker.remove_object_to_edit(self.person.asset)
 
     def turn(self):
         recipe = self.news(self.recipe_path)
@@ -630,7 +556,7 @@ class Desk:
                 changed.append(part)
                 self.log.append(f"{part}: {time.time() - t:.2f} s")
                 yield
-        if "body" in changed or "face" in changed:
+        if {"body", "face", "rig"} & set(changed):
             # Somebody who already stands there keeps the bones of the old body, and the neck comes off the shoulders.
             self.score.rest()
             self.person.stand()
@@ -743,22 +669,8 @@ class Desk:
         return True
 
     def photograph(self, shot, called_away=None):
-        """True when the picture is there, False when somebody called the photographer away before it was taken."""
-        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).pilot_level_actor(self.set.camera)
-        for _ in range(shot.get("settle", 60)):
-            if called_away and called_away():
-                return False
-            yield
         path = os.path.join(self.out, shot["name"] + ".png")
-        if os.path.exists(path):
-            os.remove(path)
-        task = unreal.AutomationLibrary.take_high_res_screenshot(shot["size"][0], shot["size"][1], path, self.set.camera, delay=shot.get("delay", 0.5))
-        limit = time.time() + 180
-        while not (task.is_task_done() and os.path.exists(path)):
-            if time.time() > limit:
-                raise TimeoutError(f"no picture for {shot['name']}")
-            yield
-        return True
+        return (yield from super().photograph(self.set.camera, path, shot["size"], shot.get("settle", 60), shot.get("delay", 0.5), called_away))
 
     def catalog(self):
         """What can be chosen: for the Studio's pickers, and for whoever writes a recipe."""
@@ -826,8 +738,8 @@ PORTRAIT_LIGHT = [
 
 
 def rays(on):
-    unreal.SystemLibrary.execute_console_command(None, f"r.RayTracing.ForceAllRayTracingEffects {-1 if on else 0}")
-    unreal.SystemLibrary.execute_console_command(None, f"r.Lumen.HardwareRayTracing {int(on)}")
+    console(f"r.RayTracing.ForceAllRayTracingEffects {-1 if on else 0}")
+    console(f"r.Lumen.HardwareRayTracing {int(on)}")
 
 
 def export(texture, path):
@@ -837,34 +749,5 @@ def export(texture, path):
     unreal.Exporter.run_asset_export_task(task)
 
 
-def wait(ticks):
-    for _ in range(ticks):
-        yield
-
-
-def main():
-    desk = Desk()
-    unreal.EditorPythonScripting.set_keep_python_script_alive(True)
-    steps = desk.work()
-
-    def tick(_):
-        try:
-            next(steps)
-        except StopIteration:
-            leave()
-        except Exception:
-            desk.log.append(traceback.format_exc())
-            unreal.log_error(desk.log[-1])
-            desk.say("failed")
-            leave()
-
-    def leave():
-        unreal.unregister_slate_post_tick_callback(handle)
-        unreal.EditorPythonScripting.set_keep_python_script_alive(False)
-        unreal.SystemLibrary.quit_editor()
-
-    handle = unreal.register_slate_post_tick_callback(tick)
-
-
 if __name__ == "__main__":
-    main()
+    desk.run([Desk(os.environ)])

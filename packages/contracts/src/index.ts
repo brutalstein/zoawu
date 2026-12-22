@@ -4,6 +4,7 @@ import { AssetProvenanceSchema, AssetRevisionSchema, AssetValidationReportSchema
 import { CreateProjectInputSchema, GddRevisionSchema, ProjectSchema } from "./project.js";
 import { BibleEntrySchema } from "./bible.js";
 import { CastDeskSchema, CastRecipeSchema } from "./cast.js";
+import { WorldDeskSchema, WorldRecipeSchema } from "./world.js";
 import { GamePlanSchema, PlanIdeaSchema } from "./plan.js";
 import {
   ApprovalSchema,
@@ -27,6 +28,7 @@ export * from "./forge.js";
 export * from "./plan.js";
 export * from "./bible.js";
 export * from "./cast.js";
+export * from "./world.js";
 export * from "./task.js";
 export * from "./provider.js";
 export * from "./tools.js";
@@ -55,6 +57,8 @@ export const CONTRACT_REGISTRY = {
   BibleEntry: BibleEntrySchema,
   CastRecipe: CastRecipeSchema,
   CastDesk: CastDeskSchema,
+  WorldRecipe: WorldRecipeSchema,
+  WorldDesk: WorldDeskSchema,
 } as const;
 
 export type ContractName = keyof typeof CONTRACT_REGISTRY;

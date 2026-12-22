@@ -211,8 +211,10 @@ export function itemName(item: string): string {
 }
 
 /** A name that no shot or line has yet. */
-export function freeName(taken: Iterable<string>, stem: string): string {
+/** `bare`: the first of its name goes without a number. */
+export function freeName(taken: Iterable<string>, stem: string, bare = false): string {
   const names = new Set(taken);
+  if (bare && !names.has(stem)) return stem;
   for (let i = 1; ; i++) {
     const name = `${stem}-${String(i).padStart(2, "0")}`;
     if (!names.has(name)) return name;

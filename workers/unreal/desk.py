@@ -1,0 +1,168 @@
+"""What every worker in the Unreal Editor stands on: a recipe that is the only truth, and a desk where the Studio asks.
+
+A worker reads two files whenever they change. The recipe says what is to be there. The desk says what the
+person at the Studio looks at and orders; when that file is gone, the worker puts its things away and leaves.
+It answers in state.json. All work is a generator: every yield gives the editor a tick to draw, load and compile.
+"""
+
+import json
+import os
+import time
+import traceback
+
+import unreal
+
+# ---------------------------------------------------------------- the engine's properties, as data
+
+
+def worth(now, value):
+    """The JSON value as the type the property holds now."""
+    if isinstance(value, dict):
+        apply(now, value)
+        return now
+    if isinstance(now, unreal.EnumBase):
+        return getattr(type(now), value.upper())
+    if isinstance(now, (unreal.LinearColor, unreal.Color)):
+        return type(now)(*value) if len(value) == 4 else type(now)(*value, 1.0 if isinstance(now, unreal.LinearColor) else 255)
+    if isinstance(now, (unreal.Vector, unreal.Vector2D, unreal.Rotator)):
+        return type(now)(*value)
+    if isinstance(value, str) and value.startswith("/") and not isinstance(now, (str, unreal.Name, unreal.Text)):
+        return unreal.load_asset(value)
+    return value
+
+
+def apply(target, data):
+    for name, value in data.items():
+        target.set_editor_property(name, worth(target.get_editor_property(name), value))
+
+
+def kept(path):
+    return unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
+
+
+def wait(ticks):
+    for _ in range(ticks):
+        yield
+
+
+def console(line):
+    unreal.SystemLibrary.execute_console_command(None, line)
+
+
+# ---------------------------------------------------------------- the desk
+
+
+class Desk:
+    def __init__(self, room):
+        self.recipe_path = room["ZOAWU_RECIPE"]
+        self.out = room["ZOAWU_OUT"]
+        self.watch = room.get("ZOAWU_WATCH") == "1"
+        self.asks = room.get("ZOAWU_DESK")
+        self.log, self.card, self.seen = [], {}, {}
+        self.recipe = self.desk = None
+        self.quiet = time.time()
+        os.makedirs(self.out, exist_ok=True)
+
+    def read(self):
+        with open(self.recipe_path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def wanted(self):
+        """Somebody still sits at the desk."""
+        return self.watch or bool(self.asks) and os.path.exists(self.asks)
+
+    def stirred(self):
+        """Somebody changed the recipe or asks for something else."""
+        return any(p and os.path.exists(p) and os.stat(p).st_mtime_ns != self.seen.get(p) for p in (self.recipe_path, self.asks))
+
+    def news(self, path):
+        """What the file says, if it says something new. Half a file means that somebody is still writing it."""
+        stamp = os.stat(path).st_mtime_ns
+        if stamp == self.seen.get(path):
+            return None
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, PermissionError):
+            if time.time() - stamp / 1e9 < 2:
+                return None
+            self.seen[path] = stamp
+            raise
+        self.seen[path] = stamp
+        self.quiet = time.time()
+        return data
+
+    def say(self, status, part=None, **facts):
+        """state.json: how it goes, and everything known so far."""
+        self.card.update(facts)
+        path = os.path.join(self.out, "state.json")
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            json.dump({**self.card, "status": status, "part": part, "log": self.log[-40:]}, f)
+        for _ in range(50):
+            try:
+                return os.replace(path + ".new", path)
+            except PermissionError:  # Windows: somebody is reading it at this moment
+                time.sleep(0.01)
+
+    def failed(self):
+        self.log.append(traceback.format_exc())
+        unreal.log_error(self.log[-1])
+        self.say("failed")
+
+    def turns(self):
+        """Turn after turn, until nobody sits at the desk. What fails waits for a change: the same again would fail again."""
+        while True:
+            try:
+                yield from self.turn()
+            except Exception:
+                self.failed()
+                while self.wanted() and not self.stirred():
+                    yield
+            if not self.wanted():
+                self.keep()
+                return
+            yield
+
+    def photograph(self, camera, path, size, settle=60, delay=0.5, called_away=None):
+        """True when the picture is there, False when somebody called the photographer away before it was taken."""
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).pilot_level_actor(camera)
+        for _ in range(settle):
+            if called_away and called_away():
+                return False
+            yield
+        if os.path.exists(path):
+            os.remove(path)
+        task = unreal.AutomationLibrary.take_high_res_screenshot(size[0], size[1], path, camera, delay=delay)
+        limit = time.time() + 180
+        while not (task.is_task_done() and os.path.exists(path)):
+            if time.time() > limit:
+                raise TimeoutError(f"no picture at {path}")
+            yield
+        return True
+
+
+def run(rooms):
+    """Works through the desks that `rooms` gives, one after the other, and closes the editor after the last."""
+    unreal.EditorPythonScripting.set_keep_python_script_alive(True)
+    # The Studio is sent the viewport, and the game is played in it. A second sender for the game would push the first one out.
+    console("PixelStreaming2.Editor.AutoStreamPIE 0")
+
+    def work():
+        for desk in rooms:
+            try:
+                yield from desk.work()
+            except Exception:
+                desk.failed()
+            yield from wait(5)
+
+    steps = work()
+
+    def tick(_):
+        try:
+            next(steps)
+        except StopIteration:
+            unreal.unregister_slate_post_tick_callback(handle)
+            unreal.EditorPythonScripting.set_keep_python_script_alive(False)
+            unreal.SystemLibrary.quit_editor()
+
+    handle = unreal.register_slate_post_tick_callback(tick)

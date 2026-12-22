@@ -1,4 +1,4 @@
-import { LANGUAGE_NAMES, type ForgeKit, type GamePlan, type PlanIdea, type ToolStatus } from "@zoawu/contracts";
+import { LANGUAGE_NAMES, type ForgeKit, type GamePlan, type PlanIdea } from "@zoawu/contracts";
 import {
   ambienceFile,
   assemblePlan,
@@ -23,7 +23,7 @@ import {
 } from "@zoawu/core/studio";
 import { MapTrifold, Play, Plus, Stop, Trash } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { studioApi, type GddItem, type LocalModel } from "./api";
+import { studioApi, type GddItem } from "./api";
 import { clamp } from "./eyeline";
 import { hold, Springs } from "./motion";
 import { Segments, Slider, WARMTH } from "./parts";
@@ -92,8 +92,7 @@ export function Game(props: {
   gdd: GddItem | null;
   /** What the person wrote when the game was begun. */
   startBrief: string | null;
-  readers: ToolStatus[];
-  models: LocalModel[];
+  minds: ReadonlyArray<readonly [id: string, name: string]>;
   /** The reader of this game's tool set. */
   picked: string | undefined;
   kits: ForgeKit[];
@@ -103,11 +102,7 @@ export function Game(props: {
   const [work, setWork] = useState(() => startingWork(projectId, gdd));
   const [brief, setBrief] = useState(work?.brief ?? props.startBrief ?? "");
   /** Everybody who can read a brief right now: `zoawu`, `claude`, or `ollama/<model>`. */
-  const readers = [
-    ...props.readers.filter((t) => t.group === "mind" && t.id !== "ollama" && t.state === "ready").map((t) => [t.id, t.name] as const),
-    ...props.models.filter((m) => m.license !== "unknown").map((m) => [`ollama/${m.name}`, `${m.name}, on this computer`] as const),
-    ["zoawu", "Built-in rules, instant"] as const,
-  ];
+  const readers = [...props.minds, ["zoawu", "Built-in rules, instant"] as const];
   const [asked, setReader] = useState<string>();
   const reader = readers.find(([id]) => id === asked)?.[0] ?? readers.find(([id]) => id.split("/")[0] === props.picked)?.[0] ?? "zoawu";
   const [busy, setBusy] = useState<"reading" | "saving">();

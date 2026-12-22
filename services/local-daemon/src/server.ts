@@ -4,7 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CastViewSchema, ToolsetSchema, type PlanIdea } from "@zoawu/contracts";
+import { CastViewSchema, ToolsetSchema, WorldDeskSchema, type PlanIdea } from "@zoawu/contracts";
 import {
   OrchestratorError,
   PolicyViolationError,
@@ -16,13 +16,18 @@ import {
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
 import { ZodError } from "zod";
-import { Cast, type CastTools } from "./cast.js";
+import { Cast, recordLines, type Recorder } from "./cast.js";
 import { Departments } from "./departments.js";
 import { draftWithMind } from "./draft.js";
+import { drawWorld } from "./draw.js";
 import type { LocalRuntimeServices } from "./executor.js";
 import { freeFolder, pickFolder } from "./folders.js";
+import { Library } from "./library.js";
+import { Live } from "./live.js";
 import type { MindChoice } from "./minds.js";
 import { readBrief } from "./read.js";
+import { openUnreal, Stage, type OpenEditor } from "./room.js";
+import { World } from "./world.js";
 
 export interface DaemonOptions {
   homeDir: string;
@@ -31,7 +36,8 @@ export interface DaemonOptions {
   uiDistDir?: string;
   port?: number;
   bearerToken?: string;
-  castTools?: CastTools;
+  /** The programs of this computer that rooms run. Tests put their own in place. */
+  programs?: { openEditor?: OpenEditor; record?: Recorder; library?: Library; bringPlayer?: () => void };
 }
 
 export interface StartedDaemon {
@@ -101,6 +107,16 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload);
 }
 
+function sendFile(res: ServerResponse, { bytes, type }: { bytes: Buffer; type: string }): void {
+  res.writeHead(200, {
+    "content-type": type,
+    "content-length": bytes.byteLength,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  });
+  res.end(bytes);
+}
+
 function briefOf(body: Record<string, unknown>): string {
   const brief = String(body.brief ?? "").trim();
   if (brief.length < 3 || brief.length > 4000) throw new Error("The brief must be 3 to 4000 characters.");
@@ -167,7 +183,22 @@ function tryServeUiAsset(
 /**
  * Starts the authenticated 127.0.0.1 loopback daemon (zero public binding).
  */
+/** The address of a Studio of another process that works in this home already. Two would take the editor and the files from each other. */
+async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
+  try {
+    const { url, pid } = JSON.parse(readFileSync(endpointFile, "utf8")) as { url: string; pid: number };
+    if (pid === process.pid || new URL(url).hostname !== "127.0.0.1") return undefined;
+    const answer = await fetch(`${url}/v1/health`, { signal: AbortSignal.timeout(1500) });
+    return ((await answer.json()) as { service?: string }).service === "zoawu-local-daemon" ? url : undefined;
+  } catch {
+    return undefined; // no file, or nobody there: it was closed without a goodbye
+  }
+}
+
 export async function startLocalDaemon(options: DaemonOptions): Promise<StartedDaemon> {
+  const endpointFile = path.join(options.homeDir, "run", "endpoint.json");
+  const open = await alreadyOpen(endpointFile);
+  if (open) throw new OrchestratorError("ALREADY_OPEN", `The Studio is open already: ${open}`);
   const token = options.bearerToken ?? randomBytes(32).toString("hex");
   const { services } = options;
   const engine = options.engine;
@@ -180,7 +211,6 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const uiDistDir = options.uiDistDir ?? detectedUiDir;
 
   const departments = new Departments(services, `daemon-worker-${process.pid}`);
-  const cast = new Cast(engine, options.homeDir, options.castTools);
   /** Work that Studio follows in the task list instead of waiting for the answer. */
   const inBackground = (projectId: string, work: Promise<unknown>) =>
     void work.catch((err: unknown) => {
@@ -421,6 +451,66 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
+      if (method === "GET" && url.pathname === "/v1/live") {
+        sendJson(res, 200, { on: live.on, address: live.address("watch") });
+        return;
+      }
+
+      if (method === "GET" && url.pathname === "/v1/library") {
+        const kind = url.searchParams.get("kind") === "surfaces" ? "textures" : "models";
+        sendJson(res, 200, { cards: await library.catalog(kind) });
+        return;
+      }
+
+      const worldMatch = /^\/v1\/projects\/([^/]+)\/world(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/.exec(url.pathname);
+      if (worldMatch?.[1]) {
+        const [, projectId, id, action, file] = worldMatch;
+        if (!id) {
+          if (method === "GET") {
+            sendJson(res, 200, world.list(projectId));
+            return;
+          }
+          if (method === "POST") {
+            const body = await readJsonBody(req);
+            const name = String(body.name ?? "").trim();
+            sendJson(res, 201, world.create(projectId, String(body.id ?? ""), name ? { name } : {}));
+            return;
+          }
+        } else if (method === "GET" && action === "file" && file) {
+          sendFile(res, world.file(projectId, id, decodeURIComponent(file)));
+          return;
+        } else if (method === "GET" && !action) {
+          sendJson(res, 200, world.read(projectId, id));
+          return;
+        } else if (method === "GET" && action === "state") {
+          sendJson(res, 200, world.status(projectId, id));
+          return;
+        } else if (method === "PUT" && !action) {
+          const body = await readJsonBody(req);
+          sendJson(res, 200, world.save(projectId, id, String(body.revision ?? ""), body.recipe));
+          return;
+        } else if (method === "POST" && action === "desk") {
+          sendJson(res, 200, world.ask(projectId, id, WorldDeskSchema.parse(await readJsonBody(req))));
+          return;
+        } else if (method === "POST" && action === "draw") {
+          const body = await readJsonBody(req);
+          const project = engine.getProject(projectId);
+          const brief = engine.bible.get(projectId, "brief.main")?.body;
+          const drawn = await drawWorld(services, library, mindOf(body), {
+            project,
+            world: () => world.read(projectId, id).recipe,
+            ask: briefOf({ brief: body.ask }),
+            brief: brief?.kind === "brief" ? brief.text : undefined,
+          });
+          sendJson(res, 200, drawn);
+          return;
+        } else if (method === "POST" && (action === "open" || action === "close")) {
+          world[action](projectId, id);
+          sendJson(res, 202, world.status(projectId, id));
+          return;
+        }
+      }
+
       const castMatch = /^\/v1\/projects\/([^/]+)\/cast(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/.exec(url.pathname);
       if (castMatch?.[1]) {
         const [, projectId, id, action, file] = castMatch;
@@ -436,14 +526,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
             return;
           }
         } else if (method === "GET" && action === "file" && file) {
-          const { bytes, type } = cast.file(projectId, id, decodeURIComponent(file));
-          res.writeHead(200, {
-            "content-type": type,
-            "content-length": bytes.byteLength,
-            "cache-control": "no-store",
-            "x-content-type-options": "nosniff",
-          });
-          res.end(bytes);
+          sendFile(res, cast.file(projectId, id, decodeURIComponent(file)));
           return;
         } else if (method === "GET" && !action) {
           sendJson(res, 200, cast.read(projectId, id));
@@ -575,6 +658,13 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     }
   });
 
+  const { programs = {} } = options;
+  const live = new Live(server);
+  const stage = new Stage(programs.openEditor ?? openUnreal, () => live.address("editor"));
+  const cast = new Cast(engine, stage, options.homeDir, programs.record ?? recordLines);
+  const library = programs.library ?? new Library(engine, services.tools, options.homeDir);
+  const world = new World(engine, stage, library, programs.bringPlayer);
+
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     // Strict loopback binding: NEVER expose 0.0.0.0
@@ -585,7 +675,6 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
   const addr = server.address() as AddressInfo;
   const boundUrl = `http://127.0.0.1:${addr.port}`;
-  const endpointFile = path.join(options.homeDir, "run", "endpoint.json");
   writeFileAtomicSync(
     endpointFile,
     JSON.stringify(
@@ -607,7 +696,8 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     endpointFile,
     close: () =>
       new Promise<void>((resolve, reject) => {
-        cast.closeAll();
+        stage.closeAll();
+        live.close();
         server.close((err) => (err ? reject(err) : resolve()));
       }),
   };
