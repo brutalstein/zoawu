@@ -76,6 +76,17 @@ One setting, for a person, a scene or the whole game: **Draft** (seconds, for st
 - Hands and feet get their place from what they hold and stand on. Cloth, hair and beard are pushed out of the body in the extreme poses, and each pose is looked at.
 - A result is shown in the Studio at the place and second where it happens.
 
+## The world behaves like the real one
+
+Owner requirement: what happens in the game follows the physics of the real world. One wind, one gravity, one weather for everything in a scene.
+
+- **Wind** is one field with direction, strength and gusts. Clothes, hair, beard, flames, smoke, sparks, leaves, grass and sound all read it, so that a gust reaches them in the order it travels.
+- **Clothes** are simulated as cloth with the weight, stiffness and friction of wool, linen, leather or mail. They swing with a step, fold where a body bends, lie on what one sits on, get heavy when wet and dry slowly by the fire. Seams, weave and wear are visible close up.
+- **Bodies** have weight: they start, stop and turn with inertia, feet stay where they stand, hands close around what they hold, a load changes the walk.
+- **Things** fall, roll, break and make a sound by their mass and material.
+- **Light and heat** follow the source: fire has the color and falloff of fire, breath shows in the cold, wet surfaces darken and shine.
+- Where the full simulation is too slow for play, a cheaper one keeps the same behavior. A picture that is only right from one side does not count.
+
 ## A camera with a reason
 
 A shot does not store a position. It states what it means, and the position follows:
@@ -109,7 +120,7 @@ These steps refine S05 to S07 and come in this order.
 | L02 | New Studio shell, with its own design language | L01 | Keyboard and screen reader checks pass; the owner approves it |
 | S06a | One person, layers 1 to 5, at Film | S05a | A still face at 60 cm frame height next to a GTA VI close-up: the owner lists what is worse, and the list is worked off |
 | L03 | Cast view: stages, click a region, change it, levels of detail | L01, S06a | Shape under 50 ms, look under 1 s, the changed person is in the running game without a restart |
-| S06b | Clothes, condition and expression | S06a | 20 seconds of close-up pass the character rows of 07, no crossing over 3 cm |
+| S06b | Clothes, condition and expression, moved by the one wind of the scene | S06a | 20 seconds of close-up pass the character rows of 07, no crossing over 3 cm. In a gust, cloth, hair and fire move the same way; three materials are told apart by how they move, next to filmed cloth |
 | S06c | Performance: recording to body and face, both people of a scene | S06b, S07 | A dialogue of one minute passes the blind review for characters |
 | L04 | Scene view: timeline of script, shots, light and warnings | L01, S05b | A user who has never seen it restages a scene in ten minutes |
 
