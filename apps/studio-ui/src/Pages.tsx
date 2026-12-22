@@ -1,5 +1,5 @@
 import { LANGUAGE_NAMES, type AssetRevision, type Language } from "@zoawu/contracts";
-import { ArrowClockwise, Play, ShieldCheck } from "@phosphor-icons/react";
+import { ArrowClockwise, Info, Play, ShieldCheck } from "@phosphor-icons/react";
 import { useState } from "react";
 import {
   studioApi,
@@ -9,38 +9,10 @@ import {
   type TaskItem,
 } from "./api";
 import { Canvas } from "./Canvas";
+import { menu } from "./Menu";
 import { formatBytes, Frame, Island, latestRevisions, Recording, Segments, Thumb } from "./parts";
 import { timeline } from "./timeline";
 import { Workspace } from "./Workspace";
-
-export function Library(props: { assets: AssetRevision[]; onOpen: (id: string) => void; onCreate: () => void }) {
-  const latest = latestRevisions(props.assets);
-  return (
-    <div className="page">
-      <h1>Library</h1>
-      {latest.length === 0 ? (
-        <div className="empty">
-          <p>No props in this project yet.</p>
-          <button type="button" className="btn primary" onClick={props.onCreate}>
-            Create a prop
-          </button>
-        </div>
-      ) : (
-        <div className="gallery">
-          {latest.map((asset) => (
-            <button type="button" key={asset.asset_id} onClick={() => props.onOpen(asset.asset_id)}>
-              <Thumb asset={asset} size={320} />
-              <strong>{asset.asset_id}</strong>
-              <span>
-                {asset.quality_metrics.triangle_count.toLocaleString("en-US")} triangles, revision {asset.revision}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const STEP_NAMES: Record<string, string> = {
   "engine.prepare_project": "Game code",
@@ -344,6 +316,11 @@ export function Pipeline(props: {
       await refresh();
     }
   }
+  const rerun = (task: TaskItem) =>
+    void act(async () => {
+      await studioApi.rerunTask(task.task_id);
+      await studioApi.runAll(projectId);
+    });
 
   const about = [
     ["step", "Step", step && <Step task={step} tasks={tasks} events={events} assets={assets} onPick={pick} />],
@@ -530,6 +507,10 @@ export function Pipeline(props: {
                   data-picked={task === step || undefined}
                   data-dim={lit(task) ? undefined : ""}
                   style={{ left: x, top: y, width: NODE.w, height: h }}
+                  {...menu(stepName(task), () => [
+                    { label: "How it went", icon: Info, do: () => pick(task.task_id) },
+                    canRerun(task) && { label: "Run again", icon: ArrowClockwise, off: busy || laterRuns(task), do: () => rerun(task) },
+                  ])}
                 >
                   {asset?.preview_hash && <Thumb asset={asset} size={low ? 40 : 72} />}
                   <h2>
@@ -555,12 +536,7 @@ export function Pipeline(props: {
                       className="btn again"
                       disabled={busy || laterRuns(task)}
                       aria-label={`Run ${stepName(task)} again`}
-                      onClick={() =>
-                        void act(async () => {
-                          await studioApi.rerunTask(task.task_id);
-                          await studioApi.runAll(projectId);
-                        })
-                      }
+                      onClick={() => rerun(task)}
                     >
                       <ArrowClockwise aria-hidden /> Run again
                     </button>

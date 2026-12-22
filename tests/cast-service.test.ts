@@ -77,7 +77,7 @@ describe("the cast, from the panel to the editor", () => {
 
     expect((await call("POST", "/agent/open")).status).toBe(202);
     await until((s) => s.status === "ready");
-    expect((await call("GET", "")).json.people).toEqual([{ id: "agent", open: true }]);
+    expect((await call("GET", "")).json.people).toMatchObject([{ id: "agent", open: true }]);
 
     const view = { look: "night", bearing: 30, distance: 90, lens: 85, size: [480, 600] };
     await call("POST", "/agent/desk", { view });
@@ -159,7 +159,7 @@ describe("the cast, from the panel to the editor", () => {
     await call("POST", "", { id: "twin", from: "agent" });
     await call("POST", "/twin/open");
     await until((s) => s.status === "ready", "twin");
-    expect((await call("GET", "")).json.people).toEqual([
+    expect((await call("GET", "")).json.people).toMatchObject([
       { id: "agent", open: false },
       { id: "twin", open: true },
     ]);

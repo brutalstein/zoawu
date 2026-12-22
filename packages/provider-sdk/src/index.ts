@@ -36,6 +36,12 @@ export interface ProviderSubmitRequest {
   capability: string;
   accessMode: AccessMode;
   params: Record<string, unknown>;
+  /** Hears the answer while it is still being written, as far as it is. Not every provider can. */
+  heard?: (soFar: string) => void;
+  /** Somebody watches it being written: rather soon than thought through to the end. */
+  quick?: boolean | undefined;
+  /** Nobody waits for the answer any more. */
+  signal?: AbortSignal | undefined;
 }
 
 export interface ProviderJobHandle {

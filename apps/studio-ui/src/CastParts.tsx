@@ -1,10 +1,11 @@
 import type { CastLight, CastRecipe, CastTouch } from "@zoawu/contracts";
-import { ArrowsClockwise, FilmSlate, Lightbulb, Microphone, Plus, Sun, Trash, VideoCamera, X } from "@phosphor-icons/react";
+import { ArrowsClockwise, Copy, FilmSlate, Lightbulb, Microphone, Plus, Sun, Trash, VideoCamera, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { CastList } from "./api";
 import { clamp, freeName, itemName, lampOf, mirrorOf, pick, placeLamp, put, REGIONS, sculptBoth, type Eyeline, type Region, type Vector } from "./eyeline";
 import { hold } from "./motion";
-import { Pad, Segments, Slider, WARMTH } from "./parts";
+import { menu, More, type Acts } from "./Menu";
+import { Pad, Segments, Slider, WARMTH, Writing } from "./parts";
 import { Playhead } from "./Playhead";
 import { useCastFile, type CastHandle } from "./useCast";
 
@@ -423,6 +424,10 @@ export function LightPart(props: PartProps) {
   const lights = recipe.looks[look] ?? [];
   const [chosen, setChosen] = useState(0);
   const setLights = (next: CastLight[], gesture = "") => cast.change({ ...recipe, looks: { ...recipe.looks, [look]: next } }, gesture);
+  const removeLight = (i: number) => {
+    setLights(lights.filter((_, k) => k !== i));
+    setChosen(0);
+  };
   const setLight = (i: number, next: CastLight, gesture = "") => setLights(lights.map((l, k) => (k === i ? next : l)), `light.${i}.${gesture}`);
   const choose = (name: string) => {
     const from = recipe.shots.find((s) => s.look === name)?.grade?.auto_exposure_bias;
@@ -470,7 +475,17 @@ export function LightPart(props: PartProps) {
         />
         <div className="chips">
           {lights.map((l, i) => (
-            <button key={i} type="button" className="btn" aria-pressed={i === chosen} onClick={() => setChosen(i)}>
+            <button
+              key={i}
+              type="button"
+              className="btn"
+              aria-pressed={i === chosen}
+              onClick={() => setChosen(i)}
+              {...menu(lampName(lights, i), () => [
+                { label: "Copy", icon: Copy, do: () => setLights([...lights, structuredClone(lights[i]!)]) },
+                { label: "Remove", icon: Trash, removes: true, do: () => removeLight(i) },
+              ])}
+            >
               {lampName(lights, i)}
             </button>
           ))}
@@ -502,10 +517,7 @@ export function LightPart(props: PartProps) {
           light={lights[chosen]}
           name={lampName(lights, chosen)}
           set={(next, gesture) => setLight(chosen, next, gesture)}
-          remove={() => {
-            setLights(lights.filter((_, k) => k !== chosen));
-            setChosen(0);
-          }}
+          remove={() => removeLight(chosen)}
         />
       )}
     </>
@@ -734,18 +746,35 @@ export function VoicePart(props: PartProps) {
   const looking = eyeline.motion === name;
   const stage = cast.state?.status === "ready" || cast.state?.status === "working";
   const recording = cast.state?.recording ?? false;
+  const ofLine = (line: string): Acts => {
+    const films = recipe.shots.filter((s) => s.motion === line).length;
+    return [
+      {
+        label: films ? `Remove, with ${films === 1 ? "its film" : `${films} films of it`}` : "Remove",
+        icon: Trash,
+        removes: true,
+        off: recording,
+        do: () => {
+          const { [line]: _gone, ...motions } = recipe.motions ?? {};
+          if (eyeline.motion === line) props.setEyeline({ ...eyeline, motion: undefined, at: undefined });
+          cast.change({ ...recipe, motions, shots: recipe.shots.filter((s) => s.motion !== line) });
+        },
+      },
+    ];
+  };
   return (
     <>
       <Group title="Line">
         <div className="chips">
           {lines.map(([n]) => (
-            <button key={n} type="button" className="btn" aria-pressed={n === name} onClick={() => setChosen(n)}>
+            <button key={n} type="button" className="btn" aria-pressed={n === name} onClick={() => setChosen(n)} {...menu(n, () => ofLine(n))}>
               {n}
             </button>
           ))}
           <button type="button" className="btn icon" aria-label="New line" title="New line" onClick={add}>
             <Plus aria-hidden />
           </button>
+          <More title={name} acts={() => ofLine(name)} />
         </div>
         <label className="field">
           <span>What is said, in English</span>
@@ -881,21 +910,6 @@ function Line(props: { voice: React.RefObject<HTMLAudioElement | null>; start: n
         setPlaying(false);
         seek(at);
       }}
-    />
-  );
-}
-
-/** Text that goes into the recipe when it is finished, not with every key. */
-function Writing(props: { value: string; rows: number; max: number; onDone: (value: string) => void }) {
-  const [draft, setDraft] = useState(props.value);
-  useEffect(() => setDraft(props.value), [props.value]);
-  return (
-    <textarea
-      rows={props.rows}
-      maxLength={props.max}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => (draft.trim() && draft !== props.value ? props.onDone(draft.trim()) : setDraft(props.value))}
     />
   );
 }

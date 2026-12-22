@@ -4,28 +4,32 @@ import {
   ArrowUUpRight,
   Camera,
   CloudSun,
-  MagicWand,
+  Copy,
+  Crosshair,
   Play,
   Plus,
   Power,
+  SelectionAll,
   Stop,
+  Trash,
   Tree,
   X,
 } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { worldApi, type OwnModel, type WorldList, type WorldState } from "./api";
+import { placeActs } from "./acts";
+import { atWork, worldApi, type OwnModel, type WorldList, type WorldState } from "./api";
+import { dropCover } from "./cover";
 import { freeName } from "./eyeline";
 import { Live, type LivePress } from "./Live";
+import { menu, More, openMenu, type Acts } from "./Menu";
 import { Island, openFrom } from "./parts";
 import { OwnShelf, useModels } from "./Models";
 import { useWorld, useWorldPicture, type WorldHandle } from "./useWorld";
 import { AddPart, ahead, SkyPart, ThingsPart } from "./WorldParts";
 import { Workspace } from "./Workspace";
 import { Tabs } from "./Tabs";
-import { Sign, SignPicker } from "./Sign";
-
-/** Who can draw a place from words: `claude`, or `ollama/<model>`, with a name to show. */
-export type Mind = readonly [id: string, name: string];
+import { Sign } from "./Sign";
+import { askOf, nameOfTool, Say, useMind, useWords, type Mind, type Words } from "./words";
 
 const PARTS = [
   ["things", "Things", Tree],
@@ -33,6 +37,8 @@ const PARTS = [
   ["sky", "Sky", CloudSun],
 ] as const;
 type PartId = (typeof PARTS)[number][0];
+
+const SAME_PLACE_CM = 40;
 
 interface WorldProps {
   projectId: string;
@@ -48,8 +54,7 @@ interface WorldProps {
 export function World(props: WorldProps) {
   const [list, setList] = useState<WorldList>();
   const [chosen, setChosen] = useState(() => localStorage.getItem(`zoawu.world.${props.projectId}`));
-  /** What a new place is to look like, until it is drawn. */
-  const [wish, setWish] = useState<{ id: string; ask: string }>();
+  const { mind } = useMind(props.minds, props.picked);
   const dialog = useRef<HTMLDialogElement>(null);
   const load = () => worldApi.list(props.projectId).then(setList, (error: Error) => props.notify(error.message));
   useEffect(() => void load(), [props.projectId]);
@@ -73,8 +78,8 @@ export function World(props: WorldProps) {
   };
   const create = async (ask: string) => {
     const next = freeName(list.places.map((p) => p.id), "place");
-    await worldApi.create(props.projectId, next, `Place ${list.places.length + 1}`);
-    if (ask) setWish({ id: next, ask });
+    await dropCover(`${props.projectId}/${next}`);
+    await worldApi.create(props.projectId, next, `Place ${list.places.length + 1}`, ask && mind ? { ask, ...askOf(mind) } : undefined);
     await load();
     choose(next);
   };
@@ -90,8 +95,10 @@ export function World(props: WorldProps) {
       </div>
     );
   }
+  const place = list.places.find((p) => p.id === id)!;
+  const ofPlace = () => placeActs(props.projectId, place, { after: load });
   const places = (
-    <div className="capsule glass">
+    <div className="capsule glass" {...menu(place.name, ofPlace)}>
       <select name="place" aria-label="Place" value={id} onChange={(e) => choose(e.target.value)}>
         {list.places.map((p) => (
           <option key={p.id} value={p.id}>
@@ -102,11 +109,12 @@ export function World(props: WorldProps) {
       <button type="button" className="btn icon" aria-label="New place" title="New place" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
         <Plus aria-hidden />
       </button>
+      <More title={place.name} acts={ofPlace} />
     </div>
   );
   return (
     <>
-      <Place key={id} {...props} id={id} places={places} wish={wish?.id === id ? wish.ask : undefined} granted={() => setWish(undefined)} named={() => void load()} />
+      <Place key={id} {...props} id={id} places={places} named={() => void load()} />
       <dialog ref={dialog} className="glass" aria-label="New place">
         {form(() => dialog.current?.close())}
       </dialog>
@@ -168,12 +176,17 @@ function NewPlace(props: { minds: readonly Mind[]; brief: string | null; create:
   );
 }
 
-function Place(props: WorldProps & { id: string; places: ReactNode; wish: string | undefined; granted: () => void; named: () => void }) {
+function Place(props: WorldProps & { id: string; places: ReactNode; named: () => void }) {
   const world = useWorld(props.projectId, props.id, props.notify);
   const { recipe, state } = world;
   const [part, setPart] = useState<PartId>("things");
   const [chosen, setChosen] = useState<string[]>([]);
-  const drawing = useDrawing(world, props);
+  const words = useWords({
+    ...props,
+    work: async (ask, mind) => {
+      await world.after(() => worldApi.draw(props.projectId, props.id, ask, mind));
+    },
+  });
   const status = state?.status ?? "closed";
   const open = status === "ready" || status === "working" || status === "failed";
   const playing = open && Boolean(state?.playing);
@@ -196,13 +209,19 @@ function Place(props: WorldProps & { id: string; places: ReactNode; wish: string
   const name = recipe?.name;
   useEffect(() => void (name && props.named()), [name]);
 
-  const granted = useRef(false);
+  // A place that is being drawn opens by itself, so that it is seen while it comes.
+  const drawn = atWork(state?.drawing);
   useEffect(() => {
-    if (!recipe || !props.wish || granted.current) return;
-    granted.current = true;
-    void world.run("open");
-    void drawing.draw(props.wish).finally(props.granted);
-  }, [recipe, props.wish]);
+    if (drawn && status === "closed") void world.run("open");
+  }, [drawn]);
+  // A new best corner of the place: the camera goes there, unless the person has flown somewhere else.
+  const view = recipe?.view;
+  const corner = useRef(view);
+  useEffect(() => {
+    const [before, eye] = [corner.current, world.state?.view];
+    corner.current = view;
+    if (before && view && eye && open && Math.hypot(...before.at.map((n, i) => n - eye.at[i]!)) < SAME_PLACE_CM) void world.look(view);
+  }, [JSON.stringify(view)]);
 
   const acts = {
     add(piece: WorldPiece) {
@@ -235,6 +254,24 @@ function Place(props: WorldProps & { id: string; places: ReactNode; wish: string
       world.change({ ...now, pieces: [...now.pieces, ...copies] });
       choose(copies.map((p) => p.id));
     },
+  };
+
+  /** What the right button offers on things that stand here, or on the ground. */
+  const actsOf = (ids: readonly string[]): Acts => {
+    const first = recipe?.pieces.find((p) => p.id === ids[0]);
+    const alike = first?.what === "scan" ? recipe!.pieces.filter((p) => p.what === "scan" && p.scan === first.scan).map((p) => p.id) : [];
+    return first
+      ? [
+          { label: "Look at", icon: Crosshair, keys: "F", off: !open, do: () => void world.look({ piece: first.id }) },
+          first.what !== "start" && { label: "Copy", icon: Copy, keys: "Ctrl D", do: () => acts.copy(ids) },
+          alike.length > ids.length && { label: `Choose all ${alike.length} of these`, icon: SelectionAll, do: () => choose(alike) },
+          { label: ids.length > 1 ? `Remove ${ids.length} things` : "Remove", icon: Trash, keys: "Del", removes: true, do: () => acts.remove(ids) },
+        ]
+      : [
+          { label: "Add something", icon: Plus, do: () => setPart("add") },
+          { label: "Play from the start", icon: Play, off: status !== "ready", do: () => void world.play(true) },
+          { label: "Close the editor", icon: Power, do: () => void world.run("close") },
+        ];
   };
 
   const models = useModels(props.projectId, props.notify);
@@ -274,7 +311,7 @@ function Place(props: WorldProps & { id: string; places: ReactNode; wish: string
   }, []);
 
   if (!recipe) return <div className="loading" role="status" aria-label="Loading" />;
-  const partProps = { world, recipe, state, chosen, choose, open, ...acts };
+  const partProps = { world, recipe, state, chosen, choose, open, actsOf, ...acts };
   const sheet = (
     <>
       <Tabs name="world-part" label="Part" tabs={PARTS} value={part} onChange={setPart} />
@@ -299,7 +336,7 @@ function Place(props: WorldProps & { id: string; places: ReactNode; wish: string
       sheets={[{ id: "place", label: "Place", side: "right", width: 348, children: sheet }]}
       shelf={<Shots world={world} recipe={recipe} projectId={props.projectId} id={props.id} canKeep={status === "ready" && !playing} />}
     >
-      <Stage world={world} recipe={recipe} drawing={drawing} minds={props.minds} places={props.places} open={open} playing={playing} status={status} name={recipe.name} place={`${props.projectId}/${props.id}`} taking={models.busy} />
+      <Stage world={world} recipe={recipe} words={words} places={props.places} open={open} playing={playing} status={status} name={recipe.name} projectId={props.projectId} id={props.id} taking={models.busy} chosen={chosen} acts={actsOf} />
     </Workspace>
       {over && (
         <div className="drop-here glass" role="status">
@@ -308,40 +345,6 @@ function Place(props: WorldProps & { id: string; places: ReactNode; wish: string
       )}
     </div>
   );
-}
-
-/** Words that change the place. While somebody else thinks, the hands stay free: the answer goes onto the place as it is by then. */
-function useDrawing(world: WorldHandle, props: WorldProps & { id: string }) {
-  const [asked, setMind] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<string>();
-  const mind = props.minds.find(([id]) => id === asked) ?? props.minds.find(([id]) => id.split("/")[0] === props.picked) ?? props.minds[0];
-  return {
-    mind,
-    setMind,
-    busy,
-    said,
-    hush: () => setSaid(undefined),
-    async draw(ask: string): Promise<boolean> {
-      if (!mind) return false;
-      setBusy(true);
-      setSaid(undefined);
-      try {
-        const [tool = "", model] = mind[0].split(/\/(.*)/);
-        const { say, recipe, unknown } = await worldApi.draw(props.projectId, props.id, ask, { tool, model });
-        const before = JSON.stringify(world.now()?.view);
-        world.change(recipe);
-        if (recipe.view && JSON.stringify(recipe.view) !== before) void world.look(recipe.view);
-        setSaid(unknown.length ? `${say} The library has no ${unknown.join(", ")}.` : say);
-        return true;
-      } catch (error) {
-        props.notify(error instanceof Error ? error.message : String(error));
-        return false;
-      } finally {
-        setBusy(false);
-      }
-    },
-  };
 }
 
 function working(state: WorldState | undefined, recipe: WorldRecipe): string | undefined {
@@ -362,33 +365,47 @@ function working(state: WorldState | undefined, recipe: WorldRecipe): string | u
 function Stage(props: {
   world: WorldHandle;
   recipe: WorldRecipe;
-  drawing: ReturnType<typeof useDrawing>;
-  minds: readonly Mind[];
+  words: Words;
   places: ReactNode;
   open: boolean;
   playing: boolean;
   status: string;
   name: string;
-  place: string;
+  projectId: string;
+  id: string;
   /** A model that is being taken in. */
   taking: string | undefined;
+  chosen: readonly string[];
+  acts: (ids: readonly string[]) => Acts;
 }) {
-  const { world, recipe, drawing, open, playing, status } = props;
+  const { world, recipe, words, open, playing, status } = props;
   const { state } = world;
   const finger = useRef({ held: false, x: 0, y: 0, turn: 0, lift: 0 }).current;
   const send = (phase: "down" | "move" | "up", at: LivePress) => {
     Object.assign(finger, at);
     void world.touch({ phase, ...at, turn: finger.turn, lift: finger.lift });
   };
-  const says = drawing.busy ? `${drawing.mind?.[1] ?? "The writer"} is drawing the place. Go on working meanwhile` : props.taking ? `Taking in ${props.taking}` : working(state, recipe);
-  const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : state?.problem;
+  const drawing = atWork(state?.drawing);
+  // A short press of the right button picks what is there, and asks what to do with it.
+  const latest = useRef(props);
+  latest.current = props;
+  const offer = async (at: LivePress, x: number, y: number) => {
+    await world.pick(at).catch(() => undefined);
+    await new Promise(requestAnimationFrame); // what is picked reaches the page
+    const { chosen, acts, recipe } = latest.current;
+    openMenu(chosen.length > 1 ? `${chosen.length} things` : (chosen[0]?.replaceAll("-", " ") ?? recipe.name), acts(chosen), x, y);
+  };
+  const says = drawing ? `${nameOfTool(words.minds, state!.drawing!.by)} ${state!.drawing!.waits ? "draws the place after the ones before it" : `is drawing the place${(state!.drawing!.go?.[1] ?? 1) > 1 ? `, ${["the bones first", "now what stands in it", "now light and detail"][state!.drawing!.go![0] - 1]}` : ""}. Go on working meanwhile`}` : props.taking ? `Taking in ${props.taking}` : working(state, recipe);
+  const said = state?.drawing?.said;
+  const hush = () => world.after(() => worldApi.hush(props.projectId, props.id));
+  const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : (state?.problem ?? state?.drawing?.problem);
 
   return (
     <section className="stage dark" aria-label="Stage">
       <div className="backdrop picture live-room">
         <Live
           on={open}
-          place={props.place}
+          place={`${props.projectId}/${props.id}`}
           playing={playing}
           label={`${props.name}, live. Drag things with the left button. Hold the right button to look around, with W, A, S and D to fly.`}
           onDown={(at) => {
@@ -396,6 +413,7 @@ function Stage(props: {
             send("down", at);
           }}
           onMove={(at) => send("move", at)}
+          onMenu={(at, x, y) => void offer(at, x, y)}
           onUp={(at) => {
             finger.held = false;
             send("up", at);
@@ -428,16 +446,21 @@ function Stage(props: {
       </div>
 
       <Island busy={says !== undefined} tone={failure && !says ? "bad" : undefined}>
-        {(says || failure || drawing.said) && (
+        {(says || failure || said) && (
           <>
-            <span>{says ?? failure ?? drawing.said}</span>
+            <span>{says ?? failure ?? said}</span>
+            {drawing && (
+              <button type="button" className="btn" onClick={() => void hush()}>
+                <Stop aria-hidden weight="fill" /> Stop
+              </button>
+            )}
             {!says && status === "failed" && world.undo && (
               <button type="button" className="btn" onClick={world.undo}>
                 Undo the last change
               </button>
             )}
-            {!says && !failure && (
-              <button type="button" className="btn icon" aria-label="Dismiss" onClick={drawing.hush}>
+            {!says && (!failure || state?.drawing?.problem === failure) && (
+              <button type="button" className="btn icon" aria-label="Dismiss" onClick={() => void hush()}>
                 <X aria-hidden />
               </button>
             )}
@@ -467,7 +490,7 @@ function Stage(props: {
             </>
           ) : (
             <>
-              <Say drawing={drawing} minds={props.minds} />
+              <Say words={words} what="the place" hint="Say what should change: rain, a parked van, more light at the door" />
               <button type="button" className="btn primary" disabled={status !== "ready"} onClick={() => void world.play(true)}>
                 <Play aria-hidden weight="fill" /> Play
               </button>
@@ -476,33 +499,6 @@ function Stage(props: {
         </div>
       )}
     </section>
-  );
-}
-
-function Say({ drawing, minds }: { drawing: ReturnType<typeof useDrawing>; minds: readonly Mind[] }) {
-  const [ask, setAsk] = useState("");
-  if (!drawing.mind) {
-    return (
-      <p>
-        Turn on a writer in <a href="#/tools">Tools</a> to change the place with words.
-      </p>
-    );
-  }
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!ask.trim() || drawing.busy) return;
-    if (await drawing.draw(ask.trim())) setAsk("");
-  }
-  return (
-    <form onSubmit={(e) => void submit(e)}>
-      <input name="ask" aria-label="What should change" autoComplete="off" maxLength={2000} placeholder="Say what should change: rain, a parked van, more light at the door" value={ask} onChange={(e) => setAsk(e.target.value)} />
-      {minds.length > 1 && (
-        <SignPicker bare label="Who draws" options={minds.map(([id, name]) => ({ id, name }))} value={drawing.mind[0]} onChange={drawing.setMind} />
-      )}
-      <button type="submit" className="btn icon" aria-label="Change it" title="Change it" disabled={!ask.trim() || drawing.busy}>
-        <MagicWand aria-hidden />
-      </button>
-    </form>
   );
 }
 
@@ -516,6 +512,7 @@ function Shots(props: { world: WorldHandle; recipe: WorldRecipe; projectId: stri
     world.change({ ...recipe, shots: [...shots, { ...view, name }] });
     void world.shoot(name);
   }
+  const remove = (name: string) => world.change({ ...recipe, shots: shots.filter((s) => s.name !== name) });
   return (
     <section className="shots" aria-label="Shots">
       <button type="button" className="keep glass" disabled={!props.canKeep || !world.state?.view} title="Keep this view as a shot" onClick={keep}>
@@ -524,7 +521,14 @@ function Shots(props: { world: WorldHandle; recipe: WorldRecipe; projectId: stri
       </button>
       <ul>
         {shots.toReversed().map((shot) => (
-          <li key={shot.name}>
+          <li
+            key={shot.name}
+            {...menu(shot.name, () => [
+              { label: "Look from here", icon: Crosshair, off: !props.canKeep, do: () => void world.look(shot) },
+              { label: "Take it again", icon: Camera, off: !props.canKeep, do: () => void world.shoot(shot.name) },
+              { label: "Remove", icon: Trash, removes: true, do: () => remove(shot.name) },
+            ])}
+          >
             <button type="button" title={`Look from ${shot.name}`} onClick={() => void world.look(shot)}>
               <Still projectId={props.projectId} id={props.id} name={shot.name} made={world.state?.takes[shot.name]} />
               <span>{shot.name}</span>
@@ -534,7 +538,7 @@ function Shots(props: { world: WorldHandle; recipe: WorldRecipe; projectId: stri
               className="btn icon off"
               aria-label={`Remove ${shot.name}`}
               title="Remove"
-              onClick={() => world.change({ ...recipe, shots: shots.filter((s) => s.name !== shot.name) })}
+              onClick={() => remove(shot.name)}
             >
               <X aria-hidden />
             </button>

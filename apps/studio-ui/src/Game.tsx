@@ -25,6 +25,7 @@ import { MapTrifold, Play, Plus, Stop, Trash } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { studioApi, type GddItem } from "./api";
 import { clamp } from "./eyeline";
+import { menu } from "./Menu";
 import { hold, Springs } from "./motion";
 import { Segments, Slider, WARMTH } from "./parts";
 import { ScriptEditor, ScriptPanel, type Selected } from "./Script";
@@ -374,7 +375,11 @@ function PlanFields({
       <fieldset>
         <legend>Goals that open the door</legend>
         {idea.objectives.map((goal, i) => (
-          <div key={i} className="item">
+          <div
+            key={i}
+            className="item"
+            {...menu(`Goal ${i + 1}`, () => [{ label: "Remove", icon: Trash, removes: true, off: idea.objectives.length === 1, do: () => edit((now) => removeGoal(now, goal.id)) }])}
+          >
             <span className="item-number" aria-hidden>
               {i + 1}
             </span>
@@ -424,7 +429,7 @@ function PlanFields({
       <fieldset>
         <legend>Other objects</legend>
         {idea.props.map((prop, i) => (
-          <div key={i} className="item">
+          <div key={i} className="item" {...menu(kitOf(prop.forge.kit)?.label ?? `Object ${i + 1}`, () => [{ label: "Remove", icon: Trash, removes: true, do: () => patch({ props: idea.props.filter((_, n) => n !== i) }) }])}>
             <select aria-label={`Object ${i + 1}`} value={prop.forge.kit} onChange={(e) => setProp(i, { forge: { kit: e.target.value } })}>
               {PROP_KITS.map((id) => (
                 <option key={id} value={id}>

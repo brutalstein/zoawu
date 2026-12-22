@@ -482,7 +482,7 @@ class Desk(desk.Desk):
     def __init__(self, room):
         super().__init__(room)
         self.made = os.path.join(self.out, "made.json")  # the parts that the saved person already has
-        self.shelf = os.path.join(os.path.dirname(self.out), "library")  # pictures of what can be chosen
+        self.shelf = room.get("ZOAWU_SHELF") or os.path.join(os.path.dirname(self.out), "library")  # pictures of what can be chosen
         self.done, self.filled = {}, {}
         self.shown, self.pictures, self.unsaved = None, 0, False
         self.person = self.set = self.score = None
@@ -692,8 +692,9 @@ class Desk(desk.Desk):
         patterns = sorted(p for p in dir(unreal.MetaHumanCharacterEyesIrisPattern) if p.isupper())
         lashes = [t for t in dir(unreal.MetaHumanCharacterEyelashesType) if t.isupper()]
         measures = [{"name": str(c.name), "min": c.min_measurement, "max": c.max_measurement, "now": c.target_measurement} for c in self.person.maker.get_body_constraints(self.person.asset)]
-        with open(os.path.join(self.out, "catalog.json"), "w", encoding="utf-8") as f:
-            json.dump({"library": kinds, "body": measures, "iris": patterns, "lashes": lashes}, f, indent=1)
+        for folder in {self.out, self.shelf}:
+            with open(os.path.join(folder, "catalog.json"), "w", encoding="utf-8") as f:
+                json.dump({"library": kinds, "body": measures, "iris": patterns, "lashes": lashes}, f, indent=1)
 
     def portray(self):
         """While nobody asks for anything: a portrait of the next face of the library that has none yet."""

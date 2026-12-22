@@ -1,7 +1,7 @@
 import type { Config, PixelStreaming } from "@epicgames-ps/lib-pixelstreamingfrontend-ue5.8";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { worldApi } from "./api";
-import { coverOf, keepCover } from "./cover";
+import { keepCover, useCover } from "./cover";
 
 export interface LivePress {
   /** 0 to 1 from the top left of the picture. */
@@ -19,12 +19,16 @@ interface LiveProps {
   onDown: (at: LivePress) => void;
   onMove: (at: LivePress) => void;
   onUp: (at: LivePress) => void;
+  /** A short press of the right button that turned nothing. `x` and `y` are in the window. */
+  onMenu: (at: LivePress, x: number, y: number) => void;
   /** Turns of the wheel while something is held. True when they were used. */
   onWheel: (delta: number, shift: boolean) => boolean;
   children?: ReactNode;
 }
 
 const PATIENCE_MS = 20_000;
+const TURN_PX = 5;
+const TAP_MS = 400;
 /** False when the page has been out of sight for a while: the editor need not draw for it then. */
 function useShown(): boolean {
   const [shown, setShown] = useState(true);
@@ -99,21 +103,7 @@ export function Live(props: LiveProps) {
   }, [on]);
 
   // The last picture stays for the time without the editor.
-  const [cover, setCover] = useState<string>();
-  useEffect(() => {
-    let url: string | undefined;
-    let stale = false;
-    void coverOf(props.place)
-      .then((blob) => {
-        if (blob && !stale) setCover((url = URL.createObjectURL(blob)));
-      })
-      .catch(() => undefined);
-    return () => {
-      stale = true;
-      setCover(undefined);
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [props.place, props.on]);
+  const cover = useCover(props.place, props.on);
   useEffect(() => {
     if (!seen || props.playing) return;
     const keep = () => {
@@ -142,7 +132,18 @@ export function Live(props: LiveProps) {
     if (now.current.playing) return;
     if (event.button === 2) {
       flag("KeyboardInput", true);
-      addEventListener("pointerup", () => !now.current.playing && flag("KeyboardInput", false), { once: true });
+      const from = { x: event.clientX, y: event.clientY, at: at(event), time: event.timeStamp, way: 0 };
+      const turn = (e: globalThis.PointerEvent) => void (from.way += Math.hypot(e.movementX, e.movementY));
+      const end = (e: globalThis.PointerEvent) => {
+        if (e.button !== 2) return;
+        removeEventListener("pointermove", turn, true);
+        removeEventListener("pointerup", end, true);
+        if (now.current.playing) return;
+        flag("KeyboardInput", false);
+        if (seen && from.way < TURN_PX && e.timeStamp - from.time < TAP_MS) now.current.onMenu(from.at, from.x, from.y);
+      };
+      addEventListener("pointermove", turn, true);
+      addEventListener("pointerup", end, true);
       return;
     }
     event.stopPropagation();

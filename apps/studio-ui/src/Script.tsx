@@ -29,6 +29,7 @@ import {
 } from "@zoawu/core/studio";
 import { ArrowDown, ArrowUp, FilmSlate, Play, Plus, Stop, Trash } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { menu } from "./Menu";
 import { Segments } from "./parts";
 
 const Previs = lazy(() => import("./Previs"));
@@ -131,6 +132,11 @@ export function ScriptEditor(props: {
                     key={line.id}
                     className={selected.scene === id && selected.line === line.id ? "line current" : "line"}
                     onFocus={() => onSelect({ scene: id, line: line.id })}
+                    {...menu(name, () => [
+                      { label: "Move up", icon: ArrowUp, off: i === 0, do: () => move(i, i - 1) },
+                      { label: "Move down", icon: ArrowDown, off: i === scene.lines.length - 1, do: () => move(i, i + 1) },
+                      { label: "Remove", icon: Trash, removes: true, off: scene.lines.length === 1, do: () => setScene(id, { lines: scene.lines.filter((l) => l.id !== line.id) }) },
+                    ])}
                   >
                     <div className="line-head">
                       <time>{at?.at_s.toFixed(1)}</time>

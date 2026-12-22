@@ -3,6 +3,7 @@ import { useCallback, useRef } from "react";
 import { worldApi, type WorldState } from "./api";
 import { latest, usePicture, useRecipe } from "./useRecipe";
 
+const PICK_MS = 700;
 let last = 0;
 /** A number that no ask had before, also not one from before the page was loaded again. */
 const fresh = () => (last = Math.max(Date.now(), last + 1));
@@ -11,13 +12,14 @@ type Finger = { phase: "down" | "move" | "up"; x: number; y: number; turn: numbe
 
 /** One place of the game: the recipe on screen, its way to disk, and the editor whose picture is on the stage. */
 export function useWorld(projectId: string, id: string, notify: (message: string) => void) {
-  const hands = useRef({ done: undefined as number | undefined, carrying: false, asked: false }).current;
+  const hands = useRef({ done: undefined as number | undefined, carrying: false, asked: false, answered: 0 }).current;
   const room = useRecipe<WorldRecipe, WorldState>(
     {
       read: () => worldApi.read(projectId, id),
       save: (revision, recipe) => worldApi.save(projectId, id, revision, recipe),
       state: () => worldApi.state(projectId, id),
       heard: (next) => {
+        hands.answered = next.asked ?? 0;
         const did = next.hands ?? { number: 0, moved: {}, gone: [] };
         const recipe = room.now();
         // What was moved before this page was here is in the recipe already. An editor that opens again starts at nothing.
@@ -49,10 +51,20 @@ export function useWorld(projectId: string, id: string, notify: (message: string
     if (hand.phase !== "move") await finger.current?.settled();
     await finger.current?.(hand);
   }, []);
+  /** Picks what is there for a menu, and is done when the editor knows it. */
+  const pick = useCallback(async (at: { x: number; y: number }) => {
+    const number = fresh();
+    stir();
+    await worldApi.ask(projectId, id, { hand: { phase: "ask", ...at, turn: 0, lift: 0, number } });
+    for (const end = Date.now() + PICK_MS; Date.now() < end; await new Promise((next) => setTimeout(next, 30))) {
+      if (hands.answered === number) return;
+    }
+  }, [projectId, id, stir]);
   const ask = useCallback((desk: WorldDesk) => after(async () => void (await worldApi.ask(projectId, id, desk))), [projectId, id, after]);
   return {
     ...room,
     touch,
+    pick,
     run: useCallback((action: "open" | "close") => after(() => worldApi.run(projectId, id, action)), [projectId, id, after]),
     select: (select: string[]) => ask({ select }),
     /** The camera goes to a piece, or to where a shot was taken from. */

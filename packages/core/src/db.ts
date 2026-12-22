@@ -179,6 +179,19 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE tasks ADD COLUMN read_revisions_json TEXT NOT NULL DEFAULT '{}';
     `,
   },
+  {
+    version: 4,
+    name: "0004_removed",
+    sql: `
+      ALTER TABLE projects ADD COLUMN removed_at TEXT;
+      CREATE TABLE IF NOT EXISTS removed_assets (
+        project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+        asset_id TEXT NOT NULL,
+        removed_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, asset_id)
+      );
+    `,
+  },
 ];
 
 export class ZoawuDatabase {

@@ -1,4 +1,4 @@
-import type { AssetRevision, CastRecipe, CastView, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
+import type { AssetRevision, CastRecipe, CastView, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
 import type { Picture, Vector } from "./eyeline";
 
@@ -99,10 +99,23 @@ export interface JobEventItem {
   created_at: string;
 }
 
+/** Something that is being drawn from words. With a problem, it stopped there. */
+export interface Sketch {
+  by: string;
+  waits: boolean;
+  /** Which go of how many. */
+  go?: [number, number];
+  problem?: string;
+  /** It is done, and this is what they say about it. */
+  said?: string;
+}
+export const atWork = (sketch: Sketch | null | undefined) => Boolean(sketch && sketch.problem === undefined && sketch.said === undefined);
+
 export interface CastList {
   /** The project folder holds an Unreal project. */
   stage: boolean;
-  people: Array<{ id: string; open: boolean }>;
+  /** With the last picture of each, and the face that leads in theirs. */
+  people: Array<{ id: string; open: boolean; picture: { file: string; made: number } | null; face: string | null }>;
   voice: { name: string; license: string } | null;
 }
 
@@ -128,6 +141,7 @@ export interface CastState {
   revision: string;
   recording: boolean;
   problem: string | null;
+  drawing: Sketch | null;
   /** File name of each picture, film and recording to the time it was made. */
   takes: Record<string, number>;
 }
@@ -153,12 +167,15 @@ export interface WorldState {
   /** Where the camera is. */
   view?: NonNullable<WorldRecipe["view"]>;
   /** What the person moved or took away in the picture itself. */
+  /** Number of the last ask for what is under the pointer. */
+  asked?: number | null;
   hands?: { number: number; moved: Record<string, { at: Vector; turn: Vector; size?: number | Vector }>; gone: string[] };
   /** Scans on their way from the library, and those that did not come, with why. */
   coming: string[];
   failed: Record<string, string>;
   revision: string;
   problem: string | null;
+  drawing: Sketch | null;
   takes: Record<string, number>;
 }
 
@@ -187,6 +204,8 @@ function renew(): Promise<void> {
     .then((page) => {
       const token = /__ZOAWU_BOOTSTRAP__=\{"token":"([^"]+)"\}/.exec(page)?.[1];
       if (token) window.__ZOAWU_BOOTSTRAP__ = { token };
+      const [now, mine] = [page, document.documentElement.outerHTML].map((html) => /\/assets\/index-[^"]+\.js/.exec(html)?.[0]);
+      if (now && mine && now !== mine) dispatchEvent(new Event("zoawu-updated"));
     })
     .finally(() => (renewing = undefined));
   return renewing;
@@ -240,7 +259,10 @@ export const studioApi = {
     request<{ project: ProjectSummary; budget: BudgetSummary; gdd: GddItem | null; brief: string | null; toolset: Toolset | null }>(
       `/v1/projects/${encodeURIComponent(id)}`,
     ),
-  changeProject: (id: string, body: { privacy?: string; toolset?: Toolset }) =>
+  removedProjects: () => request<{ projects: Array<ProjectSummary & { folder: string }> }>("/v1/projects?removed=1"),
+  removeProject: (id: string) => request<{ folder: string }>(`/v1/projects/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  restoreProject: (id: string) => request<{ project: ProjectSummary }>(`/v1/projects/${encodeURIComponent(id)}/back`, { method: "POST" }),
+  changeProject: (id: string, body: { name?: string; privacy?: string; toolset?: Toolset }) =>
     request<{ project: ProjectSummary }>(`/v1/projects/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) }),
   tools: (again: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools${again ? "?again=1" : ""}`),
   allowTool: (id: string, on: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/allow`, { method: "POST", body: JSON.stringify({ on }) }),
@@ -313,10 +335,58 @@ const roomRoute = (room: "cast" | "world") => (projectId: string, id = "", actio
   `/v1/projects/${encodeURIComponent(projectId)}/${room}${id ? `/${encodeURIComponent(id)}` : ""}${action ? `/${action}` : ""}`;
 const castRoute = roomRoute("cast");
 
+interface Drawer {
+  tool: string;
+  model?: string | undefined;
+}
+type Made<T> = Record<string, T & { drawing: Sketch | null }>;
+export interface StoryAnswer {
+  story: Story | null;
+  revision: string;
+  telling: Sketch | null;
+  /** What of the story is made, by id. */
+  places: Made<WorldList["places"][number]>;
+  people: Made<CastList["people"][number]>;
+}
+const storyRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/story${action}`;
+
+export const storyApi = {
+  read: (projectId: string) => request<StoryAnswer>(storyRoute(projectId)),
+  save: (projectId: string, revision: string, story: Story) => request<StoryAnswer>(storyRoute(projectId), { method: "PUT", body: JSON.stringify({ revision, story }) }),
+  /** Writes the story from the brief, or changes the one there is. The answer comes with a later `read`. */
+  tell: (projectId: string, mind: Drawer, ask?: string) => request<StoryAnswer>(storyRoute(projectId, "/tell"), { method: "POST", body: JSON.stringify({ ...mind, ask }) }),
+  hush: (projectId: string) => request<StoryAnswer>(storyRoute(projectId, "/tell"), { method: "DELETE" }),
+  /** `ids` as `world/alley` and `cast/marta`. */
+  make: (projectId: string, mind: Drawer, ids: readonly string[]) => request<StoryAnswer>(storyRoute(projectId, "/make"), { method: "POST", body: JSON.stringify({ ...mind, ids }) }),
+};
+
+export interface Thing {
+  what: "place" | "person" | "model" | "prop";
+  of: string;
+}
+export interface Removed extends Thing {
+  id: string;
+  name: string;
+  at: string;
+}
+const trashRoute = (projectId: string, id = "") => `/v1/projects/${encodeURIComponent(projectId)}/trash${id && `/${encodeURIComponent(id)}`}`;
+
+/** What was taken out of a game. It can be brought back until it is thrown away for good. */
+export const trashApi = {
+  list: (projectId: string) => request<{ removed: Removed[] }>(trashRoute(projectId)),
+  put: (projectId: string, thing: Thing) => request<{ removed: Removed; note?: string }>(trashRoute(projectId), { method: "POST", body: JSON.stringify(thing) }),
+  back: (projectId: string, id: string) => request<unknown>(trashRoute(projectId, id), { method: "POST" }),
+  forget: (projectId: string, id: string) => request<unknown>(trashRoute(projectId, id), { method: "DELETE" }),
+};
+
 export const castApi = {
   list: (projectId: string) => request<CastList>(castRoute(projectId)),
-  create: (projectId: string, id: string, from?: string) =>
-    request<{ id: string }>(castRoute(projectId), { method: "POST", body: JSON.stringify({ id, from }) }),
+  create: (projectId: string, id: string, from?: string, wish?: Drawer & { ask: string }) =>
+    request<{ id: string }>(castRoute(projectId), { method: "POST", body: JSON.stringify({ id, from, ...wish }) }),
+  draw: (projectId: string, id: string, ask: string, mind: Drawer) =>
+    request<CastState>(castRoute(projectId, id, "draw"), { method: "POST", body: JSON.stringify({ ask, ...mind }) }),
+  /** Stops who draws, or puts away what they said. */
+  hush: (projectId: string, id: string) => request<CastState>(castRoute(projectId, id, "draw"), { method: "DELETE" }),
   read: (projectId: string, id: string) =>
     request<{ recipe: CastRecipe; revision: string; catalog: CastCatalog | null }>(castRoute(projectId, id)),
   save: (projectId: string, id: string, revision: string, recipe: CastRecipe) =>
@@ -347,16 +417,18 @@ const worldRoute = roomRoute("world");
 
 export const worldApi = {
   list: (projectId: string) => request<WorldList>(worldRoute(projectId)),
-  create: (projectId: string, id: string, name: string) =>
-    request<{ id: string }>(worldRoute(projectId), { method: "POST", body: JSON.stringify({ id, name }) }),
+  create: (projectId: string, id: string, name: string, wish?: Drawer & { ask: string }) =>
+    request<{ id: string }>(worldRoute(projectId), { method: "POST", body: JSON.stringify({ id, name, ...wish }) }),
   read: (projectId: string, id: string) => request<{ recipe: WorldRecipe; revision: string }>(worldRoute(projectId, id)),
   save: (projectId: string, id: string, revision: string, recipe: WorldRecipe) =>
     request<{ revision: string }>(worldRoute(projectId, id), { method: "PUT", body: JSON.stringify({ revision, recipe }) }),
   state: (projectId: string, id: string) => request<WorldState>(worldRoute(projectId, id, "state")),
   run: (projectId: string, id: string, action: "open" | "close") => request<WorldState>(worldRoute(projectId, id, action), { method: "POST" }),
   ask: (projectId: string, id: string, ask: WorldDesk) => request<unknown>(worldRoute(projectId, id, "desk"), { method: "POST", body: JSON.stringify(ask) }),
-  draw: (projectId: string, id: string, ask: string, mind: { tool: string; model?: string | undefined }) =>
-    request<{ say: string; recipe: WorldRecipe; unknown: string[] }>(worldRoute(projectId, id, "draw"), { method: "POST", body: JSON.stringify({ ask, ...mind }) }),
+  draw: (projectId: string, id: string, ask: string, mind: Drawer) =>
+    request<WorldState>(worldRoute(projectId, id, "draw"), { method: "POST", body: JSON.stringify({ ask, ...mind }) }),
+  /** Stops who draws, or puts away what they said. */
+  hush: (projectId: string, id: string) => request<WorldState>(worldRoute(projectId, id, "draw"), { method: "DELETE" }),
   file: (projectId: string, id: string, name: string) => fileOf(worldRoute(projectId, id, `file/${name}`), name),
   live: () => request<{ on: boolean; address: string }>("/v1/live"),
   models: (projectId: string) => request<{ models: OwnModel[] }>(`/v1/projects/${projectId}/models`),

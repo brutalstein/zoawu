@@ -320,3 +320,17 @@ export function openFrom(dialog: HTMLDialogElement | null, trigger: Element) {
   const y = top + height / 2 - (innerHeight - dialog.offsetHeight) / 2;
   dialog.style.transformOrigin = `${x}px ${y}px`;
 }
+
+/** Text that counts when it is finished. Left empty, it is again what it was. */
+export function Writing(props: { value: string; rows: number; max: number; name?: string; onDone: (value: string) => void }) {
+  const [draft, setDraft] = useState(props.value);
+  useEffect(() => setDraft(props.value), [props.value]);
+  const field = {
+    name: props.name,
+    maxLength: props.max,
+    value: draft,
+    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
+    onBlur: () => (draft.trim() && draft !== props.value ? props.onDone(draft.trim()) : setDraft(props.value)),
+  };
+  return props.rows > 1 ? <textarea rows={props.rows} {...field} /> : <input autoComplete="off" {...field} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />;
+}

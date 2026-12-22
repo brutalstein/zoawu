@@ -5,6 +5,7 @@ import {
   ArrowUUpLeft,
   ArrowUUpRight,
   Camera,
+  Copy,
   Drop,
   Eye,
   FilmSlate,
@@ -22,7 +23,8 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { castApi, type CastList } from "./api";
+import { personActs } from "./acts";
+import { atWork, castApi, type CastList } from "./api";
 import { BodyPart, EyesPart, FacePart, HairPart, LightPart, SkinPart, VoicePart, type PartProps } from "./CastParts";
 import {
   clamp,
@@ -43,12 +45,14 @@ import {
   type Region,
 } from "./eyeline";
 import { calm, held, hold, project, Springs } from "./motion";
+import { menu, More, type Acts } from "./Menu";
 import { Island, openFrom, Segments } from "./parts";
 import { useCast, useCastFile, useCastPicture, type CastHandle } from "./useCast";
 import { Playhead } from "./Playhead";
 import { Tabs } from "./Tabs";
 import { useRoom, Workspace } from "./Workspace";
 import { Sign } from "./Sign";
+import { askOf, nameOfTool, Say, useMind, useWords, type Mind, type Words } from "./words";
 
 const PARTS = [
   ["face", "Face", Smiley, FacePart],
@@ -76,7 +80,16 @@ const WORK: Record<string, string> = {
 
 const LENSES = [24, 35, 50, 85, 100, 135, 200];
 
-export function Cast(props: { projectId: string; notify: (message: string) => void }) {
+interface CastProps {
+  projectId: string;
+  minds: readonly Mind[];
+  /** The mind of this game's tool set. */
+  picked: string | undefined;
+  notify: (message: string) => void;
+}
+
+export function Cast(props: CastProps) {
+  const { mind } = useMind(props.minds, props.picked);
   const [list, setList] = useState<CastList>();
   const [chosen, setChosen] = useState(() => localStorage.getItem(`zoawu.cast.${props.projectId}`));
   const dialog = useRef<HTMLDialogElement>(null);
@@ -89,8 +102,23 @@ export function Cast(props: { projectId: string; notify: (message: string) => vo
     localStorage.setItem(`zoawu.cast.${props.projectId}`, next);
     setChosen(next);
   };
+  const ofPerson = (): Acts =>
+    id
+      ? [
+          {
+            label: "Make another like this",
+            icon: Copy,
+            do: async () => {
+              const next = freeName(list.people.map((p) => p.id), id, true);
+              await castApi.create(props.projectId, next, id).then(load, (error: Error) => props.notify(error.message));
+              choose(next);
+            },
+          },
+          ...personActs(props.projectId, id, { after: load }),
+        ]
+      : [];
   const people = (
-    <div className="capsule glass">
+    <div className="capsule glass" {...menu(id ?? "Cast", ofPerson)}>
       {id && (
         <select name="person" aria-label="Person" value={id} onChange={(e) => choose(e.target.value)}>
           {list.people.map((p) => (
@@ -103,6 +131,7 @@ export function Cast(props: { projectId: string; notify: (message: string) => vo
       <button type="button" className="btn icon" aria-label="New person" title="New person" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
         <Plus aria-hidden />
       </button>
+      {id && <More title={id} acts={ofPerson} />}
     </div>
   );
   return (
@@ -126,13 +155,14 @@ export function Cast(props: { projectId: string; notify: (message: string) => vo
           </div>
         </div>
       ) : (
-        <Person key={id} id={id} projectId={props.projectId} notify={props.notify} voice={list.voice} people={people} />
+        <Person key={id} {...props} id={id} voice={list.voice} people={people} />
       )}
       <NewPerson
         dialog={dialog}
         list={list}
-        create={async (name, from) => {
-          await castApi.create(props.projectId, name, from);
+        words={props.minds.length > 0}
+        create={async (name, from, ask) => {
+          await castApi.create(props.projectId, name, from, ask && mind ? { ask, ...askOf(mind) } : undefined);
           await load();
           choose(name);
         }}
@@ -141,15 +171,24 @@ export function Cast(props: { projectId: string; notify: (message: string) => vo
   );
 }
 
-function Person(props: {
+function Person(props: CastProps & {
   id: string;
-  projectId: string;
-  notify: (message: string) => void;
   voice: CastList["voice"];
   people: ReactNode;
 }) {
   const cast = useCast(props.projectId, props.id, props.notify);
   const { recipe, state } = cast;
+  const words = useWords({
+    ...props,
+    work: async (ask, mind) => {
+      await cast.after(() => castApi.draw(props.projectId, props.id, ask, mind));
+    },
+  });
+  // Somebody who is being drawn comes to the stage alone, to be seen while they take shape.
+  const drawn = atWork(state?.drawing);
+  useEffect(() => {
+    if (drawn && state?.status === "closed") void cast.run("open");
+  }, [drawn]);
   const store = `zoawu.cast.${props.projectId}.${props.id}`;
   const [part, setPart] = useState<PartId>("face");
   const [eyeline, setEyeline] = useState<Eyeline>();
@@ -250,12 +289,16 @@ function Person(props: {
             setTake(name);
           }}
           onKeep={keepView}
+          onRemove={(name) => {
+            cast.change({ ...recipe, shots: recipe.shots.filter((s) => s.name !== name) });
+            if (take === name) setTake(undefined);
+          }}
           canKeep={state?.status === "ready"}
         />
       }
     >
       <Stage
-        {...{ cast, eyeline, setEyeline, detail, setDetail, setStage, spot, setSpot, both, part, card }}
+        {...{ cast, words, eyeline, setEyeline, detail, setDetail, setStage, spot, setSpot, both, part, card }}
         projectId={props.projectId}
         id={props.id}
         people={props.people}
@@ -323,6 +366,7 @@ function useCamera(eyeline: Eyeline, setEyeline: (next: Eyeline) => void) {
 
 function Stage(props: {
   cast: CastHandle;
+  words: Words;
   projectId: string;
   id: string;
   people: ReactNode;
@@ -341,7 +385,7 @@ function Stage(props: {
   backToLive: () => void;
   lookFrom: (shot: CastShot) => void;
 }) {
-  const { cast, eyeline, take } = props;
+  const { cast, words, eyeline, take } = props;
   const { state, recipe } = cast;
   const box = useRef<HTMLDivElement>(null);
   const covered = useRoom();
@@ -460,13 +504,17 @@ function Stage(props: {
     camera.current!.travel({ bearing: bearing + turn[0]!, height: clamp(height + turn[1]! * tall, -tall * 1.5, tall * 1.5) }, 0.3);
   }
 
+  const drawing = atWork(state?.drawing);
+  const said = state?.drawing?.said;
+  const hush = () => cast.after(() => castApi.hush(props.projectId, props.id));
   const says =
-    state?.recording ? "Recording the line"
+    drawing ? `${nameOfTool(words.minds, state!.drawing!.by)} ${state!.drawing!.waits ? `works on ${props.id} after the ones before` : `is working on ${props.id}. Go on meanwhile`}`
+    : state?.recording ? "Recording the line"
     : status === "opening" ? "Opening Unreal in the background. This takes about a minute"
     : status === "closing" ? `Putting ${props.id} away`
     : status === "working" ? (live?.of && making ? `Filming ${state?.part}: picture ${live.of[0]} of ${live.of[1]}` : (WORK[state?.part ?? ""] ?? `Photographing ${state?.part ?? ""}`))
     : undefined;
-  const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : state?.problem;
+  const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : (state?.problem ?? state?.drawing?.problem);
   const framing = FRAMINGS.find(([, , f]) => Math.abs(f.tall - eyeline.tall) < 0.5 && Math.abs(f.aim - eyeline.aim) < 0.5)?.[0] ?? heading ?? "";
 
   return (
@@ -511,10 +559,15 @@ function Stage(props: {
       </div>
 
       <Island busy={says !== undefined} tone={failure && !says ? "bad" : undefined}>
-        {(says || failure) && (
+        {(says || failure || said) && (
           <>
-            <span>{says ?? failure}</span>
-            {making && (
+            <span>{says ?? failure ?? said}</span>
+            {drawing && (
+              <button type="button" className="btn" onClick={() => void hush()}>
+                <Stop aria-hidden weight="fill" /> Stop
+              </button>
+            )}
+            {!drawing && making && (
               <button type="button" className="btn" onClick={() => void cast.order({ stop: state?.part ?? "" })}>
                 <Stop aria-hidden weight="fill" /> Stop
               </button>
@@ -522,6 +575,11 @@ function Stage(props: {
             {!says && status === "failed" && cast.undo && (
               <button type="button" className="btn" onClick={cast.undo}>
                 Undo the last change
+              </button>
+            )}
+            {!says && (!failure || state?.drawing?.problem === failure) && (
+              <button type="button" className="btn icon" aria-label="Dismiss" onClick={() => void hush()}>
+                <X aria-hidden />
               </button>
             )}
           </>
@@ -539,6 +597,11 @@ function Stage(props: {
         </div>
       )}
 
+      {open && !take && (
+        <div className="stage-bar glass say upper">
+          <Say words={words} what={props.id} hint="Say what should change: ten years older, a broken nose, grey at the temples" />
+        </div>
+      )}
       {open && !take && (
         <div className="stage-bar glass">
           <Segments
@@ -756,6 +819,7 @@ function Shots(props: {
   chosen: string | undefined;
   onChoose: (name: string, from: DOMRect) => void;
   onKeep: () => void;
+  onRemove: (name: string) => void;
   canKeep: boolean;
 }) {
   const { recipe, state } = props.cast;
@@ -767,13 +831,22 @@ function Shots(props: {
       </button>
       <ul>
         {recipe?.shots.toReversed().map((shot) => (
-          <li key={shot.name}>
+          <li
+            key={shot.name}
+            {...menu(shot.name, () => [
+              { label: "Make again", icon: ArrowClockwise, off: state?.status !== "ready", do: () => void props.cast.order({ make: shot.name }) },
+              { label: "Remove", icon: Trash, removes: true, do: () => props.onRemove(shot.name) },
+            ])}
+          >
             <button type="button" aria-pressed={props.chosen === shot.name} onClick={(e) => props.onChoose(shot.name, e.currentTarget.getBoundingClientRect())}>
               <Still projectId={props.projectId} id={props.id} shot={shot} made={state?.takes[`${shot.name}.${shot.film ? "mp4" : "png"}`]} />
               <span>
                 {shot.film && <Play aria-hidden weight="fill" />}
                 {shot.name}
               </span>
+            </button>
+            <button type="button" className="btn icon off" aria-label={`Remove ${shot.name}`} title="Remove" onClick={() => props.onRemove(shot.name)}>
+              <X aria-hidden />
             </button>
           </li>
         ))}
@@ -793,7 +866,9 @@ function Still(props: { projectId: string; id: string; shot: CastShot; made: num
 function NewPerson(props: {
   dialog: React.RefObject<HTMLDialogElement | null>;
   list: CastList;
-  create: (name: string, from?: string) => Promise<void>;
+  /** Is there somebody who can make a person from words? */
+  words: boolean;
+  create: (name: string, from?: string, ask?: string) => Promise<void>;
 }) {
   const [error, setError] = useState<string>();
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -802,7 +877,7 @@ function NewPerson(props: {
     const values = new FormData(form);
     const name = String(values.get("name")).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
     try {
-      await props.create(name, String(values.get("from")) || undefined);
+      await props.create(name, String(values.get("from")) || undefined, String(values.get("ask") ?? "").trim());
       form.reset();
       setError(undefined);
       props.dialog.current?.close();
@@ -818,6 +893,13 @@ function NewPerson(props: {
           <span>Name</span>
           <input name="name" required maxLength={40} autoComplete="off" placeholder="night-guard" />
         </label>
+        {props.words && (
+          <label className="field">
+            <span>Who they are</span>
+            <textarea name="ask" rows={3} maxLength={2000} placeholder="A dock worker in her fifties, from Turkey, sunburnt, broad shoulders, grey streaks in black hair." />
+            <small>Leave it empty to start with a plain person.</small>
+          </label>
+        )}
         <label className="field">
           <span>Start from</span>
           <select name="from" defaultValue="">

@@ -45,15 +45,16 @@ export function launch(name: string, script?: string): { exe: string; args: stri
 export function run(
   { exe, args }: { exe: string; args: string[] },
   more: string[],
-  { timeoutMs = 15_000, input = "", cwd, env }: { timeoutMs?: number; input?: string; cwd?: string; env?: NodeJS.ProcessEnv } = {},
+  { timeoutMs = 15_000, input = "", cwd, env, heard, signal }: { timeoutMs?: number; input?: string; cwd?: string; env?: NodeJS.ProcessEnv; heard?: (printed: string) => void; signal?: AbortSignal | undefined } = {},
 ): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((resolve) => {
     const child = execFile(
       exe,
       [...args, ...more],
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, cwd, env: env ?? process.env },
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 * 1024, cwd, env: env ?? process.env, signal },
       (error, out, err) => resolve({ ok: !error, out, err: err || error?.message || "" }),
     );
+    if (heard) child.stdout?.on("data", heard);
     child.stdin?.on("error", () => undefined); // it may leave before it has read everything
     child.stdin?.end(input);
   });
@@ -80,9 +81,11 @@ export interface Mind {
   /** Is the owner signed in with a subscription? Reads the program's own answer, never its keys. */
   signedIn(call: { exe: string; args: string[] }): Promise<{ yes: boolean; plan?: string }>;
   /** What to call it with. The question comes in on standard input; `folder` is empty and only for this call. */
-  args(ask: { schema: string; schemaFile: string; answerFile: string }): string[];
+  args(ask: { schema: string; schemaFile: string; answerFile: string; /** Little thought beforehand: somebody is watching. */ quick?: boolean | undefined }): string[];
   /** Its answer as JSON text, from what it printed or wrote. */
   answer(printed: string, written: string): string;
+  /** What a printed line adds to the answer, for a program that answers piece by piece. */
+  adds?(line: string): string;
   login: string;
 }
 
@@ -96,11 +99,12 @@ export const MINDS: Mind[] = [
       const status = parsed(out) as { loggedIn?: boolean; subscriptionType?: string } | undefined;
       return { yes: Boolean(status?.loggedIn), ...(status?.subscriptionType && { plan: status.subscriptionType }) };
     },
-    args: ({ schema }) => ["-p", "--output-format", "json", "--json-schema", schema, "--tools", "", "--setting-sources", "", "--no-session-persistence", "--system-prompt", "You plan games. Answer only with the structure asked for."],
+    args: ({ schema, quick }) => ["-p", ...(quick ? ["--effort", "low"] : []), "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--json-schema", schema, "--tools", "", "--setting-sources", "", "--no-session-persistence", "--system-prompt", "You plan games. Answer only with the structure asked for."],
     answer: (printed) => {
-      const reply = parsed(printed) as { structured_output?: unknown; result?: string } | undefined;
+      const reply = parsed(printed.trimEnd().split("\n").findLast((line) => line.includes('"type":"result"')) ?? "") as { structured_output?: unknown; result?: string } | undefined;
       return reply?.structured_output ? JSON.stringify(reply.structured_output) : (reply?.result ?? "");
     },
+    adds: (line) => (line.includes("input_json_delta") ? ((parsed(line) as { event?: { delta?: { partial_json?: string } } } | undefined)?.event?.delta?.partial_json ?? "") : ""),
     login: "claude auth login",
   },
   {
@@ -111,7 +115,7 @@ export const MINDS: Mind[] = [
       const { out, err } = await run(call, ["login", "status"], { env: withoutPaidKeys() });
       return { yes: /logged in using chatgpt/i.test(out + err), plan: "ChatGPT" };
     },
-    args: ({ schemaFile, answerFile }) => ["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--output-schema", schemaFile, "-o", answerFile, "-"],
+    args: ({ schemaFile, answerFile, quick }) => ["exec", ...(quick ? ["-c", "model_reasoning_effort=low"] : []), "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--output-schema", schemaFile, "-o", answerFile, "-"],
     answer: (_printed, written) => written,
     login: "codex login",
   },

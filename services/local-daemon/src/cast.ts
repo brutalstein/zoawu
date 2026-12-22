@@ -28,6 +28,8 @@ export const recordLines: Recorder = ({ recipe, voice }) => {
   });
 };
 
+const voicesOf = (recipe: CastRecipe) => Object.values(recipe.motions ?? {}).flatMap((m) => (m.speech ? [m.speech.file] : []));
+
 /** The people of an Unreal project. */
 export class Cast extends Rooms<CastRecipe, CastDesk> {
   protected readonly folder = "cast";
@@ -55,7 +57,7 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
     const voice = this.voice();
     return {
       stage: Boolean(this.projectFile(root)),
-      people: this.ids(root).map((id) => ({ id, open: this.isOpen(root, id) })),
+      people: this.ids(root).map((id) => ({ id, open: this.isOpen(root, id), picture: this.newest(root, id), face: this.leading(root, id) })),
       voice: voice && { name: voice.name, license: voice.license },
     };
   }
@@ -71,14 +73,26 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
     return { id };
   }
 
+  protected thing(id: string) {
+    return { what: "person" as const, of: id, name: id };
+  }
+  protected belongings(root: SafePathBroker, id: string, recipe: CastRecipe) {
+    const others = this.ids(root).filter((other) => other !== id).map((other) => this.parsed(this.recipeBytes(root, other)));
+    const heard = new Set(others.flatMap(voicesOf));
+    return [
+      ...(others.some((other) => other.name === recipe.name) ? [] : [`Content/Zoawu/Cast/${recipe.name}.uasset`]),
+      ...voicesOf(recipe).filter((file) => !heard.has(file)).flatMap((file) => [`cast/${file}`, `cast/${file}.json`]),
+    ];
+  }
+
   read(projectId: string, id: string) {
     const root = this.root(projectId);
     const bytes = this.recipeBytes(root, id);
-    const catalog = path.join(this.outDir(root, id), "catalog.json");
+    const catalog = [this.outDir(root, id), this.shelf].map((dir) => path.join(dir, "catalog.json")).find((file) => existsSync(file));
     return {
       recipe: this.parsed(bytes),
       revision: revisionOf(bytes),
-      catalog: existsSync(catalog) ? (JSON.parse(readFileSync(catalog, "utf8")) as unknown) : null,
+      catalog: catalog ? (JSON.parse(readFileSync(catalog, "utf8")) as unknown) : null,
       desk: this.desk(root, id),
     };
   }
@@ -120,9 +134,35 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
     return { ...status, recording: recording?.running ?? false, problem: status.problem ?? recording?.problem ?? null, takes: this.takes(root, id) };
   }
 
-  /** Recordings lie next to the recipes, and the pictures of what can be chosen are there for everybody. */
+  /** Recordings lie next to the recipes. */
   protected override place(id: string, name: string): string {
-    return name.startsWith("voice/") ? `cast/${name}` : name.startsWith("library/") ? `Saved/Cast/${name}` : super.place(id, name);
+    return name.startsWith("voice/") ? `cast/${name}` : super.place(id, name);
+  }
+  protected override room(root: SafePathBroker, id: string) {
+    return { ...super.room(root, id), shelf: this.shelf };
+  }
+  /** The pictures of what can be chosen are the same in every game, and taken once. */
+  private get shelf() {
+    return path.join(this.homeDir, "library", "cast");
+  }
+  override file(projectId: string, id: string, name: string) {
+    const chosen = /^library\/([A-Za-z0-9_-]+\.png)$/.exec(name)?.[1];
+    const file = chosen && path.join(this.shelf, chosen);
+    return file && existsSync(file) ? { bytes: readFileSync(file), type: "image/png" } : super.file(projectId, id, name);
+  }
+
+  private leading(root: SafePathBroker, id: string): string | null {
+    const mix = Object.entries(this.parsed(this.recipeBytes(root, id)).face?.mix ?? {});
+    return mix.sort(([, a], [, b]) => b - a)[0]?.[0] ?? null;
+  }
+
+  /** The last picture of somebody, to know them by while they are not on the stage. */
+  private newest(root: SafePathBroker, id: string): { file: string; made: number } | null {
+    const dir = this.outDir(root, id);
+    const made = (existsSync(dir) ? readdirSync(dir) : [])
+      .filter((file) => file.endsWith(".png") && !["view-next.png", "portrait.png"].includes(file))
+      .map((file) => ({ file, made: statSync(path.join(dir, file)).mtimeMs }));
+    return made.sort((a, b) => b.made - a.made)[0] ?? null;
   }
 
   /** What exists on disk of each shot and line, with a time that changes when it is made again. */

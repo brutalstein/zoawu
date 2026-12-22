@@ -2,6 +2,7 @@ import type { WorldPiece, WorldRecipe, WorldSky } from "@zoawu/contracts";
 import { ArrowsOut, Copy, Crosshair, Cube, Cylinder, FlagPennant, Flashlight, Lamp, Lightbulb, MagnifyingGlass, Rectangle, Sphere, Trash, Triangle, WarningCircle } from "@phosphor-icons/react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { worldApi, type LibraryCard, type WorldState } from "./api";
+import { menu, type Acts } from "./Menu";
 import { Slider, WARMTH } from "./parts";
 import type { WorldHandle } from "./useWorld";
 import { Sign } from "./Sign";
@@ -16,6 +17,7 @@ export interface WorldPartProps {
   add: (piece: WorldPiece) => void;
   remove: (ids: readonly string[]) => void;
   copy: (ids: readonly string[]) => void;
+  actsOf: (ids: readonly string[]) => Acts;
 }
 type Kind = "things" | "surfaces";
 type Shape = Extract<WorldPiece, { what: "shape" }>;
@@ -127,7 +129,15 @@ export function ThingsPart(props: WorldPartProps & { toAdd: () => void }) {
               const Icon = iconOf(p);
               const problem = p.what === "scan" ? state?.failed[p.scan.split("#")[0]!] : p.what === "shape" && p.surface ? state?.failed[p.surface] : undefined;
               return (
-                <li key={p.id}>
+                <li
+                  key={p.id}
+                  {...menu(words(p.id), () => {
+                    // On one of several that are chosen it is about all of them.
+                    if (chosen.includes(p.id)) return props.actsOf(chosen);
+                    choose([p.id]);
+                    return props.actsOf([p.id]);
+                  })}
+                >
                   <button
                     type="button"
                     aria-pressed={chosen.includes(p.id)}

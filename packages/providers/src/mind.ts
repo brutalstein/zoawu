@@ -13,17 +13,25 @@ import {
 } from "@zoawu/provider-sdk";
 
 /** Asks one program one question. Tests answer in its place. */
-export type AskMind = (mind: Mind, prompt: string, schema: unknown) => Promise<string>;
+export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined }) => Promise<string>;
 
 /** The program runs in an empty folder of its own, so it sees nothing of the computer but the question. */
-export const askMind: AskMind = async (mind, prompt, schema) => {
+export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, quick } = {}) => {
   const call = launch(mind.program, mind.script);
   if (!call) throw new ProviderAdapterError("permanent", `${mind.tool} is not installed on this computer.`);
   const folder = mkdtempSync(path.join(os.tmpdir(), "zoawu-mind-"));
   try {
-    const ask = { schema: JSON.stringify(schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json") };
+    const ask = { schema: JSON.stringify(schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick };
     writeFileSync(ask.schemaFile, ask.schema);
-    const { ok, out, err } = await run(call, mind.args(ask), { input: prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: 240_000 });
+    let [rest, soFar] = ["", ""];
+    const listen = (printed: string) => {
+      const lines = (rest + printed).split("\n");
+      rest = lines.pop()!;
+      const more = lines.map((line) => mind.adds!(line)).join("");
+      if (more) heard!((soFar += more));
+    };
+    // A whole street takes the best of them several minutes to write down.
+    const { ok, out, err } = await run(call, mind.args(ask), { input: prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: 900_000, signal, ...(heard && mind.adds && { heard: listen }) });
     const answer = mind.answer(out, existsSync(ask.answerFile) ? readFileSync(ask.answerFile, "utf8") : "");
     if (!answer) {
       const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no use left for now" : /\b503\b|overloaded/i.test(err + out) ? "its service is busy" : ok ? "it gave no answer" : "it stopped";
@@ -86,7 +94,7 @@ export class MindProvider implements ProviderAdapter {
   }
 
   async submit(req: ProviderSubmitRequest): Promise<ProviderJobHandle> {
-    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema);
+    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, signal: req.signal, quick: req.quick });
     const providerJobId = `${this.mind.tool}_${randomUUID().slice(0, 8)}`;
     this.answers.set(providerJobId, Buffer.from(JSON.stringify({ response })));
     return { providerJobId, status: "succeeded", actualMicros: 0 };

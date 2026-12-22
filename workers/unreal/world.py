@@ -622,7 +622,7 @@ class Desk(desk.Desk):
         self.view = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
         self.world = self.camera = None
         self.picked, self.hands, self.turned = None, 0, {}
-        self.hand, self.finger = None, 0
+        self.hand, self.finger, self.asked = None, 0, None
         self.looked, self.filled, self.looking_for = None, {}, 0
         self.changed = False
         self.playing, self.before_play = False, None
@@ -786,7 +786,14 @@ class Desk(desk.Desk):
     # ---- a finger in the picture
 
     def touch(self, finger):
-        """Press takes hold of what is under the finger, a move carries it along over whatever is there, up lets go."""
+        """Press takes hold of what is under the finger, a move carries it along over whatever is there, up lets go.
+        Ask only picks it, for the menu: one of several that are picked leaves them picked."""
+        if finger["phase"] == "ask":
+            under = Hand(self.world, self.view, finger).actor
+            if not under or under not in self.world.stage.get_selected_level_actors():
+                self.world.stage.set_selected_level_actors([under] if under else [])
+            self.asked = finger["number"]
+            return
         if finger["phase"] == "down" or not self.hand:
             if finger["phase"] != "up":
                 self.hand = Hand(self.world, self.view, finger)
@@ -822,6 +829,8 @@ class Desk(desk.Desk):
         eye = {"at": [round(here.x), round(here.y), round(here.z)], "to": [round(here.x + 300 * ahead.x), round(here.y + 300 * ahead.y), round(here.z + 300 * ahead.z)]}
         if eye != self.card.get("view"):
             facts["view"] = eye
+        if self.asked != self.card.get("asked"):
+            facts["asked"] = self.asked
         if facts:
             self.say(self.card.get("status") or "ready", **facts)
 

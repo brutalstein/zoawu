@@ -2,11 +2,13 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { CastIdSchema } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
 import { discoverUnrealInstallations } from "@zoawu/engine-adapters";
 import type { z } from "zod";
+import type { Removed, Thing, Trash } from "./trash.js";
 
 export const WORKERS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "workers");
 
@@ -25,6 +27,8 @@ interface Room {
   desk: string;
   /** What lies on the desk at first. */
   empty: unknown;
+  /** Pictures of what can be chosen, for all games of this computer. */
+  shelf?: string;
 }
 /** Opens the editor with the worker. It goes from desk to desk as `roomFile` says, and closes when that desk is gone. */
 export type OpenEditor = (input: { projectFile: string; log: string; roomFile: string; live: string }) => ChildProcess;
@@ -107,6 +111,11 @@ export class Stage {
     return this.editor && this.last?.out === room.out ? "closing" : "closed";
   }
 
+  /** The editor has put this room away. */
+  async left(room: Room): Promise<void> {
+    while (this.state(room) !== "closed") await sleep(200, undefined, { ref: false });
+  }
+
   problem(room: Room): string | null {
     return this.problems.get(room.out) ?? null;
   }
@@ -116,7 +125,7 @@ export class Stage {
     writeFileAtomicSync(room.desk, JSON.stringify(room.empty));
     writeFileAtomicSync(
       this.roomFile(room),
-      JSON.stringify({ worker: room.worker, ZOAWU_RECIPE: room.recipe, ZOAWU_OUT: room.out, ZOAWU_DESK: room.desk }),
+      JSON.stringify({ worker: room.worker, ZOAWU_RECIPE: room.recipe, ZOAWU_OUT: room.out, ZOAWU_DESK: room.desk, ZOAWU_SHELF: room.shelf }),
     );
   }
 
@@ -209,6 +218,18 @@ export abstract class Rooms<Recipe, Desk> {
     const root = this.root(projectId);
     if (this.projectFile(root)) this.stage.close(this.room(root, id));
   }
+
+  /** Takes it out of the game, with all that was made of it. The editor leaves it first when it is there. */
+  remove(projectId: string, id: string, trash: Trash): Removed {
+    const root = this.root(projectId);
+    const recipe = this.parsed(this.recipeBytes(root, id));
+    const files = [`${this.folder}/${id}.json`, `Saved/${this.saved}/${id}`, ...this.belongings(root, id, recipe)];
+    this.close(projectId, id);
+    return trash.put(root, this.thing(id, recipe), files, this.projectFile(root) ? this.stage.left(this.room(root, id)) : undefined);
+  }
+  protected abstract thing(id: string, recipe: Recipe): Thing;
+  /** What else in the project is only there for this one. */
+  protected abstract belongings(root: SafePathBroker, id: string, recipe: Recipe): string[];
 
   /** What the person at the panel looks at, orders, or takes back. */
   protected lay(projectId: string, id: string, change: (desk: Desk) => unknown): Desk {

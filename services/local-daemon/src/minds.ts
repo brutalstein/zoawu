@@ -15,6 +15,9 @@ const nameOf = ({ tool, model }: MindChoice) => (tool === "ollama" ? `The local 
 export const unusable = (mind: MindChoice, reason: string) =>
   new Error(`${nameOf(mind)} gave no usable answer (${reason}). Try again, or pick another reader.`);
 
+/** How often somebody who listens hears how far the answer is. */
+const LISTEN_MS = 2500;
+
 /**
  * One question, one answer in the shape asked for. An online tool is only asked when the person has
  * turned it on, and never for a project that is to stay on this computer.
@@ -22,7 +25,7 @@ export const unusable = (mind: MindChoice, reason: string) =>
 export async function askJson<S extends z.ZodType>(
   services: LocalRuntimeServices,
   mind: MindChoice,
-  { project, prompt, schema }: { project?: Project; prompt: string; schema: S },
+  { project, prompt, schema, heard, signal, quick }: { project?: Project; prompt: string; schema: S; /** What there is of the answer, while it is written. Not checked against the schema. */ heard?: ((part: unknown) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean },
 ): Promise<z.infer<S>> {
   const local = mind.tool === "ollama";
   const adapter = services.providers.get(local ? services.localLlm.manifest.id : mindProviderId(mind.tool));
@@ -53,6 +56,7 @@ export async function askJson<S extends z.ZodType>(
       throw new Error(`'${mind.model}' does not state an Apache 2.0 or MIT license, so its output cannot go into a game.`);
     }
   }
+  let last = Date.now();
   const job = await adapter.submit({
     projectId: project?.project_id ?? "none",
     taskId: "read",
@@ -60,6 +64,16 @@ export async function askJson<S extends z.ZodType>(
     capability: "gdd_draft",
     accessMode,
     params: { model: mind.model, schema: z.toJSONSchema(schema, { target: "draft-7" }), prompt },
+    signal,
+    quick,
+    ...(heard && {
+      heard: (soFar: string) => {
+        if (Date.now() - last < LISTEN_MS) return;
+        last = Date.now();
+        const part = asFar(soFar);
+        if (part !== undefined) heard(part);
+      },
+    }),
   });
   const { response } = JSON.parse((await adapter.download(job.providerJobId)).bytes.toString("utf8")) as { response: string };
   let json: unknown;
@@ -71,4 +85,28 @@ export async function askJson<S extends z.ZodType>(
   const answer = schema.safeParse(json);
   if (!answer.success) throw unusable(mind, answer.error.issues[0]?.path.join(".") || "wrong shape");
   return answer.data;
+}
+
+/** JSON that is still being written, up to the last value that is whole. */
+export function asFar(text: string): unknown {
+  const open: string[] = [];
+  let cut: { at: number; open: string } | undefined;
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === "{" || c === "[") open.push(c === "{" ? "}" : "]");
+    else if (c === "}" || c === "]") {
+      open.pop();
+      cut = { at: i + 1, open: open.toReversed().join("") };
+    } else if (c === ",") cut = { at: i, open: open.toReversed().join("") };
+  }
+  try {
+    return cut && (JSON.parse(text.slice(0, cut.at) + cut.open) as unknown);
+  } catch {
+    return undefined; // it began again
+  }
 }

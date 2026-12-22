@@ -16,6 +16,10 @@ import {
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
 import { ZodError } from "zod";
+import { drawPerson } from "./person.js";
+import { Easel } from "./easel.js";
+import { Trash } from "./trash.js";
+import { personAsk, placeAsk, readStory, saveStory, tellStory } from "./story.js";
 import { Cast, recordLines, type Recorder } from "./cast.js";
 import { Departments } from "./departments.js";
 import { draftWithMind } from "./draft.js";
@@ -214,6 +218,9 @@ async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
   }
 }
 
+/** How a removed prop is called in the list: its files stay in the store, so it is only hidden. */
+const PROP = "prop-";
+
 export async function startLocalDaemon(options: DaemonOptions): Promise<StartedDaemon> {
   const endpointFile = path.join(options.homeDir, "run", "endpoint.json");
   const open = await alreadyOpen(endpointFile);
@@ -235,6 +242,56 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     void work.catch((err: unknown) => {
       console.error(redactSecrets(`Work on ${projectId} stopped: ${String(err)}`, [token]));
     });
+
+  const easel = new Easel();
+  const briefIn = (projectId: string) => {
+    const body = engine.bible.get(projectId, "brief.main")?.body;
+    return body?.kind === "brief" ? body.text : undefined;
+  };
+  const withUnknown = (say: string, unknown: string[]) => (unknown.length ? `${say} The library has no ${unknown.join(", ")}.` : say);
+  /** Draws a place or a person onto the recipe on disk, while the person at the panel does something else. */
+  const sketch = (kind: "world" | "cast", projectId: string, id: string, ask: string, mind: MindChoice) => {
+    const key = `${projectId}/${kind}/${id}`;
+    const [project, brief] = [engine.getProject(projectId), briefIn(projectId)];
+    easel.begin(key, mind.tool, async (signal, goes) => {
+      const lay = (room: Pick<World, "save" | "read"> | Pick<Cast, "save" | "read">) => (recipe: unknown) => {
+        if (easel.works(key)) room.save(projectId, id, room.read(projectId, id).revision, recipe);
+      };
+      if (kind === "world") {
+        const { say, unknown } = await drawWorld(services, library, mind, { project, world: () => world.read(projectId, id).recipe, ask, brief, own: models.list(projectId), grown: lay(world), goes, signal });
+        return withUnknown(say, unknown);
+      }
+      const { say, recipe, unknown } = await drawPerson(services, mind, { project, person: () => cast.read(projectId, id).recipe, ask, brief, signal });
+      lay(cast)(recipe);
+      return withUnknown(say, unknown);
+    });
+  };
+  const drawing = (kind: "world" | "cast", projectId: string, id: string) => ({ drawing: easel.of(`${projectId}/${kind}/${id}`) });
+
+  const trash = new Trash();
+  /** Takes something out of a game. Only that it can be brought back makes this a small step. */
+  const remove = (projectId: string, what: string, of: string) => {
+    switch (what) {
+      case "place":
+      case "person": {
+        const [kind, room] = what === "place" ? (["world", world] as const) : (["cast", cast] as const);
+        const removed = room.remove(projectId, of, trash);
+        easel.drop(`${projectId}/${kind}/${of}`);
+        return { removed };
+      }
+      case "model": {
+        const uses = world.uses(projectId, of);
+        const pieces = uses.reduce((sum, [, n]) => sum + n, 0);
+        const removed = models.remove(projectId, of, trash);
+        return { removed, ...(pieces > 0 && { note: `It stood ${pieces === 1 ? "once" : `${pieces} times`} in ${uses.map(([place]) => place).join(", ")}, and is missing there now.` }) };
+      }
+      case "prop":
+        engine.setAssetRemoved(projectId, of, true);
+        return { removed: { id: PROP + of, what, of, name: of, at: new Date().toISOString() } };
+      default:
+        throw new Error("Only a place, a person, a model or a prop can be removed.");
+    }
+  };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -281,8 +338,45 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       }
 
       if (method === "GET" && url.pathname === "/v1/projects") {
-        sendJson(res, 200, { projects: engine.listProjects() });
+        const removed = url.searchParams.has("removed");
+        const projects = engine.listProjects(removed);
+        sendJson(res, 200, { projects: removed ? projects.map((p) => ({ ...p, folder: engine.getProjectPathBroker(p.project_id).canonicalRoot })) : projects });
         return;
+      }
+
+      const backMatch = /^\/v1\/projects\/([^/]+)\/back$/.exec(url.pathname);
+      if (method === "POST" && backMatch?.[1]) {
+        engine.setProjectRemoved(backMatch[1], false);
+        sendJson(res, 200, { project: engine.getProject(backMatch[1]) });
+        return;
+      }
+
+      const trashMatch = /^\/v1\/projects\/([^/]+)\/trash(?:\/([^/]+))?$/.exec(url.pathname);
+      if (trashMatch?.[1]) {
+        const [, projectId, id] = trashMatch;
+        const root = engine.getProjectPathBroker(projectId);
+        const prop = id?.startsWith(PROP) ? id.slice(PROP.length) : undefined;
+        if (method === "GET" && !id) {
+          const props = engine.listRemovedAssets(projectId).map((a) => ({ id: PROP + a.asset_id, what: "prop", of: a.asset_id, name: a.asset_id, at: a.removed_at }));
+          sendJson(res, 200, { removed: [...trash.list(root), ...props].sort((a, b) => b.at.localeCompare(a.at)) });
+          return;
+        }
+        if (method === "POST" && !id) {
+          const body = await readJsonBody(req);
+          sendJson(res, 200, remove(projectId, String(body.what ?? ""), String(body.of ?? "")));
+          return;
+        }
+        if (method === "POST" && id) {
+          if (prop) engine.setAssetRemoved(projectId, prop, false);
+          else await trash.bringBack(root, id);
+          sendJson(res, 200, {});
+          return;
+        }
+        if (method === "DELETE" && id && !prop) {
+          await trash.forget(root, id);
+          sendJson(res, 200, {});
+          return;
+        }
       }
 
       if (
@@ -306,6 +400,14 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       }
 
       const projMatch = /^\/v1\/projects\/([^/]+)$/.exec(url.pathname);
+      if (method === "DELETE" && projMatch?.[1]) {
+        const projectId = projMatch[1];
+        for (const { id, open } of world.list(projectId).places) if (open) world.close(projectId, id);
+        for (const { id, open } of cast.list(projectId).people) if (open) cast.close(projectId, id);
+        engine.setProjectRemoved(projectId, true);
+        sendJson(res, 200, { folder: engine.getProjectPathBroker(projectId).canonicalRoot });
+        return;
+      }
       if (method === "GET" && projMatch?.[1]) {
         const project = engine.getProject(projMatch[1]);
         const budget = engine.ledger.getSummary(project.project_id);
@@ -324,6 +426,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       if (method === "PUT" && projMatch?.[1]) {
         const body = await readJsonBody(req);
         const { project_id } = engine.getProject(projMatch[1]);
+        if (body.name !== undefined) engine.rename(project_id, String(body.name).trim());
         if (body.privacy !== undefined) engine.setPrivacy(project_id, body.privacy as never);
         if (body.toolset !== undefined) {
           engine.bible.write(project_id, [{ entry_id: "tools.main", body: { kind: "tools", ...ToolsetSchema.parse(body.toolset) } }]);
@@ -500,6 +603,63 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         }
       }
 
+      const storyMatch = /^\/v1\/projects\/([^/]+)\/story(\/tell|\/make)?$/.exec(url.pathname);
+      if (storyMatch?.[1]) {
+        const [, projectId, action] = storyMatch;
+        const root = engine.getProjectPathBroker(projectId);
+        const told = readStory(root);
+        /** What of the story is made, and what is being drawn at this moment. */
+        const answer = (now: typeof told) => {
+          const shown = <T extends { id: string }>(kind: "world" | "cast", list: T[]) =>
+            Object.fromEntries(list.map((item) => [item.id, { ...item, ...drawing(kind, projectId, item.id) }]));
+          return { ...now, telling: easel.of(`${projectId}/story`), places: shown("world", world.list(projectId).places), people: shown("cast", cast.list(projectId).people) };
+        };
+        if (method === "GET" && !action) {
+          sendJson(res, 200, answer(told));
+          return;
+        }
+        if (method === "PUT" && !action) {
+          const body = await readJsonBody(req);
+          sendJson(res, 200, answer(saveStory(root, String(body.revision ?? ""), body.story)));
+          return;
+        }
+        if (method === "POST" && action === "/tell") {
+          const body = await readJsonBody(req);
+          const [mind, ask] = [mindOf(body), body.ask ? briefOf({ brief: body.ask }) : undefined];
+          easel.begin(`${projectId}/story`, mind.tool, async (signal) => {
+            const before = readStory(root);
+            const story = await tellStory(services, mind, { project: engine.getProject(projectId), brief: briefIn(projectId) ?? "", story: before.story, ask, signal });
+            if (!easel.works(`${projectId}/story`)) return;
+            saveStory(root, before.revision, story);
+          });
+          sendJson(res, 202, answer(told));
+          return;
+        }
+        if (method === "DELETE" && action === "/tell") {
+          easel.drop(`${projectId}/story`);
+          sendJson(res, 200, answer(told));
+          return;
+        }
+        if (method === "POST" && action === "/make" && told.story) {
+          const body = await readJsonBody(req);
+          const { story } = told;
+          const wanted = new Set(Array.isArray(body.ids) ? body.ids.map(String) : []);
+          const [places, people] = [world.list(projectId).places, cast.list(projectId).people];
+          for (const { id } of story.people) {
+            if (!wanted.has(`cast/${id}`)) continue;
+            if (!people.some((p) => p.id === id)) cast.create(projectId, id);
+            sketch("cast", projectId, id, personAsk(story, id), mindOf(body));
+          }
+          for (const { id, name } of story.places) {
+            if (!wanted.has(`world/${id}`)) continue;
+            if (!places.some((p) => p.id === id)) world.create(projectId, id, { name });
+            sketch("world", projectId, id, placeAsk(story, id), mindOf(body));
+          }
+          sendJson(res, 202, answer(told));
+          return;
+        }
+      }
+
       const worldMatch = /^\/v1\/projects\/([^/]+)\/world(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/.exec(url.pathname);
       if (worldMatch?.[1]) {
         const [, projectId, id, action, file] = worldMatch;
@@ -511,7 +671,9 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           if (method === "POST") {
             const body = await readJsonBody(req);
             const name = String(body.name ?? "").trim();
-            sendJson(res, 201, world.create(projectId, String(body.id ?? ""), name ? { name } : {}));
+            const made = world.create(projectId, String(body.id ?? ""), name ? { name } : {});
+            if (body.ask) sketch("world", projectId, made.id, briefOf({ brief: body.ask }), mindOf(body));
+            sendJson(res, 201, made);
             return;
           }
         } else if (method === "GET" && action === "file" && file) {
@@ -521,7 +683,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           sendJson(res, 200, world.read(projectId, id));
           return;
         } else if (method === "GET" && action === "state") {
-          sendJson(res, 200, world.status(projectId, id));
+          sendJson(res, 200, { ...world.status(projectId, id), ...drawing("world", projectId, id) });
           return;
         } else if (method === "PUT" && !action) {
           const body = await readJsonBody(req);
@@ -532,20 +694,16 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           return;
         } else if (method === "POST" && action === "draw") {
           const body = await readJsonBody(req);
-          const project = engine.getProject(projectId);
-          const brief = engine.bible.get(projectId, "brief.main")?.body;
-          const drawn = await drawWorld(services, library, mindOf(body), {
-            project,
-            world: () => world.read(projectId, id).recipe,
-            ask: briefOf({ brief: body.ask }),
-            brief: brief?.kind === "brief" ? brief.text : undefined,
-            own: models.list(projectId),
-          });
-          sendJson(res, 200, drawn);
+          sketch("world", projectId, id, briefOf({ brief: body.ask }), mindOf(body));
+          sendJson(res, 202, { ...world.status(projectId, id), ...drawing("world", projectId, id) });
+          return;
+        } else if (method === "DELETE" && action === "draw") {
+          easel.drop(`${projectId}/world/${id}`);
+          sendJson(res, 200, { ...world.status(projectId, id), ...drawing("world", projectId, id) });
           return;
         } else if (method === "POST" && (action === "open" || action === "close")) {
           world[action](projectId, id);
-          sendJson(res, 202, world.status(projectId, id));
+          sendJson(res, 202, { ...world.status(projectId, id), ...drawing("world", projectId, id) });
           return;
         }
       }
@@ -561,7 +719,9 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           if (method === "POST") {
             const body = await readJsonBody(req);
             const from = typeof body.from === "string" ? body.from : undefined;
-            sendJson(res, 201, cast.create(projectId, String(body.id ?? ""), from));
+            const made = cast.create(projectId, String(body.id ?? ""), from);
+            if (body.ask) sketch("cast", projectId, made.id, briefOf({ brief: body.ask }), mindOf(body));
+            sendJson(res, 201, made);
             return;
           }
         } else if (method === "GET" && action === "file" && file) {
@@ -571,7 +731,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           sendJson(res, 200, cast.read(projectId, id));
           return;
         } else if (method === "GET" && action === "state") {
-          sendJson(res, 200, cast.status(projectId, id));
+          sendJson(res, 200, { ...cast.status(projectId, id), ...drawing("cast", projectId, id) });
           return;
         } else if (method === "PUT" && !action) {
           const body = await readJsonBody(req);
@@ -583,10 +743,19 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           const view = body.view === undefined ? undefined : CastViewSchema.parse(body.view);
           sendJson(res, 200, cast.ask(projectId, id, { view, make: name(body.make), stop: name(body.stop) }));
           return;
+        } else if (method === "POST" && action === "draw") {
+          const body = await readJsonBody(req);
+          sketch("cast", projectId, id, briefOf({ brief: body.ask }), mindOf(body));
+          sendJson(res, 202, { ...cast.status(projectId, id), ...drawing("cast", projectId, id) });
+          return;
+        } else if (method === "DELETE" && action === "draw") {
+          easel.drop(`${projectId}/cast/${id}`);
+          sendJson(res, 200, { ...cast.status(projectId, id), ...drawing("cast", projectId, id) });
+          return;
         } else if (method === "POST" && (action === "open" || action === "close" || action === "record")) {
           if (action === "record") inBackground(projectId, cast.record(projectId, id));
           else cast[action](projectId, id);
-          sendJson(res, 202, cast.status(projectId, id));
+          sendJson(res, 202, { ...cast.status(projectId, id), ...drawing("cast", projectId, id) });
           return;
         }
       }
@@ -688,7 +857,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
       if (err instanceof OrchestratorError) {
-        const status = err.code.endsWith("_NOT_FOUND") ? 404 : 409;
+        const status = /(^|_)NOT_FOUND$/.test(err.code) ? 404 : 409;
         sendJson(res, status, { error: { code: err.code, message: safeMessage } });
         return;
       }

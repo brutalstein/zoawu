@@ -165,6 +165,13 @@ export class ZoawuEngine {
     return this.getProject(projectId);
   }
 
+  rename(projectId: string, name: string): void {
+    this.getProject(projectId);
+    const next = CreateProjectInputSchema.shape.name.parse(name);
+    this.zdb.db.prepare("UPDATE projects SET name = ?, updated_at = ? WHERE project_id = ?").run(next, new Date().toISOString(), projectId);
+    this.appendEvent(projectId, null, "project.renamed", { name: next });
+  }
+
   getProjectPathBroker(projectId: string): SafePathBroker {
     const row = this.zdb.db
       .prepare("SELECT local_root_path FROM projects WHERE project_id = ?")
@@ -175,11 +182,40 @@ export class ZoawuEngine {
     return new SafePathBroker(row.local_root_path);
   }
 
-  listProjects(): Project[] {
+  listProjects(removed = false): Project[] {
     const rows = this.zdb.db
-      .prepare("SELECT * FROM projects ORDER BY created_at DESC")
+      .prepare(`SELECT * FROM projects WHERE removed_at IS ${removed ? "NOT NULL" : "NULL"} ORDER BY created_at DESC`)
       .all() as Array<Record<string, unknown>>;
     return rows.map((r) => this.mapProject(r));
+  }
+
+  /** Takes a project off the list, or puts it back. Its folder and its history stay as they are. */
+  setProjectRemoved(projectId: string, removed: boolean): void {
+    this.getProject(projectId);
+    this.zdb.db.prepare("UPDATE projects SET removed_at = ? WHERE project_id = ?").run(removed ? new Date().toISOString() : null, projectId);
+    this.appendEvent(projectId, null, removed ? "project.removed" : "project.restored", {});
+  }
+
+  /** The same for what was made in it. Its revisions stay, and a new one brings it back. */
+  setAssetRemoved(projectId: string, assetId: string, removed: boolean): void {
+    if (this.listAssetRevisions(projectId, assetId).length === 0) throw new OrchestratorError("NOT_FOUND", `There is no ${assetId} in this project.`);
+    if (removed) {
+      const needed = this.listTasks(projectId).some(
+        ({ state, payload }) =>
+          state !== "CANCELED" && !payload.forge && (payload.asset_id === assetId || (Array.isArray(payload.shared_asset_ids) && payload.shared_asset_ids.includes(assetId))),
+      );
+      if (needed) throw new OrchestratorError("ASSET_NEEDED", `The plan of the game needs ${assetId}. Change the plan in Game first.`);
+      this.zdb.db.prepare("INSERT OR REPLACE INTO removed_assets VALUES (?, ?, ?)").run(projectId, assetId, new Date().toISOString());
+    } else {
+      this.zdb.db.prepare("DELETE FROM removed_assets WHERE project_id = ? AND asset_id = ?").run(projectId, assetId);
+    }
+    this.appendEvent(projectId, null, removed ? "asset.removed" : "asset.restored", { asset_id: assetId });
+  }
+
+  listRemovedAssets(projectId: string): Array<{ asset_id: string; removed_at: string }> {
+    return this.zdb.db
+      .prepare("SELECT asset_id, removed_at FROM removed_assets WHERE project_id = ? ORDER BY removed_at DESC")
+      .all(projectId) as Array<{ asset_id: string; removed_at: string }>;
   }
 
   createTask(rawInput: CreateTaskInput): Task {
@@ -756,6 +792,7 @@ export class ZoawuEngine {
           asset.created_at,
         );
 
+      this.zdb.db.prepare("DELETE FROM removed_assets WHERE project_id = ? AND asset_id = ?").run(asset.project_id, asset.asset_id);
       this.appendEvent(asset.project_id, null, "asset.registered", {
         asset_id: asset.asset_id,
         revision: asset.revision,
@@ -777,7 +814,7 @@ export class ZoawuEngine {
           .all(projectId, assetId) as Array<{ record_json: string }>)
       : (this.zdb.db
           .prepare(
-            "SELECT record_json FROM assets WHERE project_id = ? ORDER BY asset_id ASC, revision ASC",
+            "SELECT record_json FROM assets WHERE project_id = ? AND asset_id NOT IN (SELECT asset_id FROM removed_assets r WHERE r.project_id = assets.project_id) ORDER BY asset_id ASC, revision ASC",
           )
           .all(projectId) as Array<{ record_json: string }>);
     return rows.map((r) => AssetRevisionSchema.parse(JSON.parse(r.record_json)));

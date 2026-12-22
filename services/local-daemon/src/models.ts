@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
 import { assemble, type Gltf } from "@zoawu/providers";
+import type { Removed, Trash } from "./trash.js";
 
 export interface OwnModel {
   /** What a piece of a place calls it, like a scan of the library. */
@@ -18,6 +19,9 @@ export const MAX_PICTURE_BYTES = 1024 * 1024;
 /** The library never has a name that begins like this, and nothing with it is ever asked for outside. */
 const OWN = "own_";
 export const isOwn = (id: string) => id.startsWith(OWN);
+
+/** What Unreal made of it. */
+const imported = (id: string) => `Content/Zoawu/Scans/${id}`;
 
 /** Models that the person brings along, from any generator or modeller, as a .glb. They lie beside the scans. */
 export class Models {
@@ -41,9 +45,9 @@ export class Models {
     const sha256 = createHash("sha256").update(glb).digest("hex");
     const slug = name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "model";
     let id = `${OWN}${slug}`;
-    for (let n = 2; existsSync(root.resolveRelative(`Scans/${id}/source.json`)); n++) {
-      const old = this.read(root, id);
-      if (old.sha256 === sha256) return { id, name: old.name, size: old.size, picture: old.picture };
+    for (let n = 2; existsSync(root.resolveRelative(`Scans/${id}/source.json`)) || existsSync(root.resolveRelative(imported(id))); n++) {
+      const old = existsSync(root.resolveRelative(`Scans/${id}/source.json`)) && this.read(root, id);
+      if (old && old.sha256 === sha256) return { id, name: old.name, size: old.size, picture: old.picture };
       id = `${OWN}${slug}-${n}`;
     }
     const made = take(id, glb);
@@ -54,6 +58,12 @@ export class Models {
     // Whose it is, only the person knows: a release has to ask.
     write("source.json", `${JSON.stringify({ source: "own file", name, license: "unknown", sha256, size: made.size, brought_at: new Date().toISOString() }, null, 1)}\n`);
     return { id, name, size: made.size, picture: false };
+  }
+
+  remove(projectId: string, id: string, trash: Trash): Removed {
+    this.file(projectId, id);
+    const root = this.engine.getProjectPathBroker(projectId);
+    return trash.put(root, { what: "model", of: id, name: this.read(root, id).name }, [`Scans/${id}`, imported(id)]);
   }
 
   picture(projectId: string, id: string): { bytes: Buffer; type: string } {

@@ -63,24 +63,82 @@ Building
 - For light: the sky first, then lamps where lamps would hang. bulb shines all around, spot shines along its turn (pitch -90 is straight down), panel is a soft face. Street lamp 3000 to 8000 lumens at 2200 to 3000 kelvin, desk lamp 500, office tube 3000 at 4500.
 - sun_height: 60 noon, 8 golden hour, -4 dusk, -30 night. clouds, fog, rain and wet go from 0 to 1. wet 0.6 to 0.9 makes the ground shine and is what makes a night street look like film. warmth 6500 is neutral. exposure is 0 unless asked for.
 - Light of two colours reads best: warm lamps against a cool night, a cool window against a warm room. Not everything lit: dark parts between pools of light give depth. A lamp that is seen stands a little apart from the wall, or the wall burns out.
+- The person watches the pieces appear in the order you write them: ground and big walls first, then what stands there, then the lamps, then the small things.
 - Exactly one piece of kind start: where the player begins, z = 100, yaw towards what matters first.
 - view is where the camera stands first, 160 to 260 high, looking at the best corner.
 - Fields that a kind does not need are 0 or empty.`;
+
+/** A new place comes in goes: each is thought of and written soon, and sees what stands by then. A change is one go. */
+const GOES = [
+  `This is the first of three goes. Now only the bones: the ground and its surfaces, the walls or buildings that close the place in, the few large things that make it this place and no other, the lights that carry its mood, the start and the view. At most 30 entries in pieces; use times for rows. What leans on walls, stands on tables and lies on the ground comes in the next goes.`,
+  `This is the second of three goes. The bones stand. Now what shows that people live and work here: what stands on, under and against what is there, windows and doors where walls are bare, a second and third thing beside each large one. Put right what is wrong with the bones. At most 60 entries.`,
+  `This is the last of three goes. Look at the place as the one who lights and films it. Add the lamps, the edges, the wires and pipes, the marks of use and weather, and what is needed where the player will do things here. Close every gap that opens into nothing. Then choose the view again. At most 50 entries. say tells of the place as a whole.`,
+];
+const CHANGE = "Answer with only what is new or different in pieces. Leave alone what the person did not ask about. Repeat the sky and the view as they are when they are fine.";
+const isNew = (world: WorldRecipe) => world.pieces.every((p) => p.id === "ground" || p.what === "start");
 
 /** A place from words, or a change of one: the answer of the mind as a recipe that the editor can build. */
 export async function drawWorld(
   services: LocalRuntimeServices,
   library: Library,
   mind: MindChoice,
-  input: { project: Project; world: () => WorldRecipe; ask: string; brief?: string | undefined; own: readonly OwnModel[] },
-): Promise<{ say: string; recipe: WorldRecipe; unknown: string[] }> {
+  input: {
+    project: Project;
+    world: () => WorldRecipe;
+    ask: string;
+    brief?: string | undefined;
+    own: readonly OwnModel[];
+    /** Takes the place as far as it is drawn, so that it can be seen growing. `world` gives it back. */
+    grown: (recipe: WorldRecipe) => void;
+    /** Which go it is, of how many. */
+    goes?: (go: number, of: number) => void;
+    signal?: AbortSignal | undefined;
+  },
+): Promise<{ say: string; unknown: string[] }> {
   const [scans, surfaces] = await Promise.all([library.catalog("models"), library.catalog("textures")]);
   const things: Array<Pick<ScanCard, "id" | "size" | "parts">> = [...input.own, ...scans];
-  const world = input.world();
-  const answer = await askJson(services, mind, {
-    project: input.project,
-    schema: AnswerSchema,
-    prompt: `${RULES}
+  const known = [new Map(things.map((c) => [c.id, c.parts?.length ?? 1])), new Map(surfaces.map((c) => [c.id, c]))] as const;
+  const unknown = new Set<string>();
+  const goes = isNew(input.world()) ? GOES : [CHANGE];
+  let say = "";
+  for (const [i, go] of goes.entries()) {
+    input.goes?.(i + 1, goes.length);
+    const world = input.world();
+    /** How much of the answer stands already. The person may have moved those pieces since, so they are not laid again. */
+    let laid = { pieces: 0, sky: false };
+    // The person may have worked on meanwhile: the answer goes onto the place as it is by now.
+    const lay = (answer: Partial<Answer>, whole: boolean) => {
+      const pieces = (answer.pieces ?? []).slice(laid.pieces);
+      const now = input.world();
+      const v = now.view ?? { at: [0, 0, 0], to: [0, 0, 0] };
+      const next = {
+        say: "",
+        name: now.name,
+        view: { x: v.at[0]!, y: v.at[1]!, z: v.at[2]!, to_x: v.to[0]!, to_y: v.to[1]!, to_z: v.to[2]! },
+        ...answer,
+        remove: whole ? (answer.remove ?? []).filter((id) => world.pieces.some((p) => p.id === id)) : [],
+        sky: laid.sky || !answer.sky ? now.sky : answer.sky,
+        pieces,
+      };
+      laid = { pieces: laid.pieces + pieces.length, sky: laid.sky || Boolean(answer.sky) };
+      const made = recipeOf(now, next, ...known);
+      for (const name of made.unknown) unknown.add(name);
+      input.grown(made.recipe);
+    };
+    const answer = await askJson(services, mind, {
+      project: input.project,
+      schema: AnswerSchema,
+      quick: true,
+      signal: input.signal,
+      heard: (part) => {
+        const answer = part as Partial<Answer>;
+        if ((answer.pieces?.length ?? 0) <= laid.pieces) return;
+        // The piece that is being written may still lack fields.
+        const pieces = answer.pieces!.filter((p) => PieceSchema.safeParse(p).success);
+        const sky = AnswerSchema.shape.sky.safeParse(answer.sky);
+        if (pieces.length > laid.pieces) lay({ ...(answer.name && { name: answer.name }), ...(sky.success && { sky: sky.data }), pieces }, false);
+      },
+      prompt: `${RULES}
 
 Things you can use, with width x depth x height in cm. Some names hold several things, listed after them: name#1 is the one marked #1. The modular ones are kits: build facades, fences, ducts and pipes from their parts, edge to edge:
 ${things.map((c) => (c.parts ? `${c.id}: ${c.parts.map((p, i) => `#${i} ${p.name} ${p.size.join("x")}`).join(", ")}` : `${c.id} ${c.size.join("x")}`)).join("\n")}
@@ -95,10 +153,12 @@ ${JSON.stringify({ sky: world.sky, view: world.view, pieces: world.pieces })}
 
 What the person wants: ${input.ask}
 
-Answer with only what is new or different in pieces. Leave alone what the person did not ask about. Repeat the sky and the view as they are when they are fine.`,
-  });
-  // The person may have worked on meanwhile: the answer goes onto the place as it is by now.
-  return recipeOf(input.world(), answer, new Map(things.map((c) => [c.id, c.parts?.length ?? 1])), new Map(surfaces.map((c) => [c.id, c])));
+${go} The person watches: do not work it all out beforehand, decide and write it down.`,
+    });
+    lay(answer, true);
+    say = answer.say;
+  }
+  return { say, unknown: [...unknown] };
 }
 
 export function recipeOf(world: WorldRecipe, answer: Answer, /** How many things each name holds. */

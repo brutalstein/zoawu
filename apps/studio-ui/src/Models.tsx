@@ -2,6 +2,8 @@ import type { AssetRevision } from "@zoawu/contracts";
 import { Cube, Plus } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { loadArtifact, worldApi, type OwnModel } from "./api";
+import { modelActs } from "./acts";
+import { menu } from "./Menu";
 import { Thumb } from "./parts";
 import { usePicture } from "./useRecipe";
 
@@ -30,11 +32,11 @@ export function useModels(projectId: string, notify: (message: string) => void) 
       setBusy(undefined);
     }
   };
-  return { own, busy, bring };
+  return { own, busy, bring, load };
 }
 export type ModelsHandle = ReturnType<typeof useModels>;
 
-function OwnPicture({ projectId, model }: { projectId: string; model: OwnModel }) {
+export function OwnPicture({ projectId, model }: { projectId: string; model: OwnModel }) {
   const picture = usePicture((id) => worldApi.modelPicture(projectId, id), projectId, model.picture ? model.id : undefined);
   return picture ? (
     <img src={picture.url} alt="" />
@@ -75,7 +77,7 @@ export function OwnShelf(props: { projectId: string; models: ModelsHandle; made:
         </label>
       </li>
       {models.own.map((model) => (
-        <li key={model.id}>
+        <li key={model.id} {...menu(model.name, () => [{ label: "Put it into the place", icon: Plus, do: () => onPick(model) }, ...modelActs(props.projectId, model, { after: models.load })])}>
           <button type="button" title={model.name} onClick={() => onPick(model)}>
             <OwnPicture projectId={props.projectId} model={model} />
             <span>{model.name}</span>

@@ -1,5 +1,5 @@
 import type { AssetRevision, ForgeKit, Toolset } from "@zoawu/contracts";
-import { Cube, GameController, Mountains, Plus, SquaresFour, Toolbox, TreeStructure, UserFocus, X } from "@phosphor-icons/react";
+import { Cube, GameController, Mountains, PencilSimple, Plus, SquaresFour, Toolbox, Trash, TreeStructure, UserFocus } from "@phosphor-icons/react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   formatMicros,
@@ -15,10 +15,13 @@ import {
 import { Cast } from "./Cast";
 import { Create } from "./Create";
 import { Game } from "./Game";
-import { Library, Pipeline } from "./Pages";
-import { Island, latestRevisions, useThumb } from "./parts";
+import { Library } from "./Library";
+import { askName, menu, More, settled, tell, Voices } from "./Menu";
+import { Pipeline } from "./Pages";
+import { latestRevisions, useThumb } from "./parts";
 import { SeasonPicker, useSeason, Weather } from "./Season";
 import { Start } from "./Start";
+import { Story } from "./Story";
 import { mindsOf, ToolsRoom, useTools } from "./Tools";
 import { World } from "./World";
 import { Sign } from "./Sign";
@@ -34,6 +37,7 @@ const VIEWS = [
   ["tools", "Tools", Toolbox],
 ] as const;
 const ROOMS = 6;
+const SERVICE = "service";
 type ViewId = (typeof VIEWS)[number][0] | "new";
 /** Rooms with a picture whose light and colours are judged: nothing falls over it. */
 const PICTURES: readonly ViewId[] = ["world", "cast", "create"];
@@ -67,7 +71,7 @@ export function App() {
   const [kits, setKits] = useState<ForgeKit[]>([]);
   const [models, setModels] = useState<LocalModel[]>([]);
   const [data, setData] = useState<ProjectData>();
-  const [notice, setNotice] = useState<string>();
+  const setNotice = useCallback((text: string) => tell({ text, bad: true }), []);
   const desk = useTools(setNotice);
   const look = useSeason();
   const projectId = (projects?.find((p) => p.project_id === activeId) ?? projects?.[0])?.project_id;
@@ -78,13 +82,20 @@ export function App() {
     return () => removeEventListener("hashchange", onHash);
   }, []);
 
+  // The service was started again with a newer Studio. What is typed on this page stays until the person says so.
+  useEffect(() => {
+    const updated = () => tell({ text: "The Studio was updated.", yes: "Load it again", undo: () => location.reload() });
+    addEventListener("zoawu-updated", updated);
+    return () => removeEventListener("zoawu-updated", updated);
+  }, []);
+
   useEffect(() => {
     Promise.all([studioApi.listProjects(), studioApi.listKits()]).then(
       ([p, k]) => {
         setProjects(p.projects);
         setKits(k.kits);
       },
-      (error: Error) => setNotice(`Cannot reach the local service. ${error.message}`),
+      (error: Error) => tell({ text: `Cannot reach the local service. ${error.message}`, bad: true, about: SERVICE }),
     );
   }, []);
 
@@ -115,8 +126,9 @@ export function App() {
         events: events.events,
         bible: bible.entries,
       });
+      settled(SERVICE);
     } catch (error) {
-      setNotice(`Cannot reach the local service. ${error instanceof Error ? error.message : String(error)}`);
+      tell({ text: `Cannot reach the local service. ${error instanceof Error ? error.message : String(error)}`, bad: true, about: SERVICE });
     }
   }, [projectId]);
 
@@ -133,6 +145,40 @@ export function App() {
     setActiveId(id);
     if (route.view === "new") go("game");
   }
+
+  /** Goes to a place or a person of the story. */
+  function openIn(room: "world" | "cast" | "create", id?: string) {
+    if (room === "create") return go(room, id);
+    if (id) localStorage.setItem(`zoawu.${room}.${projectId}`, id);
+    go(room);
+  }
+
+  const loadProjects = () => studioApi.listProjects().then((p) => setProjects(p.projects), (error: Error) => setNotice(error.message));
+  const active = projects?.find((p) => p.project_id === projectId);
+  const ofGame = () =>
+    active
+      ? [
+          {
+            label: "Rename",
+            icon: PencilSimple,
+            do: () => askName(`Rename ${active.name}`, active.name, async (name) => void (await studioApi.changeProject(active.project_id, { name }), await Promise.all([loadProjects(), refresh()]))),
+          },
+          {
+            label: "Take it out of the Studio",
+            icon: Trash,
+            removes: true,
+            do: async () => {
+              try {
+                const { folder } = await studioApi.removeProject(active.project_id);
+                await loadProjects();
+                tell({ text: `${active.name} left the Studio. Its files stay in ${folder}.`, undo: async () => void (await studioApi.restoreProject(active.project_id), await loadProjects()) });
+              } catch (error) {
+                setNotice(error instanceof Error ? error.message : String(error));
+              }
+            },
+          },
+        ]
+      : [];
 
   const ready = data?.id === projectId ? data : undefined;
   const minds = useMemo(() => mindsOf(desk.tools, models), [desk.tools, models]);
@@ -155,7 +201,7 @@ export function App() {
         Skip to content
       </button>
       <header className="top">
-        <div className="capsule glass">
+        <div className="capsule glass" {...menu(active?.name ?? "Game", ofGame)}>
           <span className="brand" translate="no">
             zoawu
           </span>
@@ -172,6 +218,7 @@ export function App() {
           <button type="button" className="btn icon" aria-label="New game" title="New game" onClick={() => go("new")}>
             <Plus aria-hidden />
           </button>
+          {active && <More title={active.name} acts={ofGame} />}
         </div>
         <nav ref={rooms} className="capsule glass rooms" aria-label="Main">
           {VIEWS.slice(0, ROOMS).map(link)}
@@ -202,6 +249,7 @@ export function App() {
               models={models}
               first={projects?.length === 0}
               onBack={() => history.back()}
+              onRestored={loadProjects}
               onCreated={(project) => {
                 setProjects((list) => [project, ...(list ?? [])]);
                 openProject(project.project_id);
@@ -209,6 +257,8 @@ export function App() {
             />
           ) : !ready || kits.length === 0 ? (
             <div className="loading" role="status" aria-label="Loading" />
+          ) : route.view === "game" && ready.project.engine.id === "unreal" && !ready.gdd ? (
+            <Story key={ready.id} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} open={openIn} />
           ) : route.view === "game" ? (
             <Game
               key={ready.id}
@@ -227,7 +277,7 @@ export function App() {
           ) : route.view === "world" ? (
             <World key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} brief={ready.brief} made={latestRevisions(ready.assets)} notify={setNotice} />
           ) : route.view === "cast" ? (
-            <Cast key={ready.id} projectId={ready.id} notify={setNotice} />
+            <Cast key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : route.view === "create" ? (
             <Create
               key={ready.id}
@@ -241,7 +291,7 @@ export function App() {
               notify={setNotice}
             />
           ) : route.view === "library" ? (
-            <Library assets={ready.assets} onOpen={(id) => go("create", id)} onCreate={() => go("create")} />
+            <Library key={ready.id} projectId={ready.id} assets={ready.assets} open={openIn} refresh={refresh} />
           ) : (
             <Pipeline
               projectId={ready.id}
@@ -258,18 +308,7 @@ export function App() {
         </Fuse>
       </main>
 
-      <div className="notice">
-        <Island tone="bad" alert>
-          {notice && (
-            <>
-              <span>{notice}</span>
-              <button type="button" className="btn icon" aria-label="Dismiss" onClick={() => setNotice(undefined)}>
-                <X aria-hidden />
-              </button>
-            </>
-          )}
-        </Island>
-      </div>
+      <Voices />
     </div>
   );
 }

@@ -13,6 +13,8 @@ import {
 } from "@phosphor-icons/react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { loadArtifact, studioApi, type TaskItem } from "./api";
+import { propActs } from "./acts";
+import { menu } from "./Menu";
 import { formatBytes, Island, latestRevisions, Segments, Slider, Thumb } from "./parts";
 import { clampSize, interpretPrompt } from "@zoawu/core/studio";
 import type { ViewerHandle, ViewMode } from "./Viewer";
@@ -400,6 +402,7 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
                 aria-label={a.asset_id}
                 title={a.asset_id}
                 onClick={() => onSelect(a.asset_id)}
+                {...menu(a.asset_id.replaceAll("_", " "), () => propActs(projectId, a.asset_id, { after: refresh, open: () => onSelect(a.asset_id) }))}
               >
                 <Thumb asset={a} size={64} />
               </button>

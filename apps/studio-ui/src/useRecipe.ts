@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { atWork, type Sketch } from "./api";
+
+/** The hand of a mind that draws. */
+const MIND = "mind";
 
 /** Sends only the newest of what changes faster than it can be answered. */
 export function latest<T>(send: (value: T) => Promise<unknown>) {
@@ -22,11 +26,34 @@ export function latest<T>(send: (value: T) => Promise<unknown>) {
 }
 
 const ONE_GESTURE_MS = 900;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const isNamed = (list: unknown): list is Array<{ id: string }> => Array.isArray(list) && list.every((item) => typeof item?.id === "string");
+const isPlain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Two hands on one recipe: what I changed since `base` goes onto what is there by now. Where both changed the same, mine stays. */
+export function join<T>(base: T, mine: T, theirs: T): T {
+  if (same(mine, base)) return theirs;
+  if (same(theirs, base)) return mine;
+  if (isNamed(base) && isNamed(mine) && isNamed(theirs)) {
+    const [was, my] = [new Map(base.map((x) => [x.id, x])), new Map(mine.map((x) => [x.id, x]))];
+    const there = new Set(theirs.map((x) => x.id));
+    return [
+      ...theirs.filter((x) => my.has(x.id) || !was.has(x.id)).map((x) => (my.has(x.id) ? join(was.get(x.id) ?? x, my.get(x.id)!, x) : x)),
+      ...mine.filter((x) => !was.has(x.id) && !there.has(x.id)),
+    ] as T;
+  }
+  if (isPlain(base) && isPlain(mine) && isPlain(theirs)) {
+    const keys = new Set([...Object.keys(mine), ...Object.keys(theirs)]);
+    return Object.fromEntries([...keys].map((key) => [key, join(base[key], mine[key], theirs[key])]).filter(([, value]) => value !== undefined)) as T;
+  }
+  return mine;
+}
 
 interface Room {
   status: string;
   revision: string;
   recording?: boolean;
+  drawing?: Sketch | null;
 }
 interface Source<R, S extends Room> {
   read(): Promise<{ recipe: R; revision: string }>;
@@ -45,6 +72,8 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
     recipe: undefined as R | undefined,
     state: undefined as S | undefined,
     revision: "",
+    /** The recipe as it is on disk. */
+    disk: undefined as R | undefined,
     past: [] as R[],
     future: [] as R[],
     gesture: { key: "", at: 0 },
@@ -62,18 +91,36 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
 
   const load = useCallback(async () => {
     const read = await now.current.source.read();
-    box.revision = read.revision;
-    show(read.recipe);
+    const next = box.recipe && box.disk ? join(box.disk, box.recipe, read.recipe) : read.recipe;
+    Object.assign(box, { revision: read.revision, disk: read.recipe });
+    // Somebody else worked on it, or a mind did: that is a step too, and can be taken back. What a mind draws bit by bit is one.
+    if (box.recipe && !same(box.recipe, next)) {
+      if (box.gesture.key !== MIND) box.past.push(box.recipe);
+      box.gesture = { key: atWork(box.state?.drawing) ? MIND : "", at: 0 };
+      box.future = [];
+    }
+    show(next);
+    return next;
   }, [box, show]);
 
   const save = useRef<ReturnType<typeof latest<R>>>(undefined);
-  save.current ??= latest(async (next: R) => {
-    try {
-      box.revision = (await now.current.source.save(box.revision, next)).revision;
-      box.asked = Date.now();
-    } catch (error) {
-      complain(error);
-      await load().catch(() => undefined);
+  save.current ??= latest(async () => {
+    for (let tries = 0; ; tries++) {
+      const { revision } = box;
+      const next = box.recipe!; // what came in the meantime is in it
+      try {
+        box.revision = (await now.current.source.save(revision, next)).revision;
+        box.disk = next;
+        box.asked = Date.now();
+        return;
+      } catch (error) {
+        const joined = await load().catch(() => undefined);
+        // Somebody was faster: mine goes onto theirs. Anything else is told, and what is on disk counts.
+        if (joined && box.revision !== revision && tries < 5) continue;
+        complain(error);
+        if (box.disk) show(box.disk);
+        return;
+      }
     }
   });
 

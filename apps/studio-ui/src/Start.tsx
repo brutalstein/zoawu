@@ -1,9 +1,10 @@
 import type { GameReading, Toolset } from "@zoawu/contracts";
 import { chooseTools, readGame, titleOf } from "@zoawu/core/studio";
 import { ArrowLeft, FolderOpen } from "@phosphor-icons/react";
-import { useMemo, useState, type FormEvent } from "react";
-import { studioApi, type LocalModel, type ProjectSummary } from "./api";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { storyApi, studioApi, type LocalModel, type ProjectSummary } from "./api";
 import { ReadingFields, ToolsetPicker, type ToolDesk } from "./Tools";
+import { complain } from "./Menu";
 import { Sign } from "./Sign";
 
 const EXAMPLES = [
@@ -19,7 +20,7 @@ interface Read {
 }
 
 /** From one sentence to a project: say what the game is, look at what the Studio made of it, begin. */
-export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: boolean; onCreated: (project: ProjectSummary) => void; onBack: () => void }) {
+export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: boolean; onCreated: (project: ProjectSummary) => void; onBack: () => void; onRestored: () => unknown }) {
   const { desk } = props;
   const [brief, setBrief] = useState("");
   const [read, setRead] = useState<Read>();
@@ -64,6 +65,8 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
         brief,
         toolset: { reading: read.reading, picks: Object.fromEntries(chosen.map((p) => [p.craft, p.tool])) },
       });
+      // The story is told while the person looks around in the new game.
+      if (project.engine.id === "unreal" && reader && reader !== "zoawu") await storyApi.tell(project.project_id, { tool: reader, model }).catch(() => undefined);
       props.onCreated(project);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -108,6 +111,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
             </button>
           </div>
         </div>
+        <Gone back={async (id) => void (await studioApi.restoreProject(id), await props.onRestored())} />
         {brief.trim().length > 2 && (
           <p className="hint" aria-live="polite">
             {now.kind}, made with{" "}
@@ -168,5 +172,32 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
         </button>
       </div>
     </form>
+  );
+}
+
+/** Games that were taken out of the Studio. Their files are where they were. */
+function Gone({ back }: { back: (id: string) => Promise<void> }) {
+  const [gone, setGone] = useState<Awaited<ReturnType<typeof studioApi.removedProjects>>["projects"]>([]);
+  const load = () => studioApi.removedProjects().then((r) => setGone(r.projects), () => undefined); // the page works without it
+  useEffect(() => void load(), []);
+  if (gone.length === 0) return null;
+  return (
+    <details className="gone">
+      <summary>Games you took out ({gone.length})</summary>
+      <ul className="removed">
+        {gone.map((p) => (
+          <li key={p.project_id}>
+            <Sign of={p.engine.id} />
+            <span>
+              <strong>{p.name}</strong>
+              <small>{p.folder}</small>
+            </span>
+            <button type="button" className="btn" onClick={() => void back(p.project_id).then(load, complain)}>
+              Bring back
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

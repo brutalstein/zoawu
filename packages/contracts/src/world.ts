@@ -107,7 +107,7 @@ export const WorldDeskSchema = z.object({
   /** A finger in the picture, 0 to 1 from its top left. `down` picks, `move` carries what was picked, `up` lets go. */
   hand: z
     .object({
-      phase: z.enum(["down", "move", "up"]),
+      phase: z.enum(["down", "move", "up", "ask"]),
       x: Share,
       y: Share,
       /** Quarter turns and heights that the wheel and the keys add while a thing is carried. */
