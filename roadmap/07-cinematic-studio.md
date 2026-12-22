@@ -73,8 +73,8 @@ Each step ends in something that runs. "Today" is the state on 2026-12-22.
 | S02 | Production bible with revisions, timing sheet and sync points | **Done**, see below | S01 | Changing one line of script makes only its voice, subtitle and shots out of date |
 | S03 | Script and subtitle departments: scenes, lines, subtitle files in English and Turkish | **Done**, see below | S02 | Any brief gives a script the user edits; subtitles pass the scorecard row |
 | S04 | Camera department: shot list, lenses, focus, one-take staging, handover to play | **Done**, see below | S02, S03 | An unbroken 60 second scene passes the handover and story state rows |
-| S05 | Film-grade picture. First an ADR with a measured comparison of Unity HDRP and Unreal 5 | Built-in renderer, one light setup | S04 | The S04 scene passes the light and frame time rows |
-| S06 | Characters: one believable human with body and face animation | None | S05 | A 20 second close-up passes the character rows |
+| S05 | Refined in [08](08-characters-and-live-direction.md). Film-grade picture. First an ADR with a measured comparison of Unity HDRP and Unreal 5 | Built-in renderer, one light setup | S04 | The S04 scene passes the light and frame time rows |
+| S06 | Refined in [08](08-characters-and-live-direction.md). Characters: one believable human with body and face animation | None | S05 | A 20 second close-up passes the character rows |
 | S07 | Voice and lip sync, local first, licensed voices only | None | S03, S06 | Dialogue scene in both languages passes the lip sync row |
 | S08 | Score and full mix with stems that follow the story | Background sound and effects | S04 | Music changes at story beats, sound row passes |
 | S09 | World: connected places without loading, props and surfaces at the bar | One room, eight prop kits | S05 | Five minutes of walking and playing pass surfaces and frame time |

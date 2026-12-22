@@ -1,5 +1,7 @@
 # Characters, rigging, animation and motion capture
 
+The chosen way to realistic people and its work order are in [08 Characters at the bar, directed live](../08-characters-and-live-direction.md).
+
 | Tool/service | Candidate access | Integration/constraints |
 |---|---|---|
 | MetaHuman | Unreal ecosystem, engine terms | Realistic humans, facial rig/animation; https://www.metahuman.com/ |

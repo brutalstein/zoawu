@@ -15,6 +15,7 @@ ZAOWU is a local-first, open-source, provider-independent AI game-production ope
 | [04 Provider framework](04-provider-framework.md) | Adapters, auth, subscriptions, model selection, fallback, cost |
 | [05 Implementation](05-implementation.md) | Milestones, backlog, dependencies, tests, release gates |
 | [07 A studio that works like a studio](07-cinematic-studio.md) | Parallel departments, film-like cinematics that become play, quality scorecard, work order S01 to S10 |
+| [08 Characters at the bar, directed live](08-characters-and-live-direction.md) | New characters measured against GTA VI, crossing checks, a camera with a reason, live Studio, work order S05a to S06c and L01 to L04 |
 | [Production](production/README.md) | Engines, 3D/PBR, image, characters, animation, worlds, cinematics, audio |
 | [Platform](platform/README.md) | Local compute, security, UX, web, credits, legal and release |
 | [Reference](reference/README.md) | Cross-provider recipes, cost models, registry inventory and research sources |
