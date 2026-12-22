@@ -7,3 +7,5 @@ Intermediate/
 Saved/
 # Written by the editor.
 Config/DefaultInput.ini
+# Recordings of a voice model that allows no commercial use: workers/voice/say.py makes them again.
+cast/voice/

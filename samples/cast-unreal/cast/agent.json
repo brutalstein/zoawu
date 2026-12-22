@@ -496,7 +496,7 @@
   {
    "name": "night",
    "look": "night",
-   "motion": "line-01",
+   "motion": "british",
    "bearing": -14,
    "distance": 112,
    "lens": 100,
@@ -519,9 +519,61 @@
    "settle": 40
   },
   {
-   "name": "line-01",
+   "name": "british",
    "look": "night",
-   "motion": "line-01",
+   "motion": "british",
+   "bearing": -14,
+   "distance": 112,
+   "lens": 100,
+   "aperture": 11,
+   "focus_nearer": 1.5,
+   "height": -1,
+   "look_at": [
+    0,
+    0,
+    -2.5
+   ],
+   "size": [
+    1920,
+    1080
+   ],
+   "grade": {
+    "auto_exposure_bias": -2.55
+   },
+   "film": {
+    "seconds": 7.4
+   }
+  },
+  {
+   "name": "american",
+   "look": "night",
+   "motion": "american",
+   "bearing": -14,
+   "distance": 112,
+   "lens": 100,
+   "aperture": 11,
+   "focus_nearer": 1.5,
+   "height": -1,
+   "look_at": [
+    0,
+    0,
+    -2.5
+   ],
+   "size": [
+    1920,
+    1080
+   ],
+   "grade": {
+    "auto_exposure_bias": -2.55
+   },
+   "film": {
+    "seconds": 7.4
+   }
+  },
+  {
+   "name": "irish",
+   "look": "night",
+   "motion": "irish",
    "bearing": -14,
    "distance": 112,
    "lens": 100,
@@ -556,10 +608,10 @@
    "Face": "mhc_mh001_fmn_f_idle",
    "Body": "mhc_mh001_fmn_b_idle"
   },
-  "line-01": {
+  "british": {
    "speech": {
-    "file": "voice/agent-01.wav",
-    "says": "Üç saat oldu. Yağmur durmadı, kimse de gelmedi. Demek ki... geleceğimi biliyorlardı.",
+    "file": "voice/british.wav",
+    "says": "(sigh) Three hours in the rain, and nobody came. Yeah... they knew I was coming.",
     "set": {
      "mood": "SADNESS",
      "mood_intensity": 0.35
@@ -567,6 +619,53 @@
     "at": 1.0,
     "scale": {
      "brow": 0.5
+    },
+    "voice": {
+     "instruction": "A British man in his mid thirties with a warm low voice. He is talking to a colleague he trusts, casually, like a real person in a conversation: relaxed, a little tired, wry, with lively natural intonation.",
+     "seed": 12,
+     "cfg-scale": 1.5
+    }
+   },
+   "Face": "mhc_mh001_fmn_f_idle",
+   "Body": "mhc_mh001_fmn_b_idle"
+  },
+  "american": {
+   "speech": {
+    "file": "voice/american.wav",
+    "says": "(sigh) Three hours in the rain, and nobody came. Yeah... they knew I was coming.",
+    "set": {
+     "mood": "SADNESS",
+     "mood_intensity": 0.35
+    },
+    "at": 1.0,
+    "scale": {
+     "brow": 0.5
+    },
+    "voice": {
+     "instruction": "An American man in his mid thirties with a warm low voice. He is talking to a colleague he trusts, casually, like a real person in a conversation: relaxed, a little tired, wry, with lively natural intonation.",
+     "seed": 14,
+     "cfg-scale": 1.5
+    }
+   },
+   "Face": "mhc_mh001_fmn_f_idle",
+   "Body": "mhc_mh001_fmn_b_idle"
+  },
+  "irish": {
+   "speech": {
+    "file": "voice/irish.wav",
+    "says": "(sigh) Three hours in the rain, and nobody came. Yeah... they knew I was coming.",
+    "set": {
+     "mood": "SADNESS",
+     "mood_intensity": 0.35
+    },
+    "at": 1.0,
+    "scale": {
+     "brow": 0.5
+    },
+    "voice": {
+     "instruction": "A man in his mid thirties with a light Irish accent and a warm baritone voice. He is talking to a colleague he trusts, casually, like a real person in a conversation: relaxed, a little tired, wry, with lively natural intonation.",
+     "seed": 12,
+     "cfg-scale": 1.5
     }
    },
    "Face": "mhc_mh001_fmn_f_idle",

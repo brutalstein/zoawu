@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -15,11 +15,16 @@ describe("people made in Unreal", () => {
     expect(new Set(shots.map((s) => s.name)).size).toBe(shots.length);
   });
 
-  it.each(recipes)("%s only films motions it has, with recordings that are there", (file) => {
+  it.each(recipes)("%s only films motions it has, with lines that can be recorded again", (file) => {
     const recipe = JSON.parse(readFileSync(path.join(CAST, "cast", file), "utf8"));
-    const motions: Record<string, { speech?: { file: string } }> = recipe.motions ?? {};
+    const motions: Record<string, { speech?: { says: string; voice: { instruction: string; seed: number } } }> = recipe.motions ?? {};
     for (const shot of recipe.shots) if (shot.motion || shot.film) expect(Object.keys(motions)).toContain(shot.motion);
-    for (const { speech } of Object.values(motions)) if (speech) expect(existsSync(path.join(CAST, "cast", speech.file))).toBe(true);
+    for (const { speech } of Object.values(motions)) {
+      if (!speech) continue;
+      expect(speech.says).toBeTruthy();
+      expect(speech.voice.instruction).toBeTruthy();
+      expect(speech.voice.seed).toBeTypeOf("number");
+    }
   });
 
   it("blends a spoken line into a motion", ({ skip }) => {
