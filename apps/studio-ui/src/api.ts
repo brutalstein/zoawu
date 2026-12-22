@@ -179,15 +179,30 @@ function getToken(): string {
   return window.__ZOAWU_BOOTSTRAP__?.token ?? "";
 }
 
+let renewing: Promise<void> | undefined;
+/** The service has a new token each time it starts, and gives it to its own page. A page that was open before asks for it again. */
+function renew(): Promise<void> {
+  renewing ??= fetch("/", { cache: "no-store" })
+    .then((res) => res.text())
+    .then((page) => {
+      const token = /__ZOAWU_BOOTSTRAP__=\{"token":"([^"]+)"\}/.exec(page)?.[1];
+      if (token) window.__ZOAWU_BOOTSTRAP__ = { token };
+    })
+    .finally(() => (renewing = undefined));
+  return renewing;
+}
+
+async function ask(path: string, init?: RequestInit): Promise<Response> {
+  const once = (token: string) => fetch(path, { ...init, headers: { ...(init?.headers ?? {}), authorization: `Bearer ${token}` } });
+  const before = getToken();
+  const res = await once(before);
+  if (res.status !== 401) return res;
+  if (getToken() === before) await renew();
+  return getToken() === before ? res : once(getToken());
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: {
-      authorization: `Bearer ${getToken()}`,
-      "content-type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
+  const res = await ask(path, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
   const data = (await res.json()) as T & { error?: { message?: string } };
   if (!res.ok) {
     throw new Error(data.error?.message ?? `Request failed (${res.status})`);
@@ -200,7 +215,7 @@ const artifactCache = new Map<string, Promise<ArrayBuffer>>();
 export function loadArtifact(hash: string): Promise<ArrayBuffer> {
   let pending = artifactCache.get(hash);
   if (!pending) {
-    pending = fetch(`/v1/artifacts/${hash}`, { headers: { authorization: `Bearer ${getToken()}` } }).then(
+    pending = ask(`/v1/artifacts/${hash}`).then(
       (res) => {
         if (!res.ok) throw new Error(`Artifact request failed (${res.status})`);
         return res.arrayBuffer();
@@ -315,7 +330,7 @@ export const castApi = {
 };
 
 async function fileOf(route: string, name: string): Promise<Blob> {
-  const res = await fetch(route, { headers: { authorization: `Bearer ${getToken()}` } });
+  const res = await ask(route);
   if (!res.ok) throw new Error(`There is no ${name}.`);
   return res.blob();
 }
