@@ -1,3 +1,6 @@
+import type { CutSheet, FilmRecipe } from "@zoawu/contracts";
+import { LEAD_S } from "./direction.js";
+
 /** One subtitle on screen: up to two lines, shown from `at_s` for `length_s` seconds. */
 export interface Cue {
   at_s: number;
@@ -79,6 +82,34 @@ export function cuesOf(text: string, at_s: number, length_s: number): Cue[] {
     t += length;
     return cue;
   });
+}
+
+/** Dialogue subtitles use the recording's span when known and leave the beat's rest clear. */
+export function filmSubtitles(recipe: FilmRecipe, sheet: CutSheet, voiceSeconds: ReadonlyMap<string, number> = new Map()): Cue[] {
+  const beats = new Map(recipe.beats.map((beat) => [beat.id, beat]));
+  return sheet.beats.flatMap(({ id, at, length }) => {
+    const beat = beats.get(id);
+    if (!beat?.says) return [];
+    const start = at + LEAD_S;
+    const span = Math.min(length - beat.rest - LEAD_S, sheet.length - start, voiceSeconds.get(id) ?? readingTime(beat.says));
+    return span > 0 ? cuesOf(beat.says, start, span) : [];
+  });
+}
+
+/** UTF-8 text for a selectable subtitle track. Serialize on the millisecond clock of the container. */
+export function subtitleTrack(cues: readonly Cue[], format: "srt" | "vtt"): string {
+  const stamp = (ms: number) => [Math.floor(ms / 3_600_000), Math.floor(ms / 60_000) % 60, Math.floor(ms / 1000) % 60]
+    .map((part) => String(part).padStart(2, "0")).join(":") + (format === "srt" ? "," : ".") + String(ms % 1000).padStart(3, "0");
+  const ordered = [...cues].sort((a, b) => a.at_s - b.at_s);
+  const blocks: string[] = [];
+  for (const [i, cue] of ordered.entries()) {
+    const start = Math.max(0, Math.round(cue.at_s * 1000));
+    const end = Math.round(Math.min(cue.at_s + cue.length_s, ordered[i + 1]?.at_s ?? Infinity) * 1000);
+    const text = cue.text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join("\n")
+      .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    if (end > start && text) blocks.push(`${blocks.length + 1}\n${stamp(start)} --> ${stamp(end)}\n${text}\n`);
+  }
+  return (format === "vtt" ? "WEBVTT\n\n" : "") + blocks.join("\n");
 }
 
 /** What breaks the limits, or nothing. */
