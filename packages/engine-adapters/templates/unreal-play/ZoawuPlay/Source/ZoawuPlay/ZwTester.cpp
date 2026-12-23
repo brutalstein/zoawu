@@ -343,6 +343,17 @@ bool AZwTester::IsWatched(float From, const AZwPerson* Victim) const
 	});
 }
 
+bool AZwTester::IsAlone(float Within) const
+{
+	return !Game->People.ContainsByPredicate([&](const AZwPerson* Who)
+	{
+		if (!Who->IsUp() || FVector::Dist(Who->GetActorLocation(), Game->Hero->GetActorLocation()) > Within) return false;
+		FCollisionQueryParams Without(FName(TEXT("ZwAlone")), false, Who);
+		Without.AddIgnoredActor(Game->Hero);
+		return !GetWorld()->LineTraceTestByChannel(Who->Eyes(), Game->Hero->Chest(), ECC_Visibility, Without);
+	});
+}
+
 bool AZwTester::IsBarred(const TArray<FVector>& Path, int32 From) const
 {
 	const AZwHero* Hero = Game->Hero;
@@ -433,12 +444,19 @@ void AZwTester::GoAndUse(AZwThing* Thing, FZwWill& Will)
 	AZwHero* Hero = Game->Hero;
 	if (Hero->Near == Thing)
 	{
-		if (Hero->Lacks.IsEmpty()) Will.bUse = !Thing->Spec.Illegal || !IsWatched(AZwGame::Tampering) || Waited > 120;
+		if (Hero->Lacks.IsEmpty()) Will.bUse = !Thing->Spec.Illegal || IsAlone(AZwGame::Tampering) || (Waited > 90 && !IsWatched(AZwGame::Tampering)) || Waited > 180;
 		else Plan.Add(TEXT("has:") + Thing->Spec.Needs.ToString());
 		Waited = Will.bUse ? 0 : Waited + GetWorld()->GetDeltaSeconds();
 		return;
 	}
-	if (Walk(Thing->Middle(), 70, Will)) { Turn(Thing->Middle(), Will); return; }
+	const FVector From = Side ? Thing->Middle() + FRotator(0, Side * 45, 0).Vector() * 130 : Thing->Middle();
+	if (Walk(From, 70, Will))
+	{
+		Turn(Thing->Middle(), Will);
+		// Out of reach from here, such as in the middle of a table: from another side then.
+		if ((Fumbled += GetWorld()->GetDeltaSeconds()) > 2) { Fumbled = 0; Side = (Side + 1) % 9; Way.Reset(); }
+		return;
+	}
 	// Whoever would see through these clothes is let pass first.
 	if (Halted < 180 && IsBarred(Way, At))
 	{
@@ -592,6 +610,7 @@ void AZwTester::Tick(float DeltaSeconds)
 		Evaded = 0;
 		Waited = 0;
 		Halted = 0;
+		Side = 0;
 	}
 	// Whoever a trap waits for may have an island to cross.
 	if ((On += Hiding > 0 ? 0 : DeltaSeconds) > (Game->IsTrapSet() ? 2400 : 600)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
