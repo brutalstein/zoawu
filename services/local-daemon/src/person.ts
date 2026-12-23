@@ -125,6 +125,7 @@ Women have none for beard and moustache. Brows are never none, and as dark as th
 Clothes that are here, each with its colours:
 ${input.wardrobe.map((g) => `${g.name}: ${coloursOf(g.knobs).map((c) => `${c.of} ${c.hex}`).join(", ") || "its colours are not known yet"}`).join("\n") || "none"}
 Everybody is dressed, whatever is asked for: something for the upper body, the legs and the feet, or an outfit that is all of it, never two things for the same place. Choose what comes nearest to who they are, their work, the time and the weather, and dye it: cloth that is worn has muted colours, and the pieces belong together. When nothing here is right for them, take the nearest and say in say what is missing.
+If the requested dye needs a colour knob that is not listed, say which piece could not be dyed.
 
 The game: ${input.brief ?? input.project.name}
 
@@ -135,12 +136,13 @@ What is wanted: ${input.ask}
 
 Repeat every value as it is that this does not touch. Voice and scars are made elsewhere: when they are asked for, say so in say.`,
   });
-  // Somebody may have worked on the person meanwhile: the answer goes onto them as they are by now.
+  input.signal?.throwIfAborted();
   return personOf(input.person(), answer, input.wardrobe);
 }
 
 export function personOf(recipe: CastRecipe, answer: Answer, wardrobe: readonly Garment[] = []) {
   const unknown: string[] = [];
+  const dyes = new Set<string>();
   const now = seen(recipe, wardrobe);
   const differs = (key: keyof typeof now) => JSON.stringify(answer[key]) !== JSON.stringify(now[key]);
   const share = (n: number) => Math.min(1, Math.max(0, n));
@@ -174,20 +176,28 @@ export function personOf(recipe: CastRecipe, answer: Answer, wardrobe: readonly 
   }
   if (differs("clothes")) {
     const before = next.clothes ?? [];
-    next.clothes = answer.clothes.flatMap(({ piece, colours }, i, all) => {
+    const worn = new Set<string>();
+    next.clothes = answer.clothes.flatMap(({ piece, colours }) => {
       const garment = wardrobe.find((g) => g.name === piece || g.item === piece);
-      const old = before.find((p) => p.item === (garment?.item ?? piece));
+      const item = garment?.item ?? piece;
+      const old = before.find((p) => p.item === item);
       if (!garment && !old) unknown.push(piece);
-      if ((!garment && !old) || all.findIndex((other) => other.piece === piece) < i) return [];
+      if ((!garment && !old) || worn.has(item)) return [];
+      worn.add(item);
       const known = { ...garment?.knobs, ...old?.set };
       const dyed = colours.flatMap(({ of, hex }) => {
         const from = known[of];
         const rgb = /^#([0-9a-f]{6})$/i.exec(hex)?.[1];
-        if (!isColour(from) || !rgb || hexOf(from) === hex.toLowerCase()) return [];
+        if (!isColour(from) || !rgb) {
+          dyes.add(`${of} on ${garment?.name ?? piece}`);
+          return [];
+        }
+        if (hexOf(from) === hex.toLowerCase()) return [];
         return [[of, [0, 2, 4].map((n) => lit(parseInt(rgb.slice(n, n + 2), 16) / 255)).concat(from[3]!)] as const];
       });
-      return [{ ...old, item: garment?.item ?? piece, ...(garment?.from && { from: garment.from }), set: { ...old?.set, ...Object.fromEntries(dyed) } }];
+      return [{ ...old, item, ...(garment?.from && { from: garment.from }), set: { ...old?.set, ...Object.fromEntries(dyed) } }];
     }) as NonNullable<CastRecipe["clothes"]>;
   }
-  return { say: answer.say, recipe: CastRecipeSchema.parse(next), unknown };
+  const say = dyes.size ? `${answer.say} Could not apply these colours: ${[...dyes].join(", ")}.` : answer.say;
+  return { say, recipe: CastRecipeSchema.parse(next), unknown };
 }

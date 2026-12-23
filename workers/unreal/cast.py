@@ -148,14 +148,17 @@ class Desk(desk.Desk):
         os.makedirs(self.shelf, exist_ok=True)
         self.person = Person(self.read()["name"], self.shelf)
         self.making = Making(self.person, self.out, self.shelf, self.log)
-        self.person.stand()
-        self.score = Score(self.person.actor, os.path.dirname(self.recipe_path))
-        yield from wait(5)
-        self.catalog()
-        self.log.append(f"stage: {time.time() - t:.2f} s")
-        yield from self.turns()
-        self.score.rest()
-        self.person.leave()
+        try:
+            self.person.stand()
+            self.score = Score(self.person.actor, os.path.dirname(self.recipe_path))
+            yield from wait(5)
+            self.catalog()
+            self.log.append(f"stage: {time.time() - t:.2f} s")
+            yield from self.turns()
+        finally:
+            if self.score:
+                self.score.clear()
+            self.person.leave()
 
     def turn(self):
         recipe = self.news(self.recipe_path)
@@ -207,7 +210,7 @@ class Desk(desk.Desk):
             self.say("working", late[-1], coming=list(making.coming))
             yield from wait(10)
             changed += self.arrived()
-        if late and any(making.differs(recipe, p) for p in late) and (self.wanted() or not self.asks):  # somebody who was changed meanwhile
+        if any(p in making.owed(recipe) for p in late) and (self.wanted() or not self.asks):  # somebody who was changed meanwhile
             yield from self.make(recipe, parts)
             return
         if {"body", "face", "rig"} & set(changed) or self.person.restless:
@@ -304,19 +307,33 @@ class Desk(desk.Desk):
         shutil.rmtree(folder, ignore_errors=True)
         os.makedirs(folder)
         count = int(film["seconds"] * rate)
-        for i in range(count):
-            if number is not None:
-                self.desk = (self.news(self.asks) if os.path.exists(self.asks) else {**self.desk, "make": {}}) or self.desk
-                if self.desk["make"].get(shot["name"]) != number:
+        def stopped():
+            if number is None:
+                return False
+            if not self.wanted() or self.changed(self.recipe_path):
+                return True
+            self.desk = self.news(self.asks) or self.desk
+            return self.desk["make"].get(shot["name"]) != number
+
+        keep = False
+        try:
+            for i in range(count):
+                if stopped():
                     self.log.append(f"{shot['name']}: stopped at {i} of {count}")
                     return False
-            yield from self.score.at(shot.get("at", 0) + i / rate)
-            yield from self.photograph({**shot, "name": f"{shot['name']}/{i:04}", "settle": 2 if i else 60, "delay": 0.0})
-            self.say("working", shot["name"], picture={"file": f"{shot['name']}/{i:04}.png", "quality": "film", "of": [i + 1, count]})
-        voices = [(os.path.join(self.score.folder, motion["speech"]["file"]), motion["speech"].get("at", 1.0) - shot.get("at", 0))] if "speech" in motion else []
-        if not splice(folder, rate, count, voices, folder + ".mp4"):
-            self.log.append(f"{shot['name']}: ffmpeg is not installed, so the film stays {count} pictures")
-        return True
+                yield from self.score.at(shot.get("at", 0) + i / rate)
+                yield from self.photograph({**shot, "name": f"{shot['name']}/{i:04}", "settle": 2 if i else 60, "delay": 0.0})
+                self.say("working", shot["name"], picture={"file": f"{shot['name']}/{i:04}.png", "quality": "film", "of": [i + 1, count]})
+            voices = [(os.path.join(self.score.folder, motion["speech"]["file"]), motion["speech"].get("at", 1.0) - shot.get("at", 0))] if "speech" in motion else []
+            whole = yield from splice(folder, rate, count, voices, folder + ".mp4", stopped)
+            keep = whole is False
+            if keep:
+                self.log.append(f"{shot['name']}: ffmpeg is not installed, so the film stays {count} pictures")
+            return whole is not None
+        finally:
+            if not keep:
+                shutil.rmtree(folder)
+                self.say("ready", picture=None)
 
     def photograph(self, shot, called_away=None):
         path = os.path.join(self.out, shot["name"] + ".png")
@@ -342,8 +359,7 @@ class Desk(desk.Desk):
         lashes = [t for t in dir(unreal.MetaHumanCharacterEyelashesType) if t.isupper()]
         measures = [{"name": str(c.name), "min": c.min_measurement, "max": c.max_measurement, "now": c.target_measurement} for c in self.person.maker.get_body_constraints(self.person.asset)]
         for folder in {self.out, self.shelf}:
-            with open(os.path.join(folder, "catalog.json"), "w", encoding="utf-8") as f:
-                json.dump({"library": kinds, "body": measures, "iris": patterns, "lashes": lashes}, f, indent=1)
+            desk.write_json(os.path.join(folder, "catalog.json"), {"library": kinds, "body": measures, "iris": patterns, "lashes": lashes})
 
     def portray(self):
         """While nobody asks for anything: a portrait of the next face of the library that has none yet."""

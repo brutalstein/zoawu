@@ -9,7 +9,8 @@ export class BodyTooLarge extends Error {}
 export function readBytes(req: IncomingMessage, most: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const tooLarge = () => {
-      req.pause();
+      // The rest is read and dropped: closing on somebody who still sends would lose the answer.
+      req.removeAllListeners("data").resume();
       reject(new BodyTooLarge(`The request body is larger than ${most} bytes.`));
     };
     if (Number(req.headers["content-length"]) > most) return tooLarge();

@@ -477,9 +477,13 @@ async function runTask(
       return failFrom(services, task, workerId, err);
     }
     const bundle = services.engine.exportAuditReport(project.project_id);
-    const approval = bundle.approvals.findLast((record) => record.task_id === task.task_id && record.scope === "publish");
-    if (!approval) throw new PolicyViolationError("APPROVAL_NOT_GRANTED", "Approve publication of this release first.");
-    services.engine.policy.verifyApproval(approval, "publish", 0);
+    try {
+      const approval = bundle.approvals.findLast((record) => record.task_id === task.task_id && record.scope === "publish");
+      if (!approval) throw new PolicyViolationError("APPROVAL_NOT_GRANTED", "Approve publication of this release first.");
+      services.engine.policy.verifyApproval(approval, "publish", 0);
+    } catch (err) {
+      return failFrom(services, task, workerId, err);
+    }
     const outputs = bundle.release_rights_passed ? ["Release/audit.json", "Release/NOTICES.txt"] : [];
     const files: Array<{ file: string; bytes: number }> = [];
     if (bundle.release_rights_passed) {

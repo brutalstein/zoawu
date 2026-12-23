@@ -44,7 +44,7 @@ export class World extends Rooms<WorldRecipe, WorldDesk> {
   }
 
   create(projectId: string, id: string, recipe: Partial<WorldRecipe> = {}): { id: string } {
-    const file = this.recipeFile(this.root(projectId), id);
+    const file = this.newRecipeFile(this.root(projectId), id);
     if (existsSync(file)) throw new OrchestratorError("WORLD_EXISTS", `There is already a place called ${id}.`);
     this.write(file, WorldRecipeSchema.parse({ ...EMPTY_WORLD, ...recipe }));
     return { id };

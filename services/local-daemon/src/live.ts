@@ -33,6 +33,8 @@ export class Live {
 
   constructor(private readonly server: Server) {
     server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+      // Nobody else listens here: an error of a caller that hangs up would end the daemon.
+      socket.on("error", () => socket.destroy());
       const part = this.admit(request);
       if (!part) {
         socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
@@ -67,7 +69,7 @@ export class Live {
     const homes = [`127.0.0.1:${port}`, `localhost:${port}`];
     if (!homes.includes(request.headers.host ?? "")) return undefined;
     const from = request.headers.origin;
-    const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
+    const pathname = (request.url ?? "").split("?")[0]!; // `new URL` throws at an address like "//"
     const holds = (start: string, ticket: string) => {
       const given = Buffer.from(pathname.startsWith(start) ? pathname.slice(start.length) : "");
       return given.length === ticket.length && timingSafeEqual(given, Buffer.from(ticket));

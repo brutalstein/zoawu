@@ -1,15 +1,22 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { CastIdSchema, CastRecipeSchema, FilmRecipeSchema, WorldRecipeSchema } from "@zoawu/contracts";
+import { CastIdSchema, CastRecipeSchema, FilmRecipeSchema, LicenseClassificationSchema, WorldRecipeSchema, type LicenseClassification } from "@zoawu/contracts";
 import type { SafePathBroker } from "./path-broker.js";
 import { PolicyViolationError, type PolicyBroker } from "./policy-and-ledger.js";
+
+/** What the owner wrote about the voice program in `voice.json`. Whatever is not plain there is unknown. */
+function voiceLicense(said: unknown): LicenseClassification {
+  if (said === "commercial") return "proprietary_cleared";
+  const license = LicenseClassificationSchema.safeParse(said).data ?? "unknown";
+  return license === "cc_by" ? "unknown" : license; // the notices of a release do not name the voices yet
+}
 
 /** Studio files travel with a project and have no asset revision in the database. */
 export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker): string[] {
   const blockers: string[] = [];
-  const check = (subject: string, replacement: string, license: "cc0" | "non_commercial" | "unknown") => {
+  const check = (subject: string, replacement: string, license: LicenseClassification) => {
     try {
-      policy.evaluateAssetReleaseRights(license, license === "cc0" ? "allowed" : "unknown");
+      policy.evaluateAssetReleaseRights(license, license === "unknown" ? "unknown" : "allowed");
     } catch (error) {
       if (!(error instanceof PolicyViolationError)) throw error;
       const reason = license === "non_commercial" ? "is for non-commercial use only" : "has no verified commercial-use rights";
@@ -41,7 +48,7 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
     people.add(id);
     const { clothes, wear, motions } = parsed.data;
     // The Fab shelf records listing labels, which do not establish rights for a project to ship a piece.
-    for (const { item } of [...(clothes ?? []), ...Object.values(wear ?? {}).filter((p) => p.item.startsWith("/Game/Fab/"))]) {
+    for (const { item } of [...(clothes ?? []), ...Object.values(wear ?? {}).filter((p) => p.item.startsWith("/Game/"))]) {
       check(`Clothing on ${id} from ${item}`, "it with clothing cleared for commercial use", "unknown");
     }
     for (const motion of Object.values(motions ?? {})) {
@@ -57,6 +64,7 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
     }
     places.add(id);
     for (const piece of parsed.data.pieces) {
+      if (piece.what === "asset") check(`Place ${parsed.data.name}'s asset ${piece.asset}`, "it with one cleared for commercial use", "unknown");
       const scan = piece.what === "scan" ? piece.scan.split("#")[0] : piece.what === "shape" ? piece.surface : undefined;
       if (!scan) continue;
       const source = read(`Scans/${scan}/source.json`) as { source?: unknown; license?: unknown } | undefined;
@@ -76,7 +84,7 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
       check(`Scene ${name}`, "its missing place or cast with project recipes", "unknown");
     }
     for (const beat of beats) {
-      if (beat.says) voices.set(`film/voice/${id}-${beat.id}.wav`, `Scene ${name} voice ${beat.id}`);
+      if (beat.says) for (const mark of ["_", "-"]) voices.set(`film/voice/${id}${mark}${beat.id}.wav`, `Scene ${name} voice ${beat.id}`);
     }
   }
   for (const folder of ["cast/voice", "film/voice"]) {
@@ -84,8 +92,10 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
       if (!name.toLowerCase().endsWith(".wav")) continue;
       const file = `${folder}/${name}`;
       const take = read(`${file}.json`) as { license?: unknown; sha256?: unknown } | undefined;
-      const license = take?.license === "non_commercial" ? "non_commercial" :
-        take?.license === "cc0" && take.sha256 === createHash("sha256").update(readFileSync(root.resolveRelative(file))).digest("hex") ? "cc0" : "unknown";
+      const told = voiceLicense(take?.license);
+      // The slip speaks for exactly the recording that it was written with.
+      const same = told === "non_commercial" || take?.sha256 === createHash("sha256").update(readFileSync(root.resolveRelative(file))).digest("hex");
+      const license = same ? told : "unknown";
       check(voices.get(file) ?? `Voice recording ${file}`, "the recording with one cleared for commercial use", license);
     }
   }

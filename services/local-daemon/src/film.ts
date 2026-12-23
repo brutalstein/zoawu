@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { FilmDeskSchema, FilmRecipeSchema, type CastRecipe, type CutSheet, type FilmBeat, type FilmDesk, type FilmRecipe } from "@zoawu/contracts";
+import { isDeepStrictEqual } from "node:util";
+import { CastRecipeSchema, FilmDeskSchema, FilmRecipeSchema, type CastRecipe, type CutSheet, type FilmBeat, type FilmDesk, type FilmRecipe } from "@zoawu/contracts";
 import { cutSheet, filmProblems, OrchestratorError, planShots, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
 import type { Cast } from "./cast.js";
 import { wavSeconds, type Recordings } from "./recordings.js";
@@ -55,7 +56,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
 
   create(projectId: string, id: string, start: Pick<FilmRecipe, "name" | "place"> & Partial<FilmRecipe>): { id: string } {
     const root = this.root(projectId);
-    const file = this.recipeFile(root, id);
+    const file = this.newRecipeFile(root, id);
     if (existsSync(file)) throw new OrchestratorError("FILM_EXISTS", `There is already a scene called ${id}.`);
     const recipe = FilmRecipeSchema.parse({ genres: {}, people: [], beats: [], shots: [], ...start });
     this.known(projectId, recipe);
@@ -72,7 +73,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   override save(projectId: string, id: string, revision: string, recipe: unknown): { revision: string; recipe: FilmRecipe } {
     const root = this.root(projectId);
     const before = this.parsed(this.recipeBytes(root, id));
-    const next = FilmRecipeSchema.parse(withoutLost(recipe));
+    const next = FilmRecipeSchema.parse(withoutLost(recipe, before));
     this.known(projectId, next);
     const told = ({ genres, gentle, people, beats }: FilmRecipe) => JSON.stringify([genres, gentle ?? false, people.map((p) => p.who), beats]);
     if (told(before) !== told(next)) next.shots = this.planned(root, id, next);
@@ -90,15 +91,16 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
 
   override open(projectId: string, id: string): void {
     const { recipe } = this.read(projectId, id);
-    const made = new Set(this.cast.list(projectId).people.map((p) => p.id));
-    const missing = recipe.people.filter((p) => !made.has(p.who)).map((p) => p.who);
-    if (missing.length > 0) throw new OrchestratorError("FILM_PEOPLE_MISSING", `${missing.join(" and ")} must be made in Cast first.`);
+    this.known(projectId, recipe);
     super.open(projectId, id);
   }
 
   ask(projectId: string, id: string, ask: FilmAsk): FilmDesk {
     return this.lay(projectId, id, (desk) => {
-      const number = Date.now();
+      if (ask.make && !desk.sheet?.shots.some((shot) => shot.length > 0)) {
+        throw new OrchestratorError("FILM_EMPTY", "The scene needs a shot before it can be filmed.");
+      }
+      const number = Math.max(Date.now(), (desk.make ?? 0) + 1, (desk.show?.number ?? 0) + 1, (desk.play?.number ?? 0) + 1);
       const { make, ...rest } = desk;
       return {
         ...rest,
@@ -114,7 +116,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   record(projectId: string, id: string): Promise<void> {
     const root = this.root(projectId);
     const { recipe } = this.read(projectId, id);
-    return this.recordings.begin(this.recipeFile(root, id), this.cast.voice(), () => this.lines(projectId, id, recipe), () => {
+    return this.recordings.begin(this.recipeFile(root, id), this.cast.voice(), () => this.lines(root, id, recipe), () => {
       if (existsSync(this.recipeFile(root, id))) this.laySheet(projectId, id); // the lines now have their real length
     });
   }
@@ -138,9 +140,14 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   protected thing(id: string, { name }: FilmRecipe) {
     return { what: "scene" as const, of: id, name };
   }
-  protected belongings(root: SafePathBroker, id: string, { beats }: FilmRecipe) {
-    const voices = beats.flatMap((beat) => [voiceOf(id, beat), `${voiceOf(id, beat)}.json`]).filter((file) => existsSync(root.resolveRelative(`film/${file}`)));
-    return [`Content/Zoawu/Film/${id.replaceAll("-", "_")}.uasset`, ...voices.map((file) => `film/${file}`)];
+  protected belongings(root: SafePathBroker, id: string, recipe: FilmRecipe) {
+    const dir = root.resolveRelative("film/voice");
+    const voices = (existsSync(dir) ? readdirSync(dir) : []).filter((file) => file.startsWith(`${id}_`) || file === `${id}.lines.json`);
+    for (const beat of recipe.beats) {
+      const file = this.recorded(root, legacyVoice(id, beat), beat);
+      if (file) voices.push(path.posix.basename(file), path.posix.basename(file) + ".json");
+    }
+    return [`Content/Zoawu/Film/${id.replaceAll("-", "_")}.uasset`, ...voices.map((file) => `film/voice/${file}`)];
   }
   /** The scenes in which somebody plays, or that a place is for. */
   uses(projectId: string, kind: "cast" | "world", of: string): string[] {
@@ -156,8 +163,8 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     return name.startsWith("voice/") ? `film/${name}` : super.place(id, name);
   }
   protected override room(root: SafePathBroker, id: string) {
-    const recipe = existsSync(this.recipeFile(root, id)) ? this.parsed(this.recipeBytes(root, id)) : undefined;
-    return { ...super.room(root, id), empty: { sheet: recipe ? this.sheet(root, id, recipe) : null }, shelf: path.join(this.homeDir, "library", "cast") };
+    const bytes = existsSync(this.recipeFile(root, id)) ? this.recipeBytes(root, id) : undefined;
+    return { ...super.room(root, id), empty: bytes ? this.timing(root, id, bytes) : this.empty, shelf: path.join(this.homeDir, "library", "cast") };
   }
 
   // ---- what follows from the recipe
@@ -165,10 +172,11 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   private sheet(root: SafePathBroker, id: string, recipe: FilmRecipe): CutSheet {
     const voices = new Map<string, { file: string; seconds: number }>();
     for (const beat of recipe.beats) {
-      const file = voiceOf(id, beat);
-      const full = root.resolveRelative(`film/${file}`);
-      const seconds = beat.says && existsSync(full) ? wavSeconds(readFileSync(full)) : 0;
-      if (seconds > 0) voices.set(beat.id, { file, seconds });
+      const file = this.recorded(root, voiceOf(id, beat), beat) ?? this.recorded(root, legacyVoice(id, beat), beat);
+      if (file) {
+        const seconds = wavSeconds(readFileSync(root.resolveRelative(`film/${file}`)));
+        if (seconds > 0) voices.set(beat.id, { file, seconds });
+      }
     }
     return cutSheet(recipe, voices);
   }
@@ -177,9 +185,16 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   }
   private laySheet(projectId: string, id: string) {
     const root = this.root(projectId);
-    if (!this.isOpen(root, id)) return;
-    const sheet = this.sheet(root, id, this.parsed(this.recipeBytes(root, id)));
-    this.lay(projectId, id, (desk) => ({ ...desk, sheet }));
+    if (!this.isOpen(root, id) || !this.desk(root, id)) return;
+    const timing = this.timing(root, id, this.recipeBytes(root, id));
+    this.lay(projectId, id, ({ make, ...desk }) => ({
+      ...desk,
+      ...timing,
+      ...(make !== undefined && desk.revision === timing.revision && isDeepStrictEqual(desk.sheet, timing.sheet) && { make }),
+    }));
+  }
+  private timing(root: SafePathBroker, id: string, bytes: Buffer) {
+    return { revision: revisionOf(bytes), sheet: this.sheet(root, id, this.parsed(bytes)) };
   }
 
   private known(projectId: string, { place, people }: FilmRecipe) {
@@ -194,20 +209,12 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   }
 
   /** The list that the voice program works through, next to the recordings. */
-  private lines(projectId: string, id: string, recipe: FilmRecipe): string {
-    const root = this.root(projectId);
+  private lines(root: SafePathBroker, id: string, recipe: FilmRecipe): string {
     this.recordings.checkDestinations(root, recipe.beats.filter((beat) => beat.says).map((beat) => `film/${voiceOf(id, beat)}`));
-    const { story } = readStory(root);
-    const voices = new Map<string, Voice>();
-    const voice = (who: string) => {
-      if (!voices.has(who)) voices.set(who, soundsLike(this.cast.read(projectId, who).recipe, who, story?.people.find((p) => p.id === who)));
-      return voices.get(who)!;
-    };
     const motions = Object.fromEntries(
       recipe.beats.flatMap((beat) => {
-        if (!beat.says) return [];
-        const speaks = voice(beat.who);
-        return [[beat.id, { speech: { file: path.posix.basename(voiceOf(id, beat)), says: beat.says, voice: { ...speaks, instruction: `${speaks.instruction} ${tone(beat)}`.trim() } } }]];
+        const speech = this.speech(root, beat);
+        return speech ? [[beat.id, { speech: { file: path.posix.basename(voiceOf(id, beat)), ...speech } }]] : [];
       }),
     );
     const file = root.resolveRelative(`film/voice/${id}.lines.json`);
@@ -215,16 +222,47 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     writeFileAtomicSync(file, `${JSON.stringify({ motions }, null, 1)}\n`);
     return file;
   }
+
+  private speech(root: SafePathBroker, beat: FilmBeat) {
+    if (!beat.says) return undefined;
+    const file = root.resolveRelative(`cast/${beat.who}.json`);
+    if (!existsSync(file)) return undefined;
+    const { story } = readStory(root);
+    const voice = soundsLike(CastRecipeSchema.parse(JSON.parse(readFileSync(file, "utf8"))), beat.who, story?.people.find((p) => p.id === beat.who));
+    return { says: beat.says, voice: { ...voice, instruction: `${voice.instruction} ${tone(beat)}`.trim() } };
+  }
+
+  private recorded(root: SafePathBroker, file: string, beat: FilmBeat): string | undefined {
+    if (!beat.says || !existsSync(root.resolveRelative(`film/${file}`))) return undefined;
+    const slip = root.resolveRelative(`film/${file}.json`);
+    try {
+      // The slip also says under which license it was recorded, which only a release asks for.
+      const { says, voice } = (JSON.parse(readFileSync(slip, "utf8")) ?? {}) as Record<string, unknown>;
+      if (isDeepStrictEqual({ says, voice }, this.speech(root, beat))) return file;
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    return undefined;
+  }
 }
 
-const voiceOf = (scene: string, beat: Pick<FilmBeat, "id">) => `voice/${scene}-${beat.id}.wav`;
+const voiceOf = (scene: string, beat: Pick<FilmBeat, "id">) => `voice/${scene}_${beat.id}.wav`;
+const legacyVoice = (scene: string, beat: Pick<FilmBeat, "id">) => `voice/${scene}-${beat.id}.wav`;
 
 /** A shot of a moment that is gone, or of somebody who left, goes with them. */
-function withoutLost(recipe: unknown): unknown {
+function withoutLost(recipe: unknown, before: FilmRecipe): unknown {
   const { beats, people, shots } = (recipe ?? {}) as Partial<FilmRecipe>;
   if (!Array.isArray(beats) || !Array.isArray(people) || !Array.isArray(shots)) return recipe;
-  const [moments, cast] = [new Set(beats.map((b) => b.id)), new Set(people.map((p) => p.who))];
-  return { ...(recipe as FilmRecipe), shots: shots.filter((s) => moments.has(s.beat) && (s.of === "all" || cast.has(s.of)) && (!s.over || cast.has(s.over))) };
+  const base = FilmRecipeSchema.safeParse({ ...(recipe as FilmRecipe), shots: [] });
+  const entries = FilmRecipeSchema.shape.shots.safeParse(shots);
+  if (!base.success || !entries.success) return recipe;
+  const [moments, cast] = [new Set(base.data.beats.map((b) => b.id)), new Set(base.data.people.map((p) => p.who))];
+  const previous = new Map(before.shots.map((s) => [s.id, s]));
+  return { ...base.data, shots: entries.data.filter((s) => {
+    const old = previous.get(s.id);
+    return !old || old.beat !== s.beat || old.of !== s.of || old.over !== s.over ||
+      (moments.has(s.beat) && (s.of === "all" || cast.has(s.of)) && (!s.over || cast.has(s.over)));
+  }) };
 }
 
 /** The voice of somebody: the one they were given, the one of their first line, or one that fits who they are in the story. */

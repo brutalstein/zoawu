@@ -178,12 +178,15 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const sketch = (kind: "world" | "cast" | "film", projectId: string, id: string, ask: string, mind: MindChoice) => {
     const key = drawingKey(projectId, kind, id);
     const [project, brief] = [engine.getProject(projectId), briefIn(projectId)];
+    const room = kind === "world" ? world : kind === "film" ? films : cast;
+    let { revision } = room.read(projectId, id);
     easel.begin(key, mind.tool, async (signal, goes) => {
-      const lay = (room: Pick<World, "save" | "read"> | Pick<Cast, "save" | "read"> | Pick<Films, "save" | "read">) => (recipe: unknown) => {
-        if (easel.works(key)) room.save(projectId, id, room.read(projectId, id).revision, recipe);
+      const lay = (recipe: unknown) => {
+        signal.throwIfAborted();
+        ({ revision } = room.save(projectId, id, revision, recipe));
       };
       if (kind === "world") {
-        const { say, unknown } = await drawWorld(services, library, mind, { project, world: () => world.read(projectId, id).recipe, ask, brief, own: models.list(projectId), grown: lay(world), goes, signal });
+        const { say, unknown } = await drawWorld(services, library, mind, { project, world: () => world.read(projectId, id).recipe, ask, brief, own: models.list(projectId), grown: lay, goes, signal });
         return withUnknown(say, unknown);
       }
       if (kind === "film") {
@@ -191,11 +194,11 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const { story } = readStory(engine.getProjectPathBroker(projectId));
         const people = cast.list(projectId).people.map((p) => p.id);
         const { say, recipe, unknown } = await writeScene(services, mind, { project, film, place: world.read(projectId, film().place).recipe, cast: people, story, ask, brief, signal });
-        lay(films)(recipe);
-        return unknown.length ? `${say} The cast has no ${unknown.join(", ")}.` : say;
+        lay(recipe);
+        return unknown.length ? `${say} These people could not be placed in the scene: ${unknown.join(", ")}.` : say;
       }
       const { say, recipe, unknown } = await drawPerson(services, mind, { project, person: () => cast.read(projectId, id).recipe, wardrobe: cast.wardrobe(), ask, brief, signal });
-      lay(cast)(recipe);
+      lay(recipe);
       return withUnknown(say, unknown);
     });
   };
@@ -209,6 +212,9 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       case "person":
       case "scene": {
         const [kind, room] = what === "place" ? (["world", world] as const) : what === "person" ? (["cast", cast] as const) : (["film", films] as const);
+        if (kind !== "world" && (kind === "cast" ? cast : films).status(projectId, of).recording) {
+          throw new OrchestratorError("VOICE_BUSY", "Wait for the recording to finish before removing this.");
+        }
         const uses = kind === "film" ? [] : films.uses(projectId, kind, of);
         const removed = room.remove(projectId, of, trash);
         easel.drop(drawingKey(projectId, kind, of));
@@ -691,7 +697,6 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     } catch (err) {
       const safeMessage = redactSecrets(err instanceof Error ? err.message : String(err), [token]);
       if (err instanceof BodyTooLarge) {
-        res.setHeader("connection", "close");
         sendJson(res, 413, { error: { code: "BODY_TOO_LARGE", message: safeMessage } });
         return;
       }
@@ -751,11 +756,11 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     port: addr.port,
     token,
     endpointFile,
-    close: () =>
-      new Promise<void>((resolve, reject) => {
-        stage.closeAll();
-        live.close();
+    close: async () => {
+      live.close();
+      await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
-      }),
+      })]);
+    },
   };
 }

@@ -135,15 +135,19 @@ class Score(Lines):
         path = os.path.join(self.folder, motion["speech"]["file"]) if motion and "speech" in motion else ""
         return os.path.getmtime(path) if os.path.exists(path) else None
 
+    def clear(self):
+        self.rest()
+        for binding in reversed(self.sheet.get_bindings()):
+            if binding.is_valid():
+                binding.remove()
+
     def play(self, motion):
         """A generator: the solver of a speech works while the editor goes on."""
         now = (motion, self.recorded(motion))
         if now == self.playing:
             return
-        self.rest()
+        self.clear()
         clips = yield from self.compose(motion)
-        while self.sheet.get_bindings():  # a part goes together with its actor
-            self.sheet.get_bindings()[0].remove()
         end = int(min(clip.get_play_length() for clip in clips.values()) * self.RATE)
         self.sheet.set_playback_start(0)
         self.sheet.set_playback_end(end)

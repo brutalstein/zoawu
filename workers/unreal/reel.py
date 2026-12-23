@@ -42,12 +42,15 @@ class Reel:
     # ---- people
 
     def person(self, actor, clips, way):
-        """`clips`: part of the body -> [{clip, from, to, blend, rate, skip}]. `way`: [(second, place, yaw)]. Gives back what to remove again."""
+        """`clips`: part of the body -> [{clip, from, to, blend, rate, skip}]. `way`: [(second, place, yaw)]. Gives back the bindings to remove."""
         parts = {c.get_name(): c for c in actor.get_components_by_class(unreal.SkeletalMeshComponent)}
         whole = self.sheet.add_possessable(actor)
+        bindings = [whole]
         self.travel(whole, way, LINEAR)
         for part, row in clips.items():
-            track = self.sheet.add_possessable(parts[part]).add_track(unreal.MovieSceneSkeletalAnimationTrack)
+            binding = self.sheet.add_possessable(parts[part])
+            bindings.append(binding)
+            track = binding.add_track(unreal.MovieSceneSkeletalAnimationTrack)
             for i, each in enumerate(row):
                 section = track.add_section()
                 # One movement goes on under the beginning of the next.
@@ -66,7 +69,7 @@ class Reel:
                     section.set_ease_in_duration(self.ticks(each["blend"]))
                 if tail:
                     section.set_ease_out_duration(self.ticks(tail))
-        return whole
+        return bindings
 
     def ticks(self, seconds):
         rate = self.sheet.get_tick_resolution()
@@ -177,7 +180,4 @@ class Reel:
             self.open = False
 
     def leave(self):
-        self.close()
-        for camera in self.cameras:
-            self.stage.destroy_actor(camera)
-        self.cameras = []
+        self.clear(0.0)

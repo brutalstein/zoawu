@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -188,6 +189,13 @@ describe("the live picture", () => {
     expect(await open(address, "https://evil.example")).toBe(403);
     expect(await open(address)).toBe(403);
     expect(await open(`${address}x`, daemon.url)).toBe(403);
+    // An address that is none is turned away, and does not end the daemon.
+    const odd = await new Promise((resolve) => {
+      const { port } = new URL(daemon.url);
+      const req = request({ host: "127.0.0.1", port, path: "//", headers: { connection: "Upgrade", upgrade: "websocket" } }, (res) => resolve(res.resume().statusCode));
+      req.on("error", resolve).end();
+    });
+    expect(odd).toBe(403);
 
     await call("POST", "", { id: "alley" });
     await call("POST", "/alley/open");

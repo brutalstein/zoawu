@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import time_ns
@@ -12,10 +13,12 @@ from unittest.mock import patch
 import unreal
 
 sys.path.append(str(Path(__file__).resolve().parents[2] / "workers" / "unreal"))
+sys.path.append(str(Path(__file__).resolve().parents[2] / "workers" / "voice"))
 import desk  # noqa: E402
 import fab  # noqa: E402
 import film  # noqa: E402
 import making  # noqa: E402
+import say  # noqa: E402
 import splice  # noqa: E402
 import studio  # noqa: E402
 import world  # noqa: E402
@@ -234,15 +237,66 @@ def shopping(root):
         assert shop.told["owed"] == [listing["listingId"]] and not shop.told["coming"]
 
 
-def mix(root):
-    with patch.object(splice.shutil, "which", return_value="ffmpeg"), patch.object(splice.subprocess, "run") as run:
-        assert splice.splice(str(root), 30, 60, [("early.wav", -0.25), ("late.wav", 0.5)], "film.mp4")
-        command = run.call_args.args[0]
-        mixing = command[command.index("-filter_complex") + 1]
-        assert "[1:a]atrim=start=0.25,asetpts=PTS-STARTPTS[v1]" in mixing
-        assert "[2:a]adelay=500:all=1[v2]" in mixing
-        assert "[v1][v2]amix=inputs=2:normalize=0,apad[sound]" in mixing
-        assert command[-3:] == ["-t", "2.0", "film.mp4"] and run.call_args.kwargs["check"]
+def joining(root):
+    film_file, graphs, frames = root / "film.mp4", [], 60
+
+    def ffmpeg(_program, *args, graph=None, limit=900):
+        graphs.append(graph or "")
+        yield
+        if args[-1] != "-":
+            Path(args[-1]).write_bytes(b"new")
+        if "ebur128=peak=true" in args:
+            return "Summary: I: -16.0 LUFS Peak: -2.0 dBFS"
+        measured = {"input_i": -20, "input_tp": -5, "input_lra": 2, "input_thresh": -30, "target_offset": 0}
+        return json.dumps(measured) if "null" in args else f"frame={frames}\n"
+
+    def join(stopped=lambda: False):
+        steps = splice.splice(str(root), 30, 60, [("early.wav", -0.25), ("late.wav", 0.5)], str(film_file), stopped)
+        try:
+            while True:
+                next(steps)
+        except StopIteration as end:
+            return end.value
+
+    film_file.write_bytes(b"old")
+    with patch.object(splice.shutil, "which", return_value="ffmpeg"), patch.object(splice, "run", ffmpeg):
+        looks = iter([False, False, True])
+        assert join(lambda: next(looks)) is None and film_file.read_bytes() == b"old"
+        frames = 59
+        try:
+            join()
+        except RuntimeError as error:
+            assert "60" in str(error) and film_file.read_bytes() == b"old"
+        else:
+            raise AssertionError("A film with missing pictures must not count as made")
+        frames = 60
+        assert join() is True and film_file.read_bytes() == b"new"
+        # A voice that began before the film is heard from its middle, and a later one waits.
+        early, late = [part for part in graphs[-4].split(";") if "atrim=start" in part][:2]
+        assert "start=0.25" in early and "adelay=0S" in early and "start=0.0" in late and "adelay=24000S" in late
+    assert not list(root.glob(".splice-*"))
+
+
+def recording(root):
+    spec, take = root / "lines.json", root / "voice" / "a.wav"
+    made = []
+
+    def record(command, **_):
+        made.append(command)
+        Path(command[-1]).write_bytes(b"take")
+
+    def say_it(license):
+        with patch.dict(os.environ, ZOAWU_VOICE_CLI="cli", ZOAWU_VOICE_MODEL="model", ZOAWU_VOICE_LICENSE=license):
+            say.main(str(spec))
+        return len(made)
+
+    spec.write_text(json.dumps({"motions": {"a": {"speech": {"file": "voice/a.wav", "says": "Hello.", "voice": {"seed": 1}}}}}), encoding="utf-8")
+    with patch.object(say.subprocess, "run", record), patch("builtins.print"):
+        assert say_it("non_commercial") == 1 and say_it("non_commercial") == 1
+        slip = read(Path(f"{take}.json"))
+        assert slip["license"] == "non_commercial" and slip["sha256"] == sha256(b"take").hexdigest()
+        # Another license is how a voice gets fit for a release, so the same words are recorded again.
+        assert say_it("commercial") == 2 and read(Path(f"{take}.json"))["license"] == "commercial"
 
 
 if __name__ == "__main__":
@@ -251,5 +305,6 @@ if __name__ == "__main__":
         scene(root)
         never_arrives(root)
         shopping(root)
-        mix(root)
+        joining(root)
+        recording(root)
     print("ok")
