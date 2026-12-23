@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "../../packages/contracts/src/index.js";
-import { planProblems, writePlan } from "../../services/local-daemon/src/play/writer.js";
+import { changePlan, planProblems, writePlan } from "../../services/local-daemon/src/play/writer.js";
 import type { LocalRuntimeServices } from "../../services/local-daemon/src/runtime/executor.js";
 import { atoll } from "../support/atoll.js";
 
@@ -23,12 +23,23 @@ describe("the writer of missions", () => {
     const shapeless = { ...atoll(), title: 7 }, loose = { ...atoll(), hero: { ...atoll().hero, outfit: "nowhere" } };
     expect(planProblems(shapeless)[0]).toMatch(/^title: /);
     expect(planProblems(loose).length).toBeGreaterThan(0);
-    const { asked, services } = writer([shapeless, loose, atoll()]), told: string[] = [];
+    // Each time only what is different comes back.
+    const none = { buildings: [], grounds: [], outfits: [], people: [], things: [], stories: [], goals: [], gone: [] };
+    const { asked, services } = writer([shapeless, { ...none, title: atoll().title, hero: loose.hero }, { ...none, hero: atoll().hero }]), told: string[] = [];
     const plan = await writePlan(services, { tool: "claude" }, { project, ask: "An atoll", tell: (said) => told.push(said) });
-    expect(plan.title).toBe(atoll().title);
+    expect(plan).toEqual(atoll());
     expect(asked).toHaveLength(3);
     expect(asked[1]).toContain("- title: ");
     expect(told[0]).toMatch(/^Puts \d+ things? right$/);
+  });
+
+  it("changes, adds and takes out what is asked for, and keeps the rest in its order", () => {
+    const plan = atoll(), [first, second] = plan.people, stranger = { ...first!, id: "stranger" };
+    const { people, goals, title } = changePlan(plan, { title: "New", people: [{ ...second!, name: "Somebody Else" }, stranger], gone: [{ of: "people", id: first!.id }] }) as unknown as typeof plan;
+    expect(people.map((p) => p.id)).toEqual([...plan.people.slice(1).map((p) => p.id), "stranger"]);
+    expect([people[0]!.name, title]).toEqual(["Somebody Else", "New"]);
+    expect(goals).toEqual(plan.goals);
+    for (const odd of [null, 7, { people: 3, gone: [null] }]) expect(changePlan(plan, odd)).toEqual(plan);
   });
 
   it("gives up after a few rounds and names what is wrong", async () => {

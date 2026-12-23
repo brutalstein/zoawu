@@ -3,6 +3,7 @@ import { buildSite, checkMission, checkSite, type Goods, type SiteLook } from "@
 import { playBook } from "@zoawu/engine-adapters";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, type MindChoice } from "../runtime/minds.js";
+import { z } from "zod";
 
 const RULES = `You are the lead mission designer of a studio whose missions stand beside the best sandboxes of assassination there are: one place, one target or a few, and a dozen ways to get there. You write the plan of one mission. It is measured out, built in Unreal Engine 5 and played afterwards exactly as you wrote it. You give no coordinates.
 
@@ -34,6 +35,40 @@ Form
 - English everywhere. Plain, exact words.`;
 
 const REPAIRS = 3;
+
+const LISTS = ["buildings", "grounds", "outfits", "people", "things", "stories", "goals"] as const;
+const { title, briefing, land, hero, ...lists } = SitePlanSchema.shape;
+const only = <T extends z.ZodType>(list: z.ZodArray<T>) => z.array(list.element).describe("only what is new or different, each one whole; else empty");
+/** What is different in a plan. A whole one is as long as a book chapter, and takes as long to write. */
+const PlanChangeSchema = z.object({
+  title, briefing, land, hero,
+  buildings: only(lists.buildings),
+  grounds: only(lists.grounds),
+  outfits: only(lists.outfits),
+  people: only(lists.people),
+  things: only(lists.things),
+  stories: only(lists.stories),
+  goals: only(lists.goals),
+  gone: z.array(z.object({ of: z.enum(LISTS), id: z.string() })).max(100).describe("what is taken out"),
+});
+const CHANGE = "Answer with what is different. A list holds only what is new or changed, each one whole and under its id. What you leave out stays as it is.";
+
+/** Neither side is sure to have its shape: a mind wrote both. */
+export function changePlan(plan: unknown, change: unknown): Record<string, unknown> {
+  const [old, next] = [plan, change].map((x) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>) as [Record<string, unknown>, Record<string, unknown>];
+  const list = (of: Record<string, unknown>, key: string) => (Array.isArray(of[key]) ? (of[key] as Array<{ id?: unknown }>) : []);
+  const gone = new Set((list(next, "gone") as Array<{ of?: unknown; id?: unknown }>).map((g) => `${g?.of}/${g?.id}`));
+  const merged = LISTS.map((key) => {
+    const fresh = new Map(list(next, key).map((item) => [item?.id, item]));
+    const kept = list(old, key).filter((item) => !gone.has(`${key}/${item?.id}`)).map((item) => {
+      const now = fresh.get(item?.id) ?? item;
+      fresh.delete(item?.id);
+      return now;
+    });
+    return [key, [...kept, ...fresh.values()]] as const;
+  });
+  return Object.fromEntries([...["title", "briefing", "land", "hero"].map((key) => [key, next[key] ?? old[key]] as const), ...merged]);
+}
 
 /** What keeps a plan from being built and played, in words that whoever wrote it can work with. */
 export function planProblems(answer: unknown): string[] {
@@ -68,13 +103,15 @@ export async function writePlan(
   input: { project: Project; ask: string; plan?: SitePlan | undefined; signal?: AbortSignal | undefined; tell?: ((said: string) => void) | undefined },
 ): Promise<SitePlan> {
   const question = `${RULES}\n\nThe brief: ${input.ask}`;
-  const ask = (more: string) => askJson(services, mind, { project: input.project, schema: SitePlanSchema, raw: true, signal: input.signal, heard: input.tell && ((part) => input.tell!(soFar(part))), prompt: `${question}\n\n${more}` });
-  let plan = await ask(input.plan ? `The mission as it is now:\n${JSON.stringify(input.plan)}\n\nAnswer with the whole plan. Leave everything as it is that the brief does not ask about.` : "Write the whole plan.");
+  const ask = (schema: z.ZodType, more: string, told = "") => askJson(services, mind, { project: input.project, schema, raw: true, signal: input.signal, heard: input.tell && ((part) => input.tell!(told + soFar(part))), prompt: `${question}\n\n${more}` });
+  let plan: unknown = input.plan
+    ? changePlan(input.plan, await ask(PlanChangeSchema, `The mission as it is now:\n${JSON.stringify(input.plan)}\n\nChange what the brief asks for, and what follows from that. ${CHANGE}`, "Changes "))
+    : await ask(SitePlanSchema, "Write the whole plan.");
   for (let i = 0; ; i++) {
     const wrong = planProblems(plan);
     if (!wrong.length) return SitePlanSchema.parse(plan);
     if (i === REPAIRS) throw new Error(`The plan does not hang together:\n${wrong.slice(0, 5).join("\n")}`);
     input.tell?.(`Puts ${wrong.length} ${wrong.length === 1 ? "thing" : "things"} right`);
-    plan = await ask(`Your plan:\n${JSON.stringify(plan)}\n\nIt cannot be built, because:\n${wrong.map((w) => `- ${w}`).join("\n")}\n\nAnswer with the whole plan, with these put right and everything else as it is.`);
+    plan = changePlan(plan, await ask(PlanChangeSchema, `Your plan:\n${JSON.stringify(plan)}\n\nIt cannot be built, because:\n${wrong.map((w) => `- ${w}`).join("\n")}\n\nPut these right. ${CHANGE}`, "Puts right "));
   }
 }
