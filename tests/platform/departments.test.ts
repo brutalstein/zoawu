@@ -18,10 +18,13 @@ afterEach(() => {
 class Gauge {
   now = 0;
   most = 0;
+  /** Jobs stay inside until this comes true, however busy this computer is. */
+  until: () => boolean = () => true;
   async hold<T>(ms: number, job: () => Promise<T>): Promise<T> {
     this.most = Math.max(this.most, ++this.now);
     try {
       await sleep(ms);
+      for (const late = Date.now() + 20_000; !this.until() && Date.now() < late; ) await sleep(5);
       return await job();
     } finally {
       this.now--;
@@ -88,6 +91,7 @@ describe("departments working at the same time", () => {
   it("overlaps departments within the limits and ends like a run with one job at a time", async () => {
     const [parallel, serial] = [studio(3), studio(1)];
     const [a, b] = [parallel.plan(), serial.plan()];
+    parallel.blender.until = parallel.editor.until = () => parallel.blender.most === 3 && parallel.editor.most === 1;
     const executed = await parallel.departments.run(a);
     await serial.departments.run(b);
 
