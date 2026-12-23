@@ -153,6 +153,16 @@ describe("a site", () => {
     expect(() => build(plan)).toThrow(/no ground/);
   });
 
+  it("finds a key that lies behind its own door", () => {
+    const plan = atoll(), room = plan.buildings.flatMap((b) => b.rooms)[0]!, key = plan.things.find((t) => t.kind === "tool" || t.kind === "poison")!;
+    for (const p of plan.people) p.carries = [];
+    Object.assign(key, { in: room.id, needs: "" });
+    room.key = key.id;
+    expect(checkSite(plan).join()).toContain(`nobody can ever get to ${key.id}`);
+    key.in = plan.hero.start;
+    expect(checkSite(plan).join()).not.toContain(`nobody can ever get to ${key.id}`);
+  });
+
   it("makes the land as large as what stands on it needs, whatever the plan says", () => {
     const sized = (size: number, plan = atoll()) => { plan.land.size = size; return (build(plan).recipe.pieces.find((p) => p.what === "land") as { size: number[] }).size[0]!; };
     expect(sized(200)).toBeGreaterThan(20_000);

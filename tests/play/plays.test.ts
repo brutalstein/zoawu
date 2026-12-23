@@ -80,6 +80,9 @@ describe("a trial", () => {
     const bad = moves("slide=260.93 ground=0.17 grip=0.00 aim=9.00 jerks=3.25 frames=615");
     expect(bad.won).toBe(false);
     expect(bad.told.at(-1)).toBe("hero moves badly: slide is over 120, aim is over 5");
+    const laws = (lost: string) => readTrial([line("end won=1"), line(`test 54.4 laws: floats=0.0 lost=${lost} inside=0.3 shares=2.0 leaps=0.0 falls=0.0`)].join("\n"), 60);
+    expect(laws("0.0").won).toBe(true);
+    expect(laws("41.5")).toMatchObject({ won: false, told: expect.arrayContaining(["The laws of the world are broken: lost is over 5"]) as string[] });
   });
   it("is not won where a body that fell is pulled apart", () => {
     const lies = (stretch: string) => readTrial([line("end won=1"), line(`iso-lindqvist lies: above=14 stretch=${stretch} speed=7`)].join("\n"), 1);

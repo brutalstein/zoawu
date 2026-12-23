@@ -262,6 +262,8 @@ void AZwGame::BodyFound(AZwPerson* Body, AZwPerson* By)
 
 void AZwGame::Revive(AZwPerson* Body)
 {
+	// Whoever stands is held by nobody.
+	if (InHand == Body) Drag(nullptr);
 	Body->WakeUp();
 	if (AZwMind* Mind = Cast<AZwMind>(Body->GetController())) Mind->CameBack();
 	if (!Body->bStripped) return;

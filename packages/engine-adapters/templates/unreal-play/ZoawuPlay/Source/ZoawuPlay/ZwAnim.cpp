@@ -325,11 +325,13 @@ void FZwAnimProxy::PreUpdate(UAnimInstance* Instance, float DeltaSeconds)
 	Sense = From->Sense;
 	Fingers = {};
 	Over.Reset();
+	Loose = FMath::Lerp(0.3f, 0.45f, From->Nature) * (1 - Sense.Grips);
+	for (const auto& Each : From->Playing) if (Each.Clip.Sequence && !Each.Clip.Sequence->IsValidAdditive()) Loose *= 1 - FMath::Clamp(Each.Weight, 0.f, 1.f);
 	for (const auto& [Name, Each] : From->Clips ? From->Clips->Ways : TMap<FName, FZwGait>())
 	{
 		if (!Each.bGrips) continue;
 		// Whatever a hand closes on, it closes about as it does on a weapon.
-		if (const float Closes = FMath::Max(Sense.Lowered, Sense.Reaches[1] * 0.6f); Closes > 0) Fingers = { Each.Idle, 0, Closes };
+		Fingers = { Each.Idle, 0, FMath::Max(Sense.Lowered, Sense.Reaches[1] * 0.6f) };
 		// Somebody aims who moves in another way, such as low: the arms are those of the weapon.
 		if (Sense.Grips > 0 && Name != From->Way) Over.Add({ Each.Idle, 0, Sense.Grips, true, true });
 	}
@@ -401,13 +403,18 @@ bool FZwAnimProxy::Evaluate(FPoseContext& Output)
 		}
 	}
 
-	const int32 Palm = Fingers.Sequence ? Bones.GetPoseBoneIndexForBoneName(TEXT("hand_r")) : INDEX_NONE;
-	if (Palm != INDEX_NONE)
+	if (Fingers.Sequence && FMath::Max(Fingers.Weight, Loose) > 0)
 	{
 		FPoseContext Next(this);
 		Sample(Fingers, Next.Pose, Next.Curve, Next.CustomAttributes);
-		const FCompactPoseBoneIndex Hand = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Palm));
-		if (Hand != INDEX_NONE) for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex()) if (Bones.BoneIsChildOf(Bone, Hand)) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Fingers.Weight);
+		const auto Close = [&](const TCHAR* Name, float Weight)
+		{
+			const int32 Palm = Bones.GetPoseBoneIndexForBoneName(Name);
+			const FCompactPoseBoneIndex Hand = Palm == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Palm));
+			if (Hand != INDEX_NONE && Weight > 0) for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex()) if (Bones.BoneIsChildOf(Bone, Hand)) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Weight);
+		};
+		Close(TEXT("hand_r"), FMath::Max(Fingers.Weight, Loose));
+		Close(TEXT("hand_l"), Loose);
 	}
 	Body.Solve(Output.Pose, Bones, Sense);
 	Output.Pose.NormalizeRotations();

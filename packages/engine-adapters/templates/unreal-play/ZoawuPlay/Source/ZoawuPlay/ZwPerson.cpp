@@ -218,7 +218,9 @@ void AZwPerson::Spare(bool bMay)
 {
 	// The player is always close.
 	TInlineComponentArray<USkeletalMeshComponent*> Parts(Skin ? Skin.Get() : this);
-	for (USkeletalMeshComponent* Part : Parts) Part->bEnableUpdateRateOptimizations = bMay && !IsA<AZwHero>();
+	bMay &= !IsA<AZwHero>();
+	for (USkeletalMeshComponent* Part : Parts)
+		Part->bEnableUpdateRateOptimizations = bMay;
 }
 
 UZwAnim* AZwPerson::Anim() const { return Cast<UZwAnim>(Body()->GetAnimInstance()); }
@@ -381,6 +383,7 @@ void AZwPerson::Fall(bool bKilled, bool bAccident, const FVector& Push, FName Bo
 	if (bDead || (bOut && !bKilled)) return;
 	const bool bWasUp = !bOut;
 	UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay %s goes down, dead=%d"), *Spec.Id.ToString(), bKilled);
+	Spare(false);
 	Climbing = Settling = -1;
 	bSeated = false;
 	bDead = bKilled;
@@ -406,7 +409,6 @@ void AZwPerson::Limp()
 	USkeletalMeshComponent* Now = Body();
 	if (!Now->GetPhysicsAsset()) return;
 	bLimp = true;
-	Spare(false);
 	Stood = GetActorLocation().Z;
 	LiesFor = 0;
 	Bones = Lengths();

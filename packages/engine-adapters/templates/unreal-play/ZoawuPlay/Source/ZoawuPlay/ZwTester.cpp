@@ -112,6 +112,7 @@ void AZwTester::Measure() const
 	for (const AZwPerson* Who : Game->People) if (Who->Anim()) All.Add(Who->Anim()->Gauge());
 	Note(TEXT("others move: ") + All.Say());
 	if (Game->Hero->Anim()) Note(TEXT("hero moves: ") + Game->Hero->Anim()->Gauge().Say());
+	Note(Laws.Say());
 	if (Frames.Num() < 100) return;
 	TArray<float> By = Frames;
 	By.Sort();
@@ -475,6 +476,13 @@ void AZwTester::BringDown(AZwPerson* Who, FZwWill& Will)
 	AZwHero* Hero = Game->Hero;
 	const FVector Here = Hero->GetActorLocation(), There = Who->GetActorLocation();
 	const float Far = FVector::Dist(Here, There);
+	// Whoever is behind a locked door is waited for, and not right in front of it.
+	if ((AskIn -= GetWorld()->GetDeltaSeconds()) <= 0) { AskIn = 1; bShut = Who->IsUp() && IsLocked(WayTo(There)); }
+	if (bShut)
+	{
+		bWaits = Far > 1800 || Walk(Game->Mission->Start, 200, Will);
+		return;
+	}
 	// Not before the eyes of others: a careful person goes after them, and waits for a moment alone.
 	if (!Game->bGhost && Waited < 300 && (IsWatched(2500, Who) || (Waited < 240 && !IsAlone(1500, Who))))
 	{
@@ -597,7 +605,12 @@ void AZwTester::Tick(float DeltaSeconds)
 		if (Since > 4) FPlatformMisc::RequestExit(false);
 		return;
 	}
-	if (bBody) { if (Alive > 6) Show(DeltaSeconds); return; }
+	if (bBody)
+	{
+		Laws.Watch(Game, DeltaSeconds);
+		if (Alive > 6) Show(DeltaSeconds);
+		return;
+	}
 	if (bFaces) { if (Alive > 3) Portrait(DeltaSeconds); return; }
 	if ((PictureIn -= DeltaSeconds) <= 0) { PictureIn = 10; ++Shots; Picture(TEXT("play")); }
 	if (Game->IsOver()) { Stop(Game->End->Text); return; }
@@ -607,8 +620,10 @@ void AZwTester::Tick(float DeltaSeconds)
 		const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
 		if (Alive < 2 || (Alive < 90 && Ways && UNavigationSystemV1::IsNavigationBeingBuilt(GetWorld()))) return;
 		bSurveyed = true;
+		if (FParse::Param(FCommandLine::Get(), TEXT("ZwBreakLaws"))) FZwLaws::Defy(Game);
 		Survey();
 	}
+	Laws.Watch(Game, DeltaSeconds);
 	while (Plan.Num() && Game->Holds(Plan.Last()))
 	{
 		Note(TEXT("done ") + Plan.Last());

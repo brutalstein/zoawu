@@ -27,6 +27,11 @@ The following open-source projects were audited during Phase -1 (see docs/eviden
    - License: MIT
    - Status: Selected primary Unity 6 UPM MCP bridge (referenced via UPM Git URL in user Unity projects, not vendored into Zoawu core).
 
+5. Awesome GameDev Agent Skills (https://github.com/gamedev-skills/awesome-gamedev-agent-skills)
+   - Pinned audit revision: 2edd54a2af7234030770e862b155057df79988be
+   - License: Apache-2.0
+   - Referenced patterns: fixed physics steps, and a reachability check that keeps count of the keys held. No code or text is included.
+
 Bundled or Referenced Dependencies
 ==================================
 - three.js (MIT), bundled in the Studio UI.

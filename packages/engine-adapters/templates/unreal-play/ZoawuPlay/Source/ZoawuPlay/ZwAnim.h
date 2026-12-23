@@ -73,6 +73,8 @@ struct FZwAnimProxy : public FAnimInstanceProxy
 
 	TArray<FZwLayer, TInlineAllocator<8>> Steps, Over;
 	FZwLayer Fingers;
+	/** How far both hands close by themselves when they do nothing. Clips leave them open, as nobody's are. */
+	float Loose = 0;
 	FZwSense Sense;
 	FZwBody Body;
 };

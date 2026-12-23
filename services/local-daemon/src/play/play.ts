@@ -82,16 +82,21 @@ const openUnreal = (projectFile: string, map: string) => {
 
 /** What the plugin measures of everybody's body, and how much of it still looks right. A trial runs at three times the speed, so that these are wider than what a person sees. */
 const BODY_LIMITS = { slide: 120, ground: 2, grip: 2, aim: 5, jerks: 20 };
+/** Seconds that all people together may break a law of every world (ZwLaws), and leaps by their number. Whoever squeezes through a crowd is no fault. */
+const LAW_LIMITS = { floats: 5, lost: 5, inside: 10, shares: 10, leaps: 2, falls: 5, torn: 0 };
+const over = (line: string, limits: Record<string, number>) =>
+  Object.entries(limits).filter(([what, most]) => Number(new RegExp(`${what}=([\\d.]+)`).exec(line)?.[1] ?? 0) > most).map(([what, most]) => `${what} is over ${most}`);
 /** A body that hangs on something pulls its joints apart. */
 const LIMB_STRETCH = 1.15;
 const clumsy = (told: string[]) =>
   told.flatMap((line) => {
     const lies = /^(\S+) lies: above=(\S+) stretch=(\S+) speed=(\S+)/.exec(line);
     if (lies) return Number(lies[3]) > LIMB_STRETCH ? [`${lies[1]} lies badly: the limbs are ${lies[3]} times as long`] : [];
+    if (line.includes(" laws: ")) return over(line, LAW_LIMITS).map((what) => `The laws of the world are broken: ${what}`);
     const who = /(others move|hero moves): /.exec(line)?.[1];
     if (!who) return [];
-    const over = Object.entries(BODY_LIMITS).filter(([what, most]) => Number(new RegExp(`${what}=([\\d.]+)`).exec(line)?.[1] ?? 0) > most);
-    return over.length ? [`${who} badly: ${over.map(([what, most]) => `${what} is over ${most}`).join(", ")}`] : [];
+    const wrong = over(line, BODY_LIMITS);
+    return wrong.length ? [`${who} badly: ${wrong.join(", ")}`] : [];
   });
 
 /** The lines that the plugin wrote about the trial. */

@@ -96,7 +96,26 @@ export function checkSite(plan: SitePlan): string[] {
     else if (!who.round.some((r) => r.in === step.in && r.act === step.act)) wrong.push(`${s.id}: "${step.act}" in ${step.in} is no stop on the round of ${step.who}.`);
   }
   if (!plan.things.some((t) => t.kind === "exit" && !t.needs)) wrong.push("There is no exit that needs nothing.");
-  return wrong;
+  return [...wrong, ...lockedAway(plan)];
+}
+
+/** What nobody can ever get to: a key that lies behind its own door, or behind another whose key lies behind the first. */
+function lockedAway(plan: SitePlan): string[] {
+  const keys = new Map(plan.buildings.flatMap((b) => b.rooms).filter((r) => r.key).map((r) => [r.id, r.key]));
+  const had = new Set(plan.hero.start_with);
+  const open = (place: string) => !keys.has(place) || had.has(keys.get(place)!);
+  for (let before = -1; before !== had.size;) {
+    before = had.size;
+    for (const t of plan.things) if (open(t.in) && (!t.needs || had.has(t.needs))) had.add(t.id);
+    // Whoever carries something comes out with it, unless their whole round is behind locked doors.
+    for (const p of plan.people) if (!p.round.length || p.round.some((s) => open(s.in))) for (const id of p.carries) had.add(id);
+  }
+  const there = new Set(plan.things.map((t) => t.id));
+  const wanted = new Map<string, string>();
+  for (const [room, key] of keys) wanted.set(key, `the door of ${room}`);
+  for (const t of plan.things) if (t.needs) wanted.set(t.needs, t.id);
+  for (const s of plan.stories) for (const { when } of s.steps) if (/^(has|used):/.test(when)) wanted.set(when.split(":")[1]!, s.id);
+  return [...wanted].filter(([id]) => there.has(id) && !had.has(id)).map(([id, by]) => `${by}: nobody can ever get to ${id}, because it lies behind a lock whose key lies behind it too.`);
 }
 
 const THING_ROLES: Partial<Record<MissionThing["kind"], string>> = { key: "phone", poison: "vase", tool: "basket", clue: "books", outfit: "basket", container: "wardrobe" };

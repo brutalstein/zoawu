@@ -87,11 +87,14 @@ export function bringPlay(root: SafePathBroker, place: string, packs: string[] =
     // memory of an 8 GB card runs over, and every frame takes three times as long.
     SystemSettings: [
       "r.Shadow.Virtual.ResolutionLodBiasDirectional=0", "r.Shadow.Virtual.ResolutionLodBiasDirectionalMoving=0",
-      "r.DynamicRes.OperationMode=2", "r.DynamicRes.FrameTimeBudget=16.6", "r.DynamicRes.MinScreenPercentage=50", "r.DynamicRes.MaxScreenPercentage=67",
+      "r.DynamicRes.OperationMode=2", "r.DynamicRes.FrameTimeBudget=15.5", "r.DynamicRes.MinScreenPercentage=42", "r.DynamicRes.MaxScreenPercentage=67",
       "r.TSR.History.ScreenPercentage=100",
       // The shadow of a cloud is hundreds of metres wide and soft: half as fine costs a third.
       "r.VolumetricCloud.ShadowMap.MaxResolution=256",
     ],
+    // Bodies and falling things are reckoned in steps of a sixtieth of a second at most, however slow the picture is: a
+    // long step carries them through walls, and lets them land elsewhere on a slower computer.
+    "/Script/Engine.PhysicsSettings": ["bSubstepping=True", "MaxSubstepDeltaTime=0.016667", "MaxSubsteps=6"],
     // Bodies answer to shots on a channel of their own; walls do not.
     "/Script/Engine.CollisionProfile": ['+DefaultChannelResponses=(Channel=ECC_GameTraceChannel1,DefaultResponse=ECR_Ignore,bTraceType=True,bStaticObject=False,Name="ZoawuShot")'],
     // Fine enough for doors, and a way may lead from one end of an island to the other.

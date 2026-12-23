@@ -366,7 +366,7 @@ void AZwMind::Live(float DeltaSeconds)
 				bThere = true;
 				Left = 6;
 				Me->Do(TEXT("search"));
-				for (AZwPerson* Body : Game->Fallen()) if (Body->bOut && !Body->bHidden && FVector::Dist(Body->GetActorLocation(), Me->GetActorLocation()) < 300) Game->Revive(Body);
+				for (AZwPerson* Body : Game->Fallen()) if (Body->bOut && !Body->bHidden && Body != Game->Dragged() && FVector::Dist(Body->GetActorLocation(), Me->GetActorLocation()) < 300) Game->Revive(Body);
 			}
 			return;
 		}

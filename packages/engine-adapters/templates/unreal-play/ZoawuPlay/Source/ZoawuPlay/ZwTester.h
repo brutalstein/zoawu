@@ -1,6 +1,7 @@
 #pragma once
 #include "GameFramework/Actor.h"
 #include "ZwBody.h"
+#include "ZwLaws.h"
 #include "ZwTester.generated.h"
 
 class AZwGame;
@@ -72,7 +73,10 @@ private:
 	int32 Scene = -1, Frame = 0;
 	float Played = 0;
 	FZwGauge Known;
+	FZwLaws Laws;
 	FVector Beside = FVector::ZeroVector, Stage = FVector::ZeroVector;
 	TArray<TWeakObjectPtr<class AZwPerson>> Others;
-	bool bFaces = false, bBody = false, bWaits = false, bEnded = false, bSurveyed = false;
+	bool bFaces = false, bBody = false, bWaits = false, bEnded = false, bSurveyed = false, bShut = false;
+	/** When it is asked again whether a locked door is on the way. */
+	float AskIn = 0;
 };
