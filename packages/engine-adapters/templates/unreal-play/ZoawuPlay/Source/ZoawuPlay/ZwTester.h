@@ -26,7 +26,9 @@ private:
 	void Portrait(float DeltaSeconds);
 	/** One frame of a body at work. */
 	void Show(float DeltaSeconds);
-	/** How well everybody moved so far. */
+	/** Writes down how long a frame took, but for those that a picture was taken in. */
+	void Clock();
+	/** How well everybody moved so far, and how smoothly it was drawn. */
 	void Measure() const;
 	void Look(const FVector& From, const FVector& To);
 	TArray<FVector> WayTo(const FVector& Point) const;
@@ -41,7 +43,7 @@ private:
 	void BringDown(class AZwPerson* Who, struct FZwWill& Will);
 	bool Turn(const FVector& At, struct FZwWill& Will) const;
 	void Note(const FString& Text) const;
-	void Picture(const TCHAR* Name) const;
+	void Picture(const TCHAR* Name);
 	void Stop(const FString& Why);
 
 	UPROPERTY() TObjectPtr<AZwGame> Game;
@@ -52,6 +54,10 @@ private:
 	int32 At = 0, Shots = 0;
 	float Since = 0, StuckFor = 0, Waited = 0, PictureIn = 6, Alive = 0, On = 0, Hiding = 0, Aside = 0, Fast = 1;
 	FVector2D AsideTo = FVector2D::ZeroVector;
+	/** Milliseconds of every frame, and all together of the game, of drawing and of the graphics card. */
+	TArray<float> Frames;
+	double Last = 0, Works[3] = {};
+	int32 Pictured = 0;
 	int32 Evaded = 0, Sitter = -1;
 	UPROPERTY() TObjectPtr<class ACameraActor> Lens;
 	/** The scene that is shown, its seconds, and where the lens stands beside whoever is in it. */

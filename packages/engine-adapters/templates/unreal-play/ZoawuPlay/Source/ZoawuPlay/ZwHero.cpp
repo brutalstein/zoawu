@@ -116,6 +116,11 @@ void AZwHero::Tick(float DeltaSeconds)
 	if (!bTester) Obey(Keys(), DeltaSeconds);
 	if ((FindIn -= DeltaSeconds) <= 0) { FindIn = 0.08f; Find(); }
 	if ((FootIn -= DeltaSeconds) <= 0) { FootIn = 1; ComeBack(); }
+	// Nobody bars the way for good, such as on narrow stairs.
+	const bool bPushes = !GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero();
+	Pushing = bPushes && GetVelocity().Size2D() < 30 ? Pushing + DeltaSeconds : 0;
+	if (Pushing > 0.35f) PassBy();
+	else if (GetVelocity().Size2D() > 60) PassedBy();
 	if (Health < 100 && IsUp() && GetWorld()->GetTimeSeconds() - LastHurt > 6) Health = FMath::Min(100.f, Health + 12 * DeltaSeconds);
 	if (AZwPerson* Body = Game->Dragged())
 	{

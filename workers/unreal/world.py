@@ -61,6 +61,29 @@ def meshes(folder):
     return [m for m in found if isinstance(m, unreal.StaticMesh)]
 
 
+def dense(mesh, leafy=False):
+    """Lets the engine draw only as many triangles as can be seen, from any distance. Without it one kind of grass of a
+    ready pack, planted in thousands, costs more than the whole village. `leafy`: thin leaves keep their fullness from
+    afar. What can be seen through cannot be drawn so, and stays as it was made."""
+    nanite = mesh.get_editor_property("nanite_settings")
+    keep = unreal.NaniteShapePreservation.PRESERVE_AREA if leafy else unreal.NaniteShapePreservation.NONE
+    if nanite.enabled:
+        return False
+    for part in mesh.get_editor_property("static_materials"):
+        material = part.get_editor_property("material_interface")
+        if material and material.get_blend_mode() not in (unreal.BlendMode.BLEND_OPAQUE, unreal.BlendMode.BLEND_MASKED):
+            return False
+        base = material and material.get_base_material()
+        if base and not unreal.MaterialEditingLibrary.has_material_usage(base, unreal.MaterialUsage.MATUSAGE_NANITE):
+            unreal.MaterialEditingLibrary.set_material_usage(base, unreal.MaterialUsage.MATUSAGE_NANITE)
+            unreal.EditorAssetLibrary.save_loaded_asset(base)
+    nanite.enabled = True
+    nanite.set_editor_property("shape_preservation", keep)
+    unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, nanite, True)
+    unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    return True
+
+
 def scan_mesh(folder, name):
     """A scanned thing. One file may hold several, such as the pieces of a fence: `name#2` is the third of them, and
     the Studio has named its mesh `name_002`."""
@@ -75,10 +98,7 @@ def scan_mesh(folder, name):
     if not found:
         raise RuntimeError(f"{slug} holds no model that Unreal can read")
     mesh = found[int(number or 0) % len(found)]
-    nanite = mesh.get_editor_property("nanite_settings")
-    if not nanite.enabled:  # only what is used: a kit may hold a hundred pieces
-        nanite.enabled = True
-        unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).set_nanite_settings(mesh, nanite, True)
+    if dense(mesh):  # only what is used: a kit may hold a hundred pieces
         body = mesh.get_editor_property("body_setup")
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
         unreal.EditorAssetLibrary.save_loaded_asset(mesh)
@@ -477,6 +497,8 @@ class World:
         if not isinstance(mesh, unreal.StaticMesh):
             unreal.log_warning(f"{piece['id']}: no static mesh at {piece['asset']}")
             mesh = None
+        if mesh:
+            dense(mesh)
         return self.thing(piece, mesh), True
 
     def make_light(self, piece):

@@ -82,6 +82,14 @@ export function bringPlay(root: SafePathBroker, place: string, packs: string[] =
     "/Script/EngineSettings.GameMapsSettings": [`GameDefaultMap=${map}.${place}`],
     // As in the template of a new game, for one that is older than these.
     "/Script/Engine.RendererSettings": ["r.EyeAdaptation.CachedLightingPreExposure=12", "r.MotionBlur.Amount=0.3"],
+    // Sixty frames a second on a laptop, measured on an island of palms (docs/evidence). Shadows of the sun as fine as a
+    // pixel, not finer, cost a third; the picture gives up a little sharpness before it gives up a frame. Above 67 % the
+    // memory of an 8 GB card runs over, and every frame takes three times as long.
+    SystemSettings: [
+      "r.Shadow.Virtual.ResolutionLodBiasDirectional=0", "r.Shadow.Virtual.ResolutionLodBiasDirectionalMoving=0",
+      "r.DynamicRes.OperationMode=2", "r.DynamicRes.FrameTimeBudget=16.6", "r.DynamicRes.MinScreenPercentage=50", "r.DynamicRes.MaxScreenPercentage=67",
+      "r.TSR.History.ScreenPercentage=100",
+    ],
     // Bodies answer to shots on a channel of their own; walls do not.
     "/Script/Engine.CollisionProfile": ['+DefaultChannelResponses=(Channel=ECC_GameTraceChannel1,DefaultResponse=ECR_Ignore,bTraceType=True,bStaticObject=False,Name="ZoawuShot")'],
     // Fine enough for doors, and a way may lead from one end of an island to the other.

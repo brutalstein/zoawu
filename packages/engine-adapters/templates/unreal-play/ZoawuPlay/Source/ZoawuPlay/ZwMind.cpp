@@ -72,7 +72,8 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 	}
 	Me->GetCharacterMovement()->MaxWalkSpeed = Speed;
 	if (Me->bAims) Me->Aim(false);
-	if (FVector::Dist2D(Me->GetActorLocation(), Where) < Near + 20)
+	// Right above it, on another floor, is not there.
+	if (FVector::Dist2D(Me->GetActorLocation(), Where) < Near + 20 && FMath::Abs(Me->GetActorLocation().Z - Where.Z) < 220)
 	{
 		StopMovement();
 		return true;
@@ -96,7 +97,7 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 	else if (Now - MarkedAt > 2)
 	{
 		// Somebody has the place: beside it will do. Somebody is in the way: past them.
-		if (FVector::Dist2D(Here, Where) < Near + 150) { StopMovement(); return true; }
+		if (FVector::Dist2D(Here, Where) < Near + 150 && FMath::Abs(Here.Z - Where.Z) < 220) { StopMovement(); return true; }
 		Me->PassBy();
 		MarkedAt = Now;
 		++Held;
@@ -202,6 +203,7 @@ void AZwMind::Sure()
 		Turn(EZwMood::Warn);
 		return;
 	}
+	if (Why != TEXT("hunted")) Game->Provoke();
 	Game->Seen(Me, Why);
 	Alarm(LastSeen);
 }
@@ -352,7 +354,7 @@ void AZwMind::Live(float DeltaSeconds)
 		const FZwVerdict Verdict = Game->Judge(Me);
 		if (Verdict.Rate <= 0) { Me->Bark(TEXT("thanks")); Notice = 0; Turn(EZwMood::Routine); return; }
 		if (Lost > 4) { Turn(EZwMood::Search); return; }
-		if (!IsMild(Verdict.Why)) { Why = Verdict.Why; Game->Seen(Me, Why); Alarm(LastSeen); return; }
+		if (!IsMild(Verdict.Why)) { Why = Verdict.Why; if (Why != TEXT("hunted")) Game->Provoke(); Game->Seen(Me, Why); Alarm(LastSeen); return; }
 		if (Go(Hero->GetActorLocation(), 230, 170)) Face(Hero->GetActorLocation(), DeltaSeconds);
 		const float Before = Patience;
 		Patience -= DeltaSeconds;
@@ -365,18 +367,25 @@ void AZwMind::Live(float DeltaSeconds)
 		if (!Hero->IsUp() || Lost > 14) { Turn(EZwMood::Search); Interest = LastSeen; return; }
 		Me->Draw(true);
 		const float Far = FVector::Dist(Me->GetActorLocation(), Hero->GetActorLocation());
-		if (Lost > 0.4f || Far > 1800) { Go(LastSeen, 420, 150); return; }
+		// Whoever has only been where they should not be is run after and called to. Shots are for those who are dangerous, or who do not stop.
+		const bool bShoots = Game->IsProvoked() || Since > 8;
+		if (Lost > 0.4f || Far > (bShoots ? 1800 : 450))
+		{
+			if (!bShoots && Since > 3 && Since - DeltaSeconds <= 3) Me->Bark(TEXT("last"));
+			Go(Lost > 0.4f ? LastSeen : Hero->GetActorLocation(), 420, 150);
+			return;
+		}
 		StopMovement();
 		Goal = FVector::ZeroVector;
 		Me->Aim(true);
 		if (Me->Anim()) Me->Anim()->Pitch = (Hero->Chest() - Me->Chest()).Rotation().Pitch;
 		Face(Hero->GetActorLocation(), DeltaSeconds);
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (Since > 1.2f && Game->MayShoot() && Now - Me->LastShot > FMath::FRandRange(0.45f, 1.1f))
+		if (bShoots && Since > 1.2f && Game->MayShoot() && Now - Me->LastShot > FMath::FRandRange(0.45f, 1.1f))
 		{
 			if (Me->Rounds <= 0) { Me->Do(TEXT("reload")); Me->Rounds = 12; Me->LastShot = Now + 1.6; return; }
 			// The first shots go wide, moving helps, and so does distance.
-			const float Error = FMath::GetMappedRangeValueClamped(FVector2f(200, 2000), FVector2f(8, 70), Far) * (Hero->GetVelocity().Size() > 250 ? 1.8f : 1.f) * (Since < 3 ? 1.7f : 1.f);
+			const float Error = FMath::GetMappedRangeValueClamped(FVector2f(200, 2000), FVector2f(14, 90), Far) * (Hero->GetVelocity().Size() > 250 ? 1.8f : 1.f) * (Since < 3 ? 1.7f : 1.f);
 			Me->Shoot(Me->Eyes(), Hero->Chest() + FMath::VRand() * Error, false);
 		}
 		return;

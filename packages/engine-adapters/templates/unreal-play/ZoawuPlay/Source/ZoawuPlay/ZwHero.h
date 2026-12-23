@@ -68,5 +68,7 @@ private:
 	double Busy = -1;
 	FVector Footing = FVector::ZeroVector;
 	float FootIn = 0;
+	/** For how long they have walked without getting on. */
+	float Pushing = 0;
 	int32 Astray = 0;
 };

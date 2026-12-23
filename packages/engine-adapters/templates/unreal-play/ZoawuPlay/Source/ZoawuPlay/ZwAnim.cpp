@@ -103,7 +103,9 @@ void UZwClips::Load(const FZwMoves& Moves)
 			}
 			return Said;
 		};
-		UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay %s goes %.0f and %.0f cm in a second, two steps cover%s and%s"), *Name.ToString(), To.WalkSpeed, To.JogSpeed, *Measure(To.Walk, To.WalkStrides, To.WalkSpeed), *Measure(To.Jog, To.JogStrides, To.JogSpeed));
+		// Outside of the log line: what stands in one is only done while that log is on.
+		const FString Walks = Measure(To.Walk, To.WalkStrides, To.WalkSpeed), Jogs = Measure(To.Jog, To.JogStrides, To.JogSpeed);
+		UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay %s goes %.0f and %.0f cm in a second, two steps cover%s and%s"), *Name.ToString(), To.WalkSpeed, To.JogSpeed, *Walks, *Jogs);
 	}
 	for (const auto& [Name, From] : Moves.Acts)
 	{

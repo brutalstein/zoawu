@@ -331,6 +331,8 @@ void AZwPerson::Hurt(float Amount, AZwPerson* By, const FVector& Push, FName Bon
 	LastHurt = GetWorld()->GetTimeSeconds();
 	if (Health <= 0) Fall(true, false, Push, Bone);
 	else Do(TEXT("hit"));
+	// Whoever hurts those who come after them is shot at.
+	if (By == Game->Hero && Game->IsHunted()) Game->Provoke();
 	Game->WasHurt(this, By);
 }
 

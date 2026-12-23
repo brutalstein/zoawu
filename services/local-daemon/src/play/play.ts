@@ -8,13 +8,16 @@ import { buildSite, chooseMoves, chooseSounds, dressPeople, OrchestratorError, s
 import { bringPacks, bringPlay, bringPlugins, hasAsset, packsOf, playBook, RealUnrealEngineAdapter, readUProject } from "@zoawu/engine-adapters";
 import { z } from "zod";
 import type { MindChoice } from "../runtime/minds.js";
-import { unreal } from "../runtime/room.js";
+import { unreal, WORKERS } from "../runtime/room.js";
 import type { VoiceProgram } from "../runtime/tools.js";
 import type { World } from "../world/world.js";
 import { recordVoices, spokenLines, type Speaker } from "./voices.js";
 
 /** What is kept of a mission in `play/<id>.json`: what was thought of, and what was measured out of it. */
 const PlayFileSchema = z.object({ plan: SitePlanSchema, mission: MissionSchema });
+
+/** What turns the recipe of a place into a level. */
+const BUILDERS = ["world.py", "nature.py", "house.py"];
 
 /** The way from a brief to a game that is known to work. Whoever has a plan already begins with the place. */
 export const PLAY_STEPS = ["plan", "place", "voices", "packs", "plugin", "world", "test"] as const;
@@ -109,7 +112,10 @@ export class Plays {
 
   list(projectId: string) {
     const root = this.root(projectId), folder = root.resolveRelative("play");
-    return (existsSync(folder) ? readdirSync(folder) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort().map((id) => ({ id, title: this.read(projectId, id).plan.title, ...this.state(projectId, id) }));
+    return (existsSync(folder) ? readdirSync(folder) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort().map((id) => {
+      const { plan } = this.read(projectId, id);
+      return { id, title: plan.title, people: plan.people.length, stories: plan.stories.length, picture: this.pictures(projectId, id).at(-1), ...this.state(projectId, id) };
+    });
   }
 
   read(projectId: string, id: string): z.infer<typeof PlayFileSchema> {
@@ -195,8 +201,8 @@ export class Plays {
         this.doing.delete(key);
         keep();
         const began = Date.now();
-        const recipe = step === "world" ? createHash("sha256").update(JSON.stringify(this.world.read(projectId, id).recipe)).digest("hex") : "";
-        // A place that did not change is not built again, unless somebody asks for just that.
+        const recipe = step === "world" ? BUILDERS.reduce((hash, file) => hash.update(readFileSync(path.join(WORKERS, "unreal", file))), createHash("sha256").update(JSON.stringify(this.world.read(projectId, id).recipe))).digest("hex") : "";
+        // A place that did not change, nor what builds it, is not built again, unless somebody asks for just that.
         const stands = step === "world" && from !== "world" && state.built === recipe && hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap");
         const said = stands ? "as it was" : await this.steps[step](projectId, id, end.signal);
         end.signal.throwIfAborted();

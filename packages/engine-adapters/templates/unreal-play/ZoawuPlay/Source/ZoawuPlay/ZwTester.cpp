@@ -14,6 +14,8 @@
 #include "Misc/CommandLine.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
+#include "DynamicRHI.h"
+#include "RenderTimer.h"
 #include "UnrealClient.h"
 
 AZwTester::AZwTester() { PrimaryActorTick.bCanEverTick = true; }
@@ -45,15 +47,19 @@ TArray<FVector> AZwTester::WayTo(const FVector& Point) const
 {
 	// What lies on a table is reached from beside the table.
 	const FVector Here = Game->Hero->GetActorLocation();
+	const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
 	for (const float Ring : { 0.f, 60.f, 110.f, 150.f })
 	{
 		TArray<FVector> Best;
 		double Shortest = MAX_dbl;
 		for (int32 i = 0; i < (Ring > 0 ? 8 : 1); ++i)
 		{
+			// The floor below it, and not the one of the room above.
+			FNavLocation Floor;
 			const FVector To = Point + FRotator(0, i * 45, 0).RotateVector(FVector(Ring, 0, 0));
-			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), Here, To);
-			if (!Path || !Path->IsValid() || Path->IsPartial() || FVector::Dist2D(Path->PathPoints.Last(), Point) > 170 || Path->GetPathLength() >= Shortest) continue;
+			if (!Ground || !Ground->ProjectPointToNavigation(To - FVector(0, 0, 80), Floor, FVector(50, 50, 140))) continue;
+			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), Here, Floor.Location);
+			if (!Path || !Path->IsValid() || Path->IsPartial() || FVector::Dist2D(Path->PathPoints.Last(), Point) > 170 || FMath::Abs(Path->PathPoints.Last().Z - Floor.Location.Z) > 60 || Path->GetPathLength() >= Shortest) continue;
 			Shortest = Path->GetPathLength();
 			Best = Path->PathPoints;
 		}
@@ -106,6 +112,27 @@ void AZwTester::Measure() const
 	for (const AZwPerson* Who : Game->People) if (Who->Anim()) All.Add(Who->Anim()->Gauge());
 	Note(TEXT("others move: ") + All.Say());
 	if (Game->Hero->Anim()) Note(TEXT("hero moves: ") + Game->Hero->Anim()->Gauge().Say());
+	if (Frames.Num() < 100) return;
+	TArray<float> By = Frames;
+	By.Sort();
+	double Whole = 0;
+	for (const float Each : By) Whole += Each;
+	const auto Of = [&By](double Part) { return By[FMath::Min(By.Num() - 1, static_cast<int32>(By.Num() * Part))]; };
+	Note(FString::Printf(TEXT("pace: fps=%.1f usual=%.1f slow=%.1f worst=%.1f game=%.1f draw=%.1f gpu=%.1f frames=%d"),
+		1000 * By.Num() / Whole, Of(0.5), Of(0.99), Of(1), Works[0] / By.Num(), Works[1] / By.Num(), Works[2] / By.Num(), By.Num()));
+}
+
+void AZwTester::Clock()
+{
+	const double Now = FPlatformTime::Seconds();
+	const float Took = static_cast<float>((Now - Last) * 1000);
+	Last = Now;
+	// Writing a picture to disk holds everything up, in no game that a person plays.
+	if (--Pictured > 0 || Alive < 8) return;
+	Frames.Add(Took);
+	Works[0] += FPlatformTime::ToMilliseconds(GGameThreadTime);
+	Works[1] += FPlatformTime::ToMilliseconds(GRenderThreadTime);
+	Works[2] += FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles());
 }
 
 namespace
@@ -257,8 +284,9 @@ void AZwTester::Stop(const FString& Why)
 
 void AZwTester::Note(const FString& Text) const { UE_LOG(LogTemp, Display, TEXT("ZoawuPlay test %.1f %s"), Alive, *Text); }
 
-void AZwTester::Picture(const TCHAR* Name) const
+void AZwTester::Picture(const TCHAR* Name)
 {
+	Pictured = 12;
 	FString Folder;
 	FParse::Value(FCommandLine::Get(), TEXT("ZwShots="), Folder);
 	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Play") / Folder / FString::Printf(TEXT("%03d_%s.%s"), Shots, Name, bBody ? TEXT("jpg") : TEXT("png")), !bBody && !bFaces, false);
@@ -268,7 +296,9 @@ bool AZwTester::Walk(const FVector& To, float Near, FZwWill& Will)
 {
 	AZwHero* Hero = Game->Hero;
 	const FVector Here = Hero->GetActorLocation();
-	if (FVector::Dist2D(Here, To) < Near) return true;
+	// Right above it, on another floor, is not there.
+	const bool bLevel = FMath::Abs(Here.Z - To.Z) < 200;
+	if (bLevel && FVector::Dist2D(Here, To) < Near) return true;
 	if (!Goal.Equals(To, 120) || At >= Way.Num())
 	{
 		Goal = To;
@@ -277,7 +307,7 @@ bool AZwTester::Walk(const FVector& To, float Near, FZwWill& Will)
 		if (!Way.Num()) Way = { Here, To };
 	}
 	while (At < Way.Num() && FVector::Dist2D(Here, Way[At]) < 60) ++At;
-	if (At >= Way.Num() && Way.Num() && FVector::Dist2D(Way.Last(), To) > Near && FVector::Dist2D(Here, Way.Last()) < 70) return true;
+	if (bLevel && At >= Way.Num() && Way.Num() && FVector::Dist2D(Way.Last(), To) > Near && FVector::Dist2D(Here, Way.Last()) < 70) return true;
 	const FVector Next = At < Way.Num() ? Way[At] : To;
 	const FRotator View = Hero->GetControlRotation();
 	const float Turn = FRotator::NormalizeAxis((Next - Here).Rotation().Yaw - View.Yaw);
@@ -476,6 +506,7 @@ void AZwTester::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (!Game) return;
 	Alive += DeltaSeconds;
+	if (!bEnded) Clock();
 	AZwHero* Hero = Game->Hero;
 	if (bEnded)
 	{

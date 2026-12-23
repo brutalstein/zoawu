@@ -60,6 +60,7 @@ describe("what a game is given to play missions", () => {
     expect(read()).toEqual(once);
     expect(JSON.parse(once[0]!).Plugins).toEqual(["Water", "ZoawuPlay", "GeometryScripting"].map((Name) => ({ Name, Enabled: true })));
     expect(once[1]).toContain("GameDefaultMap=/Game/Zoawu/Worlds/atoll.atoll");
+    expect(once[1]).toMatch(/\[SystemSettings\][^[]*r\.DynamicRes\.MaxScreenPercentage=67/);
     expect(existsSync(path.join(root, "Plugins/ZoawuPlay/ZoawuPlay.uplugin"))).toBe(true);
   });
 });

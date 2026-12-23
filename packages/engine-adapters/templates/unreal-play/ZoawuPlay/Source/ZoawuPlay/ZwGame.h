@@ -89,6 +89,9 @@ public:
 	void Tell(const FString& Text);
 
 	bool IsHunted() const { return Hunted > 0; }
+	/** The hero has been seen with a weapon, at a crime, or where guards shoot. */
+	void Provoke() { bProvoked = true; }
+	bool IsProvoked() const { return bProvoked; }
 	bool IsTrapSet() const { return Armed.Num() > 0 || Falling > 0; }
 	bool IsOver() const { return End.IsValid(); }
 	void Again();
@@ -121,5 +124,6 @@ private:
 	TSet<FString> Facts;
 	double GuiltyUntil = -1, TampersUntil = -1;
 	float Hunted = 0, FollowIn = 0;
+	bool bProvoked = false;
 	int32 Falling = 0, Killed = 0, Innocent = 0, Bodies = 0, Spotted = 0;
 };

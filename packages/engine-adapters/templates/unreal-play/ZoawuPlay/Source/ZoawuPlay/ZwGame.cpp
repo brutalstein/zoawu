@@ -10,11 +10,13 @@
 #include "ZwThing.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -22,6 +24,7 @@
 #include "Misc/Paths.h"
 #include "NavigationSystem.h"
 #include "Sound/SoundBase.h"
+#include "UObject/UObjectIterator.h"
 
 AZwGame::AZwGame()
 {
@@ -68,9 +71,31 @@ APawn* AZwGame::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActo
 	return Hero;
 }
 
+namespace
+{
+	/**
+	 * Whatever sways has its shadow drawn anew for every picture. On an island full of leaves that was two thirds of all
+	 * work of the graphics card. So that a plant stands still where its sway is too small to be seen, by its height.
+	 */
+	void Calm(UWorld* World)
+	{
+		float Heights = 6;
+		FParse::Value(FCommandLine::Get(), TEXT("ZwSway="), Heights);
+		for (TObjectIterator<UInstancedStaticMeshComponent> Plants; Plants; ++Plants)
+		{
+			if (Plants->GetWorld() != World || !Plants->GetStaticMesh() || Plants->WorldPositionOffsetDisableDistance > 0) continue;
+			const float Tall = Plants->GetStaticMesh()->GetBounds().BoxExtent.Z * 2;
+			// Nobody sees the shadow of low grass move.
+			if (Tall < 120) { Plants->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid; Plants->MarkRenderStateDirty(); }
+			Plants->SetWorldPositionOffsetDisableDistance(FMath::RoundToInt32(FMath::Clamp(Tall * Heights, 1200.f, 4500.f)));
+		}
+	}
+}
+
 void AZwGame::StartPlay()
 {
 	Super::StartPlay();
+	Calm(GetWorld());
 	Began = GetWorld()->GetTimeSeconds();
 	if (!Mission) return;
 	if (Mission->Paths.Num()) AZwTrail::Wild(GetWorld(), 2.5f);
@@ -446,7 +471,7 @@ void AZwGame::Tick(float DeltaSeconds)
 	{
 		bool bChased = false;
 		for (const AZwPerson* Who : People) if (const AZwMind* Mind = Cast<AZwMind>(Who->GetController()); Mind && Mind->Mood == EZwMood::Fight) bChased = true;
-		if (!bChased && (Hunted -= DeltaSeconds) <= 0) Tell(TEXT("They have lost you"));
+		if (!bChased && (Hunted -= DeltaSeconds) <= 0) { bProvoked = false; Tell(TEXT("They have lost you")); }
 	}
 	if ((FollowIn -= DeltaSeconds) <= 0) { FollowIn = 0.25f; Follow(); }
 }

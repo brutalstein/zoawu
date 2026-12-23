@@ -416,6 +416,7 @@ def grow(world, home, piece, on, folder):
         mesh = unreal.load_asset(kind["asset"]) if "asset" in kind else places.scan_mesh(folder, kind["scan"])
         if not mesh:
             return None
+        places.dense(mesh, leafy=True)
         if kind.get("solid"):
             mesh = bodied(mesh, home)
         path = f"{home}/Growth/G_" + hashlib.sha1(json.dumps([piece["id"], index, kind], sort_keys=True).encode()).hexdigest()[:10]
