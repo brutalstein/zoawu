@@ -21,6 +21,7 @@ import { Easel } from "./easel.js";
 import { Trash } from "./trash.js";
 import { personAsk, placeAsk, readStory, saveStory, tellStory } from "./story.js";
 import { Cast } from "./cast.js";
+import { Crowds } from "./crowd.js";
 import { Departments } from "./departments.js";
 import { draftWithMind } from "./draft.js";
 import { drawWorld } from "./draw.js";
@@ -36,6 +37,7 @@ import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "./models.js";
 import { Recordings, type Recorder } from "./recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "./room.js";
 import { castRoute } from "./routes/cast.js";
+import { crowdRoute } from "./routes/crowd.js";
 import { filmRoute } from "./routes/film.js";
 import { drawingKey } from "./routes/rooms.js";
 import { worldRoute } from "./routes/world.js";
@@ -714,7 +716,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const models = new Models(engine);
   const films = new Films(engine, stage, options.homeDir, recordings, cast, world);
   const drawn = (kind: "world" | "cast" | "film") => ({ easel, draw: (projectId: string, id: string, ask: string, mind: MindChoice) => sketch(kind, projectId, id, ask, mind) });
-  const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground)];
+  const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast))];
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

@@ -52,6 +52,22 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
     return { id };
   }
 
+  /** Check the whole set before writing. A retry can finish a partly copied set. */
+  addRecipes(projectId: string, people: readonly { id: string; recipe: CastRecipe }[]): string[] {
+    const root = this.root(projectId);
+    const owners = new Map(this.ids(root).map((id) => [this.parsed(this.recipeBytes(root, id)).name.toLowerCase(), id]));
+    const pending = people.flatMap(({ id, recipe }) => {
+      const file = this.recipeFile(root, id);
+      const owner = owners.get(recipe.name.toLowerCase());
+      if ((owner && owner !== id) || (existsSync(file) && JSON.stringify(this.parsed(readFileSync(file))) !== JSON.stringify(recipe))) {
+        throw new OrchestratorError("CAST_EXISTS", `There is already somebody called ${owner ?? id}.`);
+      }
+      return existsSync(file) ? [] : [{ file, recipe }];
+    });
+    for (const { file, recipe } of pending) this.write(file, recipe);
+    return people.map(({ id }) => id);
+  }
+
   protected thing(id: string) {
     return { what: "person" as const, of: id, name: id };
   }

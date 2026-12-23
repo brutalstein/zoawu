@@ -71,6 +71,54 @@ afterEach(async () => {
 });
 
 describe("the cast, from the panel to the editor", () => {
+  it("keeps a crowd on the shared shelf and copies its recipes into two games", async () => {
+    const shelf = path.join(home, "library", "cast");
+    mkdirSync(shelf, { recursive: true });
+    const item = "/Game/Fab/WI_Outfit";
+    writeFileSync(path.join(shelf, "clothes.json"), JSON.stringify({
+      "07dc895c-0000-4000-8000-000000000000": { name: "Outfit", pieces: [{ name: "Outfit", item }] },
+    }));
+    writeFileSync(path.join(shelf, "catalog.json"), JSON.stringify({ library: { cuts: ["WI_Hair_S_Crop"] } }));
+    const { recipe } = (await call("GET", "/agent")).json;
+    const crowd = { id: "visitors", bases: [{ recipe }], count: 2, seed: 2, profile: {} };
+    async function stock(method: string, route: string, body?: unknown) {
+      const res = await fetch(`${daemon.url}${route}`, {
+        method, headers: { authorization: `Bearer ${daemon.token}` },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return { status: res.status, json: await res.json() };
+    }
+    const shelfRoute = "/v1/library/cast/crowds";
+    expect(await stock("POST", shelfRoute, crowd)).toMatchObject({ status: 409, json: { error: { code: "CROWD_UNDRESSED" } } });
+    expect(await stock("GET", shelfRoute)).toEqual({ status: 200, json: { crowds: [] } });
+    const tagged = { ...crowd, garments: [{ item, slot: "outfit" }] };
+    expect(await stock("POST", shelfRoute, tagged)).toMatchObject({ status: 201, json: { id: crowd.id, count: 2 } });
+    expect(await stock("POST", shelfRoute, tagged)).toMatchObject({ status: 409, json: { error: { code: "CROWD_EXISTS" } } });
+    expect(await stock("GET", shelfRoute)).toMatchObject({ status: 200, json: { crowds: [{ id: crowd.id, count: 2 }] } });
+
+    const otherRoot = path.join(home, "other");
+    mkdirSync(otherRoot);
+    const other = engine.adoptProject({
+      name: "Another game", root_path: otherRoot, engine: { id: "unreal", version: "5.9" },
+      privacy: "local-only", budget: { currency: "USD", max_micros: 0 },
+    });
+    const here = new URL(base).pathname.replace(/\/cast$/, "");
+    const there = `/v1/projects/${other.project_id}`;
+    const add = (where: string) => stock("POST", `${where}/crowds/visitors`);
+    const people = { people: ["crowd-visitors-1", "crowd-visitors-2"] };
+    expect((await call("POST", "", { id: "crowd-visitors-2" })).status).toBe(201);
+    expect(await add(here)).toMatchObject({ status: 409, json: { error: { code: "CAST_EXISTS" } } });
+    expect(existsSync(path.join(root, "cast", "crowd-visitors-1.json"))).toBe(false);
+    expect(await add(there)).toEqual({ status: 200, json: people });
+    expect(await add(there)).toEqual({ status: 200, json: people });
+    const added = await stock("GET", `${there}/cast/crowd-visitors-1`);
+    expect(added.json.recipe).toMatchObject({ name: "Crowd_visitors_1", wear: { Hair: { item: "WI_Hair_S_Crop" } }, shots: [], clothes: [{ item }] });
+    expect(added.json.recipe.motions).toBeUndefined();
+    rmSync(path.join(root, "cast", "crowd-visitors-2.json"));
+    expect(await add(here)).toEqual({ status: 200, json: people });
+    expect((await call("GET", "/crowd-visitors-1")).json.recipe).toEqual(added.json.recipe);
+  });
+
   it("opens the editor, shows an asked view, orders a shot and takes it back, and closes", async () => {
     expect((await call("GET", "")).json).toMatchObject({ stage: true, people: [{ id: "agent", open: false }] });
     expect((await call("POST", "/agent/desk", { make: "night" })).status).toBe(409);
