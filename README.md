@@ -95,6 +95,8 @@ One new project, *Low Tide at Paradise*, from one description, on one laptop (RT
 
 The plan was not edited. The run was not unattended: the first builds showed faults in Zoawu, which were repaired before the steps ran again.
 
+During each play test Zoawu also watches seven rules of the world: nobody floats, sinks through the floor, stands inside a wall or in another person, jumps from place to place, gets lost off the walkable ground, or has a body that comes apart. A way that breaks them does not count as won. On another mission, *Ouzo, No Ice*, all 6 ways were won in one run within these rules.
+
 The automated tests run offline, without accounts or keys, on Windows and Linux: `pnpm check`.
 
 ## Limits
@@ -103,7 +105,7 @@ The automated tests run offline, without accounts or keys, on Windows and Linux:
 - **One kind of Unreal mission.** The Play department makes third-person stealth missions. The only ready landscape style is a tropical island.
 - **Few faces.** The crowd uses 16 heads, so faces repeat in a large cast.
 - **No packaged Unreal games yet.** They run on the computer that made them. The Unity path packages a small, single-room game for Windows.
-- **Frame rate is below the goal of 60.** In the editor build at 1280×720, tests ran at 26 to 55 frames per second on the laptop above, while other programs were in use.
+- **The frame rate holds 60 only on average.** In the editor build at 1280×720, six tests of one mission averaged 61 to 72 frames per second on the laptop above; one frame in a hundred took 24 to 31 ms or longer. At 2560×1600 it reached 60 only with an internal resolution of 42 %.
 - **Voices are for non-commercial use.** The voice model used here does not allow commercial releases, and Zoawu blocks them.
 
 The Unity path and its gaps are described in [docs/status.md](docs/status.md).

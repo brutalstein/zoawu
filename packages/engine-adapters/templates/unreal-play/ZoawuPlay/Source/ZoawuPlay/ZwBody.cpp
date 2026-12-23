@@ -130,13 +130,22 @@ void FZwBody::Place(int32 Side, const FVector& Ball, const FZwSense& Sense)
 		const float Part = FMath::Min(1.f, Now.Step / (Go > 20 ? 0.2f : 0.34f)), Left = 1 - FMath::SmoothStep(0.f, 1.f, Part);
 		Now.Off = Now.StepOff * Left;
 		Now.OffYaw = Now.StepYaw * Left;
-		Now.Rise = FMath::Sin(PI * Part) * FMath::Clamp(Now.StepOff.Size() * 0.3f + FMath::Abs(Now.StepYaw) * 0.08f, 2.f, 8.f);
+		Now.Rise = FMath::Sin(PI * Part) * FMath::Clamp(Now.StepOff.Size() * 0.3f + FMath::Abs(Now.StepYaw) * 0.08f, 3.f, 8.f);
 		if (Part < 1) return;
 		Now.Step = -1;
 		Now.Rise = 0;
 	}
 	if (!bOn)
 	{
+		// Coming to rest, a clip draws a low foot over the ground. It is lifted there instead.
+		if (Now.bStands && Sense.bStands && Ball.Z < 7 && Go < 160 && Other.Step < 0)
+		{
+			Now.bStands = false;
+			Now.Step = 0;
+			Now.StepOff = Now.Off.GetClampedToMaxSize(60);
+			Now.StepYaw = Now.OffYaw;
+			return;
+		}
 		Now.bStands = false;
 		Now.Off *= Fade(9, Seconds);
 		Now.OffYaw *= Fade(9, Seconds);
