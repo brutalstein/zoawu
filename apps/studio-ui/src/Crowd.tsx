@@ -118,6 +118,7 @@ function Mix(props: Parameters<typeof CrowdDialog>[0] & { taken: readonly string
   const [tags, setTags] = useState<Record<string, Tag>>(() => JSON.parse(localStorage.getItem(TAGS) ?? "{}") as Record<string, Tag>);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [unpacked, setUnpacked] = useState(false);
   const first = made[0]?.id;
   useEffect(() => {
     if (first) void castApi.clothes(projectId, first).then((w) => setPieces(w.cards.flatMap((card) => (card.pieces ?? []).map((p) => ({ item: p.item, name: card.pieces!.length === 1 ? card.name : p.name })))), (e: Error) => setError(e.message));
@@ -155,9 +156,12 @@ function Mix(props: Parameters<typeof CrowdDialog>[0] & { taken: readonly string
     }
   }
 
-  if (made.length === 0) return <p className="hint">To mix a new one, make one or two people first. The crowd takes their faces and bodies.</p>;
   const worn = (pieces ?? []).filter((p) => tags[p.item]);
   const dressed = worn.some((p) => tags[p.item]!.slot === "outfit") || (["upper", "legs", "feet"] as const).every((slot) => worn.some((p) => tags[p.item]!.slot === slot));
+  // It opens by itself while something is missing, and closes only by hand: more can be said of a piece than what it is.
+  useEffect(() => setUnpacked(pieces !== undefined && !dressed), [pieces]);
+
+  if (made.length === 0) return <p className="hint">To mix a new one, make one or two people first. The crowd takes their faces and bodies.</p>;
   return (
     <form onSubmit={(e) => void submit(e)}>
       <h3>Mix a new one</h3>
@@ -205,7 +209,7 @@ function Mix(props: Parameters<typeof CrowdDialog>[0] & { taken: readonly string
         </div>
         {palette.length === 0 && <p className="hint">Without a colour of your own they wear quiet, mixed ones.</p>}
       </fieldset>
-      <details className="garment" open={pieces !== undefined && !dressed}>
+      <details className="garment" open={unpacked} onToggle={(e) => setUnpacked(e.currentTarget.open)}>
         <summary>
           <TShirt aria-hidden />
           <span>
