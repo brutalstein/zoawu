@@ -26,6 +26,7 @@ const body = {
   loose: z.boolean().optional(),
 };
 const Times = z.number().min(0.01).max(1000);
+const Size = z.tuple([z.number().min(0).max(1e6), z.number().min(0).max(1e6), z.number().min(0).max(1e6)]);
 
 export const WorldPieceSchema = z.discriminatedUnion("what", [
   z.object({ ...piece, ...body, what: z.literal("scan"), scan: ScanIdSchema, size: Times.optional() }),
@@ -34,12 +35,16 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     ...body,
     what: z.literal("shape"),
     shape: z.enum(["box", "ball", "pillar", "cone", "sheet"]),
-    size: z.tuple([z.number().min(0).max(1e6), z.number().min(0).max(1e6), z.number().min(0).max(1e6)]),
+    size: Size,
     surface: SurfaceIdSchema.optional(),
     /** Width of one repeat of the surface. */
     tile: z.number().min(10).max(10_000).optional(),
   }),
-  z.object({ ...piece, ...body, what: z.literal("asset"), asset: z.string().regex(/^\/Game\/[A-Za-z0-9_/.-]{1,200}$/), size: Times.optional() }),
+  z.object({
+    ...piece, ...body, what: z.literal("asset"), asset: z.string().regex(/^\/Game\/[A-Za-z0-9_/.-]{1,200}$/), size: Times.optional(),
+    /** Unscaled mesh dimensions in cm, when known to the recipe author. */
+    bounds: Size.optional(),
+  }),
   z.object({
     ...piece,
     what: z.literal("light"),
@@ -51,6 +56,8 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     cone: z.number().min(1).max(80).optional(),
     wide: z.number().min(1).max(5000).optional(),
     tall: z.number().min(1).max(5000).optional(),
+    /** The visible fixture this light comes from, when named explicitly. */
+    source: CastIdSchema.optional(),
     set: PropertiesSchema.optional(),
   }),
   z.object({ ...piece, what: z.literal("start") }),
@@ -69,6 +76,14 @@ export const WorldSkySchema = z.object({
   wind_bearing: z.number().min(-360).max(360),
   exposure: z.number().min(-6).max(6),
   warmth: z.number().min(2000).max(15_000),
+  /** Resolved together for a drawn sky. Older recipes can still use the worker defaults. */
+  lighting: z.object({
+    sun_lux: z.number().min(0).max(120_000),
+    sun_kelvin: z.number().min(2000).max(15_000),
+    moon_lux: z.number().min(0).max(1),
+    sky_gain: Share,
+    exposure_bias: z.number().min(-9).max(6),
+  }).optional(),
   /** The engine's own names, for whatever is not above. */
   grade: PropertiesSchema.optional(),
 });
@@ -83,6 +98,33 @@ export const WorldShotSchema = WorldEyeSchema.extend({
 });
 
 export const MAX_PIECES = 2000;
+const WorldFindingSchema = z.object({
+  code: z.enum(["overlap", "floating", "blocked_way", "sealed_room", "no_source", "sparse", "scale", "dark", "light_budget"]),
+  say: z.string(),
+  pieces: z.array(CastIdSchema).max(MAX_PIECES),
+  repair: z.object({
+    action: z.enum(["move", "clear", "open", "add_source", "dress", "resize", "light", "reduce"]),
+    at: At.optional(),
+  }),
+});
+export type WorldFinding = z.infer<typeof WorldFindingSchema>;
+
+const WorldReviewSchema = z.object({
+  findings: z.array(WorldFindingSchema),
+  repaired: z.array(WorldFindingSchema),
+  more: z.number().int().nonnegative(),
+  film: z.object({
+    /** Sampled clear floor near the action, in square metres. */
+    open_floor: z.number().nonnegative(),
+    /** Consecutive clear cells along x, expressed as the centres of the first and last cells. */
+    floor_rows: z.array(z.object({ from: At, to: At })),
+    floor_step: z.number().positive(),
+    marks: z.array(z.object({ at: At, lamps: z.array(CastIdSchema), lux: z.number().nonnegative() })),
+    sight_lines: z.array(WorldEyeSchema),
+  }),
+});
+export type WorldReview = z.infer<typeof WorldReviewSchema>;
+
 export const WorldRecipeSchema = z
   .object({
     name: z.string().trim().min(1).max(60),
@@ -90,6 +132,7 @@ export const WorldRecipeSchema = z
     pieces: z.array(WorldPieceSchema).max(MAX_PIECES),
     view: WorldEyeSchema.optional(),
     shots: z.array(WorldShotSchema).max(60).optional(),
+    review: WorldReviewSchema.optional(),
   })
   .superRefine((world, ctx) => {
     const names = new Set<string>();

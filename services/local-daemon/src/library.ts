@@ -16,6 +16,20 @@ interface Wanted {
   id: string;
 }
 
+type ModelCard = Pick<ScanCard, "id" | "name" | "size" | "parts">;
+export type ScanMeasure = Pick<ModelCard, "name" | "size">;
+
+/** An unnumbered scan is the first mesh, just as it is in the editor. */
+export function scanMeasures(cards: readonly ModelCard[]): ReadonlyMap<string, ScanMeasure> {
+  const measures = new Map<string, ScanMeasure>();
+  for (const card of cards) {
+    measures.set(card.id, card.parts?.[0] ?? card);
+    card.parts?.forEach((part, i) => measures.set(`${card.id}#${i}`, part));
+    if (!card.parts?.length) measures.set(`${card.id}#0`, card);
+  }
+  return measures;
+}
+
 /** Scanned things and surfaces, fetched into `Scans/<id>/` of a project the moment a place wants them. */
 export class Library {
   private readonly queue: Wanted[] = [];

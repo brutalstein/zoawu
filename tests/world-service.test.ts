@@ -1,11 +1,14 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
+import { WorldRecipeSchema, type WorldPiece, type WorldRecipe } from "@zoawu/contracts";
 import { ZoawuEngine } from "@zoawu/core";
-import { EMPTY_WORLD, Library, recipeOf, startLocalDaemon, type StartedDaemon, type Tools } from "@zoawu/local-daemon";
+import { EMPTY_WORLD, Library, recipeOf, scanMeasures, startLocalDaemon, type StartedDaemon, type Tools } from "@zoawu/local-daemon";
 import { PolyHaven, type ScanCard } from "@zoawu/providers";
+import * as minds from "../services/local-daemon/src/minds.js";
+import { checkPlace, drawSky, settlePlace } from "../services/local-daemon/src/place.js";
 import { fakeEditor, testServices } from "./support/doubles.js";
 
 const CRATE: ScanCard = { id: "crate", name: "Crate", about: "", tags: ["wood"], size: [60, 40, 35], whole: [60, 40, 35], picture: "", by: ["Ann"] };
@@ -76,6 +79,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   if (base) {
     await call("POST", "/alley/close");
     await until((s) => s.status !== "closing");
@@ -138,7 +142,7 @@ describe("a place, from the panel to the editor", () => {
 describe("a place from words", () => {
   const things = new Map([["crate", 3]]);
   const surfaces = new Map([["brick", BRICK]]);
-  const none = { scan: "", surface: "", x: 0, y: 0, z: 0, yaw: 0, pitch: 0, width: 0, depth: 0, height: 0, lumens: 0, kelvin: 0, loose: false, times: 1, step_x: 0, step_y: 0, step_z: 0 };
+  const none = { scan: "", surface: "", x: 0, y: 0, z: 0, yaw: 0, pitch: 0, width: 0, depth: 0, height: 0, lumens: 0, kelvin: 0, reach: 0, source: "", no_shadows: false, loose: false, times: 1, step_x: 0, step_y: 0, step_z: 0 };
   const answer = {
     say: "Done.",
     name: "Alley",
@@ -162,6 +166,180 @@ describe("a place from words", () => {
     expect(recipe.pieces[3]).toMatchObject({ scan: "crate#2", turn: [0, 12, 0] });
     expect(recipe.sky.wet).toBe(1);
     expect(unknown).toEqual(["crate#3", "flying_car"]);
+  });
+
+  it.each(["answer", "failure", "edit"])("checks a drawing and makes one repair request (%s)", async (outcome) => {
+    project("local-only");
+    await call("POST", "", { id: "alley" });
+    const initial = (await call("GET", "/alley")).json;
+    initial.recipe.pieces.push({ ...crate, id: "existing", scan: "crate", at: [300, 300, 0] });
+    await call("PUT", "/alley", initial);
+    const drafted = {
+      ...answer,
+      name: "Workshop",
+      sky: { ...EMPTY_WORLD.sky, sun_height: -25 },
+      pieces: [{ ...none, id: "new-crate", kind: "scan", scan: "crate", x: 280, y: -180, z: 9 }],
+      remove: [],
+    };
+    const ask = vi.spyOn(minds, "askJson").mockResolvedValueOnce(drafted);
+    const repair = { ...drafted, pieces: [{ ...drafted.pieces[0]!, id: "extra-crate", x: 200, y: 200, z: 0 }], say: "I checked the drawing." };
+    if (outcome === "failure") ask.mockRejectedValueOnce(new Error("The mind stopped."));
+    else if (outcome === "edit") ask.mockImplementationOnce(async () => {
+      const current = (await call("GET", "/alley")).json;
+      current.recipe.pieces.find((p: WorldPiece) => p.id === "new-crate").at = [420, -180, 12];
+      expect((await call("PUT", "/alley", current)).status).toBe(200);
+      return repair;
+    });
+    else ask.mockResolvedValueOnce(repair);
+    expect((await call("POST", "/alley/draw", { ask: "Set the workshop at night." })).status).toBe(202);
+    const state = await until((s) => s.drawing?.said !== undefined || s.drawing?.problem);
+    expect(state.drawing.problem).toBeUndefined();
+    expect(state.drawing.said).toContain("finding");
+    expect(state.drawing.said).toContain({
+      answer: "I checked the drawing.",
+      failure: "repair answer could not be used",
+      edit: "place was edited during the repair pass",
+    }[outcome]);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.mock.calls[1]?.[2].prompt).toContain('"code":"dark"');
+    expect(ask.mock.calls[1]?.[2].prompt).not.toContain('"code":"floating"');
+    const saved = (await call("GET", "/alley")).json;
+    expect(saved.recipe.pieces.find((p: WorldPiece) => p.id === "new-crate").at)
+      .toEqual(outcome === "edit" ? [420, -180, 12] : [280, -180, 0]);
+    expect(saved.recipe.pieces.some((p: WorldPiece) => p.id === "extra-crate")).toBe(outcome === "answer");
+    expect(saved.recipe.review.repaired).toEqual([expect.objectContaining({ code: "floating", repair: { action: "move", at: [280, -180, 0] } })]);
+    expect(saved.recipe.review.findings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "dark" })]));
+    expect(saved.recipe.review.film.marks.length).toBeGreaterThan(0);
+    saved.recipe.pieces = saved.recipe.pieces.filter((p: WorldPiece) => p.id !== "new-crate");
+    expect((await call("PUT", "/alley", saved)).status).toBe(200);
+    expect((await call("GET", "/alley")).json.recipe.review).toBeUndefined();
+  });
+
+  it("does not go back to the mind for what was wrong before a change", async () => {
+    project("local-only");
+    await call("POST", "", { id: "alley" });
+    const initial = (await call("GET", "/alley")).json;
+    initial.recipe.pieces.push({ ...crate, id: "existing", scan: "crate", at: [300, 300, 60] });
+    await call("PUT", "/alley", initial);
+    const ask = vi.spyOn(minds, "askJson").mockResolvedValue({ ...answer, pieces: [], remove: [] });
+    expect((await call("POST", "/alley/draw", { ask: "Call it Alley." })).status).toBe(202);
+    const state = await until((s) => s.drawing?.said !== undefined || s.drawing?.problem);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(state.drawing.said).toContain("existing floats above ground");
+  });
+
+  it("lets the light follow the sky, and keeps the numbers somebody set", async () => {
+    project();
+    await call("POST", "", { id: "alley" });
+    const saved = (await call("GET", "/alley")).json;
+    saved.recipe.sky = { ...drawSky(EMPTY_WORLD.sky), rain: 1, clouds: 0.2 };
+    expect((await call("PUT", "/alley", saved)).status).toBe(200);
+    const { sky } = (await call("GET", "/alley")).json.recipe;
+    expect(sky).toMatchObject({ rain: 1, clouds: 0.2, wet: 0 });
+    expect(sky.lighting.sun_lux).toBeGreaterThan(saved.recipe.sky.lighting.sun_lux);
+  });
+
+  it("can reuse an existing engine mesh and its measured bounds", () => {
+    const mesh: WorldPiece = { id: "rack", what: "asset", asset: "/Game/Set/SM_Rack", at: [0, 0, 0], bounds: [140, 40, 220] };
+    const { recipe, unknown } = recipeOf(place([mesh]), {
+      ...answer, remove: [], pieces: [
+        { ...none, id: "rack-copy", kind: "asset", scan: "rack", y: 230 },
+        { ...none, id: "fake-rack", kind: "asset", scan: "/Game/Elsewhere" },
+      ],
+    }, things, surfaces);
+    expect(recipe.pieces.find((p) => p.id === "rack-copy")).toMatchObject({ asset: mesh.asset, bounds: mesh.bounds, at: [0, 230, 0] });
+    expect(unknown).toEqual(["/Game/Elsewhere"]);
+  });
+});
+
+const box = (id: string, at: WorldPiece["at"], size: WorldPiece["at"], yaw = 0): WorldPiece =>
+  ({ id, what: "shape", shape: "box", at, size, turn: [0, yaw, 0] });
+const lit = (id: string, at: WorldPiece["at"], reach = 1500): WorldPiece =>
+  ({ id, what: "light", light: "bulb", at, lumens: 1600, reach });
+const shelfMeasures = scanMeasures([{ ...CRATE, parts: [{ name: "Crate", size: [60, 40, 35] }, { name: "Tall crate", size: [40, 60, 75] }] }]);
+const place = (pieces: WorldPiece[], sun_height = 24): WorldRecipe =>
+  ({ ...EMPTY_WORLD, sky: { ...EMPTY_WORLD.sky, sun_height }, pieces: [...EMPTY_WORLD.pieces, ...pieces] });
+
+describe("checking places without an editor", () => {
+  it("uses upright turned bounds and scan parts, and snaps only certain support gaps", () => {
+    const world = place([
+      box("worktable", [250, 50, 0], [120, 100, 80]),
+      { id: "lifted-crate", what: "scan", scan: "crate#1", at: [250, 50, 89] },
+      { id: "floating-crate", what: "scan", scan: "crate", at: [280, -220, 38] },
+      box("bar-a", [400, 0, 0], [220, 14, 50], 45),
+      box("bar-b", [378, 22, 0], [220, 14, 50], 45),
+      box("bar-c", [420, 20, 0], [220, 14, 50], 45),
+    ]);
+    const result = settlePlace(world, shelfMeasures, new Set(["lifted-crate", "floating-crate"]));
+    expect(result.repaired).toEqual([expect.objectContaining({ pieces: ["lifted-crate", "worktable"], repair: { action: "move", at: [250, 50, 80] } })]);
+    expect(settlePlace(result.recipe, shelfMeasures, new Set(["lifted-crate"])).repaired).toEqual([]);
+    expect(world.pieces.find((p) => p.id === "lifted-crate")?.at[2]).toBe(89);
+    const findings = checkPlace(result.recipe, shelfMeasures).findings;
+    expect(findings.filter((p) => p.code === "overlap").map((p) => p.pieces)).toEqual([["bar-a", "bar-c"]]);
+    expect(findings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "floating", pieces: ["floating-crate", "ground"] })]));
+  });
+
+  it("finds a sealed room, a blocked doorway and bad door scale, then finds the opening", () => {
+    const walls = [
+      box("west-wall", [-240, 0, 0], [20, 480, 300]),
+      box("east-wall", [240, 0, 0], [20, 480, 300]),
+      box("south-wall", [0, -240, 0], [480, 20, 300]),
+    ];
+    const sealed = place([...walls, box("north-wall", [0, 240, 0], [480, 20, 300])]);
+    expect(checkPlace(sealed, shelfMeasures).findings.map((p) => p.code)).toContain("sealed_room");
+    const opening = [...walls, box("north-left", [-160, 240, 0], [160, 20, 300]), box("north-right", [160, 240, 0], [160, 20, 300])];
+    const blocked = place([...opening, box("small-door", [0, 240, 0], [55, 12, 145])]);
+    expect(checkPlace(blocked, shelfMeasures).findings.map((p) => p.code)).toEqual(expect.arrayContaining(["blocked_way", "scale"]));
+    const open = checkPlace(place(opening), shelfMeasures);
+    expect(open.findings.map((p) => p.code)).not.toContain("sealed_room");
+    expect(open.film.open_floor).toBeGreaterThan(0);
+    expect(open.film.floor_rows.some((row) => row.from[1] === 0 && row.from[0] <= 0 && row.to[0] >= 0)).toBe(true);
+  });
+
+  it("leaves alone what is built that way: corners, a clock and a door on a wall, a chair under a table", () => {
+    const world = place([
+      box("back-wall", [0, 300, 0], [600, 20, 300]),
+      box("side-wall", [300, 0, 0], [20, 620, 300]),
+      box("clock", [0, 286, 200], [30, 6, 30]),
+      box("shop-door", [-150, 287, 0], [90, 6, 210]),
+      box("table", [100, -200, 0], [160, 90, 75]),
+      { id: "chair", what: "asset", asset: "/Game/Set/SM_Chair", at: [100, -170, 0], bounds: [50, 50, 90] },
+      { id: "leaning-plank", what: "asset", asset: "/Game/Set/SM_Plank", at: [200, 200, 0], bounds: [20, 4, 200], turn: [15, 0, 0] },
+    ]);
+    expect(checkPlace(world, shelfMeasures).findings.map((p) => p.code)).toEqual(["sparse"]);
+  });
+
+  it("finds supported film marks, clear eye lines and nearby practicals, and checks night light and cost", () => {
+    const fixture = box("ceiling-lamp", [90, 0, 245], [44, 44, 20]);
+    const light = lit("ceiling-glow", [90, 0, 230], 500);
+    const well = checkPlace(place([fixture, light], -25), shelfMeasures);
+    expect(well.findings.map((p) => p.code)).not.toContain("dark");
+    expect(well.film.marks.slice(0, 2).map((m) => m.lamps)).toEqual([["ceiling-glow"], ["ceiling-glow"]]);
+    expect(well.film.sight_lines).toContainEqual({ at: [0, 0, 160], to: [180, 0, 160] });
+    const wall = box("divider-wall", [90, 0, 0], [16, 1000, 230]);
+    const behind = checkPlace(place([fixture, light, wall], -25), shelfMeasures);
+    expect(behind.film.sight_lines).not.toContainEqual({ at: [0, 0, 160], to: [180, 0, 160] });
+    const over = checkPlace(place([lit("big-unseen", [2000, 0, 300], 9000)], -25), shelfMeasures);
+    expect(over.findings.map((p) => p.code)).toEqual(expect.arrayContaining(["no_source", "dark", "light_budget", "sparse"]));
+  });
+
+  it("keeps old skies valid and resolves day, dusk, night and a storm together", () => {
+    expect(WorldRecipeSchema.parse(EMPTY_WORLD).sky.lighting).toBeUndefined();
+    const sky = { ...EMPTY_WORLD.sky, clouds: 0, fog: 0 };
+    const day = drawSky({ ...sky, sun_height: 60 });
+    const dusk = drawSky({ ...sky, sun_height: -4 });
+    const night = drawSky({ ...sky, sun_height: -25 });
+    const storm = drawSky({ ...sky, sun_height: 60, rain: 0.8 });
+    expect(day.lighting!.sun_lux).toBeGreaterThan(dusk.lighting!.sun_lux);
+    expect(dusk.lighting!.sun_lux).toBeGreaterThan(night.lighting!.sun_lux);
+    expect(dusk.lighting!.sun_kelvin).toBeLessThan(day.lighting!.sun_kelvin);
+    expect(night.lighting!.moon_lux).toBeGreaterThan(dusk.lighting!.moon_lux);
+    expect(night.lighting!.exposure_bias).toBeLessThan(dusk.lighting!.exposure_bias);
+    expect(storm).toMatchObject({ wet: 0.8, rain: 0.8 });
+    expect(storm.clouds).toBeGreaterThan(0.7);
+    expect(storm.fog).toBeGreaterThan(0.25);
+    expect(storm.lighting!.sun_lux).toBeLessThan(day.lighting!.sun_lux);
+    expect(drawSky(storm)).toEqual(storm);
   });
 });
 

@@ -1,16 +1,17 @@
-import { ScanIdSchema, WorldRecipeSchema, type Project, type WorldPiece, type WorldRecipe } from "@zoawu/contracts";
+import { ScanIdSchema, WorldRecipeSchema, type Project, type WorldFinding, type WorldPiece, type WorldRecipe } from "@zoawu/contracts";
 import type { ScanCard } from "@zoawu/providers";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "./executor.js";
-import type { Library } from "./library.js";
+import { scanMeasures, type Library } from "./library.js";
 import type { OwnModel } from "./models.js";
 import { askJson, type MindChoice } from "./minds.js";
+import { checkPlace, drawSky, settlePlace } from "./place.js";
 
 /** Flat, and every field always there: the strictest of the minds takes no other shape. */
 const PieceSchema = z.object({
   id: z.string().describe("short and speaking, a-z 0-9 and -"),
-  kind: z.enum(["scan", "box", "pillar", "ball", "cone", "bulb", "spot", "panel", "start"]),
-  scan: z.string().describe("name from the list of things, for a scan; else empty"),
+  kind: z.enum(["scan", "asset", "box", "pillar", "ball", "cone", "bulb", "spot", "panel", "start"]),
+  scan: z.string().describe("library name for a scan, existing asset piece id for an asset, otherwise empty"),
   surface: z.string().describe("name from the list of surfaces, for box, pillar, ball and cone; else empty"),
   x: z.number(),
   y: z.number(),
@@ -22,6 +23,9 @@ const PieceSchema = z.object({
   height: z.number().describe("cm along z"),
   lumens: z.number(),
   kelvin: z.number(),
+  reach: z.number().describe("light reach in cm; 0 keeps the previous or default reach"),
+  source: z.string().describe("id of the visible fixture of a light, or empty"),
+  no_shadows: z.boolean().describe("true only for a light that should cast no shadows"),
   loose: z.boolean().describe("falls and can be pushed around"),
   times: z.number().describe("1, or how often it stands there in a row"),
   step_x: z.number(),
@@ -59,9 +63,11 @@ Space
 
 Building
 - Walls, floors, stairs, roofs and ledges are boxes with a surface. Walls are 20 to 40 thick. Give rooms and streets walls on the sides that are seen, and something behind every opening, so that nobody looks into nothing.
-- Prefer scans for everything a hand could touch. Put things together the way people leave them: groups of three to seven around a use, not a line of single things. Turn them a little, by 3 to 25 degrees.
+- Use ready scans for props and ready engine shapes for structure. Give each fixture, door and corridor a name that says what it is. Leave actual gaps in walls for doors and make a clear path from the start. Put props together around a use.
+- For kind asset, use scan to name the id of an asset piece already in the place. Its mesh and size stay the same.
 - For light: the sky first, then lamps where lamps would hang. bulb shines all around, spot shines along its turn (pitch -90 is straight down), panel is a soft face. Street lamp 3000 to 8000 lumens at 2200 to 3000 kelvin, desk lamp 500, office tube 3000 at 4500.
-- sun_height: 60 noon, 8 golden hour, -4 dusk, -30 night. clouds, fog, rain and wet go from 0 to 1. wet 0.6 to 0.9 makes the ground shine and is what makes a night street look like film. warmth 6500 is neutral. exposure is 0 unless asked for.
+- sun_height: 60 noon, 8 golden hour, -4 dusk, -30 night. clouds, fog, rain and wet go from 0 to 1. A shower needs clouds and wet surfaces. Wet surfaces can remain after the rain. warmth 6500 is neutral. exposure is 0 unless asked for.
+- Use each light's source field to name the visible scan that gives the light. Keep light reach local. Reserve shadows for lamps that shape the scene.
 - Light of two colours reads best: warm lamps against a cool night, a cool window against a warm room. Not everything lit: dark parts between pools of light give depth. A lamp that is seen stands a little apart from the wall, or the wall burns out.
 - The person watches the pieces appear in the order you write them: ground and big walls first, then what stands there, then the lamps, then the small things.
 - Exactly one piece of kind start: where the player begins, z = 100, yaw towards what matters first.
@@ -97,9 +103,50 @@ export async function drawWorld(
 ): Promise<{ say: string; unknown: string[] }> {
   const [scans, surfaces] = await Promise.all([library.catalog("models"), library.catalog("textures")]);
   const things: Array<Pick<ScanCard, "id" | "size" | "parts">> = [...input.own, ...scans];
+  const measures = scanMeasures([...input.own, ...scans]);
   const known = [new Map(things.map((c) => [c.id, c.parts?.length ?? 1])), new Map(surfaces.map((c) => [c.id, c]))] as const;
   const unknown = new Set<string>();
   const goes = isNew(input.world()) ? GOES : [CHANGE];
+  const repaired: WorldFinding[] = [];
+  const key = (f: WorldFinding) => `${f.code} ${f.pieces.join(" ")}`;
+  // What was there before a change is not the business of who asked for the change.
+  const old = new Set(goes === GOES ? [] : checkPlace(input.world(), measures).findings.map(key));
+  const drawn = new Map<string, string>();
+  const make = (world: WorldRecipe, answer: Answer) => {
+    const made = recipeOf(world, answer, ...known);
+    const before = new Map(world.pieces.map((p) => [p.id, JSON.stringify(p)]));
+    for (const p of made.recipe.pieces) {
+      const after = JSON.stringify(p);
+      if (after !== before.get(p.id)) drawn.set(p.id, after);
+    }
+    for (const name of made.unknown) unknown.add(name);
+    return made;
+  };
+  const inspect = (world: WorldRecipe) => {
+    const changed = new Set(world.pieces.filter((p) => drawn.get(p.id) === JSON.stringify(p)).map((p) => p.id));
+    const settled = settlePlace(world, measures, changed);
+    repaired.push(...settled.repaired);
+    return { ...settled.recipe, review: { ...checkPlace(settled.recipe, measures), repaired: [...repaired] } };
+  };
+  const prompt = (world: WorldRecipe, go: string) => `${RULES}
+
+Things you can use, with width x depth x height in cm. Some names hold several things, listed after them: name#1 is the one marked #1. The modular ones are kits: build facades, fences, ducts and pipes from their parts, edge to edge:
+${things.map((c) => (c.parts ? `${c.id}: ${c.parts.map((p, i) => `#${i} ${p.name} ${p.size.join("x")}`).join(", ")}` : `${c.id} ${c.size.join("x")}`)).join("\n")}
+
+Surfaces you can use:
+${surfaces.filter((c) => !c.tags.some((t) => t === "aerial" || t === "moon")).map((c) => c.id).join(" ")}
+
+The game: ${input.brief ?? input.project.name}
+
+The place now, called "${world.name}":
+${JSON.stringify({ sky: world.sky, view: world.view, pieces: world.pieces })}
+
+What the person wants: ${input.ask}
+
+${go}`;
+  const ask = (world: WorldRecipe, go: string, heard?: (part: unknown) => void) => askJson(services, mind, {
+    project: input.project, schema: AnswerSchema, quick: true, signal: input.signal, heard, prompt: prompt(world, go),
+  });
   let say = "";
   for (const [i, go] of goes.entries()) {
     input.goes?.(i + 1, goes.length);
@@ -122,44 +169,45 @@ export async function drawWorld(
         pieces,
       };
       laid = { pieces: laid.pieces + pieces.length, sky: laid.sky || Boolean(answer.sky) };
-      const made = recipeOf(now, next, ...known);
-      for (const name of made.unknown) unknown.add(name);
-      input.grown(made.recipe);
+      input.grown(make(now, next).recipe);
     };
-    const answer = await askJson(services, mind, {
-      project: input.project,
-      schema: AnswerSchema,
-      quick: true,
-      signal: input.signal,
-      heard: (part) => {
-        const answer = part as Partial<Answer>;
-        if ((answer.pieces?.length ?? 0) <= laid.pieces) return;
-        // The piece that is being written may still lack fields.
-        const incomplete = answer.pieces!.findIndex((p) => !PieceSchema.safeParse(p).success);
-        const pieces = incomplete < 0 ? answer.pieces! : answer.pieces!.slice(0, incomplete);
-        const sky = AnswerSchema.shape.sky.safeParse(answer.sky);
-        if (pieces.length > laid.pieces) lay({ ...(answer.name && { name: answer.name }), ...(sky.success && { sky: sky.data }), pieces }, false);
-      },
-      prompt: `${RULES}
-
-Things you can use, with width x depth x height in cm. Some names hold several things, listed after them: name#1 is the one marked #1. The modular ones are kits: build facades, fences, ducts and pipes from their parts, edge to edge:
-${things.map((c) => (c.parts ? `${c.id}: ${c.parts.map((p, i) => `#${i} ${p.name} ${p.size.join("x")}`).join(", ")}` : `${c.id} ${c.size.join("x")}`)).join("\n")}
-
-Surfaces you can use:
-${surfaces.filter((c) => !c.tags.some((t) => t === "aerial" || t === "moon")).map((c) => c.id).join(" ")}
-
-The game: ${input.brief ?? input.project.name}
-
-The place now, called "${world.name}":
-${JSON.stringify({ sky: world.sky, view: world.view, pieces: world.pieces })}
-
-What the person wants: ${input.ask}
-
-${go} The person watches: do not work it all out beforehand, decide and write it down.`,
+    const answer = await ask(world, `${go} The person watches: do not work it all out beforehand, decide and write it down.`, (part) => {
+      const answer = part as Partial<Answer>;
+      if ((answer.pieces?.length ?? 0) <= laid.pieces) return;
+      // The piece that is being written may still lack fields.
+      const incomplete = answer.pieces!.findIndex((p) => !PieceSchema.safeParse(p).success);
+      const pieces = incomplete < 0 ? answer.pieces! : answer.pieces!.slice(0, incomplete);
+      const sky = AnswerSchema.shape.sky.safeParse(answer.sky);
+      if (pieces.length > laid.pieces) lay({ ...(answer.name && { name: answer.name }), ...(sky.success && { sky: sky.data }), pieces }, false);
     });
     lay(answer, true);
     say = answer.say;
   }
+  let checked = inspect(input.world());
+  const fresh = checked.review.findings.filter((f) => !old.has(key(f)));
+  if (fresh.length) {
+    const sent = checked;
+    input.grown({ ...sent, review: undefined });
+    const setup = (p: WorldRecipe) => JSON.stringify([p.name, p.pieces, p.sky, p.view]);
+    let made: ReturnType<typeof recipeOf> | undefined;
+    try {
+      const answer = await ask(sent, `${CHANGE} This is one repair pass. Address these findings where you have enough information. Keep the intended place, use the given sources, and leave uncertain measurements for the editor.\n${JSON.stringify(fresh)}`);
+      input.signal?.throwIfAborted();
+      const now = input.world();
+      if (setup(now) === setup(sent)) made = make(now, answer);
+      else say = `${say} The place was edited during the repair pass, so the latest drawing was checked again.`;
+    } catch {
+      input.signal?.throwIfAborted();
+      say = `${say} The place kept its first check because the repair answer could not be used.`;
+    }
+    checked = inspect(made?.recipe ?? input.world());
+    say = made?.say || say;
+  }
+  input.grown(checked);
+  const notes = checked.review.findings;
+  const remaining = notes.length + checked.review.more;
+  if (repaired.length) say = `${say} Lowered ${repaired.length} floating ${repaired.length === 1 ? "piece" : "pieces"} onto solid support.`;
+  if (remaining) say = `${say} The place still has ${remaining} ${remaining === 1 ? "finding" : "findings"}. ${notes.slice(0, 3).map((p) => p.say).join(" ")}`;
   return { say, unknown: [...unknown] };
 }
 
@@ -167,6 +215,7 @@ export function recipeOf(world: WorldRecipe, answer: Answer, /** How many things
   things: ReadonlyMap<string, number>, surfaces: ReadonlyMap<string, ScanCard>) {
   const unknown = new Set<string>();
   const pieces = new Map(world.pieces.map((p) => [p.id, p]));
+  const assets = new Map(world.pieces.flatMap((p) => p.what === "asset" ? [[p.id, p] as const] : []));
   for (const id of answer.remove) pieces.delete(id);
   for (const p of answer.pieces) {
     const times = Math.min(200, Math.max(1, Math.round(p.times)));
@@ -174,17 +223,17 @@ export function recipeOf(world: WorldRecipe, answer: Answer, /** How many things
     if (times > 1) pieces.delete(name);
     for (let i = 0; i < times; i++) {
       const id = times > 1 ? `${name.slice(0, 36)}-${i + 1}` : name;
-      const made = pieceOf(p, id, i, things, surfaces, unknown, pieces.get(id));
+      const made = pieceOf(p, id, i, things, surfaces, unknown, pieces.get(id), assets.get(p.scan));
       if (made?.what === "start") for (const [old, { what }] of pieces) if (what === "start") pieces.delete(old);
       if (made) pieces.set(id, made);
     }
   }
   const { view: v, sky } = answer;
-  const part = (n: number) => Math.min(1, Math.max(0, n));
+  const { review: _review, ...place } = world;
   const recipe = WorldRecipeSchema.parse({
-    ...world,
+    ...place,
     name: answer.name.trim().slice(0, 60) || world.name,
-    sky: { ...world.sky, ...sky, clouds: part(sky.clouds), fog: part(sky.fog), rain: part(sky.rain), wet: part(sky.wet) },
+    sky: drawSky({ ...world.sky, ...sky }),
     pieces: [...pieces.values()],
     view: { at: [v.x, v.y, v.z], to: [v.to_x, v.to_y, v.to_z] },
   });
@@ -193,27 +242,36 @@ export function recipeOf(world: WorldRecipe, answer: Answer, /** How many things
 
 type Answered = Answer["pieces"][number];
 function pieceOf(p: Answered, id: string, i: number, /** How many things each name holds. */
-  things: ReadonlyMap<string, number>, surfaces: ReadonlyMap<string, ScanCard>, unknown: Set<string>, old: WorldPiece | undefined): WorldPiece | undefined {
+  things: ReadonlyMap<string, number>, surfaces: ReadonlyMap<string, ScanCard>, unknown: Set<string>, old: WorldPiece | undefined,
+  asset: Extract<WorldPiece, { what: "asset" }> | undefined): WorldPiece | undefined {
   const base = { id, at: [p.x + i * p.step_x, p.y + i * p.step_y, p.z + i * p.step_z], turn: [p.pitch, p.yaw, 0] } as Pick<WorldPiece, "id" | "at"> & { turn: [number, number, number] };
-  const loose = p.loose ? { loose: true } : {};
+  const body = { ...(old && "solid" in old && { solid: old.solid }), ...(p.loose && { loose: true }) };
   switch (p.kind) {
     case "scan": {
       const [name = "", part = "0"] = p.scan.split("#");
       if (!ScanIdSchema.safeParse(p.scan).success || !(Number(part) < (things.get(name) ?? 0))) return void unknown.add(p.scan || id);
       // How large somebody made it stays, as long as it is the same thing.
       const size = old?.what === "scan" && old.scan === p.scan && old.size !== undefined ? { size: old.size } : {};
-      return { ...base, ...loose, ...size, what: "scan", scan: p.scan };
+      return { ...base, ...body, ...size, what: "scan", scan: p.scan };
     }
+    case "asset":
+      if (!asset) return void unknown.add(p.scan || id);
+      return { ...asset, ...base, loose: p.loose };
     case "start":
       return { ...base, what: "start" };
     case "bulb":
     case "spot":
-    case "panel":
-      return { ...base, what: "light", light: p.kind, lumens: p.lumens || 1500, kelvin: Math.min(15_000, Math.max(1000, p.kelvin || 3000)), ...(p.kind === "panel" && { wide: p.width || 100, tall: p.height || p.depth || 30 }) };
+    case "panel": {
+      const lamp = old?.what === "light" ? old : undefined;
+      return { ...lamp, ...base, what: "light", light: p.kind, lumens: Math.max(0, p.lumens), kelvin: Math.min(15_000, Math.max(1000, p.kelvin || 3000)),
+        ...(p.source && { source: slug(p.source) }), ...(p.reach && { reach: Math.min(50_000, Math.max(10, p.reach)) }),
+        ...(p.no_shadows && { set: { ...lamp?.set, cast_shadows: false } }),
+        ...(p.kind === "panel" && { wide: p.width || 100, tall: p.height || p.depth || 30 }) };
+    }
     default: {
       const known = surfaces.get(p.surface);
       if (p.surface && !known) unknown.add(p.surface);
-      return { ...base, ...loose, what: "shape", shape: p.kind, size: [Math.max(1, p.width), Math.max(1, p.depth), Math.max(1, p.height)], ...(known && { surface: known.id, tile: Math.max(50, known.size[0] || 200) }) };
+      return { ...base, ...body, what: "shape", shape: p.kind, size: [Math.max(1, p.width), Math.max(1, p.depth), Math.max(1, p.height)], ...(known && { surface: known.id, tile: Math.max(50, known.size[0] || 200) }) };
     }
   }
 }
