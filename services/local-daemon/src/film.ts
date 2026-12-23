@@ -196,6 +196,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   /** The list that the voice program works through, next to the recordings. */
   private lines(projectId: string, id: string, recipe: FilmRecipe): string {
     const root = this.root(projectId);
+    this.recordings.checkDestinations(root, recipe.beats.filter((beat) => beat.says).map((beat) => `film/${voiceOf(id, beat)}`));
     const { story } = readStory(root);
     const voices = new Map<string, Voice>();
     const voice = (who: string) => {

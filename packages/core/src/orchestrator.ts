@@ -25,6 +25,7 @@ import { ProductionBible } from "./bible.js";
 import { ZoawuDatabase } from "./db.js";
 import { SafePathBroker } from "./path-broker.js";
 import { BudgetLedger, PolicyBroker, PolicyViolationError, type ProjectBudgetSummary } from "./policy-and-ledger.js";
+import { studioReleaseBlockers } from "./release-rights.js";
 import { MemorySecretVault, type SecretVault } from "./vault.js";
 
 export class OrchestratorError extends Error {
@@ -220,6 +221,7 @@ export class ZoawuEngine {
 
   createTask(rawInput: CreateTaskInput): Task {
     const input = CreateTaskInputSchema.parse(rawInput);
+    if (input.capability === "release.export_bundle") input.policy.requires_approval = true;
 
     return this.zdb.transaction(() => {
       const project = this.getProject(input.project_id);
@@ -849,7 +851,7 @@ export class ZoawuEngine {
     const assets = this.listAssetRevisions(projectId);
     const approvals = (
       this.zdb.db
-        .prepare("SELECT * FROM approvals WHERE project_id = ? ORDER BY created_at ASC")
+        .prepare("SELECT * FROM approvals WHERE project_id = ? ORDER BY created_at ASC, rowid ASC")
         .all(projectId) as Array<Record<string, unknown>>
     ).map((r) => this.mapApproval(r));
     const evidence = (
@@ -858,7 +860,7 @@ export class ZoawuEngine {
         .all(projectId) as Array<{ record_json: string }>
     ).map((r) => EvidenceRecordSchema.parse(JSON.parse(r.record_json)));
 
-    const rightsBlockers: string[] = [];
+    const rightsBlockers = studioReleaseBlockers(this.getProjectPathBroker(projectId), this.policy);
     for (const asset of assets) {
       try {
         this.policy.evaluateAssetReleaseRights(

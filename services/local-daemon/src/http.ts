@@ -4,17 +4,20 @@ import type { MindChoice } from "./minds.js";
 /** What every route of the daemon reads and answers with. */
 const MAX_BODY_BYTES = 1_048_576; // 1 MiB
 
+export class BodyTooLarge extends Error {}
+
 export function readBytes(req: IncomingMessage, most: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
+    const tooLarge = () => {
+      req.pause();
+      reject(new BodyTooLarge(`The request body is larger than ${most} bytes.`));
+    };
+    if (Number(req.headers["content-length"]) > most) return tooLarge();
     const chunks: Buffer[] = [];
     let total = 0;
     req.on("data", (chunk: Buffer) => {
       total += chunk.length;
-      if (total > most) {
-        reject(new Error(`The file is larger than ${most / 1_048_576} MB.`));
-        req.destroy();
-        return;
-      }
+      if (total > most) return tooLarge();
       chunks.push(chunk);
     });
     req.on("end", () => resolve(Buffer.concat(chunks)));
@@ -22,38 +25,17 @@ export function readBytes(req: IncomingMessage, most: number): Promise<Buffer> {
   });
 }
 
-export function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on("data", (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        reject(new Error("Request body exceeds 1 MiB limit."));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8").trim();
-      if (!raw) {
-        resolve({});
-        return;
-      }
-      try {
-        const parsed = JSON.parse(raw) as unknown;
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          reject(new Error("Request body must be a JSON object."));
-          return;
-        }
-        resolve(parsed as Record<string, unknown>);
-      } catch {
-        reject(new Error("Invalid JSON request body."));
-      }
-    });
-    req.on("error", reject);
-  });
+export async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const raw = (await readBytes(req, MAX_BODY_BYTES)).toString("utf8").trim();
+  if (!raw) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Invalid JSON request body.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Request body must be a JSON object.");
+  return parsed as Record<string, unknown>;
 }
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {

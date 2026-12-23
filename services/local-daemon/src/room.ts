@@ -217,7 +217,7 @@ export abstract class Rooms<Recipe, Desk> {
 
   open(projectId: string, id: string): void {
     const root = this.root(projectId);
-    this.recipeBytes(root, id);
+    this.parsed(this.recipeBytes(root, id));
     this.stage.open(this.room(root, id));
   }
 

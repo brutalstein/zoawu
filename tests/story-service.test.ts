@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asFar, Easel } from "@zoawu/local-daemon";
 import { join } from "../apps/studio-ui/src/useRecipe.js";
 
-const soon = () => new Promise((r) => setTimeout(r, 5));
+const soon = () => new Promise<void>((done) => setImmediate(done));
 
 describe("an answer that is still being written", () => {
   it("is read up to its last whole value", () => {

@@ -389,12 +389,15 @@ setInterval(() => {
   let desk, out, asked;
   try {
     ({ ZOAWU_DESK: desk, ZOAWU_OUT: out } = JSON.parse(fs.readFileSync(process.env.ZOAWU_ROOM, "utf8")));
-    if (!fs.existsSync(desk)) process.exit(0);
+    if (!fs.existsSync(desk)) {
+      if (process.env.ZOAWU_TEST_EDITOR_WAIT && fs.existsSync(process.env.ZOAWU_TEST_EDITOR_WAIT)) return;
+      process.exit(0);
+    }
     asked = JSON.parse(fs.readFileSync(desk, "utf8"));
     const next = path.join(out, "state.new");
     fs.writeFileSync(next, JSON.stringify({ pid: process.pid, status: "ready", log: [], picture: asked.view && { view: asked.view }, ordered: asked.make, asked }));
     fs.renameSync(next, path.join(out, "state.json"));
   } catch {}
 }, 20);`;
-export const fakeEditor: OpenEditor = ({ roomFile }) =>
-  spawn(process.execPath, ["-e", EDITOR], { env: { ...process.env, ZOAWU_ROOM: roomFile }, stdio: "ignore" });
+export const fakeEditor = ({ roomFile }: Parameters<OpenEditor>[0], wait?: string): ReturnType<OpenEditor> =>
+  spawn(process.execPath, ["-e", EDITOR], { env: { ...process.env, ZOAWU_ROOM: roomFile, ZOAWU_TEST_EDITOR_WAIT: wait }, stdio: "ignore" });

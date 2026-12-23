@@ -122,17 +122,21 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
     expect(mcp.blockedCapabilities).toContain("execute_python");
   });
 
-  it("U03-U04: validates workers/dcc/prepare_asset.py syntax and runs isolated Blender worker contract", async () => {
+  it("U03: checks the Blender worker's Python syntax", ({ skip }) => {
+    const script = path.resolve("workers", "dcc", "prepare_asset.py");
+    const run = spawnSync("python", ["-B", "-c", "import pathlib, sys; compile(pathlib.Path(sys.argv[1]).read_bytes(), sys.argv[1], 'exec')", script], {
+      encoding: "utf8", windowsHide: true, timeout: 5_000,
+    });
+    if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") skip();
+    expect(run.error).toBeUndefined();
+    expect(run.status, run.stderr).toBe(0);
+  });
+
+  it("U03-U04: runs the isolated Blender worker contract", async () => {
     const scriptPath = path.resolve(process.cwd(), "workers", "dcc", "prepare_asset.py");
     expect(existsSync(scriptPath)).toBe(true);
     const scriptSrc = readFileSync(scriptPath, "utf8");
     expect(scriptSrc).toContain("use_scripts=False");
-
-    const pyCheck = spawnSync("python", ["-m", "py_compile", scriptPath], {
-      encoding: "utf8",
-      windowsHide: true,
-    });
-    expect(pyCheck.status).toBe(0);
 
     const dir = makeTempDir("zoawu-blender-");
     const broker = new SafePathBroker(dir);
@@ -283,12 +287,17 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
       artifactsDir: path.join(homeDir, "artifacts"),
       offlineMode: true,
     });
-    const uiDist = path.resolve(process.cwd(), "apps", "studio-ui", "dist");
+    const builtUi = process.env.ZOAWU_TEST_BUILT_UI === "1";
+    const uiDist = builtUi ? path.resolve("apps", "studio-ui", "dist") : path.join(homeDir, "ui");
+    if (!builtUi) {
+      mkdirSync(uiDist);
+      writeFileSync(path.join(uiDist, "index.html"), "<head><title>Zoawu</title></head>");
+    }
     const daemon = await startLocalDaemon({
       homeDir,
       engine,
       services: testServices(engine),
-      uiDistDir: existsSync(uiDist) ? uiDist : undefined,
+      uiDistDir: uiDist,
     });
 
     try {
@@ -370,14 +379,12 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
       expect(gddUpdate.invalidatedTaskIds.length).toBe(22);
 
       // Verify built Studio UI is served on loopback GET / with bootstrap token & clickjacking protection
-      if (existsSync(uiDist)) {
-        const uiRes = await fetch(`${daemon.url}/`);
-        expect(uiRes.status).toBe(200);
-        expect(uiRes.headers.get("x-frame-options")).toBe("DENY");
-        const html = await uiRes.text();
-        expect(html).toContain("__ZOAWU_BOOTSTRAP__");
-        expect(html).toContain("Zoawu");
-      }
+      const uiRes = await fetch(`${daemon.url}/`);
+      expect(uiRes.status).toBe(200);
+      expect(uiRes.headers.get("x-frame-options")).toBe("DENY");
+      const html = await uiRes.text();
+      expect(html).toContain("__ZOAWU_BOOTSTRAP__");
+      expect(html).toContain("Zoawu");
     } finally {
       await daemon.close();
       engine.close();

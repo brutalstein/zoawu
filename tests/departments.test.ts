@@ -254,7 +254,7 @@ describe("after a crash", () => {
       idempotency_key: "paid",
     });
     engine.leaseNextReadyTask(id, "dead", 1, (t) => t.task_id === paid.task_id);
-    await sleep(5);
+    engine.zdb.db.prepare("UPDATE tasks SET lease_expires_at = '2000-01-01T00:00:00.000Z' WHERE task_id = ?").run(paid.task_id);
     await departments.run(id);
     expect(engine.getTask(paid.task_id)).toMatchObject({ state: "RECOVERING", attempt: 1 });
     expect(step(id, "_qa_compile_smoke").state).toBe("SUCCEEDED");

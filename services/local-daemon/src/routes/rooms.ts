@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { CastIdSchema, SafeIdSchema } from "@zoawu/contracts";
 import type { Easel } from "../easel.js";
 import { briefOf, mindOf, readJsonBody, sendFile, sendJson } from "../http.js";
 import type { MindChoice } from "../minds.js";
@@ -42,6 +43,8 @@ export function roomRoute({ kind, room, easel, create, desk, draw, more = {} }: 
   return async (req, res, url) => {
     const [, projectId, id, action = "", file] = address.exec(url.pathname) ?? [];
     if (!projectId) return false;
+    SafeIdSchema.parse(projectId);
+    if (id) CastIdSchema.parse(id);
     const answer = (status: number, json: unknown) => {
       sendJson(res, status, json);
       return true;

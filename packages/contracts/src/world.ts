@@ -39,7 +39,7 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     /** Width of one repeat of the surface. */
     tile: z.number().min(10).max(10_000).optional(),
   }),
-  z.object({ ...piece, ...body, what: z.literal("asset"), asset: z.string().regex(/^\/Game\/[A-Za-z0-9_/.-]{1,200}$/), size: Times.optional() }),
+  z.object({ ...piece, ...body, what: z.literal("asset"), asset: z.string().max(206).regex(/^\/Game(?:\/[A-Za-z0-9_-]+)+(?:\.[A-Za-z0-9_-]+)?$/), size: Times.optional() }),
   z.object({
     ...piece,
     what: z.literal("light"),
