@@ -42,6 +42,15 @@ def wardrobe(folder=HOME):
     return {str(a.package_name): a for a in found if str(a.asset_class_path.asset_name) == "MetaHumanWardrobeItem"}
 
 
+def folder_of(listing):
+    """Where Epic's tool downloads to."""
+    return os.path.join(tempfile.gettempdir(), "FabLibrary", listing)
+
+
+def packages_in(folder):
+    return [os.path.join(at, f) for at, _, files in os.walk(folder) for f in files if f.endswith(".mhpkg")]
+
+
 def there(item):
     return unreal.EditorAssetLibrary.does_asset_exist(item)
 
@@ -54,6 +63,7 @@ class Fab:
         self.found, self.cursor, self.words = [], None, None
         self.heard = {"look": None, "sign": None, "fetch": {}}
         self.at_work, self.filled = {}, set()
+        self.importing = None  # one after the other: what is new in the wardrobe belongs to the one that is being fetched
         self.told = {"n": 0, "looking": False, "signing": False, "coming": {}, "came": {}, "owed": [], "need": None, "problem": None}
 
     # ---- the shelf
@@ -172,6 +182,9 @@ class Fab:
         if not card:
             raise Refused("Look for it again. The list has changed.")
         if not all(there(piece["item"]) for piece in card.get("pieces", [])) or not card.get("pieces"):
+            while self.importing in self.at_work and self.importing != listing:
+                yield
+            self.importing = listing
             before = set(wardrobe())
             if os.path.exists(self.package(listing)):
                 self.unpack(listing)
@@ -179,12 +192,13 @@ class Fab:
                 yield from self.download(card, before)
             yield
             # Fetched before, for this game or another: its pieces have the names that they had then.
-            names = {piece["item"] for piece in card.get("pieces", [])} or set(wardrobe()) - before
+            names = {piece["item"] for piece in card.get("pieces", [])} or self.brought(listing, before)
             card = {**card, "pieces": [self.piece(name, asset, listing) for name, asset in sorted(wardrobe().items()) if name in names]}
             if not card["pieces"]:
                 raise RuntimeError(f"There was nothing to wear in {card['name']}.")
             unreal.EditorAssetLibrary.save_directory(HOME, only_if_is_dirty=True, recursive=True)
             self.put(listing, card)
+            self.importing = None
         self.told["came"] = {**self.told["came"], listing: [piece["item"] for piece in card["pieces"]]}
         self.told["need"] = None
 
@@ -195,8 +209,8 @@ class Fab:
         if answer["status"] == "choose-file":
             # shortcut: the first of several files, let the person choose when somebody misses the others
             answer = yield from ask("InstallFabListing", **order, fileId=answer["files"][0]["fileId"])
-        folder = os.path.join(tempfile.gettempdir(), "FabLibrary", card["id"])
-        while not set(wardrobe()) - before:
+        folder = folder_of(card["id"])
+        while not self.brought(card["id"], before):
             if time.time() - started > LIMIT:
                 raise TimeoutError(f"{card['name']} did not come. Try it again.")
             size = sum(os.path.getsize(os.path.join(at, f)) for at, _, files in os.walk(folder) for f in files)
@@ -205,10 +219,16 @@ class Fab:
                 yield
         for _ in range(20):
             yield
-        packages = [os.path.join(at, f) for at, _, files in os.walk(folder) for f in files if f.endswith(".mhpkg")]
+        packages = packages_in(folder)
         if packages:
             os.makedirs(self.packages, exist_ok=True)
             shutil.copyfile(max(packages, key=os.path.getmtime), self.package(card["id"]))
+
+    def brought(self, listing, before):
+        """What a package put into the wardrobe. It bears the package's name, also when an editor that closed too early left it there."""
+        here = wardrobe()
+        stems = {"wi_" + os.path.basename(file)[: -len(".mhpkg")].lower() for file in packages_in(folder_of(listing))}
+        return {name for name in here if name.rsplit("/", 1)[-1].lower() in stems} or set(here) - before
 
     def piece(self, name, asset, listing):
         picture = f"{listing[:8]}-{asset.asset_name}.png"
