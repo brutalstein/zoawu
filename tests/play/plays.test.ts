@@ -224,6 +224,10 @@ describe("a mission on its way from a plan to a game", () => {
     const all = plays(async ({ way }) => ({ won: !way, told: ["stuck at the pier"], seconds: 1 }));
     const [story] = all.lay(projectId, "atoll", atoll()).stories;
     expect((await all.make(projectId, "atoll", "test")).problem).toContain(`${story!.id}: stuck at the pier`);
+    // Bad luck happens to everybody once, and it is said.
+    const tried = new Set<string>();
+    const unlucky = plays(async ({ way = "" }) => ({ won: tried.size === tried.add(way).size, told: [], seconds: 1 }));
+    expect((await unlucky.make(projectId, "atoll", "test")).went.at(-1)!.said).toMatch(/^(\d+) ways played to the end, \1 of them at the second try$/);
   });
 
   it("shows what the self-player saw, and nothing else that lies on this computer", () => {

@@ -60,6 +60,7 @@ export type Player = (input: { projectFile: string; map: string; name: string; w
 const PICTURE = /^\d+_[\w-]+\.png$/;
 const TRIAL_MS = 15 * 60_000;
 const STOP_MS = 5_000;
+const TRIES = 2;
 
 const playUnreal: Player = ({ projectFile, map, name, way, log, signal }) =>
   new Promise((resolve, reject) => {
@@ -340,15 +341,23 @@ export class Plays {
     test: async (projectId, id, signal) => {
       const root = this.root(projectId), { mission } = this.read(projectId, id);
       const { fullPath } = readUProject(root.canonicalRoot);
+      let again = 0;
       const lost: string[] = [], ways = [undefined, ...mission.stories.map((s) => s.id)];
       for (const way of ways) {
         const name = `${id}-${way ?? "plain"}`;
-        rmSync(root.resolveRelative(`Saved/Play/${name}`), { recursive: true, force: true });
-        const trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name, way, log: root.resolveRelative(`Saved/Logs/play-${name}.log`), signal });
+        // Somebody may come round the corner at the worst moment, as with any player: a story that can be won is won when it is begun again.
+        let trial: Trial;
+        for (let tries = 1; ; tries++) {
+          this.doing.set(this.key(projectId, id), `Way ${ways.indexOf(way) + 1} of ${ways.length}${tries > 1 ? ", tried again" : ""}`);
+          rmSync(root.resolveRelative(`Saved/Play/${name}`), { recursive: true, force: true });
+          trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name, way, log: root.resolveRelative(`Saved/Logs/play-${name}.log`), signal });
+          if (trial.won && tries > 1) again++;
+          if (trial.won || tries === TRIES) break;
+        }
         if (!trial.won) lost.push(`${way ?? "plain"}: ${trial.told.at(-1) ?? "it did not start"}`);
       }
       if (lost.length) throw new OrchestratorError("PLAY_LOST", `The self-player could not end it.\n${lost.join("\n")}`);
-      return `${ways.length} ways played to the end`;
+      return `${ways.length} ways played to the end${again ? `, ${again} of them at the second try` : ""}`;
     },
   };
 

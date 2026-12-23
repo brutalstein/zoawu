@@ -42,7 +42,7 @@ private:
 	/** Nobody does what is forbidden while somebody looks: a player waits for the moment. */
 	bool IsWatched(float From = 3200, const class AZwPerson* Victim = nullptr) const;
 	/** Nor while somebody is so near that they need only turn round. */
-	bool IsAlone(float Within) const;
+	bool IsAlone(float Within, const class AZwPerson* With = nullptr) const;
 	/** Gets out of sight of whoever grows suspicious, and waits there until they have calmed down. */
 	bool Evade(float DeltaSeconds, struct FZwWill& Will);
 	void GoAndUse(class AZwThing* Thing, struct FZwWill& Will);

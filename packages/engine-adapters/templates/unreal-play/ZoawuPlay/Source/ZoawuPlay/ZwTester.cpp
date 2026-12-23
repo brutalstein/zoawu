@@ -343,11 +343,13 @@ bool AZwTester::IsWatched(float From, const AZwPerson* Victim) const
 	});
 }
 
-bool AZwTester::IsAlone(float Within) const
+bool AZwTester::IsAlone(float Within, const AZwPerson* With) const
 {
 	return !Game->People.ContainsByPredicate([&](const AZwPerson* Who)
 	{
 		if (!Who->IsUp() || FVector::Dist(Who->GetActorLocation(), Game->Hero->GetActorLocation()) > Within) return false;
+		// Whoever is walked behind has their back to it.
+		if (With && (Who == With || Who->Spec.Id == With->Spec.Guards)) return false;
 		FCollisionQueryParams Without(FName(TEXT("ZwAlone")), false, Who);
 		Without.AddIgnoredActor(Game->Hero);
 		return !GetWorld()->LineTraceTestByChannel(Who->Eyes(), Game->Hero->Chest(), ECC_Visibility, Without);
@@ -473,7 +475,7 @@ void AZwTester::BringDown(AZwPerson* Who, FZwWill& Will)
 	const FVector Here = Hero->GetActorLocation(), There = Who->GetActorLocation();
 	const float Far = FVector::Dist(Here, There);
 	// Not before the eyes of others: a careful person goes after them, and waits for a moment alone.
-	if (!Game->bGhost && Waited < 240 && IsWatched(2500, Who))
+	if (!Game->bGhost && Waited < 300 && (IsWatched(2500, Who) || (Waited < 240 && !IsAlone(1500, Who))))
 	{
 		Waited += GetWorld()->GetDeltaSeconds();
 		Walk(There, 600, Will);

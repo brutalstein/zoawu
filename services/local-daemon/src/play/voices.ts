@@ -33,6 +33,7 @@ export async function recordVoices(root: SafePathBroker, id: string, mission: Mi
   const list = root.resolveRelative(`${folderOf(id)}/lines.json`);
   mkdirSync(path.dirname(list), { recursive: true });
   writeFileAtomicSync(list, JSON.stringify({ voices, lines: lines.map((l) => ({ file: fileOf(l), voice: l.person, says: l.says, how: l.how })) }, null, 1));
+  how.tell(`Finds a voice for each of ${Object.keys(voices).length} people`);
   let n = 0;
   await speak({ list, voice: how.voice, ear: how.ear, signal: how.signal, done: () => how.tell(`${++n} of ${lines.length} lines`) });
   const here = spokenLines(root, id, mission).filter((l) => l.file).length;
