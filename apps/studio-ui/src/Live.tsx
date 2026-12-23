@@ -9,8 +9,8 @@ export interface LivePress {
   y: number;
 }
 interface LiveProps {
-  /** Whose picture it is: the last one is kept under this name. */
-  place: string;
+  /** Whose picture it is: the last one is kept under this name. Without a name it is not kept. */
+  place?: string;
   /** The editor is up and sends its picture. */
   on: boolean;
   /** The game runs: mouse and keys are the player's, and the mouse stays in the picture. */
@@ -103,16 +103,17 @@ export function Live(props: LiveProps) {
   }, [on]);
 
   // The last picture stays for the time without the editor.
-  const cover = useCover(props.place, props.on);
+  const { place } = props;
+  const cover = useCover(place ?? "", props.on);
   useEffect(() => {
-    if (!seen || props.playing) return;
+    if (!seen || props.playing || !place) return;
     const keep = () => {
       const video = host.current?.querySelector("video");
-      if (video) void keepCover(props.place, video).catch(() => undefined);
+      if (video) void keepCover(place, video).catch(() => undefined);
     };
     const timer = setInterval(keep, 8000);
     return () => clearInterval(timer);
-  }, [seen, props.playing, props.place]);
+  }, [seen, props.playing, place]);
 
   const flag = (name: string, on: boolean) => stream.current?.config.setFlagEnabled(name as never, on);
   useEffect(() => {

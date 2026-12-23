@@ -47,8 +47,20 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     return {
       stage: Boolean(this.projectFile(root)),
       scenes: this.ids(root).map((id) => {
-        const { name, place, story, people } = this.parsed(this.recipeBytes(root, id));
-        return { id, name, place, ...(story && { story }), people: people.map((p) => p.who), open: this.isOpen(root, id), film: this.filmed(root, id) };
+        const recipe = this.parsed(this.recipeBytes(root, id));
+        const { name, place, story, people, shots } = recipe;
+        const takes = this.takes(root, id, recipe);
+        const file = shots.map((s) => stillOf(s.id)).find((still) => takes[still]);
+        return {
+          id,
+          name,
+          place,
+          ...(story && { story }),
+          people: people.map((p) => p.who),
+          open: this.isOpen(root, id),
+          film: this.filmed(root, id),
+          picture: file ? { file, made: takes[file]! } : null,
+        };
       }),
       voice: voice && { name: voice.name, license: voice.license },
     };
@@ -134,6 +146,10 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
       sheet,
       notes: filmProblems(recipe, sheet),
       filmed: this.filmed(root, id),
+      /** When the scene was last changed: a film from before that shows how it was. */
+      changed: statSync(this.recipeFile(root, id)).mtimeMs,
+      takes: this.takes(root, id, recipe),
+      unspoken: this.unspoken(root, id, recipe),
     };
   }
 
@@ -172,7 +188,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   private sheet(root: SafePathBroker, id: string, recipe: FilmRecipe): CutSheet {
     const voices = new Map<string, { file: string; seconds: number }>();
     for (const beat of recipe.beats) {
-      const file = this.recorded(root, voiceOf(id, beat), beat) ?? this.recorded(root, legacyVoice(id, beat), beat);
+      const file = this.spoken(root, id, beat);
       if (file) {
         const seconds = wavSeconds(readFileSync(root.resolveRelative(`film/${file}`)));
         if (seconds > 0) voices.set(beat.id, { file, seconds });
@@ -206,6 +222,22 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   private filmed(root: SafePathBroker, id: string): number | null {
     const file = path.join(this.outDir(root, id), "film.mp4");
     return existsSync(file) ? statSync(file).mtimeMs : null;
+  }
+
+  /** What exists on disk of each shot and line, with a time that changes when it is made again. */
+  private takes(root: SafePathBroker, id: string, { shots, beats }: FilmRecipe): Record<string, number> {
+    const files = [...shots.map((shot) => stillOf(shot.id)), ...beats.flatMap((beat) => this.spoken(root, id, beat) ?? [])];
+    return Object.fromEntries(files.map((file) => [file, root.resolveRelative(this.place(id, file))] as const).flatMap(([file, full]) => (existsSync(full) ? [[file, statSync(full).mtimeMs]] : [])));
+  }
+
+  /** The moments whose words nobody has recorded yet as they are now. */
+  private unspoken(root: SafePathBroker, id: string, recipe: FilmRecipe): string[] {
+    return recipe.beats.flatMap((beat) => (this.speech(root, beat) && !this.spoken(root, id, beat) ? [beat.id] : []));
+  }
+
+  /** The recording of a moment, if it says what the moment says now. */
+  private spoken(root: SafePathBroker, id: string, beat: FilmBeat): string | undefined {
+    return this.recorded(root, voiceOf(id, beat), beat) ?? this.recorded(root, legacyVoice(id, beat), beat);
   }
 
   /** The list that the voice program works through, next to the recordings. */
@@ -244,7 +276,9 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
 }
 
 const voiceOf = (scene: string, beat: Pick<FilmBeat, "id">) => `voice/${scene}_${beat.id}.wav`;
+const stillOf = (shot: string) => `shots/${shot}.png`;
 const legacyVoice = (scene: string, beat: Pick<FilmBeat, "id">) => `voice/${scene}-${beat.id}.wav`;
+
 
 /** A shot of a moment that is gone, or of somebody who left, goes with them. */
 function withoutLost(recipe: unknown, before: FilmRecipe): unknown {

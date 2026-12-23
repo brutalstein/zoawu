@@ -147,7 +147,7 @@ const MixCue = z.object({
   pan: z.number().min(-1).max(1),
 });
 export const SoundCueSchema = z.union([
-  MixCue.extend({ lane: z.literal("voice"), sound: z.string().regex(/^voice\/[a-z0-9][a-z0-9-]{0,80}\.wav$/) }),
+  MixCue.extend({ lane: z.literal("voice"), sound: z.string().regex(/^voice\/[a-z0-9][a-z0-9_-]{0,82}\.wav$/) }),
   MixCue.extend({
     lane: z.enum(["ambience", "steps", "movement", "breath", "tension", "transition"]),
     sound: SceneSoundSchema,

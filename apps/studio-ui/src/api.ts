@@ -1,4 +1,4 @@
-import type { AssetRevision, CastRecipe, CastView, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
+import type { AssetRevision, CastRecipe, CastView, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
 import type { Picture, Vector } from "./eyeline";
 
@@ -205,6 +205,60 @@ export interface WorldState {
   takes: Record<string, number>;
 }
 
+export interface FilmList {
+  /** The project folder holds an Unreal project. */
+  stage: boolean;
+  scenes: Array<{
+    id: string;
+    name: string;
+    place: string;
+    /** The part of the story that it tells. */
+    story?: string;
+    people: string[];
+    open: boolean;
+    /** When it was made as a film. */
+    film: number | null;
+    /** The first of its shots that has a picture. */
+    picture: { file: string; made: number } | null;
+  }>;
+  voice: { name: string; license: string } | null;
+}
+
+export interface FilmState {
+  status: "closed" | "opening" | "closing" | "working" | "ready" | "failed";
+  part?: string | null;
+  log?: string[];
+  /** How many of the pieces of the place stand. */
+  built?: [number, number];
+  /** What the cameras found that does not fit, by shot. */
+  cameras?: Record<string, { problems: string[] }>;
+  /** What does not fit about people. */
+  wrong?: Array<{ who: string; beat?: string; says: string }>;
+  people?: Record<string, { face: "there" | "missing" | "coming" }>;
+  /** The film waits for faces that cannot move yet. */
+  waits?: boolean;
+  /** Pictures of the film that are made, and how many it has. */
+  film?: [number, number] | null;
+  playing?: boolean;
+  /** The second that the editor shows. */
+  time?: number;
+  /** Where somebody stands who looks around by hand. */
+  view?: { at: Vector; to: Vector };
+  sheet: CutSheet;
+  notes: Array<{ shot: string; says: string }>;
+  revision: string;
+  recording: boolean;
+  problem: string | null;
+  drawing: Sketch | null;
+  /** When the film was made, and when the scene was last changed. */
+  filmed: number | null;
+  changed: number;
+  /** File name of each picture and recording to the time it was made. */
+  takes: Record<string, number>;
+  /** Moments whose words are not recorded as they are now. */
+  unspoken: string[];
+}
+
 export interface LibraryCard {
   id: string;
   name: string;
@@ -363,7 +417,7 @@ export const studioApi = {
     ),
 };
 
-const roomRoute = (room: "cast" | "world") => (projectId: string, id = "", action = "") =>
+const roomRoute = (room: "cast" | "world" | "film") => (projectId: string, id = "", action = "") =>
   `/v1/projects/${encodeURIComponent(projectId)}/${room}${id ? `/${encodeURIComponent(id)}` : ""}${action ? `/${action}` : ""}`;
 const castRoute = roomRoute("cast");
 
@@ -393,7 +447,7 @@ export const storyApi = {
 };
 
 export interface Thing {
-  what: "place" | "person" | "model" | "prop";
+  what: "place" | "person" | "scene" | "model" | "prop";
   of: string;
 }
 export interface Removed extends Thing {
@@ -474,6 +528,34 @@ export const worldApi = {
   keepModelPicture: (projectId: string, id: string, picture: Blob) =>
     request<unknown>(`/v1/projects/${projectId}/models/${id}/picture`, { method: "PUT", body: picture, headers: { "content-type": "image/webp" } }),
   library: (kind: "things" | "surfaces") => request<{ cards: LibraryCard[] }>(`/v1/library?kind=${kind}`),
+};
+
+const filmRoute = roomRoute("film");
+
+/** What is asked of the open scene. `play: null` stops it, and `make: false` takes the order back. */
+export interface FilmAsk {
+  show?: number;
+  play?: number | null;
+  free?: boolean;
+  make?: boolean;
+}
+
+export const filmApi = {
+  list: (projectId: string) => request<FilmList>(filmRoute(projectId)),
+  create: (projectId: string, scene: { id: string; name: string; place: string; story?: string | undefined }, wish?: Drawer & { ask: string }) =>
+    request<{ id: string }>(filmRoute(projectId), { method: "POST", body: JSON.stringify({ ...scene, ...wish }) }),
+  read: (projectId: string, id: string) => request<{ recipe: FilmRecipe; revision: string }>(filmRoute(projectId, id)),
+  save: (projectId: string, id: string, revision: string, recipe: FilmRecipe) =>
+    request<{ revision: string; recipe: FilmRecipe }>(filmRoute(projectId, id), { method: "PUT", body: JSON.stringify({ revision, recipe }) }),
+  state: (projectId: string, id: string) => request<FilmState>(filmRoute(projectId, id, "state")),
+  run: (projectId: string, id: string, action: "open" | "close" | "record") => request<FilmState>(filmRoute(projectId, id, action), { method: "POST" }),
+  /** The director chooses the shots again, around what is locked. */
+  plan: (projectId: string, id: string) => request<unknown>(filmRoute(projectId, id, "plan"), { method: "POST" }),
+  ask: (projectId: string, id: string, ask: FilmAsk) => request<unknown>(filmRoute(projectId, id, "desk"), { method: "POST", body: JSON.stringify(ask) }),
+  draw: (projectId: string, id: string, ask: string, mind: Drawer) => request<FilmState>(filmRoute(projectId, id, "draw"), { method: "POST", body: JSON.stringify({ ask, ...mind }) }),
+  /** Stops who writes, or puts away what they said. */
+  hush: (projectId: string, id: string) => request<FilmState>(filmRoute(projectId, id, "draw"), { method: "DELETE" }),
+  file: (projectId: string, id: string, name: string) => fileOf(filmRoute(projectId, id, `file/${name}`), name),
 };
 
 export function formatMicros(micros: number): string {
