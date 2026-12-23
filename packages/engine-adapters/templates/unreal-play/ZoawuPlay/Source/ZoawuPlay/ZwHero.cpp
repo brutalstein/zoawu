@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Navigation/CrowdManager.h"
 #include "NavigationSystem.h"
 
 AZwHero::AZwHero()
@@ -27,8 +28,8 @@ AZwHero::AZwHero()
 	Eye->SetupAttachment(Arm, USpringArmComponent::SocketName);
 	Eye->FieldOfView = 78;
 	GetCharacterMovement()->MaxAcceleration = 1500;
-	GetCharacterMovement()->bUseRVOAvoidance = false;
-	GetCharacterMovement()->RotationRate = FRotator(0, 620, 0);
+	TurnsSlow = 420;
+	TurnsFast = 640;
 	GetCharacterMovement()->SetCrouchedHalfHeight(62);
 	GetCharacterMovement()->MaxWalkSpeedCrouched = 170;
 }
@@ -36,12 +37,31 @@ AZwHero::AZwHero()
 void AZwHero::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
+	if (UCrowdManager* Crowd = UCrowdManager::GetCurrent(GetWorld())) Crowd->RegisterAgent(this);
 	if (APlayerController* Player = Cast<APlayerController>(NewController))
 	{
 		Player->SetInputMode(FInputModeGameOnly());
 		Player->PlayerCameraManager->ViewPitchMin = -65;
 		Player->PlayerCameraManager->ViewPitchMax = 60;
 	}
+}
+
+void AZwHero::GetCrowdAgentCollisions(float& Radius, float& Half) const { GetCapsuleComponent()->GetScaledCapsuleSize(Radius, Half); }
+float AZwHero::GetCrowdAgentMaxSpeed() const { return GetCharacterMovement()->GetMaxSpeed(); }
+
+void AZwHero::Choose()
+{
+	GlanceIn = 0.15f;
+	Watched = nullptr;
+	Interest = 0.9f;
+	if (bAims) { Glance = Eyes() + GetControlRotation().Vector() * 2000; Interest = 1; return; }
+	if (AZwThing* Thing = Wanted ? Wanted.Get() : Near.Get()) { Glance = Thing->Middle(); return; }
+	if (Beside) { Watched = Beside; return; }
+	Watched = Company(600, true);
+	if (Watched.IsValid()) return;
+	// Where the player looks, the hero looks.
+	Glance = Eyes() + GetControlRotation().Vector() * 1000;
+	Interest = 0.75f;
 }
 
 FZwWill AZwHero::Keys() const
@@ -101,7 +121,13 @@ void AZwHero::Tick(float DeltaSeconds)
 	{
 		// By the collar: the shoulders follow the hand, the rest follows the shoulders.
 		USkeletalMeshComponent* Limbs = Body->Body();
-		const FVector Hand = GetActorLocation() - GetActorForwardVector() * 55 - FVector(0, 0, 45);
+		// Face to face with it and going backwards, a hand under each shoulder.
+		const FVector Hand = GetActorLocation() + GetActorForwardVector() * 50 - FVector(0, 0, 38), Side = GetActorRightVector();
+		FVector Left = Limbs->GetSocketLocation(TEXT("upperarm_l")), Right = Limbs->GetSocketLocation(TEXT("upperarm_r"));
+		if (FVector::DotProduct(Right - Left, Side) < 0) Swap(Left, Right);
+		if (Anim()) { Anim()->Keep(0, Left - Side * 5); Anim()->Keep(1, Right + Side * 5); }
+		const FVector To = (Limbs->GetSocketLocation(TEXT("pelvis")) - GetActorLocation()) * FVector(1, 1, 0);
+		if (To.Size() > 20) SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0, To.Rotation().Yaw, 0), DeltaSeconds, 6));
 		const FVector Pull = (Hand - Limbs->GetSocketLocation(TEXT("spine_04"))) * 9;
 		Limbs->SetPhysicsLinearVelocity(Pull.GetClampedToMaxSize(520), false, TEXT("spine_04"));
 	}
@@ -161,16 +187,18 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 	FZwThingSpec Gun;
 	const bool bGun = Pistol(Gun);
 	if (Will.bWeapon && bGun && !bHauls) { Draw(!bDrawn); Game->Sound(TEXT("draw"), GetActorLocation()); }
-	bAims = bDrawn && Will.bAim;
+	Aim(Will.bAim);
 	if (Anim()) Anim()->Pitch = bAims ? FRotator::NormalizeAxis(GetControlRotation().Pitch) : 0;
-	if (bDrawn && !bAims) { bUseControllerRotationYaw = false; GetCharacterMovement()->bOrientRotationToMovement = true; }
-	else if (bAims) { bUseControllerRotationYaw = true; GetCharacterMovement()->bOrientRotationToMovement = false; }
 
 	if (Will.bSneak) { if (bIsCrouched) UnCrouch(); else Crouch(); }
+	if (bHauls) GetCharacterMovement()->bOrientRotationToMovement = false;
 	const bool bRuns = Will.bRun && !bAims && !bHauls && !bIsCrouched;
 	GetCharacterMovement()->MaxWalkSpeed = bHauls ? 110 : bRuns ? 480 : bAims ? 150 : 190;
+	if (!bBusy) Facing = FVector::ZeroVector;
+	else if (!Facing.IsZero()) SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0, (Facing - GetActorLocation()).Rotation().Yaw, 0), DeltaSeconds, 8));
 	if (!bBusy && !Will.Move.IsNearlyZero(0.1))
 	{
+		Wanted = nullptr;
 		if (!Blend.IsNone()) { Blend = NAME_None; Do(NAME_None); }
 		const FRotator View(0, GetControlRotation().Yaw, 0);
 		const FVector2D Move = Will.Move.GetClampedToMaxSize(1);
@@ -185,7 +213,7 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 		StepIn = 0.4f;
 		Game->Noise(GetActorLocation(), 420, TEXT("steps"), this);
 	}
-	if (bBusy) return;
+	if (bBusy || Approach(DeltaSeconds)) return;
 
 	if (Will.bFire)
 	{
@@ -205,14 +233,15 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 	}
 	if (Will.bTake && Beside && !Beside->IsUp() && !Beside->bStripped)
 	{
-		Busy = Now + FMath::Max(0.8f, Do(TEXT("take")));
+		Facing = Beside->Chest();
+		Busy = Now + 1.6f * Handle(TEXT("take"), Facing);
 		Beside->bStripped = true;
 		Game->Crime(this, 1.5f);
 		Game->Dress(Beside->Outfit, Beside);
 	}
 	if (Will.bUse)
 	{
-		if (Near) Near->Use(this);
+		if (Near) { Wanted = Near; WantedFor = 0; }
 		else if (Blend.IsNone())
 		{
 			for (const FZwSpot& Spot : Game->Mission->Spots)
@@ -228,13 +257,33 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 	}
 }
 
+bool AZwHero::Approach(float DeltaSeconds)
+{
+	if (!Wanted) return false;
+	const FVector To = (Wanted->Middle() - GetActorLocation()) * FVector(1, 1, 0);
+	const bool bStuck = (WantedFor += DeltaSeconds) > 0.35f && GetVelocity().Size2D() < 20;
+	// Doors and ways out answer at once; what is taken in the hand has to be in reach of it.
+	if (Wanted->IsHandled() && To.Size() > 58 && !bStuck && WantedFor < 1.6f)
+	{
+		AddMovementInput(To.GetSafeNormal(), 0.8f);
+		return true;
+	}
+	AZwThing* Thing = Wanted;
+	Wanted = nullptr;
+	Facing = Thing->Middle();
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float Seconds = Thing->Use(this);
+	if (Seconds > 0) { Busy = Now + Seconds * 1.6f; GetCharacterMovement()->StopActiveMovement(); }
+	return true;
+}
+
 void AZwHero::Strike()
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	AZwPerson* Who = Beside;
 	const FVector To = (Who->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 	const bool bBehind = FVector::DotProduct(Who->GetActorForwardVector(), To) > 0.25f;
-	SetActorRotation(FRotator(0, To.Rotation().Yaw, 0));
+	Facing = Who->GetActorLocation();
 	const bool bWire = bBehind && Has.ContainsByPredicate([this](FName Item) { const AZwThing* Thing = Game->Thing(Item); return Thing && Thing->Spec.Kind == TEXT("wire"); });
 	const float Seconds = Do(bBehind ? TEXT("choke") : TEXT("strike"));
 	Busy = Now + FMath::Clamp(Seconds, 0.6f, 2.2f);

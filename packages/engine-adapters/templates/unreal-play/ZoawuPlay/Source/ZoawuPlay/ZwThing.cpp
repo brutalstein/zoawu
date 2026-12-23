@@ -1,8 +1,10 @@
 #include "ZwThing.h"
 #include "ZwGame.h"
 #include "ZwPerson.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "TimerManager.h"
 
 AZwThing::AZwThing()
 {
@@ -65,15 +67,34 @@ FString AZwThing::Offer(const AZwPerson* Who, FString& Lacks) const
 	return bUsed ? FString() : Spec.Name;
 }
 
-void AZwThing::Use(AZwPerson* Who)
+bool AZwThing::IsHandled() const { return Spec.Kind != TEXT("door") && Spec.Kind != TEXT("exit") && Spec.Kind != TEXT("container"); }
+
+void AZwThing::GoWith(AZwPerson* Who, float After)
+{
+	FTimerHandle Touches, Gone;
+	TWeakObjectPtr<AZwPerson> By = Who;
+	GetWorldTimerManager().SetTimer(Touches, FTimerDelegate::CreateWeakLambda(this, [this, By]
+	{
+		if (By.IsValid() && bUsed) Shape->AttachToComponent(By->Body(), FAttachmentTransformRules::KeepWorldTransform, TEXT("hand_r"));
+	}), FMath::Max(After, 0.01f), false);
+	GetWorldTimerManager().SetTimer(Gone, FTimerDelegate::CreateWeakLambda(this, [this]
+	{
+		Shape->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
+		Shape->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+		if (bUsed) SetActorHiddenInGame(true);
+	}), FMath::Max(After * 2, 0.02f), false);
+}
+
+float AZwThing::Use(AZwPerson* Who)
 {
 	FString Lacks;
-	if (Offer(Who, Lacks).IsEmpty()) return;
+	float After = 0;
+	if (Offer(Who, Lacks).IsEmpty()) return 0;
 	if (!Lacks.IsEmpty())
 	{
 		Game->Tell(FString::Printf(TEXT("You need %s"), *Lacks));
 		Game->Sound(TEXT("locked"), GetActorLocation());
-		return;
+		return 0;
 	}
 	bUnlocked = true;
 	if (Spec.Illegal) Game->Crime(Who, 2, AZwGame::Tampering);
@@ -82,8 +103,8 @@ void AZwThing::Use(AZwPerson* Who)
 	{
 		bUsed = true;
 		for (int32 i = 0; i < FMath::Max(1, Spec.Count); ++i) Who->Has.Add(Spec.Kind == TEXT("coin") ? FName(TEXT("coin")) : Spec.Id);
-		SetActorHiddenInGame(true);
-		Who->Do(TEXT("take"));
+		After = Who->Handle(TEXT("take"), Middle());
+		GoWith(Who, After);
 		Game->Fact(TEXT("has"), Spec.Id);
 		Game->Sound(TEXT("take"), GetActorLocation());
 		if (!Spec.Says.IsEmpty()) Game->Tell(Spec.Says);
@@ -92,6 +113,7 @@ void AZwThing::Use(AZwPerson* Who)
 	{
 		bOpen = true;
 		OpenFor = 4;
+		Who->Handle(TEXT("open"), GetActorTransform().TransformPosition(FVector(Spec.Size.X * 0.88f, 0, 102)));
 		// It opens away from whoever comes.
 		Side = GetActorTransform().InverseTransformPosition(Who->GetActorLocation()).Y > 0 ? -1 : 1;
 		Game->Sound(TEXT("door"), GetActorLocation());
@@ -113,11 +135,12 @@ void AZwThing::Use(AZwPerson* Who)
 	else
 	{
 		bUsed = true;
-		Who->Do(TEXT("use"));
+		After = Who->Handle(TEXT("use"), Middle());
 		Game->Sound(TEXT("use"), GetActorLocation());
 		if (Spec.Kind == TEXT("trap")) Game->Arm(this);
 		if (!Spec.Says.IsEmpty()) Game->Tell(Spec.Says);
 	}
+	return After;
 }
 
 void AZwThing::Tick(float DeltaSeconds)

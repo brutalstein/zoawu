@@ -3,8 +3,10 @@
 #include "ZwEar.h"
 #include "ZwGame.h"
 #include "ZwHero.h"
+#include "ZwMind.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
@@ -29,6 +31,10 @@ AZwPerson::AZwPerson()
 	Held->SetupAttachment(GetMesh());
 	Held->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Held->SetHiddenInGame(true);
+	Prop = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Prop"));
+	Prop->SetupAttachment(GetMesh());
+	Prop->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Prop->SetHiddenInGame(true);
 
 	UCharacterMovementComponent* Legs = GetCharacterMovement();
 	Legs->bOrientRotationToMovement = true;
@@ -38,8 +44,6 @@ AZwPerson::AZwPerson()
 	Legs->MaxStepHeight = 50;
 	Legs->BrakingDecelerationWalking = 900;
 	Legs->GetNavMovementProperties()->bUseAccelerationForPaths = true;
-	Legs->bUseRVOAvoidance = true;
-	Legs->AvoidanceConsiderationRadius = 160;
 	Legs->GetNavAgentPropertiesRef().bCanCrouch = true;
 	bUseControllerRotationYaw = false;
 }
@@ -159,6 +163,8 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 	{
 		Moves->Clips = Game->Clips;
 		Moves->Walker = this;
+		// Everybody has a gait of their own, and keeps it in other clothes.
+		Moves->Nature = (GetTypeHash(Spec.Id) % 1000) / 1000.f;
 	}
 	Now->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Now->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
@@ -173,6 +179,7 @@ void AZwPerson::Hold()
 {
 	const FName Grip = TEXT("HandGrip_R");
 	USkeletalMeshComponent* Now = Body();
+	Prop->AttachToComponent(Now, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
 	if (Now->DoesSocketExist(Grip)) { Held->AttachToComponent(Now, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Grip); return; }
 	Held->AttachToComponent(Now, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
 	const USkeletalMesh* Manny = LoadObject<USkeletalMesh>(nullptr, Mannequin);
@@ -225,12 +232,36 @@ void AZwPerson::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (UZwAnim* Moves = Anim())
 	{
-		Moves->Way = bDrawn ? TEXT("pistol") : bIsCrouched ? TEXT("crouch") : TEXT("unarmed");
+		Moves->Way = bIsCrouched ? TEXT("crouch") : bAims ? TEXT("pistol") : TEXT("unarmed");
+		Moves->bArmed = bDrawn && ShowIn < 0;
+		Moves->bAims = bAims;
+		Moves->bStands = IsUp() && Climbing < 0 && GetCharacterMovement()->IsMovingOnGround();
+		const FZwClip* Holds = Moves->Holding();
+		if (Holds && Prop->GetStaticMesh() != Holds->Held)
+		{
+			Prop->SetStaticMesh(Holds->Held);
+			Prop->SetRelativeTransform(Holds->Hold);
+		}
+		Prop->SetHiddenInGame(!Holds || bHidden);
 	}
+	if (ShowIn >= 0 && (ShowIn -= DeltaSeconds) < 0) Held->SetHiddenInGame(!bDrawn);
+	Attend(DeltaSeconds);
 	if (IsUp()) { Climb(DeltaSeconds); Steps(DeltaSeconds); }
+	// Who walks turns in a bend, who runs has to turn at once.
+	GetCharacterMovement()->RotationRate.Yaw = FMath::GetMappedRangeValueClamped(FVector2f(100, 450), FVector2f(TurnsSlow, TurnsFast), static_cast<float>(GetVelocity().Size2D()));
 	if (LimpIn >= 0 && (LimpIn -= DeltaSeconds) < 0) Limp();
 	// The capsule goes with the body that is dragged, so that it is found where it lies.
-	if (bLimp) GetCapsuleComponent()->SetWorldLocation(Body()->GetSocketLocation(TEXT("pelvis")) + FVector(0, 0, 60));
+	if (!bLimp) return;
+	const FVector Hips = Body()->GetSocketLocation(TEXT("pelvis"));
+	if (Hips.Z < Stood - 500)
+	{
+		// Nothing holds it, such as in deep water. The world would take it away with all that they carried.
+		Body()->PutAllRigidBodiesToSleep();
+		Body()->SetAllBodiesSimulatePhysics(false);
+		bLimp = false;
+		return;
+	}
+	GetCapsuleComponent()->SetWorldLocation(Hips + FVector(0, 0, 60));
 }
 
 void AZwPerson::Climb(float DeltaSeconds)
@@ -313,6 +344,13 @@ void AZwPerson::Limp()
 	USkeletalMeshComponent* Now = Body();
 	if (!Now->GetPhysicsAsset()) return;
 	bLimp = true;
+	// The head and whatever else is a part of its own lies where the body lies.
+	if (Skin)
+	{
+		TInlineComponentArray<USkeletalMeshComponent*> Parts(Skin);
+		for (USkeletalMeshComponent* Part : Parts) if (Part != Now) Part->AttachToComponent(Now, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	}
+	Stood = GetActorLocation().Z;
 	Now->SetCollisionProfileName(TEXT("Ragdoll"));
 	Now->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	Now->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
@@ -358,9 +396,74 @@ void AZwPerson::Draw(bool bShow)
 {
 	if (bDrawn == bShow) return;
 	bDrawn = bShow;
-	Held->SetHiddenInGame(!bShow);
-	GetCharacterMovement()->bOrientRotationToMovement = !bShow;
-	bUseControllerRotationYaw = bShow;
+	if (!bShow) Aim(false);
+	// It is in the hand from the moment that the hand has been to the belt.
+	const float Seconds = IsUp() ? Do(bShow ? TEXT("draw") : TEXT("holster")) : 0;
+	ShowIn = Seconds * (bShow ? 0.3f : 0.6f);
+	if (Seconds <= 0) { ShowIn = -1; Held->SetHiddenInGame(!bShow); }
+}
+
+void AZwPerson::Aim(bool bNow)
+{
+	bAims = bNow && bDrawn;
+	GetCharacterMovement()->bOrientRotationToMovement = !bAims;
+	bUseControllerRotationYaw = bAims;
+}
+
+float AZwPerson::Handle(FName Act, const FVector& At)
+{
+	const float Seconds = FMath::Clamp(Do(Act, 1.25f), 0.9f, 2.f);
+	if (UZwAnim* Moves = Anim()) Moves->ReachFor(1, At, Seconds);
+	return Seconds * 0.45f;
+}
+
+AZwPerson* AZwPerson::Company(float Within, bool bSpeaks) const
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	AZwPerson* Best = nullptr;
+	const auto Try = [&](AZwPerson* Who)
+	{
+		if (!Who || Who == this || !Who->IsUp() || Who->bHidden || (bSpeaks && Who->Speaks < Now)) return;
+		const FVector To = Who->GetActorLocation() - GetActorLocation();
+		if (To.Size() > Within || FVector::DotProduct(To.GetSafeNormal2D(), GetActorForwardVector()) < -0.2f) return;
+		Within = To.Size();
+		Best = Who;
+	};
+	for (AZwPerson* Who : Game->People) Try(Who);
+	Try(Game->Hero);
+	return Best;
+}
+
+void AZwPerson::Choose()
+{
+	const AZwMind* Mind = Cast<AZwMind>(GetController());
+	if (Mind && (Mind->Notice > 0.1f || Mind->Mood == EZwMood::Warn || Mind->Mood == EZwMood::Fight) && !Game->Hero->bHidden)
+	{
+		Watched = Game->Hero;
+		Interest = 1;
+		GlanceIn = 0.4f;
+		return;
+	}
+	const bool bWalks = GetVelocity().Size2D() > 40;
+	Watched = Company(700, true);
+	if (Watched.IsValid()) { Interest = 1; GlanceIn = FMath::FRandRange(1.2f, 3.f); return; }
+	if (FMath::FRand() < (bWalks ? 0.25f : 0.5f)) Watched = Company(bWalks ? 350 : 450, false);
+	if (Watched.IsValid()) { Interest = 0.85f; GlanceIn = FMath::FRandRange(0.8f, 2.6f); return; }
+	// Nobody there: ahead, or at whatever there is around.
+	Interest = FMath::FRand() < 0.4f ? 0.f : 0.7f;
+	Glance = Eyes() + FRotator(FMath::FRandRange(-14.f, 6.f), GetActorRotation().Yaw + FMath::FRandRange(-1.f, 1.f) * (bWalks ? 30 : 55), 0).Vector() * 700;
+	GlanceIn = FMath::FRandRange(1.4f, 4.5f);
+}
+
+void AZwPerson::Attend(float DeltaSeconds)
+{
+	UZwAnim* Moves = Anim();
+	if (!Moves || !Game) return;
+	if (!IsUp()) { Moves->Look = 0; return; }
+	if ((GlanceIn -= DeltaSeconds) <= 0) Choose();
+	if (const AZwPerson* Who = Watched.Get()) Glance = Who->Eyes();
+	Moves->LookAt = Glance;
+	Moves->Look = Interest;
 }
 
 bool AZwPerson::Shoot(const FVector& From, const FVector& Towards, bool bSilenced)
@@ -390,7 +493,7 @@ bool AZwPerson::Shoot(const FVector& From, const FVector& Towards, bool bSilence
 		{
 			const bool bHead = Hit.BoneName.ToString().Contains(TEXT("head")) || Hit.BoneName.ToString().Contains(TEXT("neck")) || Hit.ImpactPoint.Z > Who->Eyes().Z - 12;
 			// The player is given the time to answer or to run; nobody else is.
-			Who->Hurt(Who == Game->Hero ? 20 : bHead ? 200 : 45, this, Along * 280, Hit.BoneName);
+			Who->Hurt(Who == Game->Hero ? 15 : bHead ? 200 : 45, this, Along * 280, Hit.BoneName);
 		}
 		else if (UPrimitiveComponent* Thing = Hit.GetComponent(); Thing && Thing->IsSimulatingPhysics()) Thing->AddImpulseAtLocation(Along * 900, Hit.ImpactPoint);
 		Game->Sound(TEXT("impact"), Hit.ImpactPoint);
@@ -428,5 +531,7 @@ void AZwPerson::Bark(FName Of)
 
 void AZwPerson::Say(const FString& Text, const FString& Voice)
 {
-	if (!Text.IsEmpty() && IsUp()) Game->Heard(this, Text, Voice);
+	if (Text.IsEmpty() || !IsUp()) return;
+	Speaks = GetWorld()->GetTimeSeconds() + 1 + Text.Len() * 0.055;
+	Game->Heard(this, Text, Voice);
 }

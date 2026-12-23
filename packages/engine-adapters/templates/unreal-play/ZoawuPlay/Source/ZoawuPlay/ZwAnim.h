@@ -1,10 +1,12 @@
 #pragma once
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "ZwBody.h"
 #include "ZwMission.h"
 #include "ZwAnim.generated.h"
 
 class UAnimSequence;
+class UStaticMesh;
 
 /** The clips of one way to carry yourself, with the speed that each was recorded at. */
 USTRUCT()
@@ -15,6 +17,10 @@ struct FZwGait
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Walk;
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Jog;
 	float WalkSpeed = 0, JogSpeed = 0;
+	/** Both hands are on what is held: the left one in this place beside the right one. */
+	bool bGrips = false;
+	FTransform Grip;
+	FVector Barrel = FVector::ZeroVector;
 };
 
 USTRUCT()
@@ -22,7 +28,11 @@ struct FZwClip
 {
 	GENERATED_BODY()
 	UPROPERTY() TObjectPtr<UAnimSequence> Sequence;
-	bool bLoop = false, bUpper = false;
+	UPROPERTY() TObjectPtr<UStaticMesh> Held;
+	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Or;
+	bool bLoop = false, bUpper = false, bSeat = false, bBack = false;
+	/** What is held, beside the right hand. */
+	FTransform Hold;
 };
 
 /** All clips of a mission, loaded once and shared by everybody in it. */
@@ -41,6 +51,8 @@ struct FZwLayer
 	const UAnimSequence* Sequence = nullptr;
 	float Time = 0, Weight = 0;
 	bool bUpper = false;
+	/** The chest is as upright as in the clip, whatever the hips do. */
+	bool bLevel = false;
 };
 
 struct FZwAnimProxy : public FAnimInstanceProxy
@@ -50,12 +62,14 @@ struct FZwAnimProxy : public FAnimInstanceProxy
 	virtual bool Evaluate(FPoseContext& Output) override;
 
 	TArray<FZwLayer, TInlineAllocator<8>> Steps, Over;
-	float Pitch = 0;
+	FZwLayer Fingers;
+	FZwSense Sense;
+	FZwBody Body;
 };
 
 /**
  * Moves a body straight from clips: eight directions, two speeds, and acts on top. It needs no animation blueprint,
- * so any set of clips for the same skeleton can be named in the mission.
+ * so any set of clips for the same skeleton can be named in the mission. FZwBody makes them fit the place.
  */
 UCLASS(Transient)
 class UZwAnim : public UAnimInstance
@@ -70,12 +84,29 @@ public:
 	bool IsActing() const { return Playing.Num() > 0 && Playing.Last().Target > 0; }
 	FName Acting() const { return IsActing() ? Playing.Last().Name : NAME_None; }
 
+	/** The hand goes to a place and comes back within these seconds. 0 is the left one. */
+	void ReachFor(int32 Hand, const FVector& At, float Seconds);
+	/** The hand stays there until it is let go. Call it in every frame. */
+	void Keep(int32 Hand, const FVector& At);
+	const FZwClip* Holding() const { return IsActing() && Playing.Last().Clip.Held ? &Playing.Last().Clip : nullptr; }
+	const FZwGauge& Gauge();
+
 	UPROPERTY() TObjectPtr<UZwClips> Clips;
 	/** Whose legs these are. A body of several parts is an actor of its own. */
 	UPROPERTY() TObjectPtr<APawn> Walker;
 	FName Way = TEXT("unarmed");
 	/** Degrees that the chest leans up or down to aim. */
 	float Pitch = 0;
+	/** What the head turns to, and how much. */
+	FVector LookAt = FVector::ZeroVector;
+	float Look = 0;
+	/** On their feet, and not lifted by anything. */
+	bool bStands = true;
+	/** A weapon is in the hand, and is it held out. */
+	bool bArmed = false, bAims = false;
+	float Nature = FMath::FRand();
+	/** Degrees that the eyes go further than the head. */
+	FVector2f Eyes = FVector2f::ZeroVector;
 
 private:
 	friend struct FZwAnimProxy;
@@ -86,6 +117,17 @@ private:
 		float Time = 0, Weight = 0, Target = 1, Rate = 1;
 	};
 	void Gait(const FZwGait& From, float Share, float DeltaSeconds);
+	void Feel(float DeltaSeconds);
+	struct FArm
+	{
+		FVector At = FVector::ZeroVector;
+		float Since = 0, Seconds = 0, Weight = 0;
+		bool bKept = false, bActs = false;
+	};
+	FArm Arms[2];
+	FZwSense Sense;
+	FZwGauge Sum;
+	float Lowered = 0, Gripping = 0, Out = 0;
 
 	TArray<FPlaying> Playing;
 	TArray<FZwLayer, TInlineAllocator<8>> Steps;

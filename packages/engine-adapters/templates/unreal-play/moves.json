@@ -1,7 +1,10 @@
 {
  "ways": {
   "unarmed": {
-   "idle": "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle",
+   "idle": [
+    "/Game/FreeAnimationLibrary/Animations/Idle/anim_Idle",
+    "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"
+   ],
    "walk": [
     "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd",
     "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd_Right",
@@ -24,7 +27,9 @@
    ]
   },
   "pistol": {
-   "idle": "/Game/Characters/Mannequins/Anims/Pistol/MF_Pistol_Idle_ADS",
+   "idle": [
+    "/Game/Characters/Mannequins/Anims/Pistol/MF_Pistol_Idle_ADS"
+   ],
    "walk": [
     "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Fwd",
     "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Fwd_Right",
@@ -44,10 +49,13 @@
     "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Bwd_Left",
     "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Left",
     "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Fwd_Left"
-   ]
+   ],
+   "grips": true
   },
   "crouch": {
-   "idle": "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Idle",
+   "idle": [
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Idle"
+   ],
    "walk": [
     "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Fwd_Loop",
     "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Fwd_Right_Loop",
@@ -81,6 +89,19 @@
    "clips": [
     "/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01"
    ]
+  },
+  "draw": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Equip"
+   ],
+   "upper": true
+  },
+  "holster": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Equip"
+   ],
+   "upper": true,
+   "back": true
   },
   "fire": {
    "clips": [
@@ -151,7 +172,11 @@
   },
   "stand": {
    "clips": [
+    "/Game/FreeAnimationLibrary/Animations/Idle/anim_Idle",
     "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"
+   ],
+   "or": [
+    "/Game/FreeAnimationsPack/Demo/Characters/Mannequins/Animations/Quinn/MF_Idle"
    ],
    "loop": true
   },
@@ -165,7 +190,11 @@
    "clips": [
     "/Game/FreeAnimationsPack2/Animations/AS_DrinkingWineFromGlass"
    ],
-   "loop": true
+   "loop": true,
+   "hold": {
+    "mesh": "/Game/TropicalGardenLounge/Glasses/StaticMeshes/SM_GlassWine",
+    "up": 0.55
+   }
   },
   "eat": {
    "clips": [
@@ -178,7 +207,14 @@
    "clips": [
     "/Game/FreeAnimationsPack2/Animations/AS_AS_BenchConversation3"
    ],
-   "loop": true
+   "or": [
+    "/Game/FreeAnimationLibrary/Animations/Update_2/Chair/AS_Sit_01",
+    "/Game/FreeAnimationLibrary/Animations/Update_2/Chair/AS_Sit_02",
+    "/Game/FreeAnimationLibrary/Animations/Update_2/Chair/AS_Sit_03",
+    "/Game/FreeAnimationLibrary/Animations/Update_2/Chair/AS_Sit_04"
+   ],
+   "loop": true,
+   "seat": true
   },
   "rest": {
    "clips": [
@@ -188,16 +224,22 @@
   },
   "type": {
    "clips": [
+    "/Game/FreeAnimationLibrary/Animations/Update_2/Computer/AS_Computer_Keyboard_Typing",
     "/Game/FreeAnimationsPack2/Animations/AS_Hack"
    ],
-   "loop": true
+   "loop": true,
+   "seat": true
   },
   "phone": {
    "clips": [
     "/Game/FreeAnimationsPack2/Animations/AS_WalkingVideoCall"
    ],
    "loop": true,
-   "upper": true
+   "upper": true,
+   "hold": {
+    "mesh": "/Game/HomeLife/Props/Meshes/SM_HL_Phone",
+    "up": 0.4
+   }
   },
   "valve": {
    "clips": [

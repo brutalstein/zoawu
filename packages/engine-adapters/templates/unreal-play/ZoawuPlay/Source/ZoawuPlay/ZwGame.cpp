@@ -317,6 +317,11 @@ void AZwGame::CameTo(AZwPerson* Who, FName At)
 	}
 }
 
+bool AZwGame::MayShoot() const
+{
+	return !People.ContainsByPredicate([Now = GetWorld()->GetTimeSeconds()](const AZwPerson* Who) { return Now - Who->LastShot >= 0 && Now - Who->LastShot < 0.4; });
+}
+
 void AZwGame::Arm(AZwThing* Trap) { Armed.Add(Trap); }
 
 void AZwGame::Drag(AZwPerson* Body)

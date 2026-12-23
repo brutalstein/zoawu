@@ -18,7 +18,10 @@ public:
 
 	/** What the hero can do with it now, or nothing. */
 	FString Offer(const AZwPerson* Who, FString& Lacks) const;
-	void Use(AZwPerson* Who);
+	/** Takes a hand, and so has to be in reach of it. */
+	bool IsHandled() const;
+	/** Returns the seconds until the hand is on it. */
+	float Use(AZwPerson* Who);
 	FVector Middle() const;
 	bool IsItem() const;
 
@@ -30,5 +33,7 @@ public:
 private:
 	UPROPERTY() TObjectPtr<AZwGame> Game;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Shape;
+	/** Goes with the hand that took it, and is gone when it has been put away. */
+	void GoWith(AZwPerson* Who, float After);
 	float Swing = 0, Side = 1, OpenFor = 0;
 };

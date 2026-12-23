@@ -34,7 +34,12 @@ public:
 	void Hide();
 	bool IsUp() const { return !bDead && !bOut; }
 
+	/** Takes the weapon out or puts it away, with the hand that does it. */
 	void Draw(bool bShow);
+	/** Holds the weapon out, or lets it hang. */
+	void Aim(bool bOut);
+	/** Does something to a thing with the hand on it. Returns the seconds until the hand is there. */
+	float Handle(FName Act, const FVector& At);
 	bool Shoot(const FVector& From, const FVector& Towards, bool bSilenced);
 	/** Slips past whoever stands close by, until PassedBy finds nobody there. */
 	void PassBy();
@@ -48,6 +53,9 @@ public:
 	TArray<FName> Has;
 	float Health = 100;
 	int32 Rounds = 12;
+	bool bAims = false;
+	/** Speaks until then: whoever is near looks. */
+	double Speaks = -1;
 	bool bDead = false, bOut = false, bByAccident = false, bFound = false, bHidden = false, bStripped = false, bDrawn = false;
 	double LastShot = -10, LastHurt = -10;
 	FZwMouth Mouth;
@@ -55,8 +63,18 @@ public:
 	UPROPERTY() TObjectPtr<AZwGame> Game;
 	UPROPERTY() TObjectPtr<AActor> Skin;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Held;
+	/** What an act needs in the hand: a glass, a phone. */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Prop;
 
 protected:
+	/** Chooses what is worth a look. Sets Watched or Glance, and for how long. */
+	virtual void Choose();
+	/** Somebody near who speaks, or who is simply there. */
+	AZwPerson* Company(float Within, bool bSpeaks) const;
+	void Attend(float DeltaSeconds);
+	TWeakObjectPtr<AZwPerson> Watched;
+	FVector Glance = FVector::ZeroVector;
+	float GlanceIn = 0, Interest = 0, ShowIn = -1, Stood = 0;
 	AActor* PutOn(UClass* Class);
 	void Limp();
 	/** Goes up a low edge that is in the way: a deck, a wall to sit on. */
@@ -66,6 +84,8 @@ protected:
 	void Hold();
 	TArray<TWeakObjectPtr<AZwPerson>> Passing;
 	float Climbing = -1, HeldUp = 0;
+	/** Degrees in a second, walking and running. */
+	float TurnsSlow = 230, TurnsFast = 480;
 	FVector ClimbFrom, ClimbTo;
 	float Gone = 0;
 	bool bLimp = false;

@@ -86,6 +86,8 @@ export function bringPlay(root: SafePathBroker, place: string, packs: string[] =
     "/Script/Engine.CollisionProfile": ['+DefaultChannelResponses=(Channel=ECC_GameTraceChannel1,DefaultResponse=ECR_Ignore,bTraceType=True,bStaticObject=False,Name="ZoawuShot")'],
     // Fine enough for doors, and a way may lead from one end of an island to the other.
     "/Script/NavigationSystem.RecastNavMesh": ["DefaultMaxSearchNodes=65536", "NavMeshResolutionParams[1]=(CellSize=10,CellHeight=10,AgentMaxStepHeight=35)"],
+    // Everybody in a full house gives way to everybody else (ZwMind).
+    "/Script/AIModule.CrowdManager": ["MaxAgents=120", "MaxAgentRadius=60"],
     // As tall as a person (ZwPerson): the engine's own measure would lead under a parasol that stops them.
     "/Script/NavigationSystem.NavigationSystemV1": ['+SupportedAgents=(Name="Person",AgentRadius=35,AgentHeight=184,NavDataClass="/Script/NavigationSystem.RecastNavMesh")'],
   });

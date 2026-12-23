@@ -1,4 +1,5 @@
 #pragma once
+#include "Navigation/CrowdAgentInterface.h"
 #include "ZwPerson.h"
 #include "ZwHero.generated.h"
 
@@ -15,13 +16,18 @@ struct FZwWill
 };
 
 UCLASS()
-class AZwHero : public AZwPerson
+class AZwHero : public AZwPerson, public ICrowdAgentInterface
 {
 	GENERATED_BODY()
 public:
 	AZwHero();
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void PossessedBy(AController* NewController) override;
+	// People make way for the player as they do for each other.
+	virtual FVector GetCrowdAgentLocation() const override { return GetActorLocation(); }
+	virtual FVector GetCrowdAgentVelocity() const override { return GetVelocity(); }
+	virtual void GetCrowdAgentCollisions(float& Radius, float& Half) const override;
+	virtual float GetCrowdAgentMaxSpeed() const override;
 
 	void Obey(const FZwWill& Will, float DeltaSeconds);
 	bool Pistol(FZwThingSpec& Out) const;
@@ -29,7 +35,7 @@ public:
 
 	/** When set, the tester plays and the keys rest. */
 	bool bTester = false;
-	bool bAims = false, bInstinct = false;
+	bool bInstinct = false;
 	UPROPERTY() TObjectPtr<AZwThing> Near;
 	UPROPERTY() TObjectPtr<AZwPerson> Beside;
 	UPROPERTY() TObjectPtr<AZwThing> HiddenIn;
@@ -38,8 +44,16 @@ public:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Eye;
 
+protected:
+	virtual void Choose() override;
+
 private:
 	FZwWill Keys() const;
+	/** Goes the last steps to a thing by themselves, so that the hand can be on it. */
+	bool Approach(float DeltaSeconds);
+	UPROPERTY() TObjectPtr<AZwThing> Wanted;
+	float WantedFor = 0;
+	FVector Facing = FVector::ZeroVector;
 	void Find();
 	void Strike();
 	void Toss();

@@ -3,6 +3,7 @@
 #include "ZwHero.h"
 #include "ZwMind.h"
 #include "ZwThing.h"
+#include "ZwAnim.h"
 #include "ZwEar.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -23,7 +24,8 @@ void AZwTester::Begin(AZwGame* InGame)
 	Game->Hero->bTester = true;
 	Game->bGhost = FParse::Param(FCommandLine::Get(), TEXT("ZwGhost"));
 	bFaces = FParse::Param(FCommandLine::Get(), TEXT("ZwFaces"));
-	if (bFaces) Game->bGhost = true;
+	bBody = FParse::Param(FCommandLine::Get(), TEXT("ZwBody"));
+	if (bFaces || bBody) Game->bGhost = true;
 	FParse::Value(FCommandLine::Get(), TEXT("ZwFast="), Fast);
 	GetWorldSettings()->SetTimeDilation(FMath::Clamp(Fast, 1.f, 8.f));
 	TArray<FString> Facts;
@@ -80,17 +82,167 @@ void AZwTester::Portrait(float DeltaSeconds)
 	}
 	AZwPerson* Who = Game->People[Sitter];
 	const FVector Face = Who->Eyes(), From = Face + Who->GetActorRotation().RotateVector(FVector(95, 22, 2));
-	if (!Lens) Lens = GetWorld()->SpawnActor<ACameraActor>(From, FRotator::ZeroRotator);
-	Lens->GetCameraComponent()->SetFieldOfView(28);
-	Lens->GetCameraComponent()->bConstrainAspectRatio = false;
-	Lens->SetActorLocationAndRotation(From, (Face - FVector(0, 0, 4) - From).Rotation());
-	APlayerController* Eye = GetWorld()->GetFirstPlayerController();
-	Eye->SetViewTarget(Lens);
-	if (Eye->GetHUD()) Eye->GetHUD()->bShowHUD = false;
+	Look(From, Face - FVector(0, 0, 4));
 	// The picture needs a moment to become sharp before anybody speaks.
 	const auto Is = [&](float At) { return Before < At && Since >= At; };
 	if (Is(1.f)) if (const FZwBark* Line = Who->Spec.Barks.FindByPredicate([](const FZwBark& Each) { return !Each.Voice.IsEmpty(); })) Game->Ear->Speak(Line->Voice, Who);
 	if (Is(0.9f) || Is(1.4f) || Is(1.9f)) { ++Shots; Picture(*Who->Spec.Id.ToString()); }
+}
+
+void AZwTester::Look(const FVector& From, const FVector& To)
+{
+	if (!Lens) Lens = GetWorld()->SpawnActor<ACameraActor>(From, FRotator::ZeroRotator);
+	Lens->GetCameraComponent()->SetFieldOfView(bBody ? 58 : 28);
+	Lens->GetCameraComponent()->bConstrainAspectRatio = false;
+	Lens->SetActorLocationAndRotation(From, (To - From).Rotation());
+	APlayerController* Eye = GetWorld()->GetFirstPlayerController();
+	Eye->SetViewTarget(Lens);
+	if (Eye->GetHUD()) Eye->GetHUD()->bShowHUD = false;
+}
+
+void AZwTester::Measure() const
+{
+	FZwGauge All;
+	for (const AZwPerson* Who : Game->People) if (Who->Anim()) All.Add(Who->Anim()->Gauge());
+	Note(TEXT("others move: ") + All.Say());
+	if (Game->Hero->Anim()) Note(TEXT("hero moves: ") + Game->Hero->Anim()->Gauge().Say());
+}
+
+namespace
+{
+	struct FScene { const TCHAR* Name; float Seconds; };
+	/** What a body has to be able to do in any game. Those after `drag` are other people at what they do. */
+	const FScene Scenes[] = {
+		{ TEXT("stand"), 2 }, { TEXT("walk"), 2.5f }, { TEXT("bend"), 3 }, { TEXT("run"), 2.5f }, { TEXT("stop"), 1.5f }, { TEXT("about"), 2 },
+		{ TEXT("draw"), 1.6f }, { TEXT("lowered"), 2.5f }, { TEXT("aim"), 1.2f }, { TEXT("sweep"), 4 }, { TEXT("strafe"), 2 }, { TEXT("fire"), 1.6f }, { TEXT("reload"), 2.6f }, { TEXT("holster"), 1.4f },
+		{ TEXT("low"), 1.2f }, { TEXT("creep"), 2.5f }, { TEXT("low_aim"), 2 }, { TEXT("up"), 1.6f },
+		{ TEXT("take_low"), 3 }, { TEXT("take_high"), 3 }, { TEXT("drag"), 4.5f },
+		{ TEXT("one"), 3 }, { TEXT("two"), 3 }, { TEXT("three"), 3 }, { TEXT("four"), 3 }, { TEXT("five"), 3 }, { TEXT("six"), 3 },
+	};
+	constexpr int32 Alone = 21;
+}
+
+void AZwTester::Show(float DeltaSeconds)
+{
+	AZwHero* Hero = Game->Hero;
+	APlayerController* Hand = GetWorld()->GetFirstPlayerController();
+	const auto Open = [&](const FVector& From, float Yaw, float Far)
+	{
+		FVector Hit;
+		const FVector To = From + FRotator(0, Yaw, 0).Vector() * Far;
+		return UNavigationSystemV1::NavigationRaycast(GetWorld(), From, To, Hit) ? static_cast<float>(FVector::Dist2D(From, Hit)) : Far;
+	};
+	const float Before = Played;
+	Played += DeltaSeconds;
+	const bool bNew = Scene < 0 || Played > Scenes[Scene].Seconds;
+	if (bNew)
+	{
+		if (Scene < 0)
+		{
+			// Where there is room on all sides, and light.
+			FVector Best = Game->Mission->Start;
+			float Most = 0;
+			for (const FZwSpot& Spot : Game->Mission->Spots)
+			{
+				float Least = 1200;
+				for (int32 i = 0; i < 8; ++i) Least = FMath::Min(Least, Open(Spot.At, i * 45, 1200));
+				if (GetWorld()->LineTraceTestByChannel(Spot.At + FVector(0, 0, 190), Spot.At + FVector(0, 0, 1500), ECC_Visibility)) Least *= 0.4f;
+				if (Least > Most) { Most = Least; Best = Spot.At; }
+			}
+			Stage = Best + FVector(0, 0, 95);
+			TSet<FName> Seen;
+			for (AZwPerson* Who : Game->People) if (const FName Does = Who->Anim() ? Who->Anim()->Acting() : NAME_None; !Does.IsNone() && !Seen.Contains(Does)) { Seen.Add(Does); Others.Add(Who); }
+			for (AZwPerson* Who : Game->People) if (Who->GetVelocity().Size2D() > 60) Others.Add(Who);
+		}
+		else Note(FString::Printf(TEXT("showed %s: %s"), Scenes[Scene].Name, *Hero->Anim()->Gauge().Since(Known).Say()));
+		Known = Hero->Anim()->Gauge();
+		++Scene;
+		Played = 0;
+		for (const TCHAR* First : { TEXT("stand"), TEXT("bend"), TEXT("draw"), TEXT("low"), TEXT("take_low"), TEXT("drag") })
+		{
+			if (FString(Scenes[FMath::Min<int32>(Scene, UE_ARRAY_COUNT(Scenes) - 1)].Name) != First) continue;
+			Hero->TeleportTo(Stage, FRotator::ZeroRotator);
+			Hand->SetControlRotation(FRotator::ZeroRotator);
+		}
+		if (Scene >= UE_ARRAY_COUNT(Scenes) || (Scene >= Alone && Scene - Alone >= Others.Num())) { Measure(); Stop(TEXT("everything was shown")); return; }
+	}
+	const FString Name = Scenes[Scene].Name;
+	const auto Is = [&](const TCHAR* Of) { return Name == Of; };
+	const auto When = [&](float Second) { return Before < Second && Played >= Second; };
+	FZwWill Will;
+	if (Scene < Alone)
+	{
+		const auto Lay = [&](float High)
+		{
+			FZwThingSpec Spec;
+			Spec.Id = *Name;
+			Spec.Name = TEXT("something");
+			Spec.Kind = TEXT("tool");
+			Spec.Mesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
+			Spec.Scale = 0.12f;
+			Spec.At = Hero->GetActorLocation() + Hero->GetActorForwardVector() * 115 + FVector(0, 0, High - 90);
+			AZwThing* Thing = GetWorld()->SpawnActor<AZwThing>();
+			Thing->Become(Game, Spec);
+			Game->Things.Add(Thing);
+		};
+		const bool bAims = Is(TEXT("aim")) || Is(TEXT("sweep")) || Is(TEXT("strafe")) || Is(TEXT("fire")) || Is(TEXT("low_aim"));
+		Will.bAim = bAims;
+		if (Is(TEXT("walk")) || Is(TEXT("creep")) || Is(TEXT("lowered")) || Is(TEXT("drag"))) Will.Move.X = 1;
+		if (Is(TEXT("bend")) || Is(TEXT("run"))) { Will.Move.X = 1; Will.bRun = Is(TEXT("run")); Hand->AddYawInput((Is(TEXT("run")) ? 75 : 60) * DeltaSeconds / Hand->GetDeprecatedInputYawScale()); }
+		if (Is(TEXT("about"))) { if (bNew) Hand->SetControlRotation(FRotator(0, Hero->GetActorRotation().Yaw + 170, 0)); Will.Move.X = Played < 0.5f; }
+		if (Is(TEXT("draw"))) Will.bWeapon = bNew && !Hero->bDrawn;
+		if (Is(TEXT("holster"))) Will.bWeapon = bNew && Hero->bDrawn;
+		if (Is(TEXT("low_aim"))) Will.bWeapon = When(0.05f) && !Hero->bDrawn;
+		if (Is(TEXT("up"))) { Will.bWeapon = bNew && Hero->bDrawn; Will.bSneak = When(0.4f); }
+		if (Is(TEXT("sweep"))) Hand->SetControlRotation(FRotator(28 * FMath::Sin(Played * 1.6f), Hand->GetControlRotation().Yaw + 70 * DeltaSeconds, 0));
+		if (Is(TEXT("strafe"))) Will.Move.Y = Played < 1 ? 1 : -1;
+		if (Is(TEXT("fire"))) { Will.bFire = When(0.2f) || When(0.65f) || When(1.1f); if (bNew) Hand->SetControlRotation(FRotator(0, Hand->GetControlRotation().Yaw, 0)); }
+		if (Is(TEXT("reload"))) Will.bReload = bNew;
+		if (Is(TEXT("low"))) Will.bSneak = bNew;
+		if (Is(TEXT("take_low")) || Is(TEXT("take_high"))) { if (bNew) Lay(Is(TEXT("take_low")) ? 10 : 100); Will.bUse = When(0.5f); }
+		if (Is(TEXT("drag")))
+		{
+			if (bNew && Game->People.Num())
+			{
+				AZwPerson* Who = Game->People.Last();
+				Who->TeleportTo(Hero->GetActorLocation() + Hero->GetActorForwardVector() * 85, FRotator(0, Hero->GetActorRotation().Yaw + 180, 0), false, true);
+				Who->Fall(false, true, Hero->GetActorForwardVector() * 60);
+			}
+			Will.Move.X = Played > 1.6f ? -1 : 0;
+			if (When(1.f) && Game->People.Num()) Game->Drag(Game->People.Last());
+		}
+		if (Is(TEXT("drag")) && Played + DeltaSeconds > Scenes[Scene].Seconds) Game->Drag(nullptr);
+		Hero->Obey(Will, DeltaSeconds);
+		const FVector Middle = Hero->GetActorLocation() - FVector(0, 0, Hero->bIsCrouched ? -5 : 4);
+		if (bNew)
+		{
+			// Beside or before the body, where nothing grows or stands between.
+			float Most = 0;
+			for (const float Turn : { 50.f, -50.f, 90.f, -90.f, 20.f, 130.f, -130.f })
+			{
+				const float Yaw = Hero->GetActorRotation().Yaw + Turn, Free = Open(Hero->GetActorLocation() - FVector(0, 0, 88), Yaw, 360);
+				if (Free > Most + 20) { Most = Free; Beside = FRotator(0, Yaw, 0).RotateVector(FVector(360, 0, 25)); }
+			}
+		}
+		Look(Middle + Beside, Middle);
+	}
+	else if (AZwPerson* Who = Others[Scene - Alone].Get())
+	{
+		const FVector Middle = Who->GetActorLocation() - FVector(0, 0, 4);
+		if (bNew)
+		{
+			// From the side where nothing stands between.
+			for (const float Turn : { 35.f, -35.f, 75.f, -75.f, 120.f, -120.f, 180.f })
+			{
+				Beside = FRotator(0, Who->GetActorRotation().Yaw + Turn, 0).RotateVector(FVector(290, 0, 35));
+				FHitResult Wall;
+				if (!GetWorld()->LineTraceSingleByChannel(Wall, Middle, Middle + Beside * 1.1f, ECC_Visibility, FCollisionQueryParams(FName(TEXT("ZwShow")), false, Who))) break;
+			}
+			Note(FString::Printf(TEXT("%s is %s, who does %s"), *Name, *Who->Spec.Id.ToString(), *Who->Anim()->Acting().ToString()));
+		}
+		Look(Middle + Beside, Middle);
+	}
+	if (++Frame % 2 == 0) { ++Shots; Picture(*Name); }
 }
 
 void AZwTester::Stop(const FString& Why)
@@ -98,6 +250,7 @@ void AZwTester::Stop(const FString& Why)
 	if (bEnded) return;
 	bEnded = true;
 	Since = 0;
+	if (!bFaces && !bBody) Measure();
 	Note(FString::Printf(TEXT("over won=%d %s"), Game->End && Game->End->bWon, *Why));
 	++Shots;
 	Picture(TEXT("end"));
@@ -109,7 +262,7 @@ void AZwTester::Picture(const TCHAR* Name) const
 {
 	FString Folder;
 	FParse::Value(FCommandLine::Get(), TEXT("ZwShots="), Folder);
-	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Play") / Folder / FString::Printf(TEXT("%03d_%s.png"), Shots, Name), true, false);
+	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Play") / Folder / FString::Printf(TEXT("%03d_%s.%s"), Shots, Name, bBody ? TEXT("jpg") : TEXT("png")), !bBody && !bFaces, false);
 }
 
 bool AZwTester::Walk(const FVector& To, float Near, FZwWill& Will)
@@ -331,6 +484,7 @@ void AZwTester::Tick(float DeltaSeconds)
 		if (Since > 4) FPlatformMisc::RequestExit(false);
 		return;
 	}
+	if (bBody) { if (Alive > 6) Show(DeltaSeconds); return; }
 	if (bFaces) { if (Alive > 3) Portrait(DeltaSeconds); return; }
 	if ((PictureIn -= DeltaSeconds) <= 0) { PictureIn = 10; ++Shots; Picture(TEXT("play")); }
 	if (Game->IsOver()) { Stop(Game->End->Text); return; }

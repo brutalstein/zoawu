@@ -14,7 +14,7 @@ class AZwMind : public AAIController
 {
 	GENERATED_BODY()
 public:
-	AZwMind();
+	AZwMind(const FObjectInitializer& How);
 	virtual void Tick(float DeltaSeconds) override;
 	void Begin(AZwGame* InGame);
 
@@ -50,4 +50,7 @@ private:
 	/** Where it last got on, and since when: whoever stands in the way must not hold a whole house up. */
 	FVector Mark = FVector::ZeroVector;
 	double MarkedAt = 0;
+	int32 Held = 0;
+	/** Whoever cannot get on goes on from the next corner of the way, when nobody sees it. */
+	void GetOn();
 };

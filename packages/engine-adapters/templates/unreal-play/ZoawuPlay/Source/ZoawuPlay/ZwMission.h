@@ -179,6 +179,21 @@ struct FZwWays
 	/** Forward, then clockwise in steps of 45 degrees. One is enough for somebody who only walks ahead. */
 	UPROPERTY() TArray<FString> Walk;
 	UPROPERTY() TArray<FString> Jog;
+	/** Both hands are on what is held. */
+	UPROPERTY() bool Grips = false;
+};
+
+/** Something in the right hand during an act. How the fingers of the clip close says where it goes. */
+USTRUCT()
+struct FZwHold
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Mesh;
+	UPROPERTY() float Scale = 1;
+	/** How far up it is held: 0 at its foot, 1 at its top. */
+	UPROPERTY() float Up = 0.5f;
+	/** Turned in the hand, for what does not stand upright by itself. */
+	UPROPERTY() FRotator Turn = FRotator::ZeroRotator;
 };
 
 USTRUCT()
@@ -189,6 +204,13 @@ struct FZwAct
 	UPROPERTY() bool Loop = false;
 	/** Legs go on with what they do. */
 	UPROPERTY() bool Upper = false;
+	/** From its end to its beginning: putting away is taking out, the other way round. */
+	UPROPERTY() bool Back = false;
+	/** Others that will do as well. Everybody has their own. */
+	UPROPERTY() TArray<FString> Or;
+	/** On a chair, a bench or whatever is there to sit on. */
+	UPROPERTY() bool Seat = false;
+	UPROPERTY() FZwHold Hold;
 };
 
 USTRUCT()

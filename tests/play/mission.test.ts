@@ -87,6 +87,19 @@ describe("the clips of a game", () => {
     expect(own.acts.choke!.clip).toBe("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02");
     expect(own.acts.drink).toBeUndefined();
   });
+  it("stand, sit and hold something as well as the game allows", () => {
+    const all = chooseMoves(book, () => true);
+    const without = (part: string) => chooseMoves(book, (asset) => !asset.includes(part));
+    expect(all.ways.unarmed!.idle).toBe(book.ways.unarmed!.idle[0]);
+    expect(without("FreeAnimationLibrary").ways.unarmed!.idle).toBe(book.ways.unarmed!.idle.at(-1));
+    expect(all.ways.pistol!.grips).toBe(true);
+    expect(all.acts.holster!.back).toBe(true);
+    expect(all.acts.sit!.seat).toBe(true);
+    expect(all.acts.sit!.or!.length).toBeGreaterThan(1);
+    expect(all.acts.drink!.hold!.mesh).toBe(book.acts.drink!.hold!.mesh);
+    // Nobody holds a glass that is not there.
+    expect(without("SM_GlassWine").acts.drink!.hold).toBeUndefined();
+  });
   it("cover every act that the plugin asks for", () => {
     const dir = "packages/engine-adapters/templates/unreal-play/ZoawuPlay/Source/ZoawuPlay";
     expect(existsSync(dir)).toBe(true);

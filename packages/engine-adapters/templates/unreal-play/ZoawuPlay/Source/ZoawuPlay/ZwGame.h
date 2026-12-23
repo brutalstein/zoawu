@@ -73,6 +73,8 @@ public:
 	void WasHurt(AZwPerson* Who, AZwPerson* By);
 	void WentDown(AZwPerson* Who);
 	void CameTo(AZwPerson* Who, FName Spot);
+	/** People who fight together do not all shoot in the same moment. */
+	bool MayShoot() const;
 	void Arm(AZwThing* Trap);
 	void Drag(AZwPerson* Body);
 	AZwPerson* Dragged() const { return InHand; }

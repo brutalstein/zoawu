@@ -1,6 +1,10 @@
 #include "ZwAnim.h"
 #include "Animation/AnimSequence.h"
 #include "AnimationRuntime.h"
+#include "CollisionQueryParams.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/SkeletalMesh.h"
 
@@ -11,13 +15,39 @@ namespace
 		return Path.IsEmpty() ? nullptr : LoadObject<UAnimSequence>(nullptr, *Path);
 	}
 
-	/** cm in a second that the feet of a clip walk, by the way its root goes. */
+	/**
+	 * cm in a second that somebody goes with the steps of a clip: as fast as the foot that stands goes back under the body.
+	 * The root tells it only in some clips, and not always the truth.
+	 */
 	float SpeedOf(const UAnimSequence* Sequence, float Otherwise)
 	{
 		if (!Sequence || Sequence->GetPlayLength() <= 0) return Otherwise;
-		const FTransform Way = Sequence->ExtractRootMotionFromRange(0, Sequence->GetPlayLength(), FAnimExtractContext());
-		const float Speed = Way.GetTranslation().Size2D() / Sequence->GetPlayLength();
-		return Speed > 20 ? Speed : Otherwise;
+		constexpr int32 Parts = 48;
+		const float Step = Sequence->GetPlayLength() / Parts;
+		TArray<FVector> Balls[2];
+		double Ground = MAX_dbl;
+		for (int32 i = 0; i <= Parts; ++i) for (int32 Side = 0; Side < 2; ++Side)
+		{
+			Balls[Side].Add(ZwBeside(Sequence, FMath::Min(i * Step, Sequence->GetPlayLength()), Side ? TEXT("ball_r") : TEXT("ball_l"), TEXT("root")).GetLocation());
+			Ground = FMath::Min(Ground, Balls[Side].Last().Z);
+		}
+		TArray<float> Speeds;
+		for (int32 i = 0; i < Parts; ++i) for (const TArray<FVector>& Ball : Balls) if (FMath::Max(Ball[i].Z, Ball[i + 1].Z) < Ground + 2) Speeds.Add(FVector::Dist2D(Ball[i], Ball[i + 1]) / Step);
+		if (Speeds.Num() < 4) return Otherwise;
+		Speeds.Sort();
+		return Speeds[Speeds.Num() / 2] > 20 ? Speeds[Speeds.Num() / 2] : Otherwise;
+	}
+
+	/** Where something lies in a right hand that closes as in this clip, with its top on the side of the thumb. */
+	FTransform InHand(const UAnimSequence* Sequence, const UStaticMesh* Mesh, const FZwHold& How)
+	{
+		const FName Hand = TEXT("hand_r");
+		const auto At = [&](const TCHAR* Bone) { return ZwBeside(Sequence, Sequence->GetPlayLength() / 2, Bone, Hand).GetLocation(); };
+		const FVector Thumb = At(TEXT("thumb_03_r")), Middle = At(TEXT("middle_02_r")), Upright = At(TEXT("index_01_r")) - At(TEXT("pinky_01_r"));
+		const FQuat Turned = FRotationMatrix::MakeFromZX(Upright, Thumb - Middle).ToQuat() * How.Turn.Quaternion();
+		const FBox Box = Mesh->GetBoundingBox();
+		const FVector Held(Box.GetCenter().X, Box.GetCenter().Y, FMath::Lerp(Box.Min.Z, Box.Max.Z, How.Up));
+		return FTransform(Turned, (Thumb + Middle) / 2 - Turned.RotateVector(Held * How.Scale), FVector(How.Scale));
 	}
 }
 
@@ -30,7 +60,12 @@ void UZwClips::Load(const FZwMoves& Moves)
 		for (const FString& Path : From.Walk) To.Walk.Add(Clip(Path));
 		for (const FString& Path : From.Jog) To.Jog.Add(Clip(Path));
 		To.WalkSpeed = SpeedOf(To.Walk.Num() ? To.Walk[0] : nullptr, 160);
+		To.bGrips = From.Grips && To.Idle;
+		// Where a level weapon points, beside the hand that holds it: ahead, as whoever was recorded stands with it.
+		if (To.bGrips) To.Barrel = ZwBeside(To.Idle, 0, TEXT("hand_r"), TEXT("root")).InverseTransformVectorNoScale(FVector::YAxisVector);
+		if (To.bGrips) To.Grip = ZwBeside(To.Idle, 0, TEXT("hand_l"), TEXT("hand_r"));
 		To.JogSpeed = SpeedOf(To.Jog.Num() ? To.Jog[0] : nullptr, 420);
+		UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay %s goes %.0f and %.0f cm in a second"), *Name.ToString(), To.WalkSpeed, To.JogSpeed);
 	}
 	for (const auto& [Name, From] : Moves.Acts)
 	{
@@ -40,6 +75,11 @@ void UZwClips::Load(const FZwMoves& Moves)
 			To.Sequence = Sequence;
 			To.bLoop = From.Loop;
 			To.bUpper = From.Upper;
+			To.bSeat = From.Seat;
+			To.bBack = From.Back;
+			for (const FString& Path : From.Or) if (UAnimSequence* Other = Clip(Path)) To.Or.Add(Other);
+			To.Held = From.Hold.Mesh.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *From.Hold.Mesh);
+			if (To.Held) To.Hold = InHand(Sequence, To.Held, From.Hold);
 		}
 		else UE_LOG(LogTemp, Warning, TEXT("Zoawu: there is no clip %s for %s"), *From.Clip, *Name.ToString());
 	}
@@ -54,10 +94,11 @@ float UZwAnim::Act(FName Name, float Rate)
 	FPlaying& Next = Playing.AddDefaulted_GetRef();
 	Next.Name = Name;
 	Next.Clip = *Found;
+	if (const int32 Mine = FMath::FloorToInt32(Nature * (Found->Or.Num() + 1)); Found->Or.IsValidIndex(Mine - 1)) Next.Clip.Sequence = Found->Or[Mine - 1];
 	Next.Rate = Rate;
 	// People who do the same thing do not do it in step.
-	if (Found->bLoop) Next.Time = FMath::FRand() * Found->Sequence->GetPlayLength();
-	return Found->Sequence->GetPlayLength() / FMath::Max(Rate, 0.01f);
+	if (Found->bLoop) Next.Time = FMath::FRand() * Next.Clip.Sequence->GetPlayLength();
+	return Next.Clip.Sequence->GetPlayLength() / FMath::Max(Rate, 0.01f);
 }
 
 void UZwAnim::Gait(const FZwGait& From, float Share, float DeltaSeconds)
@@ -132,6 +173,92 @@ void UZwAnim::NativeUpdateAnimation(float DeltaSeconds)
 		Each.Weight = FMath::FInterpConstantTo(Each.Weight, Each.Target, DeltaSeconds, 5);
 		if (Each.Weight <= 0 && Each.Target <= 0) Playing.RemoveAt(i);
 	}
+	Feel(DeltaSeconds);
+}
+
+void UZwAnim::ReachFor(int32 Hand, const FVector& At, float Seconds)
+{
+	Arms[Hand].At = At;
+	Arms[Hand].Since = 0;
+	Arms[Hand].Seconds = Seconds;
+	Arms[Hand].bActs = true;
+}
+
+void UZwAnim::Keep(int32 Hand, const FVector& At)
+{
+	Arms[Hand].At = At;
+	Arms[Hand].bKept = true;
+}
+
+const FZwGauge& UZwAnim::Gauge() { return Sum = GetProxyOnGameThread<FZwAnimProxy>().Body.Gauge; }
+
+void UZwAnim::Feel(float DeltaSeconds)
+{
+	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	const APawn* Pawn = Walker ? Walker.Get() : TryGetPawnOwner();
+	if (!Mesh || !Pawn) return;
+	const FZwBody& Body = GetProxyOnGameThread<FZwAnimProxy>().Body;
+	Eyes = Body.Ahead;
+	Sense = FZwSense();
+	Sense.Root = Mesh->GetComponentTransform();
+	Sense.Velocity = Pawn->GetVelocity();
+	Sense.DeltaSeconds = DeltaSeconds;
+	Sense.bStands = bStands;
+	Sense.LookAt = LookAt;
+	Sense.Look = Look;
+	Sense.Nature = Nature;
+
+	// The ground is looked for where somebody may see the feet.
+	const float Under = Sense.Root.GetLocation().Z - 1;
+	FCollisionQueryParams Without(FName(TEXT("ZwFeet")), false, Pawn);
+	const FCollisionObjectQueryParams Hard(FCollisionObjectQueryParams::InitType(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)));
+	const auto Below = [&](const FVector& At, float From, float To, FHitResult& Hit)
+	{
+		return GetWorld()->LineTraceSingleByObjectType(Hit, FVector(At.X, At.Y, Under + From), FVector(At.X, At.Y, Under + To), Hard, Without) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > 0.6f;
+	};
+	const bool bSeen = bStands && Mesh->WasRecentlyRendered(0.3f);
+	for (int32 i = 0; i < 2; ++i)
+	{
+		FHitResult Hit;
+		const bool bFound = bSeen && !Body.Feet[i].IsZero() && Below(Body.Feet[i], 38, -38, Hit);
+		Sense.Floor[i] = bFound ? Hit.ImpactPoint.Z : Under;
+		Sense.Slope[i] = bFound ? Hit.ImpactNormal : FVector::UpVector;
+	}
+	if (IsActing() && Playing.Last().Clip.bSeat && !Body.Hips.IsZero())
+	{
+		FHitResult Hit;
+		if (Below(Body.Hips, 85, 22, Hit)) Sense.Seat = Hit.ImpactPoint.Z - Under;
+	}
+
+	const FZwGait* Weapon = nullptr;
+	for (const auto& [Name, Each] : Clips->Ways) if (Each.bGrips) Weapon = &Each;
+	// What the hands do otherwise, such as loading, is in the clip of the act. A recoil only shakes them.
+	const bool bBusy = Playing.ContainsByPredicate([](const FPlaying& Each) { return Each.Target > 0 && !Each.Clip.Sequence->IsValidAdditive(); });
+	const auto To = [&](float& Value, bool bOn, float Rate) { Value = FMath::FInterpConstantTo(Value, bOn ? 1.f : 0.f, DeltaSeconds, Rate); return FMath::SmoothStep(0.f, 1.f, Value); };
+	Sense.Grips = To(Gripping, Weapon && bArmed && bAims && !bBusy, 5);
+	Sense.Lowered = To(Lowered, Weapon && bArmed && !bAims && !bBusy, 4);
+	Sense.Pitch = Pitch * To(Out, bArmed && bAims, 6);
+	Sense.Aims = FMath::SmoothStep(0.f, 1.f, Out);
+	if (Weapon) { Sense.Grip = Weapon->Grip; Sense.Barrel = Weapon->Barrel; }
+
+	for (int32 i = 0; i < 2; ++i)
+	{
+		FArm& Arm = Arms[i];
+		float Want = Arm.bKept;
+		if (Arm.Seconds > 0)
+		{
+			// Two fifths of the time to get there, one there, and the rest to come back.
+			const float Part = (Arm.Since += DeltaSeconds) / Arm.Seconds;
+			Want = FMath::Min(Part / 0.4f, (1 - Part) / 0.4f);
+			// What the clip has left to show would hold the hand up.
+			if (Part > 0.6f && Arm.bActs) { Arm.bActs = false; Act(NAME_None); }
+			if (Part >= 1) Arm.Seconds = 0;
+		}
+		Arm.bKept = false;
+		Arm.Weight = FMath::FInterpConstantTo(Arm.Weight, FMath::Clamp(Want, 0.f, 1.f), DeltaSeconds, 5);
+		Sense.Reach[i] = Arm.At;
+		Sense.Reaches[i] = FMath::SmoothStep(0.f, 1.f, Arm.Weight);
+	}
 }
 
 void FZwAnimProxy::PreUpdate(UAnimInstance* Instance, float DeltaSeconds)
@@ -139,11 +266,21 @@ void FZwAnimProxy::PreUpdate(UAnimInstance* Instance, float DeltaSeconds)
 	FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
 	const UZwAnim* From = CastChecked<UZwAnim>(Instance);
 	Steps = From->Steps;
-	Pitch = From->Pitch;
+	Sense = From->Sense;
+	Fingers = {};
 	Over.Reset();
+	for (const auto& [Name, Each] : From->Clips ? From->Clips->Ways : TMap<FName, FZwGait>())
+	{
+		if (!Each.bGrips) continue;
+		// Whatever a hand closes on, it closes about as it does on a weapon.
+		if (const float Closes = FMath::Max(Sense.Lowered, Sense.Reaches[1] * 0.6f); Closes > 0) Fingers = { Each.Idle, 0, Closes };
+		// Somebody aims who moves in another way, such as low: the arms are those of the weapon.
+		if (Sense.Grips > 0 && Name != From->Way) Over.Add({ Each.Idle, 0, Sense.Grips, true, true });
+	}
 	for (const UZwAnim::FPlaying& Each : From->Playing)
 	{
-		Over.Add({ Each.Clip.Sequence, FMath::Min(Each.Time, Each.Clip.Sequence->GetPlayLength()), FMath::SmoothStep(0.f, 1.f, Each.Weight), Each.Clip.bUpper });
+		const float Length = Each.Clip.Sequence->GetPlayLength(), Time = FMath::Min(Each.Time, Length);
+		Over.Add({ Each.Clip.Sequence, Each.Clip.bBack ? Length - Time : Time, FMath::SmoothStep(0.f, 1.f, Each.Weight), Each.Clip.bUpper });
 	}
 }
 
@@ -196,27 +333,26 @@ bool FZwAnimProxy::Evaluate(FPoseContext& Output)
 			Next = Sum;
 			Share = 1;
 		}
+		if (Layer.bLevel && From != INDEX_NONE)
+		{
+			const auto Hips = [&](const FCompactPose& Pose) { FQuat Sum = FQuat::Identity; for (FCompactPoseBoneIndex At = Bones.GetParentBoneIndex(From); At != INDEX_NONE; At = Bones.GetParentBoneIndex(At)) Sum = Pose[At].GetRotation() * Sum; return Sum; };
+			Next.Pose[From].SetRotation((Hips(Output.Pose).Inverse() * Hips(Next.Pose) * Next.Pose[From].GetRotation()).GetNormalized());
+		}
 		for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex())
 		{
 			if (!Layer.bUpper || Above(Bone)) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Share);
 		}
 	}
 
-	if (FMath::Abs(Pitch) > 0.5f)
+	const int32 Palm = Fingers.Sequence ? Bones.GetPoseBoneIndexForBoneName(TEXT("hand_r")) : INDEX_NONE;
+	if (Palm != INDEX_NONE)
 	{
-		// The chest carries the aim, a third in each bone, around the axis from shoulder to shoulder.
-		for (const TCHAR* Name : { TEXT("spine_02"), TEXT("spine_03"), TEXT("spine_04") })
-		{
-			const int32 Index = Bones.GetPoseBoneIndexForBoneName(Name);
-			if (Index == INDEX_NONE) continue;
-			const FCompactPoseBoneIndex Bone = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Index));
-			if (Bone == INDEX_NONE) continue;
-			FQuat Parent = FQuat::Identity;
-			for (FCompactPoseBoneIndex At = Bones.GetParentBoneIndex(Bone); At != INDEX_NONE; At = Bones.GetParentBoneIndex(At)) Parent = Output.Pose[At].GetRotation() * Parent;
-			const FQuat Lean(FVector::XAxisVector, FMath::DegreesToRadians(-Pitch / 3));  // the mesh looks along Y
-			Output.Pose[Bone].SetRotation((Parent.Inverse() * Lean * Parent * Output.Pose[Bone].GetRotation()).GetNormalized());
-		}
+		FPoseContext Next(this);
+		Sample(Fingers, Next.Pose, Next.Curve, Next.CustomAttributes);
+		const FCompactPoseBoneIndex Hand = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Palm));
+		if (Hand != INDEX_NONE) for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex()) if (Bones.BoneIsChildOf(Bone, Hand)) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Fingers.Weight);
 	}
+	Body.Solve(Output.Pose, Bones, Sense);
 	Output.Pose.NormalizeRotations();
 	return true;
 }

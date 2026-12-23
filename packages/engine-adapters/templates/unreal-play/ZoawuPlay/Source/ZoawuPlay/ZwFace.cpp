@@ -1,5 +1,6 @@
 #include "ZwFace.h"
 #include "Engine/World.h"
+#include "ZwAnim.h"
 #include "ZwPerson.h"
 
 void FZwMouth::Read(const int16* Samples, int32 Count, int32 Channels, int32 Rate)
@@ -64,7 +65,10 @@ void UZwFace::NativeUpdateAnimation(float DeltaSeconds)
 		LookIn = FMath::FRandRange(0.5f, 2.6f);
 		LookTo = { FMath::FRandRange(-0.16f, 0.16f), FMath::FRandRange(-0.08f, 0.06f) };
 	}
-	Look = FVector2f(FMath::Vector2DInterpTo(FVector2D(Look), FVector2D(LookTo), DeltaSeconds, 30.f));
+	// The eyes are there before the head is.
+	const FVector2f Ahead = Of->Anim() ? Of->Anim()->Eyes / 42.f : FVector2f::ZeroVector;
+	const FVector2D To(FMath::Clamp(LookTo.X + Ahead.X, -0.8f, 0.8f), FMath::Clamp(LookTo.Y + Ahead.Y, -0.6f, 0.6f));
+	Look = FVector2f(FMath::Vector2DInterpTo(FVector2D(Look), To, DeltaSeconds, 30.f));
 }
 
 void FZwFaceProxy::PreUpdate(UAnimInstance* Instance, float DeltaSeconds)

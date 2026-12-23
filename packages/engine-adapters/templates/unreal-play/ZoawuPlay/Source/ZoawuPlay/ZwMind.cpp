@@ -4,10 +4,15 @@
 #include "ZwHero.h"
 #include "ZwPerson.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "NavigationSystem.h"
+#include "Navigation/CrowdFollowingComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 
-AZwMind::AZwMind()
+AZwMind::AZwMind(const FObjectInitializer& How)
+	// People see each other coming: they give way early, and take a bend as a bend.
+	: Super(How.SetDefaultSubobjectClass<UCrowdFollowingComponent>(TEXT("PathFollowingComponent")))
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bWantsPlayerState = false;
@@ -18,11 +23,37 @@ void AZwMind::Begin(AZwGame* InGame)
 	Game = InGame;
 	Me = Cast<AZwPerson>(GetPawn());
 	LookIn = FMath::FRand() * 0.15f;
+	if (UCrowdFollowingComponent* Ways = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent()))
+	{
+		Ways->SetCrowdSeparation(true, false);
+		Ways->SetCrowdSeparationWeight(1.5f, false);
+		Ways->SetCrowdSlowdownAtGoal(true, false);
+		Ways->SetCrowdAvoidanceQuality(ECrowdAvoidanceQuality::Good);
+	}
+}
+
+void AZwMind::GetOn()
+{
+	const FVector Here = Me->GetActorLocation();
+	if (Held % 6 == 3) UE_LOG(LogTemp, Display, TEXT("ZoawuPlay %s is held up at %s on the way to %s"), *Me->Spec.Id.ToString(), *Here.ToCompactString(), *Goal.ToCompactString());
+	if (Held < 3 || (Held < 12 && Me->Body()->WasRecentlyRendered(0.5f))) return;
+	const FNavPathSharedPtr Way = GetPathFollowingComponent()->GetPath();
+	const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
+	if (!Way.IsValid() || !Ground) return;
+	for (int32 i = FMath::Max<int32>(1, GetPathFollowingComponent()->GetNextPathIndex()); i < Way->GetPathPoints().Num(); ++i)
+	{
+		FNavLocation There;
+		const FVector To = Way->GetPathPoints()[i].Location;
+		if (FVector::Dist2D(To, Here) < 120 || !Ground->ProjectPointToNavigation(To, There, FVector(100, 100, 200))) continue;
+		StopMovement();
+		if (Me->TeleportTo(There.Location + FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3), Me->GetActorRotation())) { Held = 0; Goal = FVector::ZeroVector; return; }
+	}
 }
 
 bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 {
 	Me->GetCharacterMovement()->MaxWalkSpeed = Speed;
+	if (Me->bAims) Me->Aim(false);
 	if (FVector::Dist2D(Me->GetActorLocation(), Where) < Near + 20)
 	{
 		StopMovement();
@@ -30,7 +61,7 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 	}
 	const FVector Here = Me->GetActorLocation();
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (!Goal.Equals(Where, 40)) { Mark = Here; MarkedAt = Now; }
+	if (!Goal.Equals(Where, 40)) { Mark = Here; MarkedAt = Now; Held = 0; }
 	if (!Goal.Equals(Where, 40) || GetMoveStatus() == EPathFollowingStatus::Idle)
 	{
 		Goal = Where;
@@ -41,6 +72,7 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 	{
 		Mark = Here;
 		MarkedAt = Now;
+		Held = 0;
 		Me->PassedBy();
 	}
 	else if (Now - MarkedAt > 2)
@@ -49,6 +81,8 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 		if (FVector::Dist2D(Here, Where) < Near + 150) { StopMovement(); return true; }
 		Me->PassBy();
 		MarkedAt = Now;
+		++Held;
+		GetOn();
 	}
 	return false;
 }
@@ -310,9 +344,11 @@ void AZwMind::Live(float DeltaSeconds)
 		if (Lost > 0.4f || Far > 1800) { Go(LastSeen, 420, 150); return; }
 		StopMovement();
 		Goal = FVector::ZeroVector;
+		Me->Aim(true);
+		if (Me->Anim()) Me->Anim()->Pitch = (Hero->Chest() - Me->Chest()).Rotation().Pitch;
 		Face(Hero->GetActorLocation(), DeltaSeconds);
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (Since > 0.9f && Now - Me->LastShot > FMath::FRandRange(0.45f, 1.1f))
+		if (Since > 1.2f && Game->MayShoot() && Now - Me->LastShot > FMath::FRandRange(0.45f, 1.1f))
 		{
 			if (Me->Rounds <= 0) { Me->Do(TEXT("reload")); Me->Rounds = 12; Me->LastShot = Now + 1.6; return; }
 			// The first shots go wide, moving helps, and so does distance.

@@ -1,5 +1,6 @@
 #pragma once
 #include "GameFramework/Actor.h"
+#include "ZwBody.h"
 #include "ZwTester.generated.h"
 
 class AZwGame;
@@ -8,6 +9,7 @@ class AZwGame;
  * Plays the mission by itself with the keys that a person has, and writes down what it met. Started with -ZwTest.
  * -ZwWay=<story>: does that opportunity step by step. -ZwGhost: nobody minds, so that only the way itself is tried.
  * -ZwFast=<n>: time goes faster.
+ * -ZwBody: plays nothing, but puts a body through all that it does, from walking to holding a weapon, and takes a picture of every other frame.
  * -ZwFaces: plays nothing, but goes from face to face and takes pictures while each one speaks.
  */
 UCLASS()
@@ -22,6 +24,11 @@ public:
 private:
 	void Survey();
 	void Portrait(float DeltaSeconds);
+	/** One frame of a body at work. */
+	void Show(float DeltaSeconds);
+	/** How well everybody moved so far. */
+	void Measure() const;
+	void Look(const FVector& From, const FVector& To);
 	TArray<FVector> WayTo(const FVector& Point) const;
 	bool Walk(const FVector& To, float Near, struct FZwWill& Will);
 	/** One picture's worth of work on making a fact true. */
@@ -47,5 +54,11 @@ private:
 	FVector2D AsideTo = FVector2D::ZeroVector;
 	int32 Evaded = 0, Sitter = -1;
 	UPROPERTY() TObjectPtr<class ACameraActor> Lens;
-	bool bFaces = false, bWaits = false, bEnded = false, bSurveyed = false;
+	/** The scene that is shown, its seconds, and where the lens stands beside whoever is in it. */
+	int32 Scene = -1, Frame = 0;
+	float Played = 0;
+	FZwGauge Known;
+	FVector Beside = FVector::ZeroVector, Stage = FVector::ZeroVector;
+	TArray<TWeakObjectPtr<class AZwPerson>> Others;
+	bool bFaces = false, bBody = false, bWaits = false, bEnded = false, bSurveyed = false;
 };

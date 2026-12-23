@@ -26,6 +26,12 @@ One prompt has to become a whole Unreal game that can be won. A model that write
 - Third-party packs stay in the store on the user's computer and are linked into the game. None is in this repository.
 - The self-player proves that a mission can be won. It does not judge how it looks or whether it is fun.
 
+## Bodies
+
+One solver, `ZwBody`, works on top of every clip, for the hero and everybody else, in every game: standing feet stay on the ground, both hands stay on a weapon that needs two, the weapon points where the body aims, knees and back bend to reach something low, and the head follows what is looked at. People steer around each other with the crowd following of the engine.
+
+`-ZwBody` shows each of these by itself and writes a line for each scene: how far a standing foot slides, how far the hands are from the grip, how far the aim is off, and how often something jumps. Known faults on 2026-12-23: whoever drags a body does not hold it by the shoulders, and feet still slide in running, creeping and sidestepping. No trial fails on these numbers yet.
+
 ## Alternatives weighed
 
 | Alternative | Why not |
