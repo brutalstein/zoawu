@@ -28,17 +28,18 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
     if (blocks) taken.push({ x0: x - reach, x1: x + reach, y0: y - reach, y1: y + reach });
     return good.size;
   };
-  const table = (x: number, y: number, z = 0) => {
-    const [tw, td, h] = put("table", x, y, 0, z);
+  const table = (x: number, y: number, z = 0, kind: "" | "yard-" = "") => {
+    const [tw, td, h] = put(`${kind}table`, x, y, 0, z);
     for (const yaw of [0, 90, 180, 270]) {
-      const [dx, dy] = turned(0, -((yaw % 180 ? tw : td) / 2 + 24), yaw), [, cd] = put("chair", x + dx, y + dy, yaw, z), [fx, fy] = turned(0, cd / 2 - 8, yaw);
+      const [dx, dy] = turned(0, -((yaw % 180 ? tw : td) / 2 + 24), yaw), [, cd] = put(`${kind}chair`, x + dx, y + dy, yaw, z), [fx, fy] = turned(0, cd / 2 - 8, yaw);
       out.spots.push({ act: "eat", x: x + dx + fx, y: y + dy + fy, yaw: yaw + 90 });
     }
     put("glass", x + 20, y - 24, 0, z + h, false);
     out.tops.push({ x: x - 18, y: y + 12, z: z + h });
   };
   const lamp = (x: number, y: number, z = 0) => {
-    const [, , h] = put("floor-lamp", x, y, 0, z);
+    const [, , h] = put("garden-lamp", x, y, 0, z);
+    put("garden-lamp-cane", x, y, 0, z, false);
     out.lamps.push({ x, y, z: z + h * 0.86, lumens: 700, kelvin: 3400 });
   };
   /** A roof of straw on posts. */
@@ -124,11 +125,15 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
     table(0, 320);
   }
   if (use === "yard") {
-    for (const [i, x] of [-560, -440, -320].entries()) put(i % 2 ? "rack" : "wardrobe", x, -480, 0);
-    for (const [x, y] of [[300, -420], [380, -360], [300, -300], [460, -440]] as const) put("basket", x, y, chance(`${words} ${x}`) * 90);
+    // The stores stand under a roof of their own.
+    for (const x of [-560, -440, -320]) put("rack", x, -480, 0, 6);
+    drawing.floors.push({ at: [-440, -450], size: [460, 200], top: 6, thick: 40, of: "stone" });
+    for (const x of [-650, -230]) for (const y of [-530, -370]) drawing.posts.push({ at: [x, y], from: 0, to: 240, wide: 12 });
+    drawing.roof = { kind: "thatch", at: [-440, -450], size: [460, 200], base: 240, over: 50, pitch: 24 };
+    for (const [x, y] of [[-590, -400], [-545, -405], [-300, -400]] as const) put("basket", x, y, chance(`${words} ${x}`) * 30, 6);
     out.spots.push({ act: "search", x: -440, y: -400, yaw: -90 }, { act: "valve", x: 560, y: 0, yaw: 0 });
     lamp(620, -480);
-    table(0, 250);
+    table(0, 250, 0, "yard-");
   }
   if (use === "dock") {
     // Runs out from the beach, over the water, to where a boat can lie.

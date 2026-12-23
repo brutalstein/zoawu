@@ -530,5 +530,45 @@
     73
    ]
   }
+ ],
+ "garden-lamp": [
+  {
+   "asset": "/Game/TropicalGardenLounge/Lights/StaticMeshes/SM_FloorLamp_Rattan_Tall_Main",
+   "size": [
+    45,
+    51,
+    146
+   ]
+  }
+ ],
+ "garden-lamp-cane": [
+  {
+   "asset": "/Game/TropicalGardenLounge/Lights/StaticMeshes/SM_FloorLamp_Rattan_Tall_Rattan",
+   "size": [
+    43,
+    50,
+    127
+   ]
+  }
+ ],
+ "yard-table": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Old_Table",
+   "size": [
+    158,
+    89,
+    75
+   ]
+  }
+ ],
+ "yard-chair": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Old_Chair",
+   "size": [
+    49,
+    48,
+    95
+   ]
+  }
  ]
 }

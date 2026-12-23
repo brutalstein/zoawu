@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { SitePlanSchema, type SitePlan } from "@zoawu/contracts";
 import { buildSite, checkMission, checkSite, Land, type Goods, type SiteLook } from "@zoawu/core";
 import { describe, expect, it } from "vitest";
+import { layGround } from "../../packages/core/src/world/site/ground.js";
 import { leavesWay } from "../../packages/core/src/world/site/room.js";
 import { atoll } from "../support/atoll.js";
 
@@ -53,6 +54,11 @@ describe("a site", () => {
     const { mission } = build(plan);
     // What is part of the furniture needs no picture of its own.
     for (const id of ["chest-a", "chest-b"]) expect(mission.things.find((t) => t.id === id)!.mesh, id).toBeFalsy();
+  });
+
+  it("leaves what belongs in a room out of the open", () => {
+    for (const use of ["beach", "pool", "bar", "garden", "dock", "dining", "yard"] as const)
+      for (const { role } of layGround(use, goods, "words").puts) expect(["wardrobe", "floor-lamp", "sideboard", "tv"], use).not.toContain(role);
   });
 
   it("comes out the same each time", () => expect(build(atoll())).toEqual(built));
