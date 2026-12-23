@@ -71,6 +71,21 @@ export const FilmShotSchema = z.object({
 });
 export type FilmShot = z.infer<typeof FilmShotSchema>;
 
+/** A measured problem from the picture of a shot. */
+export const FilmFindingSchema = z.object({
+  rule: z.string().min(1),
+  who: z.union([CastIdSchema, z.literal("all")]),
+  value: z.number(),
+  limit: z.number(),
+  severity: z.enum(["hard", "taste"]),
+  say: z.string().min(1),
+  repair: z.enum(["key_light", "exposure", "candidate", "lens", "focus", "cut_order"]),
+});
+export type FilmFinding = z.infer<typeof FilmFindingSchema>;
+
+/** An entry in cameras[shotId].problems. The solver also reports problems in words. */
+export const FilmCameraProblemSchema = z.union([z.string(), FilmFindingSchema]);
+
 const once = (list: ReadonlyArray<{ id: string }>) => new Set(list.map(({ id }) => id)).size === list.length;
 export const FilmRecipeSchema = z
   .object({
