@@ -271,17 +271,18 @@ class World:
         self.moon.set_actor_rotation(unreal.Rotator(pitch=-38, yaw=turn + 160, roll=0), False)
         moon.set_visibility(high < 0)
         clouds, fog, rain = data["clouds"], data["fog"], data["rain"]
+        light = data.get("lighting", {})
         apply(part["DirectionalLight"], {
-            "intensity": 110000 * (1 - 0.9 * max(0, clouds - 0.6) / 0.4),
+            "intensity": light.get("sun_lux", 110000 * (1 - 0.9 * max(0, clouds - 0.6) / 0.4)),
             "use_temperature": True,
-            "temperature": 5800,
+            "temperature": light.get("sun_kelvin", 5800),
             "atmosphere_sun_light": True,
             "light_source_angle": 0.53 + 6 * max(0, clouds - 0.5),
             "cast_cloud_shadows": True,
             "volumetric_scattering_intensity": 1.0,
         })
         apply(moon, {
-            "intensity": 0.6 * min(1.0, max(0.0, -high / 6)),
+            "intensity": light.get("moon_lux", 0.6 * min(1.0, max(0.0, -high / 6))),
             "use_temperature": True,
             "temperature": 8200,
             "atmosphere_sun_light": True,
@@ -290,7 +291,7 @@ class World:
             "cast_cloud_shadows": True,
             "volumetric_scattering_intensity": 1.0,
         })
-        apply(part["SkyLight"], {"real_time_capture": True, "intensity": 1.0})
+        apply(part["SkyLight"], {"real_time_capture": True, "intensity": light.get("sky_gain", 1.0)})
         apply(part["ExponentialHeightFog"], {
             "fog_density": 0.004 + 0.12 * fog * fog,
             "fog_height_falloff": 0.2 - 0.12 * fog,
@@ -301,7 +302,7 @@ class World:
         self.air["VolumetricCloud"].set_actor_hidden_in_game(clouds < 0.03)
         self.air["VolumetricCloud"].set_is_temporarily_hidden_in_editor(clouds < 0.03)
         apply(part["VolumetricCloud"], {"layer_bottom_altitude": 5 - 3.5 * max(0, clouds - 0.5), "layer_height": 4 + 8 * clouds})
-        self.air["WindDirectionalSource"].set_actor_rotation(unreal.Rotator(0, 0, data["wind_bearing"]), False)
+        self.air["WindDirectionalSource"].set_actor_rotation(unreal.Rotator(yaw=data["wind_bearing"]), False)
         apply(part["WindDirectionalSource"], {"speed": data["wind"], "strength": data["wind"] / 10})
         self.air["PostProcessVolume"].set_editor_property("unbound", True)
         grade = self.air["PostProcessVolume"].get_editor_property("settings")
@@ -309,7 +310,7 @@ class World:
             "auto_exposure_method": "AEM_HISTOGRAM",
             "auto_exposure_min_brightness": -4.0,
             "auto_exposure_max_brightness": 16.0,
-            "auto_exposure_bias": data["exposure"] - 2.2 * (1 - day),
+            "auto_exposure_bias": light.get("exposure_bias", data["exposure"] - 2.2 * (1 - day)),
             "auto_exposure_speed_up": 20.0,
             "auto_exposure_speed_down": 20.0,
             "white_temp": data["warmth"],
@@ -320,8 +321,11 @@ class World:
             **data.get("grade", {}),
         }
         for name, value in look.items():
-            grade.set_editor_property(f"override_{name}", True)
-            grade.set_editor_property(name, desk.worth(grade.get_editor_property(name), value))
+            try:
+                grade.set_editor_property(name, desk.worth(grade.get_editor_property(name), value))
+                grade.set_editor_property(f"override_{name}", True)
+            except (AttributeError, KeyError, TypeError, ValueError, RuntimeError) as error:
+                unreal.log_warning(f"Sky grade {name}: {error}")
         self.air["PostProcessVolume"].set_editor_property("settings", grade)
         rules = weather()
         level = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
@@ -427,7 +431,14 @@ class World:
         return actor, bool(mesh)
 
     def make_asset(self, piece):
-        return self.thing(piece, unreal.load_asset(piece["asset"])), True
+        try:
+            mesh = unreal.load_asset(piece["asset"])
+        except (TypeError, RuntimeError):
+            mesh = None
+        if not isinstance(mesh, unreal.StaticMesh):
+            unreal.log_warning(f"{piece['id']}: no static mesh at {piece['asset']}")
+            mesh = None
+        return self.thing(piece, mesh), True
 
     def make_light(self, piece):
         """A lamp by what it is to the eye: how bright, how warm, how wide its cone, how large its face."""

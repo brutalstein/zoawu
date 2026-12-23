@@ -401,7 +401,7 @@ const HOURS: ReadonlyArray<readonly [string, Partial<WorldSky>]> = [
 export function SkyPart({ recipe, world }: WorldPartProps) {
   const { sky } = recipe;
   const set = (more: Partial<WorldSky>, gesture = "") => world.change({ ...recipe, sky: { ...sky, ...more } }, gesture && `sky.${gesture}`);
-  const knob = (label: string, key: Exclude<keyof WorldSky, "grade">, min: number, max: number, step: number, shown: (n: number) => string, paint?: string) => (
+  const knob = (label: string, key: Exclude<keyof WorldSky, "grade" | "lighting">, min: number, max: number, step: number, shown: (n: number) => string, paint?: string) => (
     <Slider key={key} label={label} min={min} max={max} step={step} value={sky[key]} shown={shown(sky[key])} {...(paint && { paint })} onChange={(n) => set({ [key]: n }, key)} />
   );
   return (
