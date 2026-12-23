@@ -1,0 +1,50 @@
+#pragma once
+#include "AIController.h"
+#include "ZwMind.generated.h"
+
+class AZwGame;
+class AZwPerson;
+
+UENUM()
+enum class EZwMood : uint8 { Routine, Wonder, Search, Warn, Fight, Flee, Down };
+
+/** What somebody is busy with, what they see, and what they make of it. */
+UCLASS()
+class AZwMind : public AAIController
+{
+	GENERATED_BODY()
+public:
+	AZwMind();
+	virtual void Tick(float DeltaSeconds) override;
+	void Begin(AZwGame* InGame);
+
+	void HearNoise(const FVector& At, FName What, AZwPerson* By);
+	void Alarm(const FVector& At);
+	/** Leaves the routine and goes to this spot. */
+	void Send(FName Spot);
+	void WentDown();
+	void CameBack();
+	bool Sees(const FVector& Point, const AActor* Of, float Far) const;
+
+	EZwMood Mood = EZwMood::Routine;
+	/** 0 nothing, 1 is sure. */
+	float Notice = 0;
+	FName Why;
+	FName AtSpot;
+	double Arrived = -1;
+
+private:
+	void Look(float DeltaSeconds);
+	void Live(float DeltaSeconds);
+	void Sure();
+	void Turn(EZwMood To);
+	bool Go(const FVector& Where, float Speed, float Near = 60);
+	void Face(const FVector& Where, float DeltaSeconds);
+
+	UPROPERTY() TObjectPtr<AZwGame> Game;
+	UPROPERTY() TObjectPtr<AZwPerson> Me;
+	int32 Stop = 0;
+	bool bThere = false, bSent = false;
+	float LookIn = 0, Left = 0, Since = 0, Lost = 0, Patience = 0;
+	FVector Interest = FVector::ZeroVector, LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector;
+};

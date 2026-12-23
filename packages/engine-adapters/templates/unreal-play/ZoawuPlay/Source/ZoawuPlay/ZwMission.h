@@ -1,0 +1,195 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "ZwMission.generated.h"
+
+/** What `packages/core/src/mission.ts` writes. The mission is data: nothing in this plugin knows one game from another. */
+
+USTRUCT()
+struct FZwOutfit
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	/** Tints a body that has no clothes of its own. */
+	UPROPERTY() FLinearColor Colour = FLinearColor::White;
+	/** The hero in these clothes. */
+	UPROPERTY() FString HeroBody;
+};
+
+USTRUCT()
+struct FZwZone
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() FVector At = FVector::ZeroVector;
+	UPROPERTY() FVector Size = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0;
+	/** public, private (they ask you to leave) or hostile (they shoot). */
+	UPROPERTY() FName Rule;
+	UPROPERTY() TArray<FName> Allows;
+	bool Holds(const FVector& Point) const;
+};
+
+USTRUCT()
+struct FZwSpot
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Id;
+	UPROPERTY() FVector At = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0;
+	/** A name in FZwMoves::Acts, or stand. */
+	UPROPERTY() FName Act;
+	/** The hero can stand in here and is one of many, when dressed like this. */
+	UPROPERTY() TArray<FName> Blends;
+};
+
+USTRUCT()
+struct FZwStop
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Spot;
+	UPROPERTY() float Seconds = 10;
+	/** Said to whoever is near. */
+	UPROPERTY() FString Says;
+	UPROPERTY() FString Voice;
+};
+
+USTRUCT()
+struct FZwPersonSpec
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	/** target, guard, staff or guest. */
+	UPROPERTY() FName Role;
+	UPROPERTY() FName Outfit;
+	/** A blueprint or a skeletal mesh. */
+	UPROPERTY() FString Body;
+	UPROPERTY() TArray<FZwStop> Route;
+	UPROPERTY() bool Armed = false;
+	/** Sees through these outfits. */
+	UPROPERTY() TArray<FName> Knows;
+	UPROPERTY() TArray<FName> Carries;
+	/** Stays close to this person. */
+	UPROPERTY() FName Guards;
+	UPROPERTY() float Speed = 130;
+};
+
+USTRUCT()
+struct FZwThingSpec
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	/** pistol, wire, coin, poison, key, tool, clue, door, container, trap, exit, switch or outfit. */
+	UPROPERTY() FName Kind;
+	UPROPERTY() FVector At = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0;
+	UPROPERTY() FString Mesh;
+	UPROPERTY() float Scale = 1;
+	/** An item that somebody must have to use this. */
+	UPROPERTY() FName Needs;
+	/** For a trap: poison, crush, shock, drown or blast. For an outfit: which. */
+	UPROPERTY() FName Does;
+	/** Where the one that a trap waits for stands. */
+	UPROPERTY() FName Spot;
+	UPROPERTY() float Reach = 300;
+	/** Doing this in sight of others is a crime. */
+	UPROPERTY() bool Illegal = false;
+	UPROPERTY() int32 Count = 1;
+	UPROPERTY() bool Silenced = false;
+	/** What the hero hears or reads. */
+	UPROPERTY() FString Says;
+	UPROPERTY() FVector Size = FVector(100, 12, 220);
+};
+
+USTRUCT()
+struct FZwStep
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Say;
+	/** has:item, wears:outfit, used:thing, dead:person, near:spot. */
+	UPROPERTY() FString When;
+	/** After the step, this person goes to this spot: `person>spot`. */
+	UPROPERTY() FString Then;
+};
+
+USTRUCT()
+struct FZwStory
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Name;
+	UPROPERTY() FString Hint;
+	UPROPERTY() TArray<FZwStep> Steps;
+};
+
+USTRUCT()
+struct FZwGoal
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Id;
+	UPROPERTY() FString Say;
+	UPROPERTY() FString When;
+	UPROPERTY() bool Optional = false;
+};
+
+USTRUCT()
+struct FZwWays
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Idle;
+	/** Forward, then clockwise in steps of 45 degrees. One is enough for somebody who only walks ahead. */
+	UPROPERTY() TArray<FString> Walk;
+	UPROPERTY() TArray<FString> Jog;
+};
+
+USTRUCT()
+struct FZwAct
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Clip;
+	UPROPERTY() bool Loop = false;
+	/** Legs go on with what they do. */
+	UPROPERTY() bool Upper = false;
+};
+
+USTRUCT()
+struct FZwMoves
+{
+	GENERATED_BODY()
+	/** unarmed, pistol, crouch. */
+	UPROPERTY() TMap<FName, FZwWays> Ways;
+	UPROPERTY() TMap<FName, FZwAct> Acts;
+};
+
+USTRUCT()
+struct FZwMission
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Title;
+	UPROPERTY() FString Place;
+	UPROPERTY() FString Briefing;
+	UPROPERTY() FZwPersonSpec Hero;
+	UPROPERTY() FVector Start = FVector::ZeroVector;
+	UPROPERTY() float StartYaw = 0;
+	UPROPERTY() TArray<FName> StartWith;
+	UPROPERTY() TArray<FZwOutfit> Outfits;
+	UPROPERTY() TArray<FZwZone> Zones;
+	UPROPERTY() TArray<FZwSpot> Spots;
+	UPROPERTY() TArray<FZwPersonSpec> People;
+	UPROPERTY() TArray<FZwThingSpec> Things;
+	UPROPERTY() TArray<FZwStory> Stories;
+	UPROPERTY() TArray<FZwGoal> Goals;
+	UPROPERTY() FZwMoves Moves;
+	/** Name of a sound to its asset. What is not there stays silent. */
+	UPROPERTY() TMap<FName, FString> Sounds;
+	UPROPERTY() FString Pistol;
+	/** Heard all the time, and while they hunt the hero. */
+	UPROPERTY() FString Calm;
+	UPROPERTY() FString Tense;
+
+	/** Null and a reason when the file is no mission. */
+	static TSharedPtr<FZwMission> Read(const FString& File, FString& Problem);
+};
