@@ -1,4 +1,5 @@
 export * from "./path-broker.js";
+export * from "./crowd.js";
 export * from "./artifact-store.js";
 export * from "./db.js";
 export * from "./vault.js";

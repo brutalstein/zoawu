@@ -4,6 +4,7 @@ import { AssetProvenanceSchema, AssetRevisionSchema, AssetValidationReportSchema
 import { CreateProjectInputSchema, GddRevisionSchema, ProjectSchema } from "./project.js";
 import { BibleEntrySchema } from "./bible.js";
 import { CastDeskSchema, CastRecipeSchema } from "./cast.js";
+import { CreateCrowdSchema, CrowdInputSchema, CrowdStockSchema } from "./crowd.js";
 import { WorldDeskSchema, WorldRecipeSchema } from "./world.js";
 import { StorySchema } from "./story.js";
 import { FilmDeskSchema, FilmRecipeSchema } from "./film.js";
@@ -30,6 +31,7 @@ export * from "./forge.js";
 export * from "./plan.js";
 export * from "./bible.js";
 export * from "./cast.js";
+export * from "./crowd.js";
 export * from "./world.js";
 export * from "./film.js";
 export * from "./story.js";
@@ -61,6 +63,9 @@ export const CONTRACT_REGISTRY = {
   BibleEntry: BibleEntrySchema,
   CastRecipe: CastRecipeSchema,
   CastDesk: CastDeskSchema,
+  CreateCrowd: CreateCrowdSchema,
+  CrowdInput: CrowdInputSchema,
+  CrowdStock: CrowdStockSchema,
   WorldRecipe: WorldRecipeSchema,
   Story: StorySchema,
   FilmRecipe: FilmRecipeSchema,

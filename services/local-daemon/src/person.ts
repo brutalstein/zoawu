@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { CastRecipeSchema, type CastRecipe, type Project } from "@zoawu/contracts";
+import { CastRecipeSchema, type CastRecipe, type Garment, type Project } from "@zoawu/contracts";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "./executor.js";
 import { askJson, type MindChoice } from "./minds.js";
@@ -18,13 +18,8 @@ interface Face {
 const shelf = JSON.parse(readFileSync(path.join(WORKERS, "unreal", "shelf.json"), "utf8")) as { faces: Face[] } & Record<Slot, string[]>;
 const faceOf = (name: string) => shelf.faces.find((f) => f.name === name);
 
-/** A piece of clothing that lies on this computer. `knobs`: the colours it came with, as far as somebody has worn it already. */
-export interface Garment {
-  item: string;
-  name: string;
-  from?: string;
-  knobs?: Record<string, unknown> | null;
-}
+export type { Garment } from "@zoawu/contracts";
+export const stockHair = shelf.Hair.map((cut) => `WI_Hair_${cut}`);
 
 const HairSchema = z.object({
   cut: z.string().describe("name from the list, or none"),
