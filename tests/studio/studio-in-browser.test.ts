@@ -88,7 +88,8 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
   it("tells of the mission in every room that would else look empty, and leads back to it", async () => {
     for (const name of ["game", "cast", "library", "pipeline"]) {
       await room(name);
-      await page.getByRole("button", { name: atoll().title }).first().click();
+      // The place has the name of its mission, and may be on the shelf before it.
+      await page.locator("section", { has: page.getByRole("heading", { name: "Missions" }) }).getByRole("button", { name: atoll().title }).click();
       await page.waitForURL(/#\/play\/mission$/);
     }
   }, SLOW);
