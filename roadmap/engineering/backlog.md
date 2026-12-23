@@ -64,6 +64,8 @@ Add local model manager and ComfyUI runner, provider registry conformance, 3D re
 
 Gate: two representative supported machines, deterministic critical path, provenance complete, no critical security failures, no unsupported engine/AI claims. Human playtest and test evidence required.
 
+Status, 2026-12-23. Added since the lines above: people (MetaHuman), places and scenes are made in Unreal 5.9 from recipes while the Studio shows them; scenes are written, voiced in English, planned and filmed ([ADR-0006](../../docs/adr/ADR-0006-film-department.md)). The live proof of these is not recorded in the repository, and scenes have no Studio page and are not part of a packaged game. State and next steps per gate: [inventory](../cinematic-research/06-inventory.md), [gates](../cinematic-research/05-integration-gates.md).
+
 ## Phase 3 — optional managed web beta
 
 W01 auth/tenant/RBAC; W02 device pairing and revocation; W03 signed task transport; W04 provider gateway and permitted contracts; W05 versioned prices/quotes/ledger; W06 sandbox checkout/webhooks; W07 dashboard/catalog/wallet; W08 optional sync/storage; W09 security/privacy and restore drill; W10 closed beta support and economics. Dependencies: W01 -> W02 -> W03; W04+W01 -> W05 -> W06; W03+W05 -> W07; W08 after privacy review; W09 before beta. No production payment until region, provider contract, tax/refund policy and staging gates pass.

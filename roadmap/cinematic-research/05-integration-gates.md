@@ -22,3 +22,36 @@ Non-binding candidate work packages supplement [07 S01–S10](../07-cinematic-st
 - Research register: every future candidate gets source URL, checked date, version/commit, access, license, hardware, benchmark protocol, observed results, unresolved blockers and decision. Revalidate docs, APIs, permissions and terms before code lands. No greenfield rewrite without a measured improvement and ADR.
 
 This package intentionally describes research directions and gates, not an exhaustive API specification or committed implementation schedule.
+
+## Next steps per gate (2026-12-23)
+
+State is in [06](06-inventory.md). Steps are in order inside a gate; gates follow the dependencies above. Times and sizes are taken on one laptop with an RTX 5070 8 GB and are written down with the revision.
+
+| Gate, state | Step | Check |
+|---|---|---|
+| **CR01** open | 1. Run `pnpm check` on the merged revision | Exit code 0, counts recorded |
+| | 2. Repeat the Unity T2 | A new evidence file with the same keys; packaged game reaches its ending |
+| **CR02** partly built | 1. Scene state before and after in the scene contract | Schema tests: a state that names a missing person or thing is refused |
+| | 2. Scenes as bible entries that steps read | A changed line marks only its recording, sheet and take out of date |
+| | 3. Cast capability (face, clothes) as data the planner reads | A scene with a person without a rig plans no detail shot of that face |
+| | 4. Fixtures from unseen briefs and mixed genres | At least 5 briefs give valid scenes with no `filmProblems` |
+| **CR03** partly built | 1. Film one dialogue and one corridor scene live, keep log and film | Every shot has zero `problems`, or each is listed; files and hashes recorded |
+| | 2. Count obstruction and line crossing over those takes | Frames with hidden subject and unmarked crossings, both 0 |
+| | 3. Record solve time per shot and time per film | Numbers in the evidence file |
+| | 4. Save the sequence or say it is not kept | After closing and opening the editor the scene is in Sequencer with its cameras, or the comment and ADR-0006 say otherwise |
+| **CR04** open | 1. Same close-up in Unity HDRP and Unreal | Same scene and light; p95 frame time, peak video memory, start and build time for both |
+| | 2. S05 ADR | The owner has seen both; licenses, choice and fallback are written |
+| **CR05** partly built | 1. Measure neck and hair on every take | Neck at most 0.1 cm at all sampled frames in 10 openings of one scene |
+| | 2. Gaze that holds | Eyes stay on the named target within a written angle limit while the head turns |
+| | 3. Two-person contact (hand over a thing) | Penetration at most 3 cm in every frame ([08](../08-characters-and-live-direction.md)) |
+| | 4. Source manifest of a scene | Every person, garment, clip, voice and scan with source and license; one `unknown` blocks release |
+| **CR06** partly built | 1. Subtitles for scenes in two languages | The 07 subtitle row passes for both |
+| | 2. Effects, ambience and music with ducking | True peak at or below -1 dB; every contact has a sound |
+| | 3. Scene in the game with watch, skip, reload | Same world after all three; handover row of 07 passes |
+| **CR07** partly built | 1. Studio page for scenes on the existing routes | A person creates, plays, locks a shot and orders a film with no terminal |
+| | 2. Edit a line, a cast member and a lens mid-production | Only dependent recordings, clips and pictures change, counted in the log |
+| | 3. Keep alternative takes | Two takes can be compared and the earlier one restored |
+| | 4. Critic that did not make the shot | A planted fault (hidden face, crossed line) is found in a fixture |
+| **CR08** open | 1. Build the seven fixtures of [04](04-evidence-and-benchmarks.md) | Each runs from a clean clone with fixed inputs |
+| | 2. Blind review | At least 10 people, scores and spread recorded; 07 blind review row |
+| | 3. Release proof | Packaged build with rights, cost and hardware logs; no failed scorecard row |

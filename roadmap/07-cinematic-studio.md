@@ -65,7 +65,7 @@ Measured on the packaged game at 1080p on the project's target computer. A row w
 
 ## Work order
 
-Each step ends in something that runs. "Today" is the state on 2026-12-22.
+Each step ends in something that runs. "Today" is the state on 2026-12-22. Later work in Unreal towards S05 to S07 is listed, with its proof or lack of it, in the [inventory](cinematic-research/06-inventory.md) of 2026-12-23; none of S05 to S07 has passed its "Done when".
 
 | ID | Deliverable | Today | Depends on | Done when |
 |---|---|---|---|---|

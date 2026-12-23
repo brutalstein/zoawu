@@ -1,7 +1,7 @@
 # ZAOWU (造物) — Master roadmap
 
 **Imagine. Create. Play.**  
-Research baseline: 2026-12-21. Status: design and research only; no working product yet.
+Research baseline: 2026-12-21. Status, 2026-12-23: the text below began as design and research. Parts now run; what is proved is in the [backlog](engineering/backlog.md) status lines, [07](07-cinematic-studio.md) and the [cinematic inventory](cinematic-research/06-inventory.md).
 
 ZAOWU is a local-first, open-source, provider-independent AI game-production operating system, with an optional managed commercial web studio. It coordinates a virtual game company to turn a brief into editable, playable, tested, cinematic 3D games. Users own their native engine project and can work without ZAOWU.
 

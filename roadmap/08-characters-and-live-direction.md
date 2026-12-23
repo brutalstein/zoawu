@@ -138,6 +138,8 @@ The first person is a field agent, made in Unreal 5.9 with MetaHuman from `sampl
 
 Next, in this order: body, shirt, holster and wool coat with cloth in the wind; pistol grip and aim; shooting range; film that turns into play.
 
+Since then, 2026-12-23: ready clothes from Fab in Cast, and scenes filmed in a place with several people ([ADR-0006](../docs/adr/ADR-0006-film-department.md), [inventory](cinematic-research/06-inventory.md)).
+
 ## Work order
 
 These steps refine S05 to S07 and come in this order.

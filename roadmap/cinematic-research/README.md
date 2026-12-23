@@ -1,6 +1,6 @@
 # Adaptive cinematic studio — research notes
 
-Research snapshot: 2026-12-23. **Proposal / research only**, not a claim of implemented features or AAA parity. Companion to [07 — Cinematic studio](../07-cinematic-studio.md), [08 — Characters and live direction](../08-characters-and-live-direction.md), [03 — Orchestration](../03-studio-orchestration.md) and [Production cinematics](../production/cinematics.md).
+Research snapshot: 2026-12-23. Notes 01–05 are **proposal / research**, not a claim of implemented features or AAA parity. What is built is listed in [06](06-inventory.md). Companion to [07 — Cinematic studio](../07-cinematic-studio.md), [08 — Characters and live direction](../08-characters-and-live-direction.md), [03 — Orchestration](../03-studio-orchestration.md) and [Production cinematics](../production/cinematics.md).
 
 Goal: a studio that understands what a game is trying to make the player feel, and directs the actual editable game world accordingly. A different genre, cast, location, asset inventory, platform, budget or player choice must lead to a different valid production plan. Avoid the same camera choreography, lighting preset or acting performance in every project. The product remains a native, playable game, not a montage of generated clips.
 
@@ -10,7 +10,8 @@ Goal: a studio that understands what a game is trying to make the player feel, a
 | [02 Adaptive direction](02-adaptive-direction.md) | Genre and asset-aware cinematographic grammar, planning/optimization, gameplay continuity, live iteration |
 | [03 Production stack](03-production-stack.md) | Engine, characters, motion, lighting, physics, sound, VFX, open and paid candidates |
 | [04 Evidence and benchmarks](04-evidence-and-benchmarks.md) | Published studio techniques, research results and reproducible Zoawu evaluation |
-| [05 Integration gates](05-integration-gates.md) | Reuse-first spikes, milestones, dependencies, proof and acceptance |
+| [05 Integration gates](05-integration-gates.md) | Reuse-first spikes, milestones, dependencies, proof, acceptance and next steps |
+| [06 Inventory](06-inventory.md) | CR01: state of every capability the gates ask for, with file and proof |
 
 ## Non-negotiables
 
