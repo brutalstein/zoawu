@@ -187,7 +187,7 @@ function SideSheet({ sheet, store, cover }: { sheet: SheetSpec; store: string; c
 /** On a small screen all sheets share one that is pulled up from below. */
 function BottomSheet({ sheets, store, cover }: { sheets: SheetSpec[]; store: string; cover: Cover }) {
   const panel = useRef<HTMLElement>(null);
-  const [active, setActive] = useState(sheets.at(-1)!.id);
+  const [active, setActive] = useState(sheets[0]!.id);
   const sheet = sheets.find((s) => s.id === active) ?? sheets[0]!;
   const stops = () => [64, Math.round(innerHeight * 0.46), innerHeight - 136];
   const height = useMemo(

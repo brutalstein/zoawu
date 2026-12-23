@@ -596,6 +596,15 @@ option {
     color: var(--faint);
   }
 }
+.capsule select {
+  /* A long name is cut, and never pushes what stands next to it. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.capsule > :is(.btn, .brand, .sign) {
+  flex: none;
+}
 .capsule select,
 .stage-bar select {
   border-radius: 99px;
@@ -949,7 +958,7 @@ dd {
   display: grid;
   justify-items: center;
   gap: 10px;
-  width: 320px;
+  width: min(320px, calc(100% - var(--left) - var(--right) - var(--shelf) - 32px));
   text-align: center;
   text-shadow: 0 1px 8px #000;
   transform: translateX(calc(var(--shift) - 50%));
@@ -2633,6 +2642,83 @@ dialog h2 {
 dialog .actions {
   display: flex;
   justify-content: flex-end;
+}
+
+dialog.crowd {
+  width: min(600px, calc(100vw - 24px));
+  max-height: calc(100dvh - 48px);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-3) transparent;
+}
+dialog.crowd[open] {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+dialog h3 {
+  margin: 0;
+  padding-top: 18px;
+  border-top: 0.5px solid var(--line);
+  font-size: 1.06rem;
+  font-weight: 650;
+}
+.stock,
+.fits {
+  display: grid;
+  gap: 6px;
+}
+.stock li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 10px 8px 14px;
+  border-radius: var(--r-in);
+  background: var(--fill);
+}
+.stock svg {
+  width: 20px;
+  height: 20px;
+}
+.stock span {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stock small.ok {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ok);
+}
+.fits li {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px;
+}
+.fits select {
+  width: 100%;
+  min-width: 0;
+}
+.fits strong {
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.colour {
+  display: flex;
+  align-items: center;
+}
+.colour .swatch {
+  flex: 1;
+}
+@media (max-width: 560px) {
+  .fits li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px 0;
+  }
 }
 
 /* ---------- arriving ---------- */

@@ -46,6 +46,8 @@ export const CreateCrowdSchema = CrowdPlanSchema.extend({
   /** Coverage and fit for pieces already on this computer. */
   garments: z.array(z.object({ item, ...fit })).max(200).optional(),
 });
+export type CreateCrowd = z.infer<typeof CreateCrowdSchema>;
+export type CrowdProfile = z.infer<typeof CrowdProfileSchema>;
 export const CrowdStockSchema = z.object({
   version: z.literal(1),
   id: StockId,

@@ -20,6 +20,7 @@ import {
   Stop,
   Trash,
   TShirt,
+  UsersThree,
   VideoCamera,
   X,
 } from "@phosphor-icons/react";
@@ -34,6 +35,7 @@ import {
   firstEyeline,
   FRAMINGS,
   freeName,
+  idOf,
   pictureSize,
   pull,
   regionOf,
@@ -49,6 +51,7 @@ import { calm, held, hold, project, Springs } from "./motion";
 import { menu, More, type Acts } from "./Menu";
 import { Island, openFrom, Segments } from "./parts";
 import { useCast, useCastFile, useCastPicture, type CastHandle } from "./useCast";
+import { CrowdDialog } from "./Crowd";
 import { ClothesPart } from "./Clothes";
 import { Playhead } from "./Playhead";
 import { Tabs } from "./Tabs";
@@ -97,6 +100,12 @@ export function Cast(props: CastProps) {
   const [list, setList] = useState<CastList>();
   const [chosen, setChosen] = useState(() => localStorage.getItem(`zoawu.cast.${props.projectId}`));
   const dialog = useRef<HTMLDialogElement>(null);
+  const crowds = useRef<HTMLDialogElement>(null);
+  const [crowding, setCrowding] = useState(false);
+  const toCrowds = (from: Element) => {
+    setCrowding(true);
+    openFrom(crowds.current, from);
+  };
   const load = () => castApi.list(props.projectId).then(setList, (error: Error) => props.notify(error.message));
   useEffect(() => void load(), [props.projectId]);
 
@@ -135,6 +144,9 @@ export function Cast(props: CastProps) {
       <button type="button" className="btn icon" aria-label="New person" title="New person" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
         <Plus aria-hidden />
       </button>
+      <button type="button" className="btn icon" aria-label="Ready crowds" title="Ready crowds" onClick={(e) => toCrowds(e.currentTarget)}>
+        <UsersThree aria-hidden />
+      </button>
       {id && <More title={id} acts={ofPerson} />}
     </div>
   );
@@ -156,11 +168,15 @@ export function Cast(props: CastProps) {
             <button type="button" className="btn primary" onClick={(e) => openFrom(dialog.current, e.currentTarget)}>
               New person
             </button>
+            <button type="button" className="btn" onClick={(e) => toCrowds(e.currentTarget)}>
+              <UsersThree aria-hidden /> Take a ready crowd
+            </button>
           </div>
         </div>
       ) : (
         <Person key={id} {...props} id={id} voice={list.voice} people={people} />
       )}
+      <CrowdDialog dialog={crowds} open={crowding} projectId={props.projectId} people={list.people} onClose={() => setCrowding(false)} onAdded={load} />
       <NewPerson
         dialog={dialog}
         list={list}
@@ -880,7 +896,7 @@ function NewPerson(props: {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
-    const name = String(values.get("name")).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const name = idOf(String(values.get("name")));
     try {
       await props.create(name, String(values.get("from")) || undefined, String(values.get("ask") ?? "").trim());
       form.reset();

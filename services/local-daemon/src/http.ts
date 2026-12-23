@@ -67,6 +67,7 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
 }
 
 export function sendFile(res: ServerResponse, { bytes, type }: { bytes: Buffer; type: string }): void {
+  if (bytes.byteLength === 0) return void res.writeHead(204, { "cache-control": "no-store" }).end();
   res.writeHead(200, {
     "content-type": type,
     "content-length": bytes.byteLength,

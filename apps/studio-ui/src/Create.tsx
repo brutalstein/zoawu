@@ -11,7 +11,7 @@ import {
   WarningCircle,
   XCircle,
 } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { loadArtifact, studioApi, type TaskItem } from "./api";
 import { propActs } from "./acts";
 import { menu } from "./Menu";
@@ -227,7 +227,7 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
             <legend>Finish</legend>
             <div className="swatches">
               {(["paint", "accent", "glow"] as const).map((key) => (
-                <label key={key} className="swatch">
+                <label key={key} className="swatch" style={{ "--c": settings[key] } as CSSProperties}>
                   <input type="color" name={key} value={settings[key]} onChange={(e) => patch({ [key]: e.target.value })} />
                   <span>{{ paint: "Paint", accent: "Accent", glow: "Glow" }[key]}</span>
                 </label>

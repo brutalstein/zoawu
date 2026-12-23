@@ -210,6 +210,9 @@ export function itemName(item: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** What somebody typed as a name, as the daemon takes one. */
+export const idOf = (name: string, most = 41) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").slice(0, most).replace(/-$/, "");
+
 /** A name that no shot or line has yet. */
 /** `bare`: the first of its name goes without a number. */
 export function freeName(taken: Iterable<string>, stem: string, bare = false): string {
