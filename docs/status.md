@@ -18,7 +18,7 @@ This is the state of the Unity path, which was built first. For the Unreal depar
 
 ![Studio Game view: brief, floor plan and plan editor](images/game-plan.webp)
 
-![Studio Create view](images/studio.webp)
+![Studio Create view](images/studio-create.webp)
 
 ![Signal Below, frame captured from the packaged build](images/signal-below.webp)
 

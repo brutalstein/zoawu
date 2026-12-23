@@ -53,7 +53,7 @@ Zoawu is a local game studio. It writes a mission from a description, lays out t
 
 *Play: each step from the description to the play test, and what the self-player sees.*
 
-![The Create room of the Studio](docs/images/studio.webp)
+![The Create room of the Studio](docs/images/studio-create.webp)
 
 *Create: props built to size by Blender on your computer.*
 
