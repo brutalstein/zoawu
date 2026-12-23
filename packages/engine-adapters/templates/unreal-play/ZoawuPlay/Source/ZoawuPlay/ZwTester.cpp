@@ -304,7 +304,11 @@ bool AZwTester::Walk(const FVector& To, float Near, FZwWill& Will)
 		Goal = To;
 		At = 1;
 		Way = WayTo(To);
-		if (!Way.Num()) Way = { Here, To };
+		if (!Way.Num())
+		{
+			Way = { Here, To };
+			Note(FString::Printf(TEXT("finds no way from %s to %s"), *Here.ToCompactString(), *To.ToCompactString()));
+		}
 	}
 	while (At < Way.Num() && FVector::Dist2D(Here, Way[At]) < 60) ++At;
 	if (bLevel && At >= Way.Num() && Way.Num() && FVector::Dist2D(Way.Last(), To) > Near && FVector::Dist2D(Here, Way.Last()) < 70) return true;
@@ -533,6 +537,7 @@ void AZwTester::Tick(float DeltaSeconds)
 		Picture(*Plan.Last().Replace(TEXT(":"), TEXT("_")));
 		Plan.Pop();
 		On = 0;
+		Evaded = 0;
 	}
 	// Whoever a trap waits for may have an island to cross.
 	if ((On += DeltaSeconds) > (Game->IsTrapSet() ? 2400 : 600)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
@@ -545,7 +550,7 @@ void AZwTester::Tick(float DeltaSeconds)
 	if (Hero->Near && Hero->Near->Spec.Kind == TEXT("door") && !Hero->Near->bOpen && !Will.Move.IsNearlyZero())
 	{
 		if (Hero->Lacks.IsEmpty()) Will.bUse = true;
-		else Plan.Add(TEXT("has:") + Hero->Near->Spec.Needs.ToString());
+		else if (const FString Key = TEXT("has:") + Hero->Near->Spec.Needs.ToString(); Plan.Last() != Key) Plan.Add(Key);
 	}
 	if (StuckFor > 6 && !Will.Move.IsNearlyZero())
 	{

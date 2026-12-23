@@ -14,7 +14,7 @@ import { OrchestratorError } from "../../orchestration/orchestrator.js";
 import { chance, pick, turned, type Goods, type Rect } from "./goods.js";
 import { groundSize, layGround } from "./ground.js";
 import { layHouse, type HouseDrawing, type HouseLayout } from "./house.js";
-import { furnish, seated, type Furnished } from "./room.js";
+import { furnish, holders, seated, type Furnished } from "./room.js";
 
 export type { Good, Goods } from "./goods.js";
 type P2 = [number, number];
@@ -102,9 +102,24 @@ export function checkSite(plan: SitePlan): string[] {
 const THING_ROLES: Partial<Record<MissionThing["kind"], string>> = { key: "phone", poison: "vase", tool: "basket", clue: "books", outfit: "basket", container: "wardrobe" };
 const SMALL: Partial<Record<MissionThing["kind"], number>> = { poison: 0.45, tool: 0.6 };
 
+/** Clothes that a story has the player put on are good for what it sends them to do in them, whatever the plan says of the room. */
+function letIn(plan: SitePlan): SitePlan {
+  const more = new Map<string, Set<string>>();
+  for (const { steps } of plan.stories) {
+    let worn = "";
+    for (const { when } of steps) {
+      const [what, id = ""] = when.split(":"), thing = plan.things.find((t) => t.id === id);
+      if (what === "wears") worn = id;
+      else if (worn && thing) more.set(thing.in, (more.get(thing.in) ?? new Set()).add(worn));
+    }
+  }
+  const open = <T extends { id: string; allows: string[] }>(at: T): T => ({ ...at, allows: [...new Set([...at.allows, ...(more.get(at.id) ?? [])])] });
+  return { ...plan, buildings: plan.buildings.map((b) => ({ ...b, rooms: b.rooms.map(open) })), grounds: plan.grounds.map(open) };
+}
+
 /** Measures a plan out: the place with everything in it, and the mission that is played there. */
-export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: Goods): { recipe: WorldRecipe; mission: Mission } {
-  const wrong = checkSite(plan);
+export function buildSite(written: SitePlan, place: string, look: SiteLook, goods: Goods): { recipe: WorldRecipe; mission: Mission } {
+  const wrong = checkSite(written), plan = letIn(written);
   if (wrong.length) throw new OrchestratorError("SITE_BROKEN", wrong.join("\n"));
 
   const seed = 1 + Math.floor(chance(plan.title) * 1e6);
@@ -243,14 +258,15 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
         continue;
       }
       const room = b.rooms.find((x) => x.id === r.id)!;
-      const stuff = furnish(r.use, r.rect, r.holes, goods, `${plan.title} ${r.id}`);
+      const hide = plan.things.filter((t) => t.kind === "container" && t.in === r.id).length, set = (more: number) => furnish(r.use, r.rect, r.holes, goods, `${plan.title} ${r.id}`, more);
+      const usual = set(0), stuff = holders(usual).length < hide ? set(hide) : usual;
       const mid = { x: (r.rect.x0 + r.rect.x1) / 2, y: (r.rect.y0 + r.rect.y1) / 2 }, pendant = pick(goods, "pendant", r.id);
       if (pendant) stuff.puts.push({ role: "pendant", asset: pendant.asset, x: mid.x, y: mid.y, z: 332 - pendant.size[2], yaw: 0 });
       stuff.lamps.push({ ...mid, z: 332 - (pendant?.size[2] ?? 20) - 12, lumens: r.use === "kitchen" || r.use === "security" ? 1700 : 1100, kelvin: r.use === "kitchen" || r.use === "security" ? 4200 : 3500 });
       lay(r.id, f, stuff, up + r.z);
       zone(r.id, room.name, f, r.rect, up + r.z, 330, room.rule, room.allows);
       names.add(r.id);
-      here.set(r.id, { frame: f, z: up + r.z, stuff, holders: stuff.puts.filter((p) => p.role === "wardrobe" || p.role === "rack" || p.role === "shelf"), used: new Set(), allows: room.allows, rule: room.rule });
+      here.set(r.id, { frame: f, z: up + r.z, stuff, holders: holders(stuff), used: new Set(), allows: room.allows, rule: room.rule });
     }
     for (const d of layout.doors) {
       const room = b.rooms.find((x) => x.id === d.room)!;

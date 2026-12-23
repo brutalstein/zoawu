@@ -163,8 +163,14 @@ const HOLDS: Record<RoomUse | "hall", Need[]> = {
 const WALK = 75; // a way that is left free before what stands at a wall
 const YAWS = { s: 0, e: 90, n: 180, w: -90 } as const;
 
-/** Furnishes a room so that nothing stands in something else, in a door or before one. */
-export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods: Goods, words: string): Furnished {
+/** Where somebody or something can be hidden. */
+export const holders = (stuff: Furnished) => stuff.puts.filter((p) => p.role === "wardrobe" || p.role === "rack" || p.role === "shelf");
+
+/**
+ * Furnishes a room so that nothing stands in something else, in a door or before one.
+ * `hide`: how many hiding places the mission wants here. They come before all else, because what is brought in later stands in the way.
+ */
+export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods: Goods, words: string, hide = 0): Furnished {
   const out: Furnished = { puts: [], spots: [], tops: [], lamps: [], free: [] };
   const groups = new Groups(goods, words);
   const taken: Rect[] = [], tall: Rect[] = [];
@@ -187,7 +193,7 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
   };
   const inside = (r: Rect) => r.x0 >= room.x0 && r.x1 <= room.x1 && r.y0 >= room.y0 && r.y1 <= room.y1;
 
-  HOLDS[use].forEach((need, n) => {
+  [...Array.from({ length: hide }, () => one("wardrobe")), ...HOLDS[use]].forEach((need, n) => {
     const tries = [need.make(groups, room), ...(need.less ? [need.less(groups)] : [])];
     for (let time = need.times?.((wide * deep) / 1e4) ?? 1; time > 0; ) {
       const g = tries[0];

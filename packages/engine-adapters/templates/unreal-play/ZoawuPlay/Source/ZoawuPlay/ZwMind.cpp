@@ -45,8 +45,7 @@ void AZwMind::GetOn()
 		FNavLocation There;
 		const FVector To = Way->GetPathPoints()[i].Location;
 		if (FVector::Dist2D(To, Here) < 120 || !Ground->ProjectPointToNavigation(To, There, FVector(100, 100, 200))) continue;
-		StopMovement();
-		if (Me->TeleportTo(There.Location + FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3), Me->GetActorRotation())) { Held = 0; Goal = FVector::ZeroVector; return; }
+		if (Put(There.Location)) return;
 	}
 	// No way leads from here, such as from between a table and its chairs.
 	const FVector Feet = Here - FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
@@ -57,6 +56,24 @@ void AZwMind::GetOn()
 		Goal = FVector::ZeroVector;
 		Me->Settle(Free, Me->GetActorRotation().Yaw, false);
 	}
+	// Nor from anywhere near. They have been gone long enough to be where they were going.
+	else if (FNavLocation There; Held >= 24 && Ground->ProjectPointToNavigation(Goal, There, FVector(150, 150, 200))) Put(There.Location);
+}
+
+bool AZwMind::Put(const FVector& Floor)
+{
+	const FVector Here = Me->GetActorLocation(), At = Floor + FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3);
+	StopMovement();
+	if (!Me->TeleportTo(At, Me->GetActorRotation())) return false;
+	// Where there is no room, the engine looks for some, and finds it on the roof.
+	if (FMath::Abs(Me->GetActorLocation().Z - At.Z) > 60)
+	{
+		Me->SetActorLocation(Here, false, nullptr, ETeleportType::TeleportPhysics);
+		return false;
+	}
+	Held = 0;
+	Goal = FVector::ZeroVector;
+	return true;
 }
 
 bool AZwMind::Go(const FVector& Where, float Speed, float Near)
@@ -369,7 +386,9 @@ void AZwMind::Live(float DeltaSeconds)
 		const float Far = FVector::Dist(Me->GetActorLocation(), Hero->GetActorLocation());
 		// Whoever has only been where they should not be is run after and called to. Shots are for those who are dangerous, or who do not stop.
 		const bool bShoots = Game->IsProvoked() || Since > 8;
-		if (Lost > 0.4f || Far > (bShoots ? 1800 : 450))
+		// Nobody shoots through their own people: they come closer until the way is free.
+		const bool bClear = !Game->People.ContainsByPredicate([&](const AZwPerson* Who) { return Who != Me && Who->IsUp() && FMath::PointDistToSegment(Who->Chest(), Me->Eyes(), Hero->Chest()) < 60; });
+		if (Lost > 0.4f || Far > (bShoots ? 1800 : 450) || (!bClear && Far > 250))
 		{
 			if (!bShoots && Since > 3 && Since - DeltaSeconds <= 3) Me->Bark(TEXT("last"));
 			Go(Lost > 0.4f ? LastSeen : Hero->GetActorLocation(), 420, 150);
@@ -381,7 +400,7 @@ void AZwMind::Live(float DeltaSeconds)
 		if (Me->Anim()) Me->Anim()->Pitch = (Hero->Chest() - Me->Chest()).Rotation().Pitch;
 		Face(Hero->GetActorLocation(), DeltaSeconds);
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (bShoots && Since > 1.2f && Game->MayShoot() && Now - Me->LastShot > FMath::FRandRange(0.45f, 1.1f))
+		if (bShoots && bClear && Since > 1.2f && Game->MayShoot() && Now - Me->LastShot > FMath::FRandRange(0.45f, 1.1f))
 		{
 			if (Me->Rounds <= 0) { Me->Do(TEXT("reload")); Me->Rounds = 12; Me->LastShot = Now + 1.6; return; }
 			// The first shots go wide, moving helps, and so does distance.

@@ -56,4 +56,6 @@ private:
 	int32 Held = 0;
 	/** Whoever cannot get on goes on from the next corner of the way, when nobody sees it. */
 	void GetOn();
+	/** Stands them on this floor. False where there is no room for them. */
+	bool Put(const FVector& Floor);
 };

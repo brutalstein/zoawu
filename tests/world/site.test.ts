@@ -17,6 +17,25 @@ describe("a site", () => {
     expect(checkMission(built.mission)).toEqual([]);
   });
 
+  it("lets the player in where a story sends them in other clothes", () => {
+    const plan = atoll(), trap = plan.things.find((t) => t.kind === "trap")!, room = plan.buildings.flatMap((b) => b.rooms).find((r) => r.id === trap.in)!;
+    const outfit = plan.outfits.find((o) => !room.allows.includes(o.id))!.id, step = { say: "Go on.", who: "", in: "", act: "" as const };
+    plan.stories = [{ id: "st-new", name: "New", steps: [{ ...step, when: `used:${trap.id}` }, { ...step, when: `wears:${outfit}` }] }];
+    const allowed = () => build(plan).mission.zones.find((z) => z.id === trap.in)!.allows;
+    expect(allowed()).not.toContain(outfit);
+    plan.stories[0]!.steps.reverse();
+    expect(allowed()).toContain(outfit);
+  });
+
+  it("has room for every hiding place before the rest of the furniture", () => {
+    const plan = atoll(), house = plan.buildings.find((b) => b.rooms.some((r) => r.use === "staff"))!, room = house.rooms.find((r) => r.use === "staff")!;
+    const chest = { name: "Chest", kind: "container" as const, in: room.id, by: "" as const, needs: "", does: "", illegal: false, silenced: false, count: 1, says: "" };
+    plan.things.push({ ...chest, id: "chest-a" }, { ...chest, id: "chest-b" });
+    const { mission } = build(plan);
+    // What is part of the furniture needs no picture of its own.
+    for (const id of ["chest-a", "chest-b"]) expect(mission.things.find((t) => t.id === id)!.mesh, id).toBeFalsy();
+  });
+
   it("comes out the same each time", () => expect(build(atoll())).toEqual(built));
 
   it("keeps people out of each other's place", () => {
