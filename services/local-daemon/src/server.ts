@@ -193,7 +193,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         lay(films)(recipe);
         return unknown.length ? `${say} The cast has no ${unknown.join(", ")}.` : say;
       }
-      const { say, recipe, unknown } = await drawPerson(services, mind, { project, person: () => cast.read(projectId, id).recipe, ask, brief, signal });
+      const { say, recipe, unknown } = await drawPerson(services, mind, { project, person: () => cast.read(projectId, id).recipe, wardrobe: cast.wardrobe(), ask, brief, signal });
       lay(cast)(recipe);
       return withUnknown(say, unknown);
     });

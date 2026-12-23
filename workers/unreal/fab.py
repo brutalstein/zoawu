@@ -55,11 +55,29 @@ def there(item):
     return unreal.EditorAssetLibrary.does_asset_exist(item)
 
 
+def package(shelf, listing):
+    return os.path.join(shelf, "clothes", f"{listing}.mhpkg")
+
+
+def unpack(file):
+    """From the shelf into this game. The network is not needed."""
+    task = unreal.AssetImportTask()
+    for key, value in {"filename": file, "destination_path": HOME, "automated": True, "save": True}.items():
+        task.set_editor_property(key, value)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+
+
+def bring(pieces, shelf):
+    """What somebody wears comes into this game from the shelf, at once."""
+    for file in {package(shelf, p["from"]) for p in pieces if p.get("from") and not there(p["item"])}:
+        if os.path.exists(file):
+            unpack(file)
+
+
 class Fab:
     def __init__(self, out, shelf, export):
         self.found_file, self.shelf, self.export = os.path.join(out, "fab.json"), shelf, export
         self.cards_file = os.path.join(shelf, "clothes.json")  # listing -> what it is, and what came with it
-        self.packages = os.path.join(shelf, "clothes")
         self.found, self.cursor, self.words = [], None, None
         self.heard = {"look": None, "sign": None, "fetch": {}}
         self.at_work, self.filled = {}, set()
@@ -81,15 +99,12 @@ class Fab:
             json.dump({**self.cards(), listing: card}, f, indent=1)
         os.replace(self.cards_file + ".new", self.cards_file)
 
-    def package(self, listing):
-        return os.path.join(self.packages, f"{listing}.mhpkg")
-
-    def unpack(self, listing):
-        """From the shelf into this game. The network is not needed."""
-        task = unreal.AssetImportTask()
-        for key, value in {"filename": self.package(listing), "destination_path": HOME, "automated": True, "save": True}.items():
-            task.set_editor_property(key, value)
-        unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    def learn(self, sewn):
+        """The knobs of a piece show only when it is worn. The shelf remembers them, so that whoever dresses somebody later knows its colours."""
+        for listing, card in self.cards().items():
+            pieces = [{**piece, "knobs": sewn.get(piece["item"], piece.get("knobs"))} for piece in card.get("pieces", [])]
+            if any(piece["knobs"] for piece in pieces) and pieces != card["pieces"]:
+                self.put(listing, {**card, "pieces": pieces})
 
     # ---- what is asked for
 
@@ -111,7 +126,7 @@ class Fab:
         """What somebody of this game wears and the game does not have comes from the shelf, once and unasked."""
         for piece in pieces:
             listing = piece.get("from")
-            if listing and listing not in self.filled and not there(piece["item"]) and os.path.exists(self.package(listing)):
+            if listing and listing not in self.filled and not there(piece["item"]) and os.path.exists(package(self.shelf, listing)):
                 self.filled.add(listing)
                 self.begin(listing, self.fetch(listing))
 
@@ -186,8 +201,8 @@ class Fab:
                 yield
             self.importing = listing
             before = set(wardrobe())
-            if os.path.exists(self.package(listing)):
-                self.unpack(listing)
+            if os.path.exists(package(self.shelf, listing)):
+                unpack(package(self.shelf, listing))
             else:
                 yield from self.download(card, before)
             yield
@@ -221,8 +236,8 @@ class Fab:
             yield
         packages = packages_in(folder)
         if packages:
-            os.makedirs(self.packages, exist_ok=True)
-            shutil.copyfile(max(packages, key=os.path.getmtime), self.package(card["id"]))
+            os.makedirs(os.path.dirname(package(self.shelf, card["id"])), exist_ok=True)
+            shutil.copyfile(max(packages, key=os.path.getmtime), package(self.shelf, card["id"]))
 
     def brought(self, listing, before):
         """What a package put into the wardrobe. It bears the package's name, also when an editor that closed too early left it there."""
@@ -235,7 +250,8 @@ class Fab:
         image = asset.get_asset().get_editor_property("thumbnail_image")
         if image:
             self.export(image, os.path.join(self.shelf, picture))
-        return {"item": name, "name": str(asset.asset_name).removeprefix("WI_").replace("_", " "), "picture": picture if image else None}
+        known = next((p.get("knobs") for p in self.cards().get(listing, {}).get("pieces", []) if p["item"] == name), None)
+        return {"item": name, "knobs": known, "name": str(asset.asset_name).removeprefix("WI_").replace("_", " "), "picture": picture if image else None}
 
     def sign(self):
         """The person signs in at Epic, in their own browser. Nothing of it is seen here."""

@@ -16,6 +16,7 @@ import wave
 import unreal
 
 import desk
+import fab
 import meter
 from acting import BLEND, LEAD, Walk, rows
 from desk import find, wait
@@ -105,7 +106,7 @@ class Player:
     """Somebody of the cast on the set."""
 
     def __init__(self, who, folder, shelf, log):
-        self.who = who
+        self.who, self.shelf = who, shelf
         with open(os.path.join(folder, "cast", f"{who}.json"), encoding="utf-8") as f:
             self.recipe = json.load(f)
         out = os.path.join(folder, "Saved", "Cast", who)
@@ -117,6 +118,7 @@ class Player:
 
     def make(self):
         """A generator, a step for every part."""
+        fab.bring(self.recipe.get("clothes", []), self.shelf)
         yield from self.making.make(self.recipe, Making.EARLY)
         yield from self.appear()
         self.measure()
@@ -446,13 +448,11 @@ class Desk(desk.Desk):
             of = shot["of"]
             pair = partner[shot["beat"]]
             other = next((who for who in pair if who and who != of), None) if of in pair else None
-            gone = None
-            if of in walks:
-                start = walks[of].now(laid["at"])[0]
-                gone = lambda t, w=walks[of], s=start: tuple(a - b for a, b in zip(w.now(t)[0], s))
-            made = frames.shot(shot, bodies, other, [gone(laid["at"] + laid["length"] * k / 4) for k in range(1, 5)] if gone else [])
+            begins = {who: walk.now(laid["at"])[0] for who, walk in walks.items()}
+            far = lambda who, t, begins=begins: tuple(a - b for a, b in zip(walks[who].now(t)[0], begins[who]))
+            made = frames.shot(shot, bodies, other, [{who: far(who, laid["at"] + laid["length"] * k / 6) for who in walks} for k in range(1, 7)])
             made["eyes"], made["grade"] = bodies[of]["eyes"] if of in bodies else None, grade
-            self.reel.shot(shot["id"], laid["at"], laid["length"], made, gone if made["follows"] else None)
+            self.reel.shot(shot["id"], laid["at"], laid["length"], made, (lambda t, of=of, far=far: far(of, t)) if made["follows"] else None)
             told[shot["id"]] = {"at": [round(n, 1) for n in made["at"]], "to": [round(n, 1) for n in made["aim"]], "lens": round(made["lens"]), "aperture": made["aperture"], "problems": made["problems"]}
             yield
         return told

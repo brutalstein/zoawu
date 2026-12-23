@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { CastDeskSchema, CastRecipeSchema, FabIdSchema, type CastDesk, type CastRecipe, type CastView } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
+import type { Garment } from "./person.js";
 import type { Recordings } from "./recordings.js";
 import { revisionOf, Rooms, WORKERS, type Stage } from "./room.js";
 import { voiceProgram, type Tools, type VoiceProgram } from "./tools.js";
@@ -92,6 +93,15 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
       cards: Object.values(read<Record<string, unknown>>(path.join(this.shelf, "clothes.json"), {})),
       found: read<unknown>(path.join(this.outDir(this.root(projectId), id), "fab.json"), null),
     };
+  }
+
+  /** Every piece that lies on this computer, for whoever dresses somebody. */
+  wardrobe(): Garment[] {
+    const file = path.join(this.shelf, "clothes.json");
+    const cards = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, { name: string; pieces?: Garment[] }>) : {};
+    return Object.entries(cards).flatMap(([from, { name, pieces = [] }]) =>
+      pieces.map((piece) => ({ ...piece, from, name: pieces.length === 1 ? name.replace(/^MetaHuman /, "") : piece.name })),
+    );
   }
 
   /** Looks for clothes on Fab, fetches a piece that is free, or opens Epic's sign-in. The open editor does it. */

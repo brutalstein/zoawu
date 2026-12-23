@@ -223,6 +223,7 @@ class Desk(desk.Desk):
                 making.keep()
             self.log.append(f"changed {changed}: {time.time() - started:.1f} s")
         points = self.person.landmarks()
+        self.fab.learn(self.person.sewn)
         self.say("ready", landmarks=points, eyes=self.eyes(recipe, points), owed=making.owed(recipe), coming=list(making.coming), measures=self.person.measures(), clothes=self.person.sewn, lacking=[piece["item"] for piece in recipe.get("clothes", []) if not fab.there(piece["item"])])
 
     def arrived(self):
