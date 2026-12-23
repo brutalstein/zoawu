@@ -481,7 +481,7 @@ export const playApi = {
 };
 
 export interface Thing {
-  what: "place" | "person" | "scene" | "model" | "prop";
+  what: "mission" | "place" | "person" | "scene" | "model" | "prop";
   of: string;
 }
 export interface Removed extends Thing {

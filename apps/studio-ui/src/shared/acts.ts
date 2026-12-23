@@ -24,6 +24,11 @@ export const placeActs = (projectId: string, { id, name }: { id: string; name: s
   { label: "Remove", icon: Trash, removes: true, do: () => discard(projectId, { what: "place", of: id }, after) },
 ];
 
+export const missionActs = (projectId: string, { id, title }: { id: string; title: string }, { after, open }: Around): Acts => [
+  goTo(title, open),
+  { label: "Remove", icon: Trash, removes: true, do: () => discard(projectId, { what: "mission", of: id }, after) },
+];
+
 export const sceneActs = (projectId: string, { id, name }: { id: string; name: string }, { after, open }: Around): Acts => [
   goTo(name, open),
   {

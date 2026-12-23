@@ -8,6 +8,7 @@ import { buildSite, chooseMoves, chooseSounds, dressPeople, OrchestratorError, s
 import { bringPacks, bringPlay, bringPlugins, hasAsset, packsOf, playBook, RealUnrealEngineAdapter, readUProject } from "@zoawu/engine-adapters";
 import { z } from "zod";
 import type { MindChoice } from "../runtime/minds.js";
+import type { Removed, Trash } from "../runtime/trash.js";
 import { unreal, WORKERS } from "../runtime/room.js";
 import type { VoiceProgram } from "../runtime/tools.js";
 import type { World } from "../world/world.js";
@@ -58,6 +59,7 @@ export type Player = (input: { projectFile: string; map: string; name: string; w
 
 const PICTURE = /^\d+_[\w-]+\.png$/;
 const TRIAL_MS = 15 * 60_000;
+const STOP_MS = 5_000;
 
 const playUnreal: Player = ({ projectFile, map, name, way, log, signal }) =>
   new Promise((resolve, reject) => {
@@ -97,7 +99,9 @@ export function readTrial(log: string, seconds: number): Trial {
 
 /** The missions of a game: each is played in the place of the same name. */
 export class Plays {
-  private readonly running = new Map<string, AbortController>();
+  private readonly running = new Map<string, { end: AbortController; over: Promise<void> }>();
+  /** Taken out, while an open game may still hold files of them. */
+  private readonly removing = new Set<string>();
   private readonly doing = new Map<string, string>();
   /** Those who have the computer for a heavy step, or wait for it, one behind the other. */
   private line: Promise<void> = Promise.resolve();
@@ -132,6 +136,7 @@ export class Plays {
   /** Measures a plan out into a place and its mission, and lays both down. */
   lay(projectId: string, id: string, plan: SitePlan): Mission {
     const root = this.root(projectId);
+    this.notLeaving(projectId, id);
     const look = (playBook("looks") as Record<string, SiteLook>)[plan.land.look]!;
     const { recipe, mission } = buildSite(plan, id, look, playBook("goods") as Goods);
     if (this.world.list(projectId).places.some((p) => p.id === id)) this.world.save(projectId, id, this.world.read(projectId, id).revision, recipe);
@@ -181,7 +186,29 @@ export class Plays {
   }
 
   stop(projectId: string, id: string): void {
-    this.running.get(this.key(projectId, id))?.abort();
+    this.running.get(this.key(projectId, id))?.end.abort();
+  }
+
+  /** Lets go of what is being made, in one game or in all of them. A compiler that cannot be interrupted is not waited for. */
+  async stopAll(projectId?: string): Promise<void> {
+    const all = [...this.running].filter(([key]) => projectId === undefined || key.startsWith(`${projectId}/`)).map(([, work]) => work);
+    for (const { end } of all) end.abort();
+    await Promise.race([Promise.all(all.map(({ over }) => over)), sleep(STOP_MS, undefined, { ref: false })]);
+  }
+
+  busy = (projectId: string, id: string): boolean => this.running.has(this.key(projectId, id));
+
+  /** Takes a mission out of the game, with its voices and pictures. The place it was played in stays. */
+  remove(projectId: string, id: string, trash: Trash): Removed {
+    const root = this.root(projectId), key = this.key(projectId, id);
+    if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is still being made. Stop it first.`);
+    const { plan, mission } = this.read(projectId, id);
+    const seen = ["plain", ...mission.stories.map((s) => s.id)].map((way) => `Saved/Play/${id}-${way}`);
+    const removed = trash.put(root, { what: "mission", of: id, name: plan.title }, [`play/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, ...seen]);
+    this.removing.add(key);
+    const left = () => this.removing.delete(key);
+    void trash.settled(removed.id).then(left, left);
+    return removed;
   }
 
   /** Goes the whole way from the plan to a mission that was played to its end, or from the step that is asked for. */
@@ -189,9 +216,11 @@ export class Plays {
     const key = this.key(projectId, id);
     if (this.running.has(key)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
     const root = this.root(projectId);
+    this.notLeaving(projectId, id);
     if (from !== "plan") this.read(projectId, id);
     const end = new AbortController();
-    this.running.set(key, end);
+    let over!: () => void;
+    this.running.set(key, { end, over: new Promise((resolve) => (over = resolve)) });
     const first = PLAY_STEPS.indexOf(from);
     const before = this.state(projectId, id);
     const state: PlayState = { now: null, went: before.went.filter((w) => PLAY_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, built: before.built };
@@ -220,7 +249,11 @@ export class Plays {
       this.running.delete(key);
       this.doing.delete(key);
       state.now = null;
-      keep();
+      try {
+        keep();
+      } finally {
+        over();
+      }
     }
     return state;
   }
@@ -333,6 +366,10 @@ export class Plays {
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds, lines: spokenLines(root, id, mission) })));
     return `${people ? "dressed people" : "people without clothes (their pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
+  }
+
+  private notLeaving(projectId: string, id: string) {
+    if (this.removing.has(this.key(projectId, id))) throw new OrchestratorError("PLAY_REMOVING", `The files of ${id} are still being put away. Try again in a moment.`);
   }
 
   private key = (projectId: string, id: string) => `${projectId}/${id}`;

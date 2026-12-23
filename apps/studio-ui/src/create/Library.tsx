@@ -1,5 +1,5 @@
 import type { AssetRevision } from "@zoawu/contracts";
-import { ArrowCounterClockwise, Cube, FilmSlate, MapPin, Trash, User, type Icon } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Cube, FilmSlate, GameController, MapPin, Trash, User, type Icon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { castApi, playApi, trashApi, worldApi, type CastList, type OwnModel, type PlayCard, type Removed, type WorldList } from "../shared/api";
 import { modelActs, personActs, placeActs, propActs } from "../shared/acts";
@@ -16,7 +16,7 @@ interface Shelves {
   removed: Removed[];
   missions: PlayCard[];
 }
-const KINDS: Record<Removed["what"], [icon: Icon, name: string]> = { place: [MapPin, "Place"], person: [User, "Person"], scene: [FilmSlate, "Scene"], model: [Cube, "Model"], prop: [Cube, "Prop"] };
+const KINDS: Record<Removed["what"], [icon: Icon, name: string]> = { mission: [GameController, "Mission"], place: [MapPin, "Place"], person: [User, "Person"], scene: [FilmSlate, "Scene"], model: [Cube, "Model"], prop: [Cube, "Prop"] };
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 /** Everything this game has, and what was taken out of it. */
@@ -54,7 +54,7 @@ export function Library(props: {
           </button>
         </div>
       )}
-      <Missions projectId={projectId} />
+      <Missions key={missions.map((m) => m.id).join()} projectId={projectId} after={after} />
       <Shelf title="Places" className="scenes" items={places}>
         {(place) => (
           <Card key={place.id} title={place.name} acts={() => placeActs(projectId, place, { after, open: () => open("world", place.id) })} onOpen={() => open("world", place.id)}>

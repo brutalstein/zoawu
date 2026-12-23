@@ -89,7 +89,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     for (const name of ["game", "cast", "library", "pipeline"]) {
       await room(name);
       // The place has the name of its mission, and may be on the shelf before it.
-      await page.locator("section", { has: page.getByRole("heading", { name: "Missions" }) }).getByRole("button", { name: atoll().title }).click();
+      await page.locator("section", { has: page.getByRole("heading", { name: "Missions" }) }).getByRole("button", { name: new RegExp(`^${atoll().title}`) }).click();
       await page.waitForURL(/#\/play\/mission$/);
     }
   }, SLOW);
@@ -144,6 +144,18 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await props.first().waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Bring back" }).first().click();
     await props.first().waitFor();
+  }, SLOW);
+
+  it("takes a mission out of the game and brings it back with everything", async () => {
+    await room("library");
+    const missions = page.locator("section", { has: page.getByRole("heading", { name: "Missions" }) }).locator("li");
+    await missions.getByRole("button", { name: /^More for/ }).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await missions.waitFor({ state: "detached" });
+    await page.locator("section", { has: page.getByRole("heading", { name: "Removed" }) }).getByRole("button", { name: "Bring back" }).first().click();
+    await missions.waitFor();
+    await room("play");
+    await page.getByRole("button", { name: `More for ${atoll().title}` }).waitFor();
   }, SLOW);
 
   it("renames a game, takes it out of the Studio and brings it back", async () => {

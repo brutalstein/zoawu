@@ -2,6 +2,8 @@ import type { SitePlan } from "@zoawu/contracts";
 import { ArrowClockwise, Check, Circle, CircleNotch, Play as PlayIcon, Plus, Stop, Warning } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { playApi, type PlayState, type PlayStep } from "../shared/api";
+import { missionActs } from "../shared/acts";
+import { More } from "../shared/Menu";
 import { Sign } from "../shared/Sign";
 import { usePicture } from "../shared/useRecipe";
 import { nameOfTool, Say, useWords, type Mind } from "../shared/words";
@@ -45,12 +47,15 @@ export function Play(props: PlayProps) {
   const [plan, setPlan] = useState<SitePlan>();
   const say = useCallback((error: unknown) => notify(error instanceof Error ? error.message : String(error)), [notify]);
 
-  useEffect(() => {
-    void playApi.list(projectId).then((all) => {
-      setMissions(all);
-      setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now) ?? all[0])?.id ?? "mission");
-    }, say);
-  }, [projectId, props.open]);
+  const load = useCallback(
+    () =>
+      playApi.list(projectId).then((all) => {
+        setMissions(all);
+        setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now) ?? all[0])?.id ?? "mission");
+      }, say),
+    [projectId, props.open],
+  );
+  useEffect(() => void load(), [load]);
 
   const look = useCallback(() => (id ? playApi.state(projectId, id).then(setState, say) : undefined), [projectId, id]);
   const now = state?.now;
@@ -116,6 +121,7 @@ export function Play(props: PlayProps) {
           <button type="button" className="btn icon" aria-label="New mission" title="New mission" onClick={() => choose(fresh(missions))}>
             <Plus aria-hidden />
           </button>
+          {plan && <More title={plan.title} acts={() => missionActs(projectId, { id, title: plan.title }, { after: () => (setState(undefined), setPlan(undefined), load()) })} />}
         </div>
         {plan && <p>{plan.briefing}</p>}
         {plan && (

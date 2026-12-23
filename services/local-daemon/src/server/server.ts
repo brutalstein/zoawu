@@ -222,15 +222,19 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       case "place":
       case "person":
       case "scene": {
+        if (what === "place" && plays.busy(projectId, of)) throw new OrchestratorError("PLAY_BUSY", "A mission is being made in this place. Stop it first.");
         const [kind, room] = what === "place" ? (["world", world] as const) : what === "person" ? (["cast", cast] as const) : (["film", films] as const);
         if (kind !== "world" && (kind === "cast" ? cast : films).status(projectId, of).recording) {
           throw new OrchestratorError("VOICE_BUSY", "Wait for the recording to finish before removing this.");
         }
         const uses = kind === "film" ? [] : films.uses(projectId, kind, of);
+        if (kind === "world") uses.push(...plays.list(projectId).filter((m) => m.id === of).map((m) => `The mission ${m.title}`));
         const removed = room.remove(projectId, of, trash);
         easel.drop(drawingKey(projectId, kind, of));
         return { removed, ...(uses.length > 0 && { note: `${uses.join(", ")} needs it, and cannot be played without it.` }) };
       }
+      case "mission":
+        return { removed: plays.remove(projectId, of, trash) };
       case "model": {
         const uses = world.uses(projectId, of);
         const pieces = uses.reduce((sum, [, n]) => sum + n, 0);
@@ -241,7 +245,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         engine.setAssetRemoved(projectId, of, true);
         return { removed: { id: PROP + of, what, of, name: of, at: new Date().toISOString() } };
       default:
-        throw new Error("Only a place, a person, a scene, a model or a prop can be removed.");
+        throw new Error("Only a mission, a place, a person, a scene, a model or a prop can be removed.");
     }
   };
 
@@ -357,6 +361,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         for (const { id, open } of world.list(projectId).places) if (open) world.close(projectId, id);
         for (const { id, open } of cast.list(projectId).people) if (open) cast.close(projectId, id);
         for (const { id, open } of films.list(projectId).scenes) if (open) films.close(projectId, id);
+        await plays.stopAll(projectId);
         engine.setProjectRemoved(projectId, true);
         sendJson(res, 200, { folder: engine.getProjectPathBroker(projectId).canonicalRoot });
         return;
@@ -776,6 +781,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     endpointFile,
     close: async () => {
       live.close();
+      await plays.stopAll();
       await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       })]);

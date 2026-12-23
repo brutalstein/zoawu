@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
 import { Library, startLocalDaemon, type StartedDaemon, type Tools } from "@zoawu/local-daemon";
 import { PolyHaven } from "@zoawu/providers";
+import { atoll } from "../support/atoll.js";
 import { fakeEditor, testServices } from "../support/doubles.js";
 
 let home: string;
@@ -110,6 +111,22 @@ describe("what is removed", () => {
       await until(() => !existsSync(at("Saved/World/alley")));
     }
     expect((await call("POST", `/${id}/world`, { id: "alley" })).status).toBe(201);
+  });
+
+  it("takes a mission out with its voices and pictures, and leaves the place it is played in", async () => {
+    expect((await call("POST", `/${id}/play`, { id: "gala", plan: atoll() })).status).toBe(201);
+    const mine = ["play/gala.json", "Content/Zoawu/Play/gala.json", "Content/Zoawu/Play/gala/one.wav", "Saved/Play/gala-plain/001_play.png"];
+    for (const file of mine.slice(1)) lay(file);
+    const { removed } = (await trash("mission", "gala")).json;
+    expect(removed).toMatchObject({ what: "mission", of: "gala", name: atoll().title });
+    await until(() => !mine.some((file) => existsSync(at(file))));
+    expect((await call("GET", `/${id}/play`)).json).toEqual([]);
+    expect((await call("GET", `/${id}/world`)).json.places).toHaveLength(1);
+    expect((await call("POST", `/${id}/trash/${removed.id}`)).status).toBe(200);
+    expect(mine.every((file) => existsSync(at(file)))).toBe(true);
+    expect((await trash("place", "gala")).json.note).toContain(`The mission ${atoll().title} needs it`);
+    expect((await trash("mission", "nowhere")).status).toBe(404);
+    expect((await trash("mission", "../gala")).status).toBe(400);
   });
 
   it("takes only the recordings along that nobody else uses", async () => {

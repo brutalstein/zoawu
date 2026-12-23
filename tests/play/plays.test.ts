@@ -6,6 +6,7 @@ import type { WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, type RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { Plays, readTrial, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
+import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 import type { Speaker } from "../../services/local-daemon/src/play/voices.js";
 import type { World } from "../../services/local-daemon/src/world/world.js";
 import { atoll } from "../support/atoll.js";
@@ -256,6 +257,14 @@ describe("a mission on its way from a plan to a game", () => {
     all.stop(projectId, "atoll");
     expect(await work).toMatchObject({ now: null, problem: "Stopped." });
     expect(() => all.read(projectId, "nowhere")).toThrow(/no mission/);
+    // Whoever closes the Studio, or takes the game out of it, leaves nothing running behind.
+    const again = all.make(projectId, "atoll", "test");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await all.stopAll("another-game");
+    expect(all.busy(projectId, "atoll")).toBe(true);
+    expect(() => all.remove(projectId, "atoll", new Trash())).toThrow(/Stop it first/);
+    await all.stopAll(projectId);
+    expect([all.busy(projectId, "atoll"), (await again).problem]).toEqual([false, "Stopped."]);
     expect(() => all.read(projectId, "../x")).toThrow();
   });
 });
