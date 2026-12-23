@@ -395,7 +395,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
       const projTasksMatch = /^\/v1\/projects\/([^/]+)\/tasks$/.exec(url.pathname);
       if (method === "GET" && projTasksMatch?.[1]) {
-        sendJson(res, 200, { tasks: engine.listTasks(projTasksMatch[1]) });
+        sendJson(res, 200, { tasks: engine.listTasks(engine.getProject(projTasksMatch[1]).project_id) });
         return;
       }
 
@@ -703,7 +703,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       const assetsMatch = /^\/v1\/assets\/([^/]+)\/revisions$/.exec(url.pathname);
       if (method === "GET" && assetsMatch?.[1]) {
         const assetId = url.searchParams.get("asset_id") ?? undefined;
-        sendJson(res, 200, { assets: engine.listAssetRevisions(assetsMatch[1], assetId) });
+        sendJson(res, 200, { assets: engine.listAssetRevisions(engine.getProject(assetsMatch[1]).project_id, assetId) });
         return;
       }
 

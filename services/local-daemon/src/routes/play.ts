@@ -1,4 +1,5 @@
 import { CastIdSchema, SafeIdSchema, SitePlanSchema } from "@zoawu/contracts";
+import { OrchestratorError } from "@zoawu/core";
 import { z } from "zod";
 import { PLAY_STEPS, type Plays } from "../play/play.js";
 import { briefOf, mindOf, readJsonBody, sendFile, sendJson } from "../server/http.js";
@@ -39,6 +40,9 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
     case "POST make": {
       const body = await readJsonBody(req);
       const { from } = z.object({ from: z.enum(PLAY_STEPS).optional() }).parse(body);
+      // Said now, to whoever asks: what goes wrong in the background nobody hears.
+      if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
+      if (!body.ask) plays.read(projectId, id);
       inBackground(projectId, plays.make(projectId, id, body.ask ? "plan" : from, body.ask ? { ask: briefOf({ brief: body.ask }), mind: mindOf(body) } : undefined));
       return answer(202, plays.state(projectId, id));
     }
