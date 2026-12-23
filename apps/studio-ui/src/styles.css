@@ -1567,6 +1567,9 @@ dd {
 .previs canvas,
 .viewer canvas {
   display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
 }
 .screen p {
   z-index: 1;
