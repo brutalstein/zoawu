@@ -29,6 +29,18 @@ interface LiveProps {
 const PATIENCE_MS = 20_000;
 const TURN_PX = 5;
 const TAP_MS = 400;
+let known: Promise<void> | undefined;
+/**
+ * The player asks the browser which videos it can show, and the first answer holds the whole page up for about a second.
+ * An offer to nobody finds it out beside the page, so the player hears it at once.
+ */
+const knowVideos = () =>
+  (known ??= (async () => {
+    const nobody = new RTCPeerConnection();
+    nobody.addTransceiver("video", { direction: "recvonly" });
+    await nobody.createOffer().finally(() => nobody.close());
+  })().catch(() => undefined)); // the player finds out by itself then
+
 /** False when the page has been out of sight for a while: the editor need not draw for it then. */
 function useShown(): boolean {
   const [shown, setShown] = useState(true);
@@ -67,6 +79,7 @@ export function Live(props: LiveProps) {
     let stopped = false;
     let again: ReturnType<typeof setTimeout>;
     const start = async () => {
+      await knowVideos(); // before the import: the player asks as soon as it is loaded
       const [{ Config, PixelStreaming, Logger, LogLevel }, { address }] = await Promise.all([import("@epicgames-ps/lib-pixelstreamingfrontend-ue5.8"), worldApi.live()]);
       if (stopped || !host.current) return;
       Logger.InitLogging(LogLevel.Error, false);
