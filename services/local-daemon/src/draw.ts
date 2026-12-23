@@ -108,6 +108,9 @@ export async function drawWorld(
   const unknown = new Set<string>();
   const goes = isNew(input.world()) ? GOES : [CHANGE];
   const repaired: WorldFinding[] = [];
+  const key = (f: WorldFinding) => `${f.code} ${f.pieces.join(" ")}`;
+  // What was there before a change is not the business of who asked for the change.
+  const old = new Set(goes === GOES ? [] : checkPlace(input.world(), measures).findings.map(key));
   const drawn = new Map<string, string>();
   const make = (world: WorldRecipe, answer: Answer) => {
     const made = recipeOf(world, answer, ...known);
@@ -179,13 +182,14 @@ ${go}`;
     say = answer.say;
   }
   let checked = inspect(input.world());
-  if (checked.review.findings.length) {
+  const fresh = checked.review.findings.filter((f) => !old.has(key(f)));
+  if (fresh.length) {
     const sent = checked;
     input.grown({ ...sent, review: undefined });
     const setup = (p: WorldRecipe) => JSON.stringify([p.name, p.pieces, p.sky, p.view]);
     let made: ReturnType<typeof recipeOf> | undefined;
     try {
-      const answer = await ask(sent, `${CHANGE} This is one repair pass. Address these findings where you have enough information. Keep the intended place, use the given sources, and leave uncertain measurements for the editor.\n${JSON.stringify({ findings: sent.review.findings, moreOfThese: sent.review.more })}`);
+      const answer = await ask(sent, `${CHANGE} This is one repair pass. Address these findings where you have enough information. Keep the intended place, use the given sources, and leave uncertain measurements for the editor.\n${JSON.stringify(fresh)}`);
       input.signal?.throwIfAborted();
       const now = input.world();
       if (setup(now) === setup(sent)) made = make(now, answer);

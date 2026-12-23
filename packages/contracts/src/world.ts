@@ -99,11 +99,11 @@ export const WorldShotSchema = WorldEyeSchema.extend({
 
 export const MAX_PIECES = 2000;
 const WorldFindingSchema = z.object({
-  code: z.enum(["overlap", "floating", "blocked_way", "sealed_room", "no_source", "sparse", "scale", "dark", "light_budget", "bounds"]),
+  code: z.enum(["overlap", "floating", "blocked_way", "sealed_room", "no_source", "sparse", "scale", "dark", "light_budget"]),
   say: z.string(),
   pieces: z.array(CastIdSchema).max(MAX_PIECES),
   repair: z.object({
-    action: z.enum(["move", "clear", "open", "add_source", "dress", "resize", "light", "reduce", "measure"]),
+    action: z.enum(["move", "clear", "open", "add_source", "dress", "resize", "light", "reduce"]),
     at: At.optional(),
   }),
 });

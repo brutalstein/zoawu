@@ -10,8 +10,10 @@ const unit = (n: number) => Math.min(1, Math.max(0, n));
 const distance = (a: At, b: At) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const label = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ");
 const door = /\b(door|gateway|archway)\b/;
+const doorPart = /\b(frame|lintel|handle|knob|hinge|mat|bell|sign|step|lamp|light)\b/;
+const front = /\b(wall|facade|building|house|shop)\b/;
 const way = /\b(aisle|walkway|corridor|passage)\b/;
-const fixture = /\b(lamp|lamppost|lantern|sconce|chandelier|lightbulb|light fixture|light pole|neon|torch|candle|fireplace|streetlight)\b/;
+const fixture = /\b(lamp|lamppost|lantern|sconce|chandelier|lightbulb|light fixture|light pole|neon|torch|candle|fireplace|streetlight|window|skylight|screen|monitor|television|sign)\b/;
 const attached = /\b(hanging|suspended|ceiling|roof|wall mounted|beam|ledge|sign|pipe|cable|wire|window|lintel|awning|shelf|lamp|lantern|chandelier|sconce)\b/;
 const ground = /\b(floor|ground|street|road|pavement|sidewalk|terrain|platform|landing|walkway|aisle|corridor|passage)\b/;
 const CLEAR = 45; // cm on either side of a person
@@ -108,6 +110,15 @@ function bodies(world: WorldRecipe, scans: ReadonlyMap<string, ScanMeasure>) {
 
 const solid = ({ piece }: Box) => piece.solid !== false;
 const upright = ({ flat }: Box) => flat;
+const isDoor = ({ name }: Box) => door.test(name) && !doorPart.test(name);
+const holdsMiddle = (a: Box, b: Box) => near(a, [b.piece.at[0], b.piece.at[1], (b.low + b.high) / 2]) === 0;
+
+/** Boxes are joined into walls and corners, what hangs is let into them, and seats go under tables: none of that is a fault. */
+function meant(a: Box, b: Box): boolean {
+  if (a.piece.what === "shape" && b.piece.what === "shape" && !holdsMiddle(a, b) && !holdsMiddle(b, a)) return true;
+  return ([[a, b], [b, a]] as const).some(([one, other]) =>
+    ((attached.test(one.name) || isDoor(one)) && other.piece.what === "shape") || (/\b(chair|stool|bench)\b/.test(one.name) && /\b(table|desk|counter)\b/.test(other.name)));
+}
 const canStandOn = (box: Box) => solid(box) && upright(box) && !box.piece.loose;
 const footAt = (at: At, z: number): At => [at[0], at[1], z];
 const carries = (support: Box, box: Box, margin: number) => {
@@ -119,7 +130,7 @@ const carries = (support: Box, box: Box, margin: number) => {
 function supportOf(box: Box, boxes: readonly Box[], margin: number) {
   let best: Box | undefined;
   for (const b of boxes) {
-    if (b === box || b.high > box.low + 2 || (best && b.high <= best.high) || !carries(b, box, margin)) continue;
+    if (b === box || b.high > box.low + TOUCH || (best && b.high <= best.high) || !carries(b, box, margin)) continue;
     best = b;
   }
   return best;
@@ -180,15 +191,18 @@ function stage(world: WorldRecipe, boxes: readonly Box[], solids: readonly Box[]
 
   for (const b of boxes) {
     if (!b.flat) continue;
-    const gate = door.test(b.name) && !/\b(frame|lintel|handle|knob|hinge)\b/.test(b.name);
+    const gate = isDoor(b);
     if (!gate && !(b.floor && way.test(b.name))) continue;
     const axis = gate ? (b.size[0] > b.size[1] ? b.y : b.x) : (b.size[0] > b.size[1] ? b.x : b.y);
     const length = gate ? radius(b, axis) + 65 : Math.max(0, radius(b, axis) - CLEAR);
     const z = (gate ? b.low : b.high);
+    // A door set on a wall is only the look of one. Whether the room behind it has a way in is asked below.
+    const through = [-1, 1].map((n): At => [b.piece.at[0] + n * (radius(b, axis) + 20) * axis[0], b.piece.at[1] + n * (radius(b, axis) + 20) * axis[1], (b.low + b.high) / 2]);
+    if (gate && solids.some((wall) => wall !== b && front.test(wall.name) && hits(wall, through[0]!, through[1]!))) continue;
     const ends = [-length, length].map((n): XY => [b.piece.at[0] + n * axis[0], b.piece.at[1] + n * axis[1]]);
     const blockers = solids.filter((wall) => wall.high > z + TOUCH && wall.low < z + HEAD &&
       hits(wall, [ends[0]![0], ends[0]![1], Math.max(z + TOUCH, wall.low)], [ends[1]![0], ends[1]![1], Math.max(z + TOUCH, wall.low)], CLEAR - 0.01));
-    if (blockers.length) add("blocked_way", `${b.piece.id} has less than 90 cm of clear passage because of ${blockers[0]!.piece.id}.`, [b.piece.id, ...blockers.filter((p) => p !== b).slice(0, 4).map((p) => p.piece.id)], "clear", footAt(b.piece.at, z));
+    if (blockers.length) add("blocked_way", blockers[0] === b ? `${b.piece.id} is solid and closes its own opening.` : `${b.piece.id} has less than 90 cm of clear passage because of ${blockers[0]!.piece.id}.`, [b.piece.id, ...blockers.filter((p) => p !== b).slice(0, 4).map((p) => p.piece.id)], "clear", footAt(b.piece.at, z));
   }
 
   const cells = new Map<string, At>();
@@ -245,7 +259,8 @@ function stage(world: WorldRecipe, boxes: readonly Box[], solids: readonly Box[]
           const room = `${at[2]}:${ids.join(",")}`;
           if (!enclosed.has(room)) add("sealed_room", `The floor near (${at.join(", ")}) has no sampled 90 cm route through the surrounding walls.`, ids, "open", at);
           enclosed.add(room);
-          continue;
+          // The first survey is where the player starts: a place may be one closed room, and people still stand in it.
+          if (checked.length > 1) continue;
         }
       }
       for (const j of group) {
@@ -278,6 +293,7 @@ function lux(light: Light, at: At): number {
 
 type Add = (code: WorldFinding["code"], say: string, pieces: string[], action: WorldFinding["repair"]["action"], at?: At) => void;
 
+/** What is wrong with a place, and what a film can use of it. Pieces that lean or have no known size are left out. */
 export function checkPlace(world: WorldRecipe, scans: ReadonlyMap<string, ScanMeasure>): Omit<WorldReview, "repaired"> {
   const findings: WorldFinding[] = [];
   const counts = new Map<WorldFinding["code"], number>();
@@ -292,19 +308,16 @@ export function checkPlace(world: WorldRecipe, scans: ReadonlyMap<string, ScanMe
   const boxes = all.filter(upright);
   const solids = boxes.filter(solid);
   const supports = solids.filter(canStandOn);
-  const measured = new Set(boxes.map((b) => b.piece.id));
-  for (const p of world.pieces) {
-    if (p.what === "start" || p.what === "light" || measured.has(p.id)) continue;
-    add("bounds", `${p.id} has no upright bounds for an offline clearance check.`, [p.id], "measure");
-  }
   for (const [i, b] of solids.entries()) {
     for (let j = i + 1; j < solids.length; j++) {
       const other = solids[j]!;
-      if (overlaps(b, other)) add("overlap", `${b.piece.id} and ${other.piece.id} stand inside each other.`, [b.piece.id, other.piece.id], "move");
+      if (overlaps(b, other) && !meant(b, other)) add("overlap", `${b.piece.id} and ${other.piece.id} stand inside each other.`, [b.piece.id, other.piece.id], "move");
     }
     if (b.floor || b.piece.loose || attached.test(b.name)) continue;
     const support = supportOf(b, supports, CLEAR / 2);
     if (support && b.low - support.high <= TOUCH) continue;
+    // Held at its side by something that stands lower, as a clock is by its wall.
+    if (supports.some((o) => o !== b && o.low < b.low && overlaps(b, o, -TOUCH))) continue;
     if (b.low > (support?.high ?? 0) + TOUCH || !support) {
       add("floating", support ? `${b.piece.id} floats above ${support.piece.id}.` : `${b.piece.id} has no support in the recipe.`,
         support ? [b.piece.id, support.piece.id] : [b.piece.id], "move");
@@ -312,8 +325,7 @@ export function checkPlace(world: WorldRecipe, scans: ReadonlyMap<string, ScanMe
   }
   for (const b of boxes) {
     const scale = b.piece.what === "shape" ? 1 : b.piece.size ?? 1;
-    const gate = door.test(b.name) && !/\b(frame|lintel|handle|knob|hinge)\b/.test(b.name);
-    if (gate && (b.size[2] < 195 || b.size[2] > 280 || Math.max(b.size[0], b.size[1]) < 80)) {
+    if (isDoor(b) && (b.size[2] < 195 || b.size[2] > 280 || Math.max(b.size[0], b.size[1]) < 80)) {
       add("scale", `${b.piece.id} is outside the usual size of a person-sized door, about 90 by 210 cm.`, [b.piece.id], "resize");
     } else if (scale < 0.5 || scale > 2) {
       add("scale", `${b.piece.id} is scaled to ${scale} times the source size.`, [b.piece.id], "resize");
@@ -392,21 +404,25 @@ export function checkPlace(world: WorldRecipe, scans: ReadonlyMap<string, ScanMe
   return { findings, more, film: { open_floor: Math.round(floor * 10) / 10, floor_rows, floor_step: STEP, marks, sight_lines } };
 }
 
-/** A single weather state drives the emitters, haze, exposure and wet surfaces. */
+/** A drawn sky: rain brings its clouds, haze and wet ground with it. */
 export function drawSky(sky: WorldSky): WorldSky {
   const rain = unit(sky.rain);
   const clouds = Math.max(unit(sky.clouds), 0.8 * Math.sqrt(rain));
   const fog = Math.max(unit(sky.fog), 0.35 * rain);
-  const day = unit((sky.sun_height + 8) / 14);
-  const high = unit(sky.sun_height / 30);
+  const next = { ...sky, rain, clouds, fog, wet: Math.max(unit(sky.wet), rain) };
+  return { ...next, lighting: lightOf(next) };
+}
+
+/** The light that belongs to the numbers of a sky, whoever set them. */
+export function lightOf({ sun_height, clouds, fog, exposure }: WorldSky): NonNullable<WorldSky["lighting"]> {
+  const day = unit((sun_height + 8) / 14);
+  const high = unit(sun_height / 30);
   return {
-    ...sky, rain, clouds, fog, wet: Math.max(unit(sky.wet), rain),
-    lighting: {
-      sun_lux: Math.round(110_000 * (1 - 0.85 * clouds ** 2) * (1 - 0.5 * fog) * unit((sky.sun_height + 12) / 18)),
-      sun_kelvin: Math.round(3300 + 2500 * high + 900 * clouds * (1 - high)),
-      moon_lux: 0.35 * unit(-sky.sun_height / 8) * (1 - 0.85 * clouds) * (1 - 0.5 * fog),
-      sky_gain: 0.45 + 0.55 * day,
-      exposure_bias: Math.min(6, sky.exposure - 1.35 * (1 - day) + 0.35 * clouds * day),
-    },
+    // The air takes the sun off the ground by itself. Until 18 degrees under the horizon it still makes the dusk.
+    sun_lux: Math.round(110_000 * (1 - 0.85 * clouds ** 2) * (1 - 0.5 * fog) * unit((sun_height + 18) / 18)),
+    sun_kelvin: Math.round(3300 + 2500 * high + 900 * clouds * (1 - high)),
+    moon_lux: 0.35 * unit(-sun_height / 8) * (1 - 0.85 * clouds) * (1 - 0.5 * fog),
+    sky_gain: 0.45 + 0.55 * day,
+    exposure_bias: Math.min(6, exposure - 1.35 * (1 - day) + 0.35 * clouds * day),
   };
 }

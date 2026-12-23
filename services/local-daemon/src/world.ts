@@ -4,7 +4,7 @@ import { WorldDeskSchema, WorldRecipeSchema, type WorldDesk, type WorldRecipe } 
 import { OrchestratorError, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
 import { RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import type { Library } from "./library.js";
-import { drawSky } from "./place.js";
+import { lightOf } from "./place.js";
 import { revisionOf, Rooms, type Stage } from "./room.js";
 
 /** A new place: an evening, a floor to stand on, and somebody to walk there. */
@@ -58,8 +58,10 @@ export class World extends Rooms<WorldRecipe, WorldDesk> {
 
   override save(projectId: string, id: string, revision: string, recipe: unknown) {
     const next = WorldRecipeSchema.parse(recipe);
-    if (next.sky.lighting) next.sky = drawSky(next.sky);
+    // Only the light follows. The numbers a person set stay as they set them.
+    if (next.sky.lighting) next.sky = { ...next.sky, lighting: lightOf(next.sky) };
     if (next.review) {
+      // What was found is of the place as it was: it goes when somebody works on.
       const { recipe: before } = this.read(projectId, id);
       if (JSON.stringify(before.review) === JSON.stringify(next.review) &&
         JSON.stringify([before.pieces, before.sky, before.view]) !== JSON.stringify([next.pieces, next.sky, next.view])) delete next.review;

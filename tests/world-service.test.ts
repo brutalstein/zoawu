@@ -215,6 +215,30 @@ describe("a place from words", () => {
     expect((await call("GET", "/alley")).json.recipe.review).toBeUndefined();
   });
 
+  it("does not go back to the mind for what was wrong before a change", async () => {
+    project("local-only");
+    await call("POST", "", { id: "alley" });
+    const initial = (await call("GET", "/alley")).json;
+    initial.recipe.pieces.push({ ...crate, id: "existing", scan: "crate", at: [300, 300, 60] });
+    await call("PUT", "/alley", initial);
+    const ask = vi.spyOn(minds, "askJson").mockResolvedValue({ ...answer, pieces: [], remove: [] });
+    expect((await call("POST", "/alley/draw", { ask: "Call it Alley." })).status).toBe(202);
+    const state = await until((s) => s.drawing?.said !== undefined || s.drawing?.problem);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(state.drawing.said).toContain("existing floats above ground");
+  });
+
+  it("lets the light follow the sky, and keeps the numbers somebody set", async () => {
+    project();
+    await call("POST", "", { id: "alley" });
+    const saved = (await call("GET", "/alley")).json;
+    saved.recipe.sky = { ...drawSky(EMPTY_WORLD.sky), rain: 1, clouds: 0.2 };
+    expect((await call("PUT", "/alley", saved)).status).toBe(200);
+    const { sky } = (await call("GET", "/alley")).json.recipe;
+    expect(sky).toMatchObject({ rain: 1, clouds: 0.2, wet: 0 });
+    expect(sky.lighting.sun_lux).toBeGreaterThan(saved.recipe.sky.lighting.sun_lux);
+  });
+
   it("can reuse an existing engine mesh and its measured bounds", () => {
     const mesh: WorldPiece = { id: "rack", what: "asset", asset: "/Game/Set/SM_Rack", at: [0, 0, 0], bounds: [140, 40, 220] };
     const { recipe, unknown } = recipeOf(place([mesh]), {
@@ -270,6 +294,19 @@ describe("checking places without an editor", () => {
     expect(open.findings.map((p) => p.code)).not.toContain("sealed_room");
     expect(open.film.open_floor).toBeGreaterThan(0);
     expect(open.film.floor_rows.some((row) => row.from[1] === 0 && row.from[0] <= 0 && row.to[0] >= 0)).toBe(true);
+  });
+
+  it("leaves alone what is built that way: corners, a clock and a door on a wall, a chair under a table", () => {
+    const world = place([
+      box("back-wall", [0, 300, 0], [600, 20, 300]),
+      box("side-wall", [300, 0, 0], [20, 620, 300]),
+      box("clock", [0, 286, 200], [30, 6, 30]),
+      box("shop-door", [-150, 287, 0], [90, 6, 210]),
+      box("table", [100, -200, 0], [160, 90, 75]),
+      { id: "chair", what: "asset", asset: "/Game/Set/SM_Chair", at: [100, -170, 0], bounds: [50, 50, 90] },
+      { id: "leaning-plank", what: "asset", asset: "/Game/Set/SM_Plank", at: [200, 200, 0], bounds: [20, 4, 200], turn: [15, 0, 0] },
+    ]);
+    expect(checkPlace(world, shelfMeasures).findings.map((p) => p.code)).toEqual(["sparse"]);
   });
 
   it("finds supported film marks, clear eye lines and nearby practicals, and checks night light and cost", () => {
