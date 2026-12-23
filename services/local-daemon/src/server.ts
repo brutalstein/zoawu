@@ -186,7 +186,13 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         ({ revision } = room.save(projectId, id, revision, recipe));
       };
       if (kind === "world") {
-        const { say, unknown } = await drawWorld(services, library, mind, { project, world: () => world.read(projectId, id).recipe, ask, brief, own: models.list(projectId), grown: lay, goes, signal });
+        // Every step is laid onto the place as it was just read, so what somebody did meanwhile stays.
+        const now = () => {
+          const read = world.read(projectId, id);
+          revision = read.revision;
+          return read.recipe;
+        };
+        const { say, unknown } = await drawWorld(services, library, mind, { project, world: now, ask, brief, own: models.list(projectId), grown: lay, goes, signal });
         return withUnknown(say, unknown);
       }
       if (kind === "film") {
