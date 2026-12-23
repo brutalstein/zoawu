@@ -103,10 +103,10 @@ export const FilmRecipeSchema = z
   });
 export type FilmRecipe = z.infer<typeof FilmRecipeSchema>;
 
-/** When everything happens. Worked out from the recipe and the recordings, and the same for the editor and the Studio. */
+/** When everything happens: of a moment also what was recorded for it, and how long somebody walks. Worked out from the recipe and the recordings, and the same for the editor and the Studio. */
 export const CutSheetSchema = z.object({
   length: z.number().min(0),
-  beats: z.array(z.object({ id: CastIdSchema, at: z.number(), length: z.number(), voice: z.string().regex(/^voice\/[a-z0-9][a-z0-9-]{0,80}\.wav$/).optional() })),
+  beats: z.array(z.object({ id: CastIdSchema, at: z.number(), length: z.number(), voice: z.string().regex(/^voice\/[a-z0-9][a-z0-9-]{0,80}\.wav$/).optional(), walk: z.number().positive().optional() })),
   shots: z.array(z.object({ id: CastIdSchema, at: z.number(), length: z.number() })),
 });
 export type CutSheet = z.infer<typeof CutSheetSchema>;
@@ -117,6 +117,8 @@ export const FilmDeskSchema = z.object({
   /** The second that is shown. A new number makes an ask new, even when it says the same. */
   show: z.object({ at: z.number().min(0), number: z.number() }).optional(),
   play: z.object({ from: z.number().min(0), number: z.number() }).nullable().optional(),
+  /** The picture is let go of, so that somebody can look around and set up a shot by hand. */
+  free: z.boolean().optional(),
   /** The scene as a film: the number of the order. Gone: taken back. */
   make: z.number().optional(),
 });

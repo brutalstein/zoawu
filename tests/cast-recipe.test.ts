@@ -30,6 +30,8 @@ describe("people made in Unreal", () => {
   for (const [what, file] of [
     ["blends a spoken line into a motion", "blend.py"],
     ["finds where the camera stands", "framing.py"],
+    ["knows who does what at every second of a scene", "acting.py"],
+    ["measures the light on a face", "meter.py"],
   ] as const) {
     it(what, ({ skip }) => {
       const run = spawnSync("python", ["-B", path.resolve("workers/unreal", file)], { encoding: "utf8" });

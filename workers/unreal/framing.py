@@ -23,6 +23,8 @@ SIZES = ["wide", "full", "medium", "close", "detail"]
 BODY = 26.0  # cm, half the width of somebody who stands there
 OFF_FACE = 32.0  # degrees beside the face: from the front it is a passport, from the side half a face
 STEPS = 24
+AT_THE_LENS = 85.0  # cm: what is nearer fills the picture
+WIDEST = 18.0  # mm: a wider lens bends the room
 
 
 def add(a, b, k=1.0):
@@ -72,9 +74,18 @@ class Frames:
         self.place = place
         self.line = {}  # two people -> the side of the camera
         self.before = None
+        self.goes = []
 
-    def shot(self, shot, bodies, partner=None):
-        """`bodies`: who -> {feet, eyes, turn} at the moment the shot begins. `partner`: whom the shown one talks to."""
+    def crowded(self, at, aim):
+        """How much of the picture is taken by something right before the lens, 0 to 1."""
+        flat_way, tilt = bearing(at, aim), (aim[2] - at[2]) / max(1.0, flat(at, aim))
+        rays = [(way(flat_way + turn)[0], way(flat_way + turn)[1], tilt + up) for turn, up in ((-22, 0), (22, 0), (0, 0.22), (0, -0.22), (-14, -0.16), (14, -0.16))]
+        return sum(self.place.depth(at, ray) < AT_THE_LENS for ray in rays) / len(rays)
+
+    def shot(self, shot, bodies, partner=None, goes=()):
+        """`bodies`: who -> {feet, eyes, turn} at the moment the shot begins. `partner`: whom the shown one talks to.
+        `goes`: how far the shown one is from there at some later moments of the shot."""
+        self.goes = [(0.0, 0.0, 0.0), *goes]
         if shot.get("eye"):
             made = {"at": tuple(shot["eye"]["at"]), "aim": tuple(shot["eye"]["to"]), "lens": shot["lens"], "cost": 0.0, "problems": []}
         elif not bodies:
@@ -94,9 +105,31 @@ class Frames:
         # Eyes a third from the top; of a whole person, the person in the middle.
         middle = eyes[2] - tall / 6 if size != "full" else (eyes[2] + body["feet"][2]) / 2 + 6
         far = tall * shot["lens"] / SENSOR[1]
+        best = None
+        if shot["move"] == "follow" and any(math.dist(g, (0, 0, 0)) > 10 for g in self.goes):
+            best = self.best(shot, bodies, partner, tall, middle, far, along=True) or self.best(shot, bodies, partner, tall, middle, far, along=False)
+        best = best or self.best(shot, bodies, partner, tall, middle, far)
+        if best is None:
+            return self.stuck(shot, eyes, body["turn"], far)
+        # Room in front of the face: the picture is aimed a little to where the person looks.
+        ahead = way(body["turn"])
+        across = way(best["turned"] + 90)
+        toward = ahead[0] * across[0] + ahead[1] * across[1]
+        width = tall * SENSOR[0] / SENSOR[1]
+        lead = (0.13 if size != "full" else 0.08) * width * toward
+        best["aim"] = add((eyes[0], eyes[1], middle), across, lead)
+        best["problems"] = []
+        return best
+
+    def best(self, shot, bodies, partner, tall, middle, far, along=None):
+        """The best spot, or none. Of somebody who walks: one from where the camera goes along with them, or stands and turns after them."""
+        body = bodies[shot["of"]]
+        eyes = body["eyes"]
         spots = self.past_a_shoulder(shot, bodies, far) if shot.get("over") in bodies else self.around(body, far, HEIGHT[shot["height"]])
         best = None
         for at, wanted, cost in spots:
+            if along is not None and not all((not along or self.place.free(add(at, g))) and self.place.sees(add(at, g) if along else at, add(eyes, g)) and flat(at, add(eyes, g)) > 60 for g in self.goes):
+                continue
             if not self.place.free(at) or any(flat(at, b["feet"]) < BODY + 14 and at[2] < b["eyes"][2] + 30 for b in bodies.values()):
                 continue
             seen = all(self.place.sees(at, point) for point in (eyes, (eyes[0], eyes[1], middle)))
@@ -116,18 +149,11 @@ class Frames:
             if self.before and self.before["of"] == shot["of"] and apart(self.before["turned"], turned) < 30 and abs(SIZES.index(self.before["size"]) - SIZES.index(shot["size"])) < 2:
                 cost += 3
             cost += 0.8 * (1 - min(1.0, self.place.depth(eyes, way(turned + 180)) / 400))
+            if best is not None and cost >= best["cost"]:
+                continue
+            cost += 4 * self.crowded(at, eyes)
             if best is None or cost < best["cost"]:
-                best = {"at": at, "lens": lens, "cost": cost, "turned": turned}
-        if best is None:
-            return self.stuck(shot, eyes, body["turn"], far)
-        # Room in front of the face: the picture is aimed a little to where the person looks.
-        ahead = way(body["turn"])
-        across = way(best["turned"] + 90)
-        toward = ahead[0] * across[0] + ahead[1] * across[1]
-        width = tall * SENSOR[0] / SENSOR[1]
-        lead = (0.13 if size != "full" else 0.08) * width * toward
-        best["aim"] = add((eyes[0], eyes[1], middle), across, lead)
-        best["problems"] = []
+                best = {"at": at, "lens": lens, "cost": cost, "turned": turned, "along": along is not False}
         return best
 
     def around(self, body, far, up):
@@ -173,10 +199,12 @@ class Frames:
                     at = (at[0], at[1], middle[2] + up + HEIGHT[shot["height"]] * 0.6)
                     if not self.place.free(at):
                         continue
-                    hidden = sum(not self.place.sees(at, b["eyes"]) or any(in_the_way(at, b["eyes"], o) for o in bodies.values() if o is not b) for b in bodies.values())
+                    lens = max(WIDEST, shot["lens"] * nearer) if nearer < 1 else shot["lens"]
+                    inside = math.degrees(math.atan(SENSOR[0] / 2 / lens)) * 0.9
+                    out = [apart(bearing(at, b["eyes"]), bearing(at, middle)) > inside for b in bodies.values()]
+                    hidden = sum(o or not self.place.sees(at, b["eyes"]) or any(in_the_way(at, b["eyes"], other) for other in bodies.values() if other is not b) for o, b in zip(out, bodies.values()))
                     if hidden == len(bodies):
                         continue
-                    lens = max(14.0, shot["lens"] * nearer) if nearer < 1 else shot["lens"]
                     faces = sum(apart(turn, turned) > 100 for turn in turns) / len(turns)
                     cost = 4 * hidden + 1.2 * faces + 1.5 * abs(math.log(nearer)) + (0.35 if up == 0 else 0.0 if up == 60 else 0.3)
                     cost += 1.2 * (1 - min(1.0, self.place.depth(middle, way(turned + 180)) / 900))
@@ -184,6 +212,9 @@ class Frames:
                         a, b = (bodies[who]["eyes"] for who in pair)
                         cost += 6 if self.line.get(pair, side(a, b, at)) != side(a, b, at) else 0
                         cost += 1.0 * abs(math.cos(math.radians(turned - bearing(a, b))))  # from the side both are seen
+                    if best is not None and cost >= best["cost"]:
+                        continue
+                    cost += 5 * self.crowded(at, middle)
                     if best is None or cost < best["cost"]:
                         best = {"at": at, "lens": lens, "cost": cost, "turned": turned, "hidden": hidden}
         if best is None:
@@ -203,6 +234,8 @@ class Frames:
         at, aim, move = made["at"], made["aim"], shot["move"]
         far = math.dist(at, aim)
         made["to"], made["aim_to"], made["follows"] = at, aim, None
+        along = made.pop("along", True)  # does the camera go along, or stand and turn?
+        made["along"] = along
         if move == "follow" and shot["of"] in bodies:
             made["follows"] = shot["of"]
             return
@@ -293,6 +326,15 @@ def check():
     # A push comes nearer, and stops before what stands in its way.
     push = Frames(open_field).shot(want("a", "close", move="push"), {"a": two["a"]})
     assert math.dist(push["to"], two["a"]["eyes"]) < math.dist(push["at"], two["a"]["eyes"]) - 10
+    # Somebody walks: the camera goes along, and where a wall is in its way it stands and turns after them.
+    steps = [(0.0, k * 100.0, 0.0) for k in (1, 2, 3)]
+    beside = Frames(open_field).shot(want("a", "full", move="follow"), {"a": two["a"]}, goes=steps)
+    assert beside["follows"] == "a" and beside["along"]
+    narrow = Boxes(((80, 120, 0), (900, 140, 300)), ((-900, 120, 0), (-80, 140, 300)))
+    stays = Frames(narrow).shot(want("a", "full", move="follow"), {"a": two["a"]}, goes=steps)
+    assert all(narrow.sees(add(stays["at"], g) if stays["along"] else stays["at"], add(two["a"]["eyes"], g)) for g in steps)
+    # Nobody films through a shelf that stands right before the lens.
+    assert Frames(Boxes(((200, -40, 100), (220, 40, 300)))).crowded((150, 0, 165), (900, 0, 165)) > 0.4
     # One by hand is as it was set up.
     mine = Frames(open_field).shot(want("a", "close", eye={"at": [1, 2, 3], "to": [4, 5, 6]}), two)
     assert mine["at"] == (1, 2, 3) and mine["aim"] == (4, 5, 6)

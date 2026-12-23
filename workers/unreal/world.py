@@ -215,6 +215,24 @@ def weather():
 # ---------------------------------------------------------------- the place
 
 
+def enter(name):
+    """A generator: goes to the level of a place, and sees it as an eye does. Gives back how it was seen before, for `see`."""
+    levels, path = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem), f"{HOME}/{name}"
+    levels.load_level(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else levels.new_level(path)
+    yield from wait(5)
+    levels.editor_set_viewport_realtime(True)
+    for line in CLEAR:
+        console(line)
+    before = {name: unreal.SystemLibrary.get_console_variable_string_value(name) for name in EYE}
+    see(EYE)
+    return before
+
+
+def see(eye):
+    for name, value in eye.items():
+        console(f"{name} {value}")
+
+
 class World:
     def __init__(self, folder):
         self.folder = folder  # where the Studio puts what it fetched
@@ -630,18 +648,11 @@ class Desk(desk.Desk):
 
     def work(self):
         self.say("working", "stage")
-        path = f"{HOME}/{self.name}"
-        self.levels.load_level(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else self.levels.new_level(path)
-        yield from wait(5)
-        self.levels.editor_set_viewport_realtime(True)
+        eye = yield from enter(self.name)
         self.let_somebody_walk()
-        for line in CLEAR:
-            console(line)
-        eye = {name: unreal.SystemLibrary.get_console_variable_string_value(name) for name in EYE}
-        self.see(EYE)
         self.world = World(os.path.join(os.path.dirname(os.path.dirname(self.recipe_path)), "Scans"))
         yield from self.turns()
-        self.see(eye)
+        see(eye)
 
     def let_somebody_walk(self):
         unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/Game/ThirdPerson", "/Game/Characters", "/Game/Input"])
@@ -650,10 +661,6 @@ class Desk(desk.Desk):
         player = unreal.EditorAssetLibrary.load_blueprint_class(PLAYER) if unreal.EditorAssetLibrary.does_asset_exist(PLAYER) else None
         if player and not settings.get_editor_property("default_game_mode"):
             settings.set_editor_property("default_game_mode", player)
-
-    def see(self, eye):
-        for name, value in eye.items():
-            console(f"{name} {value}")
 
     def turn(self):
         recipe = self.news(self.recipe_path)

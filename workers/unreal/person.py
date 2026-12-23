@@ -54,6 +54,13 @@ class Person:
         self.actor = self.maker.spawn_meta_human_actor(self.asset, True)
         self.actor.set_actor_label("person")
 
+    def leave(self):
+        """The editor may go on in another room: nothing of this person stays open there."""
+        if self.actor:
+            unreal.get_editor_subsystem(unreal.EditorActorSubsystem).destroy_actor(self.actor)
+            self.actor = None
+        self.maker.remove_object_to_edit(self.asset)
+
     def hair_moves(self, on):
         """Whoever stands still wears the hair as it was cut. Let loose at a person who only just appeared, long hair falls through them."""
         for hair in self.actor.get_components_by_class(unreal.GroomComponent):
@@ -65,6 +72,19 @@ class Person:
             settings.set_editor_property("solver_settings", solver)
             settings.set_editor_property("override_settings", True)
             hair.set_editor_property("simulation_settings", settings)
+
+    def loose_hair(self):
+        """Hair that does not know the head it is on: the first of a session is sometimes put on before its files are read."""
+        return [h.get_name() for h in self.actor.get_components_by_class(unreal.GroomComponent) if h.get_editor_property("groom_asset") and not h.get_editor_property("binding_asset")]
+
+    def part(self, name):
+        return next(c for c in self.actor.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == name)
+
+    def torn(self):
+        """cm between the neck of the body and the neck of the face, which are two things that must move as one."""
+        world = unreal.RelativeTransformSpace.RTS_WORLD
+        body, face = (self.part(name).get_socket_transform("neck_01", world).translation for name in ("Body", "Face"))
+        return (body - face).length()
 
     def landmarks(self):
         return [(v.x, v.y, v.z) for v in self.maker.get_face_landmarks(self.asset)]

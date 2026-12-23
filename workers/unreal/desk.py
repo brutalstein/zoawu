@@ -143,7 +143,9 @@ class Desk:
 
     def photograph(self, camera, path, size, settle=60, delay=0.5, called_away=None):
         """True when the picture is there, False when somebody called the photographer away before it was taken."""
-        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).pilot_level_actor(camera)
+        levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+        levels.pilot_level_actor(camera)
+        levels.set_exact_camera_view(True)  # with its lens: a timeline that let go of the picture leaves the eye of the editor in it
         for _ in range(settle):
             if called_away and called_away():
                 return False
@@ -205,6 +207,8 @@ def run(rooms):
     unreal.EditorPythonScripting.set_keep_python_script_alive(True)
     # The Studio is sent the viewport, and the game is played in it. A second sender for the game would push the first one out.
     console("PixelStreaming2.Editor.AutoStreamPIE 0")
+    # Hair asks where its head is at the end of a picture. As the engine comes, it stays behind when a timeline moves the person.
+    console("r.HairStrands.SwapType 1")
 
     pace, at = Pace(), [None]
 

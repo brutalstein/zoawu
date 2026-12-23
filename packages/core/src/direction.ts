@@ -66,7 +66,7 @@ export function cutSheet(film: FilmRecipe, voices: ReadonlyMap<string, { file: s
     const says = beat.says ? LEAD_S + (voice?.seconds ?? Math.max(0.8, beat.says.split(/\s+/).length / WORDS_S)) : 0;
     const walks = beat.walk ? walkSeconds(stands.get(beat.who)!, beat.walk) : 0;
     if (beat.walk) stands.set(beat.who, beat.walk);
-    const laid = { id: beat.id, at: round(at), length: round(Math.max(says, walks, SHORTEST_BEAT_S) + beat.rest), ...(voice && beat.says && { voice: voice.file }) };
+    const laid = { id: beat.id, at: round(at), length: round(Math.max(says, walks, SHORTEST_BEAT_S) + beat.rest), ...(voice && beat.says && { voice: voice.file }), ...(walks > 0 && { walk: round(walks) }) };
     at += laid.length;
     return laid;
   });

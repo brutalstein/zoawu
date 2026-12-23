@@ -13,67 +13,20 @@ from desk import apply, find, kept, wait
 HOME = "/Game/Zoawu/Cast"
 
 
-class Score:
-    """A motion of the recipe, laid on the person in one sequence that can stand still at any moment.
+class Lines:
+    """Clips to play, for the "Face" and the "Body": ready ones, and ones that say a recording.
 
-    A motion names the clip under everything for the "Face" and the "Body". A "speech" is a recording: the
-    solver makes a face from it on this computer, and that is blended into the motion, head and neck included.
+    A motion names the clip under everything for both. A "speech" is a recording: the solver makes a face from it
+    on this computer, and that is blended into the motion, head and neck included.
     """
 
     RATE = 30
     NECK = {"neck_01": 0.25, "neck_02": 0.3, "head": 0.45}  # who does how much of a turn of the head
     SPEECH = f"{HOME}/Speech"
 
-    def __init__(self, actor, folder):
-        self.actor, self.folder = actor, folder
-        self.reel = unreal.LevelSequenceEditorBlueprintLibrary
+    def __init__(self, folder):
+        self.folder = folder  # where the recordings are
         self.tools = unreal.AssetToolsHelpers.get_asset_tools()
-        self.playing = None
-        self.sheet = kept(f"{HOME}/Score") or self.tools.create_asset("Score", HOME, unreal.LevelSequence, unreal.LevelSequenceFactoryNew())
-        self.sheet.set_display_rate(unreal.FrameRate(self.RATE, 1))
-
-    def rest(self):
-        if self.playing:
-            self.reel.close_level_sequence()
-            self.playing = None
-
-    def recorded(self, motion):
-        """When the line of a motion was recorded: a new recording is a new motion."""
-        path = os.path.join(self.folder, motion["speech"]["file"]) if motion and "speech" in motion else ""
-        return os.path.getmtime(path) if os.path.exists(path) else None
-
-    def play(self, motion):
-        """A generator: the solver of a speech works while the editor goes on."""
-        now = (motion, self.recorded(motion))
-        if now == self.playing:
-            return
-        self.rest()
-        clips = yield from self.compose(motion)
-        while self.sheet.get_bindings():  # a part goes together with its actor
-            self.sheet.get_bindings()[0].remove()
-        end = int(min(clip.get_play_length() for clip in clips.values()) * self.RATE)
-        self.sheet.set_playback_start(0)
-        self.sheet.set_playback_end(end)
-        parts = {c.get_name(): c for c in self.actor.get_components_by_class(unreal.SkeletalMeshComponent)}
-        self.sheet.add_possessable(self.actor)
-        for part, clip in clips.items():
-            section = self.sheet.add_possessable(parts[part]).add_track(unreal.MovieSceneSkeletalAnimationTrack).add_section()
-            section.set_range(0, end)
-            params = section.get_editor_property("params")
-            params.set_editor_property("animation", clip)
-            section.set_editor_property("params", params)
-        self.reel.open_level_sequence(self.sheet)
-        self.playing = now
-        yield from wait(5)
-
-    def at(self, seconds):
-        """Twice, a tick apart: the face copies the neck that the body had one evaluation earlier."""
-        whole, part = divmod(seconds * self.RATE, 1)
-        frame = unreal.FrameTime(unreal.FrameNumber(int(whole)), part)
-        for _ in range(2):
-            self.reel.set_global_position(unreal.MovieSceneSequencePlaybackParams(frame=frame, position_type=unreal.MovieScenePositionType.FRAME))
-            self.reel.force_update()
-            yield
 
     def compose(self, motion):
         """The clips to play. The face gets no bones of its own, because only then does it follow the body."""
@@ -159,6 +112,61 @@ class Score:
         if not made.completed:
             raise RuntimeError(f"{speech['file']}: {made.error_message} {made.next_action}")
         return made.animation_sequence
+
+
+class Score(Lines):
+    """A motion of the recipe, laid on the person in one sequence that can stand still at any moment."""
+
+    def __init__(self, actor, folder):
+        super().__init__(folder)
+        self.actor = actor
+        self.reel = unreal.LevelSequenceEditorBlueprintLibrary
+        self.playing = None
+        self.sheet = kept(f"{HOME}/Score") or self.tools.create_asset("Score", HOME, unreal.LevelSequence, unreal.LevelSequenceFactoryNew())
+        self.sheet.set_display_rate(unreal.FrameRate(self.RATE, 1))
+
+    def rest(self):
+        if self.playing:
+            self.reel.close_level_sequence()
+            self.playing = None
+
+    def recorded(self, motion):
+        """When the line of a motion was recorded: a new recording is a new motion."""
+        path = os.path.join(self.folder, motion["speech"]["file"]) if motion and "speech" in motion else ""
+        return os.path.getmtime(path) if os.path.exists(path) else None
+
+    def play(self, motion):
+        """A generator: the solver of a speech works while the editor goes on."""
+        now = (motion, self.recorded(motion))
+        if now == self.playing:
+            return
+        self.rest()
+        clips = yield from self.compose(motion)
+        while self.sheet.get_bindings():  # a part goes together with its actor
+            self.sheet.get_bindings()[0].remove()
+        end = int(min(clip.get_play_length() for clip in clips.values()) * self.RATE)
+        self.sheet.set_playback_start(0)
+        self.sheet.set_playback_end(end)
+        parts = {c.get_name(): c for c in self.actor.get_components_by_class(unreal.SkeletalMeshComponent)}
+        self.sheet.add_possessable(self.actor)
+        for part, clip in clips.items():
+            section = self.sheet.add_possessable(parts[part]).add_track(unreal.MovieSceneSkeletalAnimationTrack).add_section()
+            section.set_range(0, end)
+            params = section.get_editor_property("params")
+            params.set_editor_property("animation", clip)
+            section.set_editor_property("params", params)
+        self.reel.open_level_sequence(self.sheet)
+        self.playing = now
+        yield from wait(5)
+
+    def at(self, seconds):
+        """Twice, a tick apart: the face copies the neck that the body had one evaluation earlier."""
+        whole, part = divmod(seconds * self.RATE, 1)
+        frame = unreal.FrameTime(unreal.FrameNumber(int(whole)), part)
+        for _ in range(2):
+            self.reel.set_global_position(unreal.MovieSceneSequencePlaybackParams(frame=frame, position_type=unreal.MovieScenePositionType.FRAME))
+            self.reel.force_update()
+            yield
 
 
 def mark(*things):

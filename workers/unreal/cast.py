@@ -16,7 +16,6 @@ import json
 import math
 import os
 import shutil
-import subprocess
 import sys
 import time
 
@@ -26,8 +25,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desk  # noqa: E402
 import fab  # noqa: E402
 from desk import LIBRARY, apply, console, wait, worth  # noqa: E402
+from making import Making  # noqa: E402
 from person import HOME, Person  # noqa: E402
 from score import Score  # noqa: E402
+from splice import splice  # noqa: E402
 
 IRIS_CHART = "/MetaHumanCharacter/Lookdev_UHM/Eye/Textures/T_iris_color_picker"  # u and v of an iris colour, as the engine reads them
 
@@ -128,26 +129,13 @@ class Set:
 
 
 class Desk(desk.Desk):
-    PARTS = ["body", "face", "head", "skin", "eyes", "makeup", "wear", "clothes", "textures", "rig"]
-    STILL = PARTS[:-1]  # who does not move needs no joints
-    # What a part stands on: when that is made again, so is the part.
-    NEEDS = {"face": ["body"], "rig": ["body", "face"], "textures": ["skin"]}
-    # Minutes at Epic's service. With the Studio open the joints wait until something moves: whoever has them takes half a minute
-    # to be reshaped. The full skin stands in nobody's way, so it comes by itself as soon as the hands rest.
-    LATE = ["textures", "rig"]
-    EARLY = [p for p in PARTS if p not in ("textures", "rig")]
-    SERVICE = 420  # s that Epic's service may take
-
     def __init__(self, room):
         super().__init__(room)
-        self.made = os.path.join(self.out, "made.json")  # the parts that the saved person already has
         self.shelf = room.get("ZOAWU_SHELF") or os.path.join(os.path.dirname(self.out), "library")  # pictures of what can be chosen
-        self.done, self.filled = {}, {}
-        self.shown, self.pictures, self.unsaved = None, 0, False
-        self.person = self.set = self.score = None
-        self.coming, self.refused = {}, None  # what is on its way from Epic's service: part -> what was asked for, and of whom
+        self.taken, self.filled = {}, {}  # shot -> what its picture depends on
+        self.shown, self.pictures = None, 0
+        self.person = self.making = self.set = self.score = None
         self.fab = fab.Fab(self.out, self.shelf, export)
-        self.signed = os.path.join(self.shelf, "signed-in")  # the service knows this computer, so nothing asks for a password by surprise
 
     def work(self):
         self.say("working", "stage")
@@ -159,32 +147,21 @@ class Desk(desk.Desk):
         self.set = Set()
         os.makedirs(self.shelf, exist_ok=True)
         self.person = Person(self.read()["name"], self.shelf)
-        if self.person.known and os.path.exists(self.made):
-            with open(self.made, encoding="utf-8") as f:
-                self.done = json.load(f)
-            self.person.rigged = "rig" in self.done
-            self.done.pop("wear", None)  # the keys of what is worn are only known in the session that chose it
-            if self.done.pop("clothes", None):
-                self.done["clothes"] = None  # something is on, but what?
+        self.making = Making(self.person, self.out, self.shelf, self.log)
         self.person.stand()
         self.score = Score(self.person.actor, os.path.dirname(self.recipe_path))
         yield from wait(5)
         self.catalog()
         self.log.append(f"stage: {time.time() - t:.2f} s")
         yield from self.turns()
-        self.leave()
-
-    def leave(self):
-        """The editor may go on in another room: nothing of this person stays open there."""
         self.score.rest()
-        unreal.get_editor_subsystem(unreal.EditorActorSubsystem).destroy_actor(self.person.actor)
-        self.person.maker.remove_object_to_edit(self.person.asset)
+        self.person.leave()
 
     def turn(self):
         recipe = self.news(self.recipe_path)
         if recipe:
             self.recipe = recipe
-            yield from self.make(recipe, self.EARLY if self.asks else self.PARTS)
+            yield from self.make(recipe, Making.EARLY if self.asks else Making.PARTS)
             if not self.asks:
                 yield from self.shoot(recipe["shots"])
         if not self.asks or not os.path.exists(self.asks):
@@ -195,8 +172,8 @@ class Desk(desk.Desk):
         if self.fab.step():
             came = [item for items in self.fab.told["came"].values() for item in items]
             if any(piece["item"] in came and piece["item"] not in self.person.dressed for piece in self.recipe.get("clothes", [])):
-                self.done["clothes"] = None
-                yield from self.make(self.recipe, self.EARLY)
+                self.making.done["clothes"] = None
+                yield from self.make(self.recipe, Making.EARLY)
             self.say("ready", fab=self.fab.told)
         view = self.desk["view"]
         if view and "eyes" in self.card and self.shown != (self.wish(view), "fine"):
@@ -208,45 +185,29 @@ class Desk(desk.Desk):
                 yield from self.shoot([s for s in self.recipe["shots"] if s["name"] == name], number)
                 self.shown = None  # the camera stood somewhere else
                 return
-        self.keep()
+        self.making.keep()
         if self.arrived():
-            yield from self.make(self.recipe, self.EARLY)
+            yield from self.make(self.recipe, Making.EARLY)
             return
-        owed = self.recipe.get("textures")
-        if owed and owed != self.done.get("textures") and "textures" not in self.coming and self.refused != owed and os.path.exists(self.signed) and time.time() - self.quiet > 6:
-            self.send("textures", owed)
-            self.say("ready", coming=list(self.coming))
+        making, owed = self.making, self.recipe.get("textures")
+        if "textures" in making.owed(self.recipe) and "textures" not in making.coming and making.refused != owed and os.path.exists(making.signed) and time.time() - self.quiet > 6:
+            making.send("textures", owed)
+            self.say("ready", coming=list(making.coming))
         if time.time() - self.quiet > 45:
             yield from self.portray()
 
     def make(self, recipe, parts):
-        started, changed = time.time(), []
-        for part in parts:
-            data = recipe.get(part, {})
-            if part in self.LATE:
-                continue
-            if data != self.done.get(part, {}):
-                self.say("working", part)
-                yield
-                for old in [part] + [p for p in self.PARTS if part in self.NEEDS.get(p, [])]:
-                    self.done.pop(old, None)
-                t = time.time()
-                getattr(self.person, part)(data)
-                self.done[part] = data
-                changed.append(part)
-                self.log.append(f"{part}: {time.time() - t:.2f} s")
-                yield
-        late = [p for p in self.LATE if p in parts and recipe.get(p) and recipe[p] != self.done.get(p)]
-        if "rig" in late and "textures" not in late and not self.person.asset.get_editor_property("has_high_resolution_textures"):
-            late.insert(0, "textures")
-        for part in late:
-            if part not in self.coming:
-                self.send(part, recipe[part])
-        while late and any(p in self.coming for p in late) and (self.wanted() or not self.asks):
-            self.say("working", late[-1], coming=list(self.coming))
+        started, changed, making = time.time(), [], self.making
+        for part in making.make(recipe, parts):
+            self.say("working", part)
+            yield
+            changed.append(part)
+        late = making.order(recipe, parts)
+        while late and any(p in making.coming for p in late) and (self.wanted() or not self.asks):
+            self.say("working", late[-1], coming=list(making.coming))
             yield from wait(10)
             changed += self.arrived()
-        if late and any(recipe[p] != self.done.get(p) for p in late) and (self.wanted() or not self.asks):  # somebody who was changed meanwhile
+        if late and any(making.differs(recipe, p) for p in late) and (self.wanted() or not self.asks):  # somebody who was changed meanwhile
             yield from self.make(recipe, parts)
             return
         if {"body", "face", "rig"} & set(changed) or self.person.restless:
@@ -257,63 +218,37 @@ class Desk(desk.Desk):
             self.score.actor = self.person.actor
             yield
         if changed:
-            self.shown, self.unsaved = None, True
+            self.shown = None
             if not self.asks:
-                self.keep()
+                making.keep()
             self.log.append(f"changed {changed}: {time.time() - started:.1f} s")
         points = self.person.landmarks()
-        owed = [p for p in self.LATE if recipe.get(p) and recipe[p] != self.done.get(p)]
-        self.say("ready", landmarks=points, eyes=self.eyes(recipe, points), owed=owed, coming=list(self.coming), measures=self.person.measures(), clothes=self.person.sewn, lacking=[piece["item"] for piece in recipe.get("clothes", []) if not fab.there(piece["item"])])
-
-    def send(self, part, data):
-        """Ask Epic's service. It works from who the person is now."""
-        getattr(self.person, part)(data)
-        self.coming[part] = {"data": data, "of": {p: self.done.get(p) for p in ("body", "face", "skin")}, "since": time.time()}
+        self.say("ready", landmarks=points, eyes=self.eyes(recipe, points), owed=making.owed(recipe), coming=list(making.coming), measures=self.person.measures(), clothes=self.person.sewn, lacking=[piece["item"] for piece in recipe.get("clothes", []) if not fab.there(piece["item"])])
 
     def arrived(self):
-        """The parts that came from the service since the last look."""
-        came = []
-        for part, order in list(self.coming.items()):
-            took = time.time() - order["since"]
-            if self.person.has(part):
-                del self.coming[part]
-                came.append(part)
-                self.done[part] = order["data"]
-                # What came belongs to who the person was. Whoever was changed meanwhile is made again.
-                for old in [p for p in self.NEEDS[part] if order["of"][p] != self.done.get(p)]:
-                    self.done.pop(old, None)
-                    self.done.pop(part, None)
-                self.shown, self.unsaved = None, True
-                self.log.append(f"{part}: {took:.0f} s at the service")
-                with open(self.signed, "w", encoding="utf-8"):
-                    pass
-            elif took > self.SERVICE:
-                self.refused = order["data"]
-                self.coming.clear()
-                raise RuntimeError("Epic's service gave no joints or no skin. Is somebody signed in?")
+        came = self.making.arrived()
+        if came:
+            self.shown = None
         return came
 
     def keep(self):
-        """The person goes to disk. With the Studio open that waits until the picture is there: it takes half a second."""
-        if self.unsaved:
-            self.person.save()
-            with open(self.made, "w", encoding="utf-8") as f:
-                json.dump({part: self.done[part] for part in self.PARTS if part in self.done}, f)
-            self.unsaved = False
+        """With the Studio open the disk waits until the picture is there: it takes half a second."""
+        if self.making:
+            self.making.keep()
 
     def shoot(self, shots, number=None):
         """The shots that differ from their picture, or the one that was ordered."""
         started, pictures = time.time(), []
         for shot in shots:
             wanted = self.wish(shot)
-            if number is None and wanted == self.done.get("shot " + shot["name"]):
+            if number is None and wanted == self.taken.get(shot["name"]):
                 continue
-            yield from self.make(self.recipe, self.PARTS if "motion" in shot else self.STILL)
+            yield from self.make(self.recipe, Making.PARTS if "motion" in shot else Making.STILL)
             self.say("working", shot["name"])
             motion = yield from self.arrange(shot)
             whole = (yield from self.film(shot, motion, number)) if "film" in shot else (yield from self.photograph(shot))
             if whole:
-                self.done["shot " + shot["name"]] = self.wish(shot)
+                self.taken[shot["name"]] = self.wish(shot)
                 pictures.append(shot["name"])
         self.log.append(f"pictures {pictures}: {time.time() - started:.1f} s")
         self.say("ready")
@@ -321,7 +256,7 @@ class Desk(desk.Desk):
     def wish(self, shot):
         """Everything a picture depends on: when this is the same, so is the picture."""
         motion = self.recipe["motions"][shot["motion"]] if "motion" in shot else None
-        return json.dumps([shot, self.recipe["looks"][shot["look"]], motion, self.score.recorded(motion), [self.recipe.get(p) for p in self.PARTS]])
+        return json.dumps([shot, self.recipe["looks"][shot["look"]], motion, self.score.recorded(motion), [self.recipe.get(p) for p in Making.PARTS]])
 
     def arrange(self, shot):
         self.set.light(self.recipe["looks"][shot["look"]], self.card["eyes"])
@@ -339,7 +274,7 @@ class Desk(desk.Desk):
         """The live view: half the size at once, the whole as soon as nobody asks for something else."""
         wish = self.wish(view)
         if "motion" in view:
-            yield from self.make(self.recipe, self.PARTS)
+            yield from self.make(self.recipe, Making.PARTS)
         yield from self.arrange(view)
         small = [max(64, n // 2) for n in view["size"]]
         for quality, size, settle in (("quick", small, 3), ("fine", view["size"], view.get("settle", 40))):
@@ -377,18 +312,9 @@ class Desk(desk.Desk):
             yield from self.score.at(shot.get("at", 0) + i / rate)
             yield from self.photograph({**shot, "name": f"{shot['name']}/{i:04}", "settle": 2 if i else 60, "delay": 0.0})
             self.say("working", shot["name"], picture={"file": f"{shot['name']}/{i:04}.png", "quality": "film", "of": [i + 1, count]})
-        joiner = shutil.which("ffmpeg")
-        if not joiner:
+        voices = [(os.path.join(self.score.folder, motion["speech"]["file"]), motion["speech"].get("at", 1.0) - shot.get("at", 0))] if "speech" in motion else []
+        if not splice(folder, rate, count, voices, folder + ".mp4"):
             self.log.append(f"{shot['name']}: ffmpeg is not installed, so the film stays {count} pictures")
-            return True
-        sound = []
-        if "speech" in motion:
-            late = motion["speech"].get("at", 1.0) - shot.get("at", 0)
-            place = f"adelay={round(late * 1000)}:all=1" if late >= 0 else f"atrim=start={-late},asetpts=PTS-STARTPTS"
-            sound = ["-i", os.path.join(self.score.folder, motion["speech"]["file"]), "-af", place + ",apad", "-c:a", "aac", "-b:a", "192k"]
-        command = [joiner, "-v", "error", "-y", "-framerate", str(rate), "-i", os.path.join(folder, "%04d.png"), *sound]
-        command += ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-t", str(count / rate), folder + ".mp4"]
-        subprocess.run(command, check=True, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return True
 
     def photograph(self, shot, called_away=None):

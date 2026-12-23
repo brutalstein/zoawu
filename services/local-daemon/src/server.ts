@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import http, { type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CastViewSchema, ToolsetSchema, WorldDeskSchema, type PlanIdea } from "@zoawu/contracts";
+import { ToolsetSchema, type PlanIdea } from "@zoawu/contracts";
 import {
   OrchestratorError,
   PolicyViolationError,
@@ -20,18 +20,26 @@ import { drawPerson } from "./person.js";
 import { Easel } from "./easel.js";
 import { Trash } from "./trash.js";
 import { personAsk, placeAsk, readStory, saveStory, tellStory } from "./story.js";
-import { Cast, recordLines, type Recorder } from "./cast.js";
+import { Cast } from "./cast.js";
 import { Departments } from "./departments.js";
 import { draftWithMind } from "./draft.js";
 import { drawWorld } from "./draw.js";
 import type { LocalRuntimeServices } from "./executor.js";
+import { Films } from "./film.js";
 import { freeFolder, pickFolder } from "./folders.js";
+import { briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
 import { Library } from "./library.js";
 import { Live } from "./live.js";
 import type { MindChoice } from "./minds.js";
 import { readBrief } from "./read.js";
 import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "./models.js";
+import { Recordings, type Recorder } from "./recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "./room.js";
+import { castRoute } from "./routes/cast.js";
+import { filmRoute } from "./routes/film.js";
+import { drawingKey } from "./routes/rooms.js";
+import { worldRoute } from "./routes/world.js";
+import { writeScene } from "./scene.js";
 import { World } from "./world.js";
 
 export interface DaemonOptions {
@@ -53,8 +61,6 @@ export interface StartedDaemon {
   close(): Promise<void>;
 }
 
-const MAX_BODY_BYTES = 1_048_576; // 1 MiB
-
 const MIME_BY_EXT: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -67,88 +73,6 @@ const MIME_BY_EXT: Record<string, string> = {
   ".woff2": "font/woff2",
   ".glb": "model/gltf-binary",
 };
-
-function readBytes(req: IncomingMessage, most: number): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on("data", (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > most) {
-        reject(new Error(`The file is larger than ${most / 1_048_576} MB.`));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
-  });
-}
-
-function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on("data", (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        reject(new Error("Request body exceeds 1 MiB limit."));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8").trim();
-      if (!raw) {
-        resolve({});
-        return;
-      }
-      try {
-        const parsed = JSON.parse(raw) as unknown;
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          reject(new Error("Request body must be a JSON object."));
-          return;
-        }
-        resolve(parsed as Record<string, unknown>);
-      } catch {
-        reject(new Error("Invalid JSON request body."));
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(payload),
-    "cache-control": "no-store",
-  });
-  res.end(payload);
-}
-
-function sendFile(res: ServerResponse, { bytes, type }: { bytes: Buffer; type: string }): void {
-  res.writeHead(200, {
-    "content-type": type,
-    "content-length": bytes.byteLength,
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
-  });
-  res.end(bytes);
-}
-
-function briefOf(body: Record<string, unknown>): string {
-  const brief = String(body.brief ?? "").trim();
-  if (brief.length < 3 || brief.length > 4000) throw new Error("The brief must be 3 to 4000 characters.");
-  return brief;
-}
-const mindOf = (body: Record<string, unknown>): MindChoice => ({
-  tool: String(body.tool ?? "ollama"),
-  model: typeof body.model === "string" ? body.model : undefined,
-});
 
 function constantTimeTokenEquals(actual: string, expected: string): boolean {
   const a = Buffer.from(actual);
@@ -249,35 +173,45 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     return body?.kind === "brief" ? body.text : undefined;
   };
   const withUnknown = (say: string, unknown: string[]) => (unknown.length ? `${say} The library has no ${unknown.join(", ")}.` : say);
-  /** Draws a place or a person onto the recipe on disk, while the person at the panel does something else. */
-  const sketch = (kind: "world" | "cast", projectId: string, id: string, ask: string, mind: MindChoice) => {
-    const key = `${projectId}/${kind}/${id}`;
+  /** Draws a place, a person or a scene onto the recipe on disk, while the person at the panel does something else. */
+  const sketch = (kind: "world" | "cast" | "film", projectId: string, id: string, ask: string, mind: MindChoice) => {
+    const key = drawingKey(projectId, kind, id);
     const [project, brief] = [engine.getProject(projectId), briefIn(projectId)];
     easel.begin(key, mind.tool, async (signal, goes) => {
-      const lay = (room: Pick<World, "save" | "read"> | Pick<Cast, "save" | "read">) => (recipe: unknown) => {
+      const lay = (room: Pick<World, "save" | "read"> | Pick<Cast, "save" | "read"> | Pick<Films, "save" | "read">) => (recipe: unknown) => {
         if (easel.works(key)) room.save(projectId, id, room.read(projectId, id).revision, recipe);
       };
       if (kind === "world") {
         const { say, unknown } = await drawWorld(services, library, mind, { project, world: () => world.read(projectId, id).recipe, ask, brief, own: models.list(projectId), grown: lay(world), goes, signal });
         return withUnknown(say, unknown);
       }
+      if (kind === "film") {
+        const film = () => films.read(projectId, id).recipe;
+        const { story } = readStory(engine.getProjectPathBroker(projectId));
+        const people = cast.list(projectId).people.map((p) => p.id);
+        const { say, recipe, unknown } = await writeScene(services, mind, { project, film, place: world.read(projectId, film().place).recipe, cast: people, story, ask, brief, signal });
+        lay(films)(recipe);
+        return unknown.length ? `${say} The cast has no ${unknown.join(", ")}.` : say;
+      }
       const { say, recipe, unknown } = await drawPerson(services, mind, { project, person: () => cast.read(projectId, id).recipe, ask, brief, signal });
       lay(cast)(recipe);
       return withUnknown(say, unknown);
     });
   };
-  const drawing = (kind: "world" | "cast", projectId: string, id: string) => ({ drawing: easel.of(`${projectId}/${kind}/${id}`) });
+  const drawing = (kind: "world" | "cast" | "film", projectId: string, id: string) => ({ drawing: easel.of(drawingKey(projectId, kind, id)) });
 
   const trash = new Trash();
   /** Takes something out of a game. Only that it can be brought back makes this a small step. */
   const remove = (projectId: string, what: string, of: string) => {
     switch (what) {
       case "place":
-      case "person": {
-        const [kind, room] = what === "place" ? (["world", world] as const) : (["cast", cast] as const);
+      case "person":
+      case "scene": {
+        const [kind, room] = what === "place" ? (["world", world] as const) : what === "person" ? (["cast", cast] as const) : (["film", films] as const);
+        const uses = kind === "film" ? [] : films.uses(projectId, kind, of);
         const removed = room.remove(projectId, of, trash);
-        easel.drop(`${projectId}/${kind}/${of}`);
-        return { removed };
+        easel.drop(drawingKey(projectId, kind, of));
+        return { removed, ...(uses.length > 0 && { note: `${uses.join(", ")} needs it, and cannot be played without it.` }) };
       }
       case "model": {
         const uses = world.uses(projectId, of);
@@ -289,7 +223,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         engine.setAssetRemoved(projectId, of, true);
         return { removed: { id: PROP + of, what, of, name: of, at: new Date().toISOString() } };
       default:
-        throw new Error("Only a place, a person, a model or a prop can be removed.");
+        throw new Error("Only a place, a person, a scene, a model or a prop can be removed.");
     }
   };
 
@@ -404,6 +338,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const projectId = projMatch[1];
         for (const { id, open } of world.list(projectId).places) if (open) world.close(projectId, id);
         for (const { id, open } of cast.list(projectId).people) if (open) cast.close(projectId, id);
+        for (const { id, open } of films.list(projectId).scenes) if (open) films.close(projectId, id);
         engine.setProjectRemoved(projectId, true);
         sendJson(res, 200, { folder: engine.getProjectPathBroker(projectId).canonicalRoot });
         return;
@@ -660,113 +595,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         }
       }
 
-      const worldMatch = /^\/v1\/projects\/([^/]+)\/world(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/.exec(url.pathname);
-      if (worldMatch?.[1]) {
-        const [, projectId, id, action, file] = worldMatch;
-        if (!id) {
-          if (method === "GET") {
-            sendJson(res, 200, world.list(projectId));
-            return;
-          }
-          if (method === "POST") {
-            const body = await readJsonBody(req);
-            const name = String(body.name ?? "").trim();
-            const made = world.create(projectId, String(body.id ?? ""), name ? { name } : {});
-            if (body.ask) sketch("world", projectId, made.id, briefOf({ brief: body.ask }), mindOf(body));
-            sendJson(res, 201, made);
-            return;
-          }
-        } else if (method === "GET" && action === "file" && file) {
-          sendFile(res, world.file(projectId, id, decodeURIComponent(file)));
-          return;
-        } else if (method === "GET" && !action) {
-          sendJson(res, 200, world.read(projectId, id));
-          return;
-        } else if (method === "GET" && action === "state") {
-          sendJson(res, 200, { ...world.status(projectId, id), ...drawing("world", projectId, id) });
-          return;
-        } else if (method === "PUT" && !action) {
-          const body = await readJsonBody(req);
-          sendJson(res, 200, world.save(projectId, id, String(body.revision ?? ""), body.recipe));
-          return;
-        } else if (method === "POST" && action === "desk") {
-          sendJson(res, 200, world.ask(projectId, id, WorldDeskSchema.parse(await readJsonBody(req))));
-          return;
-        } else if (method === "POST" && action === "draw") {
-          const body = await readJsonBody(req);
-          sketch("world", projectId, id, briefOf({ brief: body.ask }), mindOf(body));
-          sendJson(res, 202, { ...world.status(projectId, id), ...drawing("world", projectId, id) });
-          return;
-        } else if (method === "DELETE" && action === "draw") {
-          easel.drop(`${projectId}/world/${id}`);
-          sendJson(res, 200, { ...world.status(projectId, id), ...drawing("world", projectId, id) });
-          return;
-        } else if (method === "POST" && (action === "open" || action === "close")) {
-          world[action](projectId, id);
-          sendJson(res, 202, { ...world.status(projectId, id), ...drawing("world", projectId, id) });
-          return;
-        }
-      }
-
-      const castMatch = /^\/v1\/projects\/([^/]+)\/cast(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/.exec(url.pathname);
-      if (castMatch?.[1]) {
-        const [, projectId, id, action, file] = castMatch;
-        if (!id) {
-          if (method === "GET") {
-            sendJson(res, 200, cast.list(projectId));
-            return;
-          }
-          if (method === "POST") {
-            const body = await readJsonBody(req);
-            const from = typeof body.from === "string" ? body.from : undefined;
-            const made = cast.create(projectId, String(body.id ?? ""), from);
-            if (body.ask) sketch("cast", projectId, made.id, briefOf({ brief: body.ask }), mindOf(body));
-            sendJson(res, 201, made);
-            return;
-          }
-        } else if (method === "GET" && action === "file" && file) {
-          sendFile(res, cast.file(projectId, id, decodeURIComponent(file)));
-          return;
-        } else if (method === "GET" && !action) {
-          sendJson(res, 200, cast.read(projectId, id));
-          return;
-        } else if (method === "GET" && action === "state") {
-          sendJson(res, 200, { ...cast.status(projectId, id), ...drawing("cast", projectId, id) });
-          return;
-        } else if (method === "PUT" && !action) {
-          const body = await readJsonBody(req);
-          sendJson(res, 200, cast.save(projectId, id, String(body.revision ?? ""), body.recipe));
-          return;
-        } else if (method === "POST" && action === "desk") {
-          const body = await readJsonBody(req);
-          const name = (value: unknown) => (typeof value === "string" ? value : undefined);
-          const view = body.view === undefined ? undefined : CastViewSchema.parse(body.view);
-          sendJson(res, 200, cast.ask(projectId, id, { view, make: name(body.make), stop: name(body.stop) }));
-          return;
-        } else if (method === "GET" && action === "clothes") {
-          sendJson(res, 200, cast.clothes(projectId, id));
-          return;
-        } else if (method === "POST" && action === "clothes") {
-          const body = await readJsonBody(req);
-          const look = typeof body.look === "string" ? { words: body.look, more: body.more === true } : undefined;
-          sendJson(res, 202, cast.shop(projectId, id, { look, fetch: typeof body.fetch === "string" ? body.fetch : undefined, sign: body.sign === true }));
-          return;
-        } else if (method === "POST" && action === "draw") {
-          const body = await readJsonBody(req);
-          sketch("cast", projectId, id, briefOf({ brief: body.ask }), mindOf(body));
-          sendJson(res, 202, { ...cast.status(projectId, id), ...drawing("cast", projectId, id) });
-          return;
-        } else if (method === "DELETE" && action === "draw") {
-          easel.drop(`${projectId}/cast/${id}`);
-          sendJson(res, 200, { ...cast.status(projectId, id), ...drawing("cast", projectId, id) });
-          return;
-        } else if (method === "POST" && (action === "open" || action === "close" || action === "record")) {
-          if (action === "record") inBackground(projectId, cast.record(projectId, id));
-          else cast[action](projectId, id);
-          sendJson(res, 202, { ...cast.status(projectId, id), ...drawing("cast", projectId, id) });
-          return;
-        }
-      }
+      for (const route of rooms) if (await route(req, res, url)) return;
 
       const artifactMatch = /^\/v1\/artifacts\/([a-f0-9]{64})$/.exec(url.pathname);
       if (method === "GET" && artifactMatch?.[1]) {
@@ -878,10 +707,14 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const live = new Live(server);
   const stage = new Stage(programs.openEditor ?? openUnreal, () => live.address("editor"), () => live.watched);
   live.onWatched = () => stage.watched();
-  const cast = new Cast(engine, stage, options.homeDir, programs.record ?? recordLines, services.tools);
+  const recordings = new Recordings(programs.record);
+  const cast = new Cast(engine, stage, options.homeDir, recordings, services.tools);
   const library = programs.library ?? new Library(engine, services.tools, options.homeDir);
   const world = new World(engine, stage, library, programs.bringPlayer);
   const models = new Models(engine);
+  const films = new Films(engine, stage, options.homeDir, recordings, cast, world);
+  const drawn = (kind: "world" | "cast" | "film") => ({ easel, draw: (projectId: string, id: string, ask: string, mind: MindChoice) => sketch(kind, projectId, id, ask, mind) });
+  const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground)];
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

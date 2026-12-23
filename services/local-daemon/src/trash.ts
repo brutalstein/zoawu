@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
 
 export interface Thing {
-  what: "place" | "person" | "model";
+  what: "place" | "person" | "scene" | "model";
   /** The name it has in the project. */
   of: string;
   /** The name that is shown. */

@@ -388,7 +388,7 @@ export const storyApi = {
   /** Writes the story from the brief, or changes the one there is. The answer comes with a later `read`. */
   tell: (projectId: string, mind: Drawer, ask?: string) => request<StoryAnswer>(storyRoute(projectId, "/tell"), { method: "POST", body: JSON.stringify({ ...mind, ask }) }),
   hush: (projectId: string) => request<StoryAnswer>(storyRoute(projectId, "/tell"), { method: "DELETE" }),
-  /** `ids` as `world/alley` and `cast/marta`. */
+  /** `ids` as `world/alley` and `cast/guard`. */
   make: (projectId: string, mind: Drawer, ids: readonly string[]) => request<StoryAnswer>(storyRoute(projectId, "/make"), { method: "POST", body: JSON.stringify({ ...mind, ids }) }),
 };
 

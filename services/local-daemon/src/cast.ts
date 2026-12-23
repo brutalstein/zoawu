@@ -1,32 +1,10 @@
-import { execFile } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { CastDeskSchema, CastRecipeSchema, FabIdSchema, type CastDesk, type CastRecipe, type CastView } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
-import { revisionOf, Rooms, unreal, WORKERS, type Stage } from "./room.js";
+import type { Recordings } from "./recordings.js";
+import { revisionOf, Rooms, WORKERS, type Stage } from "./room.js";
 import { voiceProgram, type Tools, type VoiceProgram } from "./tools.js";
-
-/** Records the lines of a recipe. Tests put their own in place. */
-export type Recorder = (input: { recipe: string; voice: VoiceProgram }) => Promise<void>;
-
-export const recordLines: Recorder = ({ recipe, voice }) => {
-  // The Python that comes with Unreal, so nobody has to install one. Its folder has the version in its name.
-  const shelf = path.join(unreal().rootDir, "Engine", "Binaries", "ThirdParty", "Python3");
-  const python = ["", ...readdirSync(shelf)].map((v) => path.join(shelf, v, "Win64", "python.exe")).findLast((p) => existsSync(p));
-  if (!python) throw new OrchestratorError("PYTHON_MISSING", "The Python of Unreal Engine was not found.");
-  return new Promise((resolve, reject) => {
-    execFile(
-      python,
-      [path.join(WORKERS, "voice", "say.py"), recipe],
-      {
-        env: { ...process.env, ZOAWU_VOICE_CLI: voice.cli, ZOAWU_VOICE_MODEL: voice.model, PYTHONIOENCODING: "utf-8" },
-        timeout: 600_000,
-        windowsHide: true,
-      },
-      (error, _out, stderr) => (error ? reject(new Error(stderr.trim().split("\n").at(-1) || error.message)) : resolve()),
-    );
-  });
-};
 
 const voicesOf = (recipe: CastRecipe) => Object.values(recipe.motions ?? {}).flatMap((m) => (m.speech ? [m.speech.file] : []));
 
@@ -37,13 +15,12 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
   protected readonly recipe = CastRecipeSchema;
   protected readonly deskSchema = CastDeskSchema;
   protected readonly empty: CastDesk = { view: null, make: {} };
-  private readonly recordings = new Map<string, { running: boolean; problem?: string }>();
 
   constructor(
     engine: ZoawuEngine,
     stage: Stage,
     private readonly homeDir: string,
-    private readonly recorder: Recorder = recordLines,
+    private readonly recordings: Recordings,
     private readonly tools?: Tools,
   ) {
     super(engine, stage);
@@ -146,29 +123,18 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
   /** Records the lines that changed. The Studio sees the end of it in `status`. */
   record(projectId: string, id: string): Promise<void> {
     const root = this.root(projectId);
-    const voice = this.voice();
-    if (!voice) throw new OrchestratorError("VOICE_MISSING", "There is no voice program on this computer yet.");
     this.recipeBytes(root, id);
     const key = this.recipeFile(root, id);
-    if (this.recordings.get(key)?.running) throw new OrchestratorError("VOICE_BUSY", "A recording is still running.");
-    const recording: { running: boolean; problem?: string } = { running: true };
-    this.recordings.set(key, recording);
-    return Promise.resolve()
-      .then(() => this.recorder({ recipe: key, voice }))
-      .catch((error: unknown) => {
-        recording.problem = `The line was not recorded: ${error instanceof Error ? error.message : String(error)}`;
-      })
-      .finally(() => {
-        recording.running = false;
-        if (this.isOpen(root, id)) this.ask(projectId, id, {}); // the editor looks again, and finds the new recording
-      });
+    return this.recordings.begin(key, this.voice(), () => key, () => {
+      if (this.isOpen(root, id)) this.ask(projectId, id, {}); // the editor looks again, and finds the new recording
+    });
   }
 
   override status(projectId: string, id: string) {
     const root = this.root(projectId);
-    const recording = this.recordings.get(this.recipeFile(root, id));
+    const recording = this.recordings.of(this.recipeFile(root, id));
     const status = super.status(projectId, id);
-    return { ...status, recording: recording?.running ?? false, problem: status.problem ?? recording?.problem ?? null, takes: this.takes(root, id) };
+    return { ...status, recording: recording.running, problem: status.problem ?? recording.problem, takes: this.takes(root, id) };
   }
 
   /** Recordings lie next to the recipes. */
