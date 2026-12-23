@@ -27,12 +27,17 @@ describe("people made in Unreal", () => {
     }
   });
 
-  it("blends a spoken line into a motion", ({ skip }) => {
-    const run = spawnSync("python", ["-B", path.resolve("workers/unreal/blend.py")], { encoding: "utf8" });
-    if (run.error) skip();
-    expect(run.stderr).toBe("");
-    expect(run.stdout.trim()).toBe("ok");
-  });
+  for (const [what, file] of [
+    ["blends a spoken line into a motion", "blend.py"],
+    ["finds where the camera stands", "framing.py"],
+  ] as const) {
+    it(what, ({ skip }) => {
+      const run = spawnSync("python", ["-B", path.resolve("workers/unreal", file)], { encoding: "utf8" });
+      if (run.error) skip();
+      expect(run.stderr).toBe("");
+      expect(run.stdout.trim()).toBe("ok");
+    });
+  }
 
   it("keeps the token that the editor writes into the project settings out of the repo", () => {
     expect(readFileSync(path.join(CAST, "Config/DefaultEngine.ini"), "utf8")).not.toContain("SecurityToken");

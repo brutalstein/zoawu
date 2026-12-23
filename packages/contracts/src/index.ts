@@ -6,6 +6,7 @@ import { BibleEntrySchema } from "./bible.js";
 import { CastDeskSchema, CastRecipeSchema } from "./cast.js";
 import { WorldDeskSchema, WorldRecipeSchema } from "./world.js";
 import { StorySchema } from "./story.js";
+import { FilmDeskSchema, FilmRecipeSchema } from "./film.js";
 import { GamePlanSchema, PlanIdeaSchema } from "./plan.js";
 import {
   ApprovalSchema,
@@ -30,6 +31,7 @@ export * from "./plan.js";
 export * from "./bible.js";
 export * from "./cast.js";
 export * from "./world.js";
+export * from "./film.js";
 export * from "./story.js";
 export * from "./task.js";
 export * from "./provider.js";
@@ -61,6 +63,8 @@ export const CONTRACT_REGISTRY = {
   CastDesk: CastDeskSchema,
   WorldRecipe: WorldRecipeSchema,
   Story: StorySchema,
+  FilmRecipe: FilmRecipeSchema,
+  FilmDesk: FilmDeskSchema,
   WorldDesk: WorldDeskSchema,
 } as const;
 

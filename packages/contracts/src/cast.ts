@@ -115,6 +115,8 @@ export const CastRecipeSchema = z
     looks: z.record(CastIdSchema, z.array(CastLightSchema).max(24)),
     shots: z.array(CastShotSchema).max(60),
     motions: z.record(CastIdSchema, CastMotionSchema).optional(),
+    /** How they sound in the scenes of the game. */
+    voice: CastVoiceSchema.optional(),
   })
   .superRefine((recipe, ctx) => {
     const names = new Set<string>();

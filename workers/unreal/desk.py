@@ -36,6 +36,20 @@ def apply(target, data):
         target.set_editor_property(name, worth(target.get_editor_property(name), value))
 
 
+LIBRARY = ["/MetaHumanCharacter/Optional", "/Game"]
+
+
+def find(name):
+    if name.startswith("/"):
+        return unreal.load_asset(name)
+    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+    for shelf in LIBRARY:
+        for a in registry.get_assets_by_path(shelf, recursive=True) or []:
+            if str(a.asset_name) == name:
+                return a.get_asset()
+    raise KeyError(f"nothing in the library is called {name}")
+
+
 def kept(path):
     return unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
 
