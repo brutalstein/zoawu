@@ -634,7 +634,9 @@ void AZwTester::Tick(float DeltaSeconds)
 		if (Hero->Lacks.IsEmpty()) Will.bUse = true;
 		else if (const FString Key = TEXT("has:") + Hero->Near->Spec.Needs.ToString(); Plan.Last() != Key) Plan.Add(Key);
 	}
-	if (StuckFor > 6 && !Will.Move.IsNearlyZero())
+	// Whoever waits is not stuck.
+	if (Will.Move.IsNearlyZero()) StuckFor = 0;
+	if (StuckFor > 6)
 	{
 		const FVector Here = Hero->GetActorLocation(), Next = At < Way.Num() ? Way[At] : Goal;
 		FHitResult Hit;

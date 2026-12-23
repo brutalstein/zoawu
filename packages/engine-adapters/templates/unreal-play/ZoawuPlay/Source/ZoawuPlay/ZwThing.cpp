@@ -1,5 +1,6 @@
 #include "ZwThing.h"
 #include "ZwGame.h"
+#include "ZwHero.h"
 #include "ZwPerson.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -159,6 +160,21 @@ void AZwThing::Tick(float DeltaSeconds)
 	}
 	else if ((OpenFor -= DeltaSeconds) < 0 && !Game->AnybodyNear(GetActorLocation() + GetActorForwardVector() * Spec.Size.X / 2, 150)) bOpen = false;
 	Swing = FMath::FInterpTo(Swing, bOpen ? 95 * Side : 0, DeltaSeconds, 5);
+	// Whoever walks into the open leaf pushes it along.
+	const auto Push = [&](const AZwPerson* Who)
+	{
+		constexpr float Wide = 32;
+		const FVector At = GetActorTransform().InverseTransformPosition(Who->GetActorLocation());
+		const float Far = At.Size2D();
+		if (Far < Wide || Far > Spec.Size.X + Wide || At.Z < 0 || At.Z > Spec.Size.Z + 50) return;
+		const float Round = FMath::RadiansToDegrees(FMath::Atan2(At.Y, At.X)), Off = FMath::FindDeltaAngleDegrees(Round, Swing), Clear = FMath::RadiansToDegrees(FMath::Asin(Wide / Far));
+		if (FMath::Abs(Off) < Clear) Swing = FMath::Clamp(Round + (Off < 0 ? -Clear : Clear), -165.f, 165.f);
+	};
+	if (FMath::Abs(Swing) > 1)
+	{
+		for (const AZwPerson* Who : Game->People) if (Who->IsUp()) Push(Who);
+		if (Game->Hero) Push(Game->Hero);
+	}
 	// A leaf that somebody opened never holds up who comes from the other side.
 	Shape->SetCollisionResponseToChannel(ECC_Pawn, bOpen || FMath::Abs(Swing) > 1 ? ECR_Ignore : ECR_Block);
 	const FRotator Turn(0, Swing, 0);

@@ -67,6 +67,8 @@ private:
 
 	float FindIn = 0, StepIn = 0, Kick = 0, Blocked = 0;
 	double Busy = -1;
+	/** When the new magazine is in. */
+	double Loaded = 0;
 	FVector Footing = FVector::ZeroVector;
 	float FootIn = 0;
 	/** For how long they have walked without getting on. */

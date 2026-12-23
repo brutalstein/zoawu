@@ -104,7 +104,7 @@ private:
 		float StepYaw = 0;
 		float Rise = 0, Floor = 0;
 		FVector Slope = FVector::UpVector;
-		bool bStands = false, bKnown = false, bShown = false, bCarries = false;
+		bool bStands = false, bKnown = false, bLay = false, bCarries = false;
 	};
 	/** Decides whether a foot stands, steps or swings. `Ball` is beside the body, as the clip has it. */
 	void Place(int32 Side, const FVector& Ball, const FZwSense& Sense);

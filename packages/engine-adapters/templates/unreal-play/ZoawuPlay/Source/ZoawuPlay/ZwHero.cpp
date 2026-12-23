@@ -202,6 +202,7 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	const bool bBusy = Now < Busy;
+	if (Loaded > 0 && Now >= Loaded) { Rounds = 12; Loaded = 0; }
 	const bool bHauls = Game->Dragged() != nullptr;
 
 	FZwThingSpec Gun;
@@ -254,7 +255,7 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 		else if (Beside && Beside->IsUp()) Strike();
 		else if (Beside && !Beside->bDead && !bHauls) Finish();
 	}
-	if (Will.bReload && bDrawn && Rounds < 12) { Busy = Now + FMath::Max(1.2f, Do(TEXT("reload"))); Rounds = 12; Game->Sound(TEXT("reload"), GetActorLocation()); }
+	if (Will.bReload && bDrawn && Rounds < 12) { Busy = Loaded = Now + FMath::Max(1.2f, Do(TEXT("reload"))); Game->Sound(TEXT("reload"), GetActorLocation()); }
 	if (Will.bCoin && Coins() > 0) Toss();
 	if (Will.bDrag)
 	{

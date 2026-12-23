@@ -122,7 +122,7 @@ void FZwBody::Place(int32 Side, const FVector& Ball, const FZwSense& Sense)
 	Now.Was = Ball;
 	Now.bKnown = true;
 	// Whoever stands does not push the feet over the ground into another stance, but lifts them.
-	const bool bOn = Sense.bStands && Ball.Z < 7 && Pace < (Go < 15 ? 600 : 0) +  (Now.bStands ? Go * 0.8f + 45 : Go * 0.45f + 25);
+	const bool bOn = Sense.bStands && Ball.Z < 7 && Pace < (Go < 15 ? 600 : 0) +  (Now.bStands ? Go * 0.8f + 45 : Go * (Now.bCarries ? 0.7f : 0.45f) + 25);
 
 	if (Now.Step >= 0)
 	{
@@ -326,7 +326,9 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 		FFoot& It = Foot[i];
 		const FVector Shows = Sense.Root.TransformPosition(Rig.Place(Toes[i]));
 		// What counts is what the clip does with the foot, not what this code made of it.
-		if (bCounts && Sense.bStands && It.bShown && It.bCarries && Ball[i].Z < 7 && Ball[i].Z <= Ball[1 - i].Z && It.Step < 0)
+		const bool bLies = Sense.bStands && It.bCarries && Ball[i].Z < 7 && Ball[i].Z <= Ball[1 - i].Z && It.Step < 0;
+		// The frame in which it comes down is still its way through the air.
+		if (bCounts && It.bLay && bLies)
 		{
 			Gauge.Slid += FVector::Dist2D(Shows, It.Shown);
 			Gauge.Carried += Seconds;
@@ -337,7 +339,7 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 			++Gauge.Stood;
 		}
 		It.Shown = Shows;
-		It.bShown = true;
+		It.bLay = bLies;
 	}
 }
 
