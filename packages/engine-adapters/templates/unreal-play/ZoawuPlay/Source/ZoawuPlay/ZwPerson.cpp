@@ -144,7 +144,14 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 	if (Skin)
 	{
 		TInlineComponentArray<UPrimitiveComponent*> Parts(Skin);
-		for (UPrimitiveComponent* Part : Parts) Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		for (UPrimitiveComponent* Part : Parts)
+		{
+			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			USkeletalMeshComponent* Face = Part->GetFName() == TEXT("Face") ? Cast<USkeletalMeshComponent>(Part) : nullptr;
+			if (!Face) continue;
+			Face->SetAnimInstanceClass(UZwFace::StaticClass());
+			if (UZwFace* Moves = Cast<UZwFace>(Face->GetAnimInstance())) Moves->Of = this;
+		}
 	}
 	USkeletalMeshComponent* Now = Body();
 	Now->SetAnimInstanceClass(UZwAnim::StaticClass());

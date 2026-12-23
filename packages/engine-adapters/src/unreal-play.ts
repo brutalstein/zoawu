@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeFileAtomicSync, type SafePathBroker } from "@zoawu/core";
@@ -62,6 +62,9 @@ export const hasAsset = (root: SafePathBroker) => (asset: string, kind: "uasset"
 
 /** Makes a game able to play missions: the plugin, what it stands on, and the settings. What is there already stays. */
 export function bringPlay(root: SafePathBroker, place: string, packs: string[] = []): void {
+  // A source of an older plugin that the new one no longer has would still be compiled.
+  const code = "Plugins/ZoawuPlay/Source/ZoawuPlay", ours = path.join(TEMPLATE, "ZoawuPlay/Source/ZoawuPlay");
+  for (const file of existsSync(root.resolveRelative(code)) ? readdirSync(root.resolveRelative(code)) : []) if (/^Zw\w+\.(cpp|h)$/.test(file) && !existsSync(path.join(ours, file))) rmSync(root.resolveRelative(`${code}/${file}`));
   cpSync(path.join(TEMPLATE, "ZoawuPlay"), root.resolveRelative("Plugins/ZoawuPlay"), { recursive: true });
   const { fullPath } = readUProject(root.canonicalRoot);
   const project = JSON.parse(readFileSync(fullPath, "utf8")) as { Plugins?: Array<{ Name: string; Enabled: boolean }> };
@@ -83,6 +86,8 @@ export function bringPlay(root: SafePathBroker, place: string, packs: string[] =
     "/Script/Engine.CollisionProfile": ['+DefaultChannelResponses=(Channel=ECC_GameTraceChannel1,DefaultResponse=ECR_Ignore,bTraceType=True,bStaticObject=False,Name="ZoawuShot")'],
     // Fine enough for doors, and a way may lead from one end of an island to the other.
     "/Script/NavigationSystem.RecastNavMesh": ["DefaultMaxSearchNodes=65536", "NavMeshResolutionParams[1]=(CellSize=10,CellHeight=10,AgentMaxStepHeight=35)"],
+    // As tall as a person (ZwPerson): the engine's own measure would lead under a parasol that stops them.
+    "/Script/NavigationSystem.NavigationSystemV1": ['+SupportedAgents=(Name="Person",AgentRadius=35,AgentHeight=184,NavDataClass="/Script/NavigationSystem.RecastNavMesh")'],
   });
   settle(root, "Config/DefaultGame.ini", {
     "/Script/UnrealEd.ProjectPackagingSettings": [

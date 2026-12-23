@@ -83,6 +83,8 @@ void UZwEar::Speak(const FString& File, AZwPerson* Who)
 	Words->Duration = static_cast<float>(Info.SampleDataSize) / FMath::Max(1u, *Info.pAvgBytesPerSec);
 	Words->SoundGroup = SOUNDGROUP_Voice;
 	Words->QueueAudio(Info.SampleDataStart, Info.SampleDataSize);
+	Who->Mouth.Read(reinterpret_cast<const int16*>(Info.SampleDataStart), Info.SampleDataSize / sizeof(int16), *Info.pChannels, *Info.pSamplesPerSec);
+	Who->Mouth.Since = GetWorld()->GetRealTimeSeconds();
 	Mouths.Add(Who, UGameplayStatics::SpawnSoundAttached(Words, Who->GetRootComponent(), NAME_None, FVector(0, 0, 68), EAttachLocation::KeepRelativeOffset, true, 1, 1, 0, Reach(2200)));
 }
 

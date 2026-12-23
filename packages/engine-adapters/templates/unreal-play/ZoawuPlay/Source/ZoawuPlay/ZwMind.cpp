@@ -132,10 +132,16 @@ void AZwMind::Look(float DeltaSeconds)
 	}
 }
 
+namespace
+{
+	/** Who only looks out of place is spoken to first, and may still walk away. */
+	bool IsMild(FName Why) { return Why == TEXT("private") || Why == TEXT("disguise"); }
+}
+
 void AZwMind::Sure()
 {
 	const bool bGuard = Me->Spec.Role == TEXT("guard");
-	if (Why == TEXT("private"))
+	if (IsMild(Why))
 	{
 		Patience = 9;
 		Me->Bark(bGuard ? TEXT("leave") : TEXT("leave_staff"));
@@ -288,12 +294,12 @@ void AZwMind::Live(float DeltaSeconds)
 		const FZwVerdict Verdict = Game->Judge(Me);
 		if (Verdict.Rate <= 0) { Me->Bark(TEXT("thanks")); Notice = 0; Turn(EZwMood::Routine); return; }
 		if (Lost > 4) { Turn(EZwMood::Search); return; }
-		if (Verdict.Why != TEXT("private")) { Why = Verdict.Why; Game->Seen(Me, Why); Alarm(LastSeen); return; }
+		if (!IsMild(Verdict.Why)) { Why = Verdict.Why; Game->Seen(Me, Why); Alarm(LastSeen); return; }
 		if (Go(Hero->GetActorLocation(), 230, 170)) Face(Hero->GetActorLocation(), DeltaSeconds);
 		const float Before = Patience;
 		Patience -= DeltaSeconds;
 		if (Before > 4 && Patience <= 4) Me->Bark(TEXT("last"));
-		if (Patience <= 0) { Game->Seen(Me, TEXT("private")); Alarm(LastSeen); if (Mood == EZwMood::Flee) Game->CallGuards(LastSeen); }
+		if (Patience <= 0) { Game->Seen(Me, Verdict.Why); Alarm(LastSeen); if (Mood == EZwMood::Flee) Game->CallGuards(LastSeen); }
 		return;
 	}
 	case EZwMood::Fight:

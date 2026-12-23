@@ -91,7 +91,7 @@ export const SitePlanSchema = z.object({
   briefing: z.string().trim().min(1).max(600),
   land: z.object({
     look: z.enum(["tropical"]),
-    size: z.number().min(200).max(1200).describe("metres from end to end"),
+    size: z.number().min(200).max(1200).describe("metres from end to end at the most; it is made no larger than what stands on it needs"),
     hills: z.number().min(0).max(1),
     hour: z.number().min(0).max(24),
     clouds: z.number().min(0).max(1),

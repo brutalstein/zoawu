@@ -185,6 +185,7 @@ export function stageMission(mission: Mission, staging: Staging) {
       ...(t.needs && { Needs: t.needs }), ...(t.spot && { Spot: t.spot }), ...(t.size && { Size: vector(t.size) }),
     })),
     Stories: mission.stories.map((s) => ({ Id: s.id, Name: s.name, Steps: s.steps.map((step) => ({ Say: step.say, When: step.when, Then: step.then ? `${step.then.person}>${step.then.spot}` : "" })) })),
+    Paths: mission.paths.map((p) => ({ A: vector(p.a), B: vector(p.b), Wide: p.wide })),
     Goals: mission.goals.map((g) => ({ Id: g.id, Say: g.say, When: g.when, Optional: g.optional })),
     Moves: {
       Ways: Object.fromEntries(Object.entries(staging.moves.ways).map(([name, w]) => [name, { Idle: w.idle, Walk: w.walk, Jog: w.jog }])),

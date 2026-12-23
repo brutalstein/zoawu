@@ -54,7 +54,7 @@ describe("a mission", () => {
     const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true), sounds: chooseSounds(heard, "sea", () => true), lines: [{ person: "guard-gate", of: "what", says: "What was that?", how: "" }] });
     same("FZwMission", staged);
     same("FZwPersonSpec", staged.Hero);
-    for (const [struct, list] of [["FZwOutfit", staged.Outfits], ["FZwZone", staged.Zones], ["FZwSpot", staged.Spots], ["FZwPersonSpec", staged.People], ["FZwThingSpec", staged.Things], ["FZwStory", staged.Stories], ["FZwGoal", staged.Goals]] as const) for (const each of list) same(struct, each);
+    for (const [struct, list] of [["FZwOutfit", staged.Outfits], ["FZwZone", staged.Zones], ["FZwSpot", staged.Spots], ["FZwPersonSpec", staged.People], ["FZwThingSpec", staged.Things], ["FZwStory", staged.Stories], ["FZwGoal", staged.Goals], ["FZwPath", staged.Paths]] as const) for (const each of list) same(struct, each);
     for (const person of staged.People) {
       for (const stop of person.Route) same("FZwStop", stop);
       for (const bark of person.Barks) same("FZwBark", bark);

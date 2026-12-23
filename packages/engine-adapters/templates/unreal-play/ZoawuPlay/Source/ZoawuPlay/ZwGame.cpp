@@ -4,6 +4,7 @@
 #include "ZwHero.h"
 #include "ZwHud.h"
 #include "ZwMind.h"
+#include "ZwTrail.h"
 #include "ZwPerson.h"
 #include "ZwTester.h"
 #include "ZwThing.h"
@@ -72,6 +73,8 @@ void AZwGame::StartPlay()
 	Super::StartPlay();
 	Began = GetWorld()->GetTimeSeconds();
 	if (!Mission) return;
+	if (Mission->Paths.Num()) AZwTrail::Wild(GetWorld(), 2.5f);
+	for (const FZwPath& Path : Mission->Paths) GetWorld()->SpawnActor<AZwTrail>()->Lie(Path);
 	for (const FZwThingSpec& Spec : Mission->Things)
 	{
 		AZwThing* Thing = GetWorld()->SpawnActor<AZwThing>();
@@ -180,7 +183,8 @@ FZwVerdict AZwGame::Judge(const AZwPerson* Eye) const
 	if (!Hero->Blend.IsNone()) return {};
 	if (Burnt.Contains(Wears)) return { TEXT("hunted"), IsHunted() ? 1.8f : 0.9f };
 	const float Far = FVector::Dist(Eye->GetActorLocation(), Hero->GetActorLocation());
-	if (Eye->Spec.Knows.Contains(Wears) && Far < 1300) return { TEXT("disguise"), 0.5f };
+	// The hero's own clothes are nobody else's: there is nothing to see through.
+	if (Wears != Mission->Hero.Outfit && Eye->Spec.Knows.Contains(Wears) && Far < 1300) return { TEXT("disguise"), 0.5f };
 	if (Zone && Zone->Rule != TEXT("public") && !Zone->Allows.Contains(Wears))
 	{
 		// Guests do not know who may be where.
@@ -290,6 +294,7 @@ void AZwGame::WentDown(AZwPerson* Who)
 
 void AZwGame::CameTo(AZwPerson* Who, FName At)
 {
+	if (Who->Spec.Role == TEXT("target")) UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay %s comes to %s"), *Who->Spec.Id.ToString(), *At.ToString());
 	for (int32 i = Armed.Num() - 1; i >= 0; --i)
 	{
 		AZwThing* Trap = Armed[i].Get();
@@ -335,11 +340,31 @@ void AZwGame::HideHero(AZwThing* In)
 	if (In) Hero->Draw(false);
 }
 
+void AZwGame::LeaveClothes()
+{
+	// What the hero takes off lies there, to be put on again.
+	const FZwOutfit* Old = OutfitOf(Hero->Outfit);
+	const FVector At = Hero->GetActorLocation() - FVector(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const auto IsClothes = [](const AZwThing* Each) { return Each->Spec.Kind == TEXT("outfit"); };
+	if (!Old || Things.ContainsByPredicate([&](const AZwThing* Each) { return IsClothes(Each) && Each->Spec.Does == Old->Id && FVector::Dist(Each->GetActorLocation(), At) < 400; })) return;
+	FZwThingSpec Left;
+	if (const TObjectPtr<AZwThing>* Like = Things.FindByPredicate(IsClothes)) { Left.Mesh = (*Like)->Spec.Mesh; Left.Scale = (*Like)->Spec.Scale; }
+	Left.Id = FName(*FString::Printf(TEXT("left-%s-%d"), *Old->Id.ToString(), Things.Num()));
+	Left.Name = Old->Name;
+	Left.Kind = TEXT("outfit");
+	Left.Does = Old->Id;
+	Left.At = At;
+	AZwThing* Thing = GetWorld()->SpawnActor<AZwThing>();
+	Thing->Become(this, Left);
+	Things.Add(Thing);
+}
+
 void AZwGame::Dress(FName Outfit, AZwPerson* From)
 {
 	const FZwOutfit* Look = OutfitOf(Outfit);
 	if (!Look) return;
 	Hero->Draw(false);
+	LeaveClothes();
 	Hero->Outfit = Outfit;
 	Hero->Wear(Look->HeroBody.IsEmpty() ? Hero->Spec.Body : Look->HeroBody, Look->HeroDress.Pieces.Num() ? Look->HeroDress : Hero->Spec.Dress, Look->Colour);
 	Sound(TEXT("clothes"), Hero->GetActorLocation());

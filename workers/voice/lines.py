@@ -1,6 +1,6 @@
 """Records what the people of a mission say: python lines.py <folder>/lines.json
 
-The list names the voices (`voices`: how each sounds, in words) and the lines (`lines`: file, voice, says, how).
+The list names the voices (`voices`: how each sounds, in words, and between which pitches in Hz) and the lines (`lines`: file, voice, says, how).
 Everybody keeps one voice: it is made once from its words, and all of their lines are spoken with it.
 Every take is listened to by a program that writes down what it hears. What cannot be understood is spoken again.
 
@@ -15,12 +15,15 @@ It prints one line of JSON for each line that is done.
 
 import array
 import concurrent.futures
+import ctypes
 import difflib
 import hashlib
 import json
+import math
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -31,9 +34,23 @@ import urllib.request
 import wave
 
 SAMPLE = "Morning. Yeah, same as yesterday. The boat was late again, and nobody told me anything about it."
-STREAMS, TAKES = 3, 5
+STREAMS, TAKES, CASTING = 3, 5, 10  # how often a line is tried, and how many come to speak for somebody
 CLEAR, ENOUGH = 0.93, 0.72  # how much of the words has to be heard: to stop trying, and to be used at all
 ENV = os.environ
+
+
+def tie(program):
+    """Ends a program together with this one, also when this one is stopped from outside. Windows keeps it alive otherwise."""
+    if os.name != "nt":
+        return None
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    job = ctypes.c_void_p(kernel.CreateJobObjectW(None, None))
+    limits = ctypes.create_string_buffer(144)  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    struct.pack_into("<I", limits, 16, 0x2000)  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    kernel.SetInformationJobObject(job, 9, limits, len(limits))
+    kernel.AssignProcessToJobObject(job, ctypes.c_void_p(int(program._handle)))
+    return job
 
 
 class Speaker:
@@ -49,6 +66,7 @@ class Speaker:
             [server, ENV["ZOAWU_VOICE_MODEL"], "--port", str(self.port), "--ws-port", "-1", "--parallel", str(STREAMS), "--voices-dir", voices],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
+        self.tied = tie(self.program)
 
     def ready(self):
         for _ in range(240):
@@ -104,6 +122,24 @@ def tidy(sound, rate=24000):
     return array.array("h", (int(v * gain) for v in sound))
 
 
+def pitch(sound, rate=24000):
+    """The middle pitch of a voice in Hz, 0 when there is none. Measured where the sound repeats itself."""
+    slow = [sum(sound[i:i + 6]) / 6 for i in range(0, len(sound) - 6, 6)]
+    rate, found = rate // 6, []
+    for i in range(0, len(slow) - 280, 160):
+        part = slow[i:i + 280]
+        mean = sum(part) / 280
+        part = [v - mean for v in part]
+        power = sum(v * v for v in part[:200])
+        if power < 200 * 400 ** 2:
+            continue
+        like = {lag: sum(part[k] * part[k + lag] for k in range(200)) / power for lag in range(rate // 400, rate // 60)}
+        top = max(like.values())
+        if top > 0.5:
+            found.append(rate / next(lag for lag, v in like.items() if v > top * 0.9))
+    return sorted(found)[len(found) // 2] if found else 0
+
+
 def store(file, sound, rate=24000):
     with wave.open(file, "wb") as w:
         w.setnchannels(1)
@@ -112,22 +148,28 @@ def store(file, sound, rate=24000):
         w.writeframes(sound.tobytes())
 
 
-def best(speaker, folder, says, seed, **how):
-    """The clearest of a few takes."""
-    found = (0.0, None)
-    for take in range(TAKES):
+def best(speaker, folder, says, seed, between=None, **how):
+    """The clearest of a few takes. Where a voice is chosen, also one that is as high or deep as the person looks."""
+    found, most = (0.0, None), -9.0
+    for take in range(CASTING if between else TAKES):
         sound = tidy(speaker.say(text=says, seed=seed + take * 101, **how))
         seconds = len(sound) / 24000
         # Far too long is a voice that went on by itself.
         if not 0.2 < seconds < 2.5 + len(says) * 0.13:
             continue
+        off = 0.0
+        if between:
+            high = pitch(sound) or 1000
+            off = max(0.0, math.log2(high / between[1]), math.log2(between[0] / high))
+        if 1 - 2 * off <= most:
+            continue  # not even a perfect ear would choose it
         with tempfile.TemporaryDirectory(dir=folder) as here:
             file = os.path.join(here, "take.wav")
             store(file, sound)
             clear = heard(file, says)
-        if clear > found[0]:
-            found = (clear, sound)
-        if clear >= CLEAR:
+        if clear - 2 * off > most:
+            most, found = clear - 2 * off, (clear, sound)
+        if clear >= CLEAR and not off:
             break
     return found
 
@@ -167,7 +209,7 @@ def main(path):
                 name, asked = names[who], wanted["voices"][who]
                 if os.path.exists(os.path.join(voices, name + ".breeze")):
                     return
-                clear, sound = best(speaker, folder, SAMPLE, asked["seed"], instruction=asked["instruction"])
+                clear, sound = best(speaker, folder, SAMPLE, asked["seed"], between=asked.get("pitch"), instruction=asked["instruction"])
                 if sound is None:
                     raise RuntimeError(f"no voice came for {who}")
                 sample = os.path.join(voices, name + ".wav")

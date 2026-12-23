@@ -39,7 +39,7 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
   };
   const lamp = (x: number, y: number, z = 0) => {
     const [, , h] = put("floor-lamp", x, y, 0, z);
-    out.lamps.push({ x, y, z: z + h * 0.86, lumens: 700, kelvin: 2600 });
+    out.lamps.push({ x, y, z: z + h * 0.86, lumens: 700, kelvin: 3400 });
   };
   /** A roof of straw on posts. */
   const pavilion = (half: [number, number], high: number) => {
@@ -60,8 +60,8 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
       const [, , h] = put("side-table", x, -60);
       if (i % 2) put("glass", x + 6, -56, 0, h, false);
       out.tops.push({ x: x - 8, y: -66, z: h });
-      drawing.posts.push({ at: [x, -130], from: -80, to: 268, wide: 9 });
-      (drawing.roofs ??= []).push({ kind: "thatch", at: [x, -130], size: [20, 20], base: 246, over: 135, pitch: 27, courses: 5 });
+      drawing.posts.push({ at: [x, -130], from: -80, to: 308, wide: 9 });
+      (drawing.roofs ??= []).push({ kind: "thatch", at: [x, -130], size: [20, 20], base: 286, over: 135, pitch: 27, courses: 5 });
     }
     for (const s of [-1, 1]) lamp(s * (w / 2 - 90), -300);
   }
@@ -79,14 +79,14 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
     for (const x of [-120, 100]) out.spots.push({ act: "use", x, y: -140, yaw: 90 });
     for (const x of [-260, 0, 260]) put("shelf", x, -340, 0);
     for (const x of [-330, 330]) table(x, 220);
-    out.lamps.push({ x: -170, y: 0, z: 262, lumens: 900, kelvin: 2700 }, { x: 170, y: 0, z: 262, lumens: 900, kelvin: 2700 });
+    out.lamps.push({ x: -170, y: 0, z: 262, lumens: 900, kelvin: 3500 }, { x: 170, y: 0, z: 262, lumens: 900, kelvin: 3500 });
     for (const x of [-170, 170]) put("pendant", x, 0, 0, 228, false);
   }
   if (use === "dining") {
     pavilion([740, 460], 310);
     for (const x of [-480, 0, 480]) for (const y of [-190, 190]) table(x, y);
     for (const x of [-480, 0, 480]) {
-      out.lamps.push({ x, y: 0, z: 262, lumens: 900, kelvin: 2700 });
+      out.lamps.push({ x, y: 0, z: 262, lumens: 900, kelvin: 3500 });
       put("pendant", x, 0, 0, 238, false);
     }
   }

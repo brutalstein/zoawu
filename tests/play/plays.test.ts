@@ -53,8 +53,10 @@ describe("what a game is given to play missions", () => {
   it("puts the plugin and its settings in, as often as wanted", () => {
     bringPlay(broker, "atoll");
     const read = () => ["Game.uproject", "Config/DefaultEngine.ini", "Config/DefaultGame.ini"].map((f) => readFileSync(path.join(root, f), "utf8"));
-    const once = read();
+    const once = read(), old = path.join(root, "Plugins/ZoawuPlay/Source/ZoawuPlay/ZwOld.cpp");
+    writeFileSync(old, "");
     bringPlay(broker, "atoll");
+    expect(existsSync(old)).toBe(false);
     expect(read()).toEqual(once);
     expect(JSON.parse(once[0]!).Plugins).toEqual(["Water", "ZoawuPlay", "GeometryScripting"].map((Name) => ({ Name, Enabled: true })));
     expect(once[1]).toContain("GameDefaultMap=/Game/Zoawu/Worlds/atoll.atoll");

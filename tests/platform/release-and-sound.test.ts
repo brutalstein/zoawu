@@ -20,7 +20,7 @@ afterEach(() => {
 function unzip(archive: string, into: string): void {
   if (process.platform === "win32") {
     execFileSync(path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-xf", archive, "-C", into]);
-  } else execFileSync("unzip", ["-q", archive, "-d", into]);
+  } else execFileSync("unzip", ["-qo", archive, "-d", into]);
 }
 
 describe("sounds", () => {

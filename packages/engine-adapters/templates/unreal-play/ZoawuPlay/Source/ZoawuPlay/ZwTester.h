@@ -8,6 +8,7 @@ class AZwGame;
  * Plays the mission by itself with the keys that a person has, and writes down what it met. Started with -ZwTest.
  * -ZwWay=<story>: does that opportunity step by step. -ZwGhost: nobody minds, so that only the way itself is tried.
  * -ZwFast=<n>: time goes faster.
+ * -ZwFaces: plays nothing, but goes from face to face and takes pictures while each one speaks.
  */
 UCLASS()
 class AZwTester : public AActor
@@ -20,12 +21,15 @@ public:
 
 private:
 	void Survey();
+	void Portrait(float DeltaSeconds);
 	TArray<FVector> WayTo(const FVector& Point) const;
 	bool Walk(const FVector& To, float Near, struct FZwWill& Will);
 	/** One picture's worth of work on making a fact true. */
 	void Pursue(const FString& Fact, struct FZwWill& Will);
 	/** Nobody does what is forbidden while somebody looks: a player waits for the moment. */
 	bool IsWatched(float From = 3200) const;
+	/** Gets out of sight of whoever grows suspicious, and waits there until they have calmed down. */
+	bool Evade(float DeltaSeconds, struct FZwWill& Will);
 	void GoAndUse(class AZwThing* Thing, struct FZwWill& Will);
 	void BringDown(class AZwPerson* Who, struct FZwWill& Will);
 	bool Turn(const FVector& At, struct FZwWill& Will) const;
@@ -37,8 +41,11 @@ private:
 	/** What has to become true, the last one first. */
 	TArray<FString> Plan;
 	TArray<FVector> Way;
-	FVector Goal = FVector::ZeroVector, Stuck = FVector::ZeroVector;
+	FVector Goal = FVector::ZeroVector, Stuck = FVector::ZeroVector, Refuge = FVector::ZeroVector;
 	int32 At = 0, Shots = 0;
-	float Since = 0, StuckFor = 0, Waited = 0, PictureIn = 6, Alive = 0, On = 0;
-	bool bEnded = false, bSurveyed = false;
+	float Since = 0, StuckFor = 0, Waited = 0, PictureIn = 6, Alive = 0, On = 0, Hiding = 0, Aside = 0, Fast = 1;
+	FVector2D AsideTo = FVector2D::ZeroVector;
+	int32 Evaded = 0, Sitter = -1;
+	UPROPERTY() TObjectPtr<class ACameraActor> Lens;
+	bool bFaces = false, bWaits = false, bEnded = false, bSurveyed = false;
 };

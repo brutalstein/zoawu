@@ -110,6 +110,7 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
     );
     expect(cppErrs[0]).toContain("Door.cpp:42:10");
     expect(parseUnrealCppErrors("Door.cpp(1,2): error C2011: t\uffc3\uffbcr\uffc3\uffbc yeniden")[0]).toContain("türü yeniden");
+    expect(parseUnrealCppErrors("C:\\Game\\ZwMission.h(242): Error: Struct 'FZwPath' shares engine name")[0]).toContain("ZwMission.h:242:1 Struct");
     const bpErrs = parseUnrealBlueprintErrors(
       "LogBlueprint: Error: [Compiler BP_Door] Missing pin\nCompiling Completed with 1 errors and 2 warnings",
     );

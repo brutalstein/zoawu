@@ -29,7 +29,7 @@
   { "item": "Hair_M_BobBangs", "sex": "woman", "about": "bob straight shoulder long" }
  ],
  "beards": [],
- "brows": { "woman": "Eyebrows_M_Natural", "man": "Eyebrows_M_FlatThick" },
+ "brows": { "woman": "Eyebrows_M_Natural", "man": "Eyebrows_M_Natural" },
  "tops": [
   { "item": "OA_TshirtLngSlv", "about": "shirt blouse polo suit uniform whites tunic overalls jacket long" },
   { "item": "OA_TshirtTkPushCufSlv", "about": "shirt tucked waiter linen rolled resort" },

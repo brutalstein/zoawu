@@ -352,6 +352,31 @@ def tuned(material, facts, home):
     return made
 
 
+def bodied(mesh, home):
+    """The mesh itself when something can bump into it, or else a copy with a capsule in its thick middle: leaves at the edge give way."""
+    setup = mesh.get_editor_property("body_setup")
+    if setup.get_editor_property("collision_trace_flag") == unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE or unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem).get_simple_collision_count(mesh):
+        return mesh
+    path = f"{home}/Growth/{mesh.get_name()}_Bodied"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return unreal.load_asset(path)
+    copy = unreal.EditorAssetLibrary.duplicate_loaded_asset(mesh, path)
+    box = copy.get_bounds()
+    capsule = unreal.KSphylElem()
+    radius = 0.55 * min(box.box_extent.x, box.box_extent.y)
+    capsule.set_editor_property("center", box.origin)
+    capsule.set_editor_property("radius", radius)
+    capsule.set_editor_property("length", max(1.0, 2 * (box.box_extent.z - radius)))
+    setup = copy.get_editor_property("body_setup")
+    shapes = setup.get_editor_property("agg_geom")
+    shapes.set_editor_property("sphyl_elems", [capsule])
+    setup.set_editor_property("agg_geom", shapes)
+    for known in (False, True):  # the shape that ways go round is made from the new one only when this changes
+        copy.set_editor_property("has_navigation_data", known)
+    unreal.EditorAssetLibrary.save_loaded_asset(copy)
+    return copy
+
+
 def clear_growth(level, home):
     """Takes away what was planted here before."""
     for path in unreal.EditorAssetLibrary.list_assets(f"{home}/Growth", recursive=False) if unreal.EditorAssetLibrary.does_directory_exist(f"{home}/Growth") else []:
@@ -391,6 +416,8 @@ def grow(world, home, piece, on, folder):
         mesh = unreal.load_asset(kind["asset"]) if "asset" in kind else places.scan_mesh(folder, kind["scan"])
         if not mesh:
             return None
+        if kind.get("solid"):
+            mesh = bodied(mesh, home)
         path = f"{home}/Growth/G_" + hashlib.sha1(json.dumps([piece["id"], index, kind], sort_keys=True).encode()).hexdigest()[:10]
         sort = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else places.tools().create_asset(path.rsplit("/", 1)[1], path.rsplit("/", 1)[0], unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory())
         unreal.InstancedFoliageActor.remove_all_instances(level, sort)

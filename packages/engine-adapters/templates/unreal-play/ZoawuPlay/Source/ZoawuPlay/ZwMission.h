@@ -238,6 +238,16 @@ struct FZwAir
 	UPROPERTY() float Inside = 1;
 };
 
+/** A trodden way. People rather take it than walk through what grows. */
+USTRUCT()
+struct FZwPath
+{
+	GENERATED_BODY()
+	UPROPERTY() FVector A = FVector::ZeroVector;
+	UPROPERTY() FVector B = FVector::ZeroVector;
+	UPROPERTY() float Wide = 200;
+};
+
 USTRUCT()
 struct FZwMission
 {
@@ -256,6 +266,7 @@ struct FZwMission
 	UPROPERTY() TArray<FZwThingSpec> Things;
 	UPROPERTY() TArray<FZwStory> Stories;
 	UPROPERTY() TArray<FZwGoal> Goals;
+	UPROPERTY() TArray<FZwPath> Paths;
 	UPROPERTY() FZwMoves Moves;
 	/** What is not there stays silent. */
 	UPROPERTY() TMap<FName, FZwSound> Sounds;

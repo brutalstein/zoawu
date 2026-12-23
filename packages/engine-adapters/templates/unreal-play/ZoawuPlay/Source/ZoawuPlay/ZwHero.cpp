@@ -5,10 +5,12 @@
 #include "ZwThing.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "NavigationSystem.h"
 
 AZwHero::AZwHero()
 {
@@ -93,6 +95,7 @@ void AZwHero::Tick(float DeltaSeconds)
 	if (!Game) return;
 	if (!bTester) Obey(Keys(), DeltaSeconds);
 	if ((FindIn -= DeltaSeconds) <= 0) { FindIn = 0.08f; Find(); }
+	if ((FootIn -= DeltaSeconds) <= 0) { FootIn = 1; ComeBack(); }
 	if (Health < 100 && IsUp() && GetWorld()->GetTimeSeconds() - LastHurt > 6) Health = FMath::Min(100.f, Health + 12 * DeltaSeconds);
 	if (AZwPerson* Body = Game->Dragged())
 	{
@@ -106,6 +109,26 @@ void AZwHero::Tick(float DeltaSeconds)
 	Arm->TargetArmLength = FMath::FInterpTo(Arm->TargetArmLength, bClose ? 115 : bIsCrouched ? 240 : 290, DeltaSeconds, 9);
 	Arm->SocketOffset = FMath::VInterpTo(Arm->SocketOffset, bClose ? FVector(0, 52, 6) : FVector(0, 48, 8), DeltaSeconds, 9);
 	Eye->SetFieldOfView(FMath::FInterpTo(Eye->FieldOfView, bClose ? 58 : GetVelocity().Size() > 300 ? 82 : 78, DeltaSeconds, 7));
+}
+
+void AZwHero::ComeBack()
+{
+	UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
+	const ANavigationData* Ground = Ways ? Ways->GetDefaultNavDataInstance() : nullptr;
+	if (!Ground || !IsUp() || HiddenIn || UNavigationSystemV1::IsNavigationBeingBuilt(GetWorld())) return;
+	FNavLocation Here, Start;
+	const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	if (!Ways->ProjectPointToNavigation(Game->Mission->Start, Start, FVector(200, 200, 300))) return;
+	if (Ways->ProjectPointToNavigation(Feet, Here, FVector(90, 90, 120)) && Ways->TestPathSync(FPathFindingQuery(this, *Ground, Here.Location, Start.Location)))
+	{
+		Astray = 0;
+		if (GetCharacterMovement()->IsMovingOnGround()) Footing = GetActorLocation();
+		return;
+	}
+	if (++Astray < 4 || Footing.IsZero()) return;
+	Astray = 0;
+	GetCharacterMovement()->StopMovementImmediately();
+	SetActorLocation(Footing, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)

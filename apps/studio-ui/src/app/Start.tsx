@@ -2,7 +2,7 @@ import type { GameReading, Toolset } from "@zoawu/contracts";
 import { chooseTools, readGame, titleOf } from "@zoawu/core/studio";
 import { ArrowLeft, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { storyApi, studioApi, type LocalModel, type ProjectSummary } from "../shared/api";
+import { playApi, storyApi, studioApi, type LocalModel, type ProjectSummary } from "../shared/api";
 import { ReadingFields, ToolsetPicker, type ToolDesk } from "./Tools";
 import { complain } from "../shared/Menu";
 import { Sign } from "../shared/Sign";
@@ -20,7 +20,7 @@ interface Read {
 }
 
 /** From one sentence to a project: say what the game is, look at what the Studio made of it, begin. */
-export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: boolean; onCreated: (project: ProjectSummary) => void; onBack: () => void; onRestored: () => unknown }) {
+export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: boolean; onCreated: (project: ProjectSummary, room: "game" | "play") => void; onBack: () => void; onRestored: () => unknown }) {
   const { desk } = props;
   const [brief, setBrief] = useState("");
   const [read, setRead] = useState<Read>();
@@ -65,9 +65,12 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
         brief,
         toolset: { reading: read.reading, picks: Object.fromEntries(chosen.map((p) => [p.craft, p.tool])) },
       });
-      // The story is told while the person looks around in the new game.
-      if (project.engine.id === "unreal" && reader && reader !== "zoawu") await storyApi.tell(project.project_id, { tool: reader, model }).catch(() => undefined);
-      props.onCreated(project);
+      const able = project.engine.id === "unreal" && reader && reader !== "zoawu";
+      // A game of people and danger is made to the end from this one sentence. For any other, the story is told while the person looks around.
+      const plays = able && read.reading.people > 0 && read.reading.combat > 0;
+      if (plays) await playApi.make(project.project_id, "mission", { ask: brief, tool: reader, model }).catch(() => undefined); // that room says what is missing
+      else if (able) await storyApi.tell(project.project_id, { tool: reader, model }).catch(() => undefined);
+      props.onCreated(project, plays ? "play" : "game");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(undefined);

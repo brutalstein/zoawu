@@ -43,7 +43,12 @@ private:
 	void Find();
 	void Strike();
 	void Toss();
+	/** Whoever falls where no way leads back from, such as off a jetty, comes out where they last stood. */
+	void ComeBack();
 
 	float FindIn = 0, StepIn = 0, Kick = 0, Blocked = 0;
 	double Busy = -1;
+	FVector Footing = FVector::ZeroVector;
+	float FootIn = 0;
+	int32 Astray = 0;
 };

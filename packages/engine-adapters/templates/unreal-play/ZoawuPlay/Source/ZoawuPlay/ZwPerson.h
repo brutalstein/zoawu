@@ -1,5 +1,6 @@
 #pragma once
 #include "GameFramework/Character.h"
+#include "ZwFace.h"
 #include "ZwMission.h"
 #include "ZwPerson.generated.h"
 
@@ -49,6 +50,7 @@ public:
 	int32 Rounds = 12;
 	bool bDead = false, bOut = false, bByAccident = false, bFound = false, bHidden = false, bStripped = false, bDrawn = false;
 	double LastShot = -10, LastHurt = -10;
+	FZwMouth Mouth;
 
 	UPROPERTY() TObjectPtr<AZwGame> Game;
 	UPROPERTY() TObjectPtr<AActor> Skin;

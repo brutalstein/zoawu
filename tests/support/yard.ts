@@ -55,6 +55,7 @@ export const yard = () => MissionSchema.parse({
       { say: "Doctor the glass at the bar.", when: "used:glass", then: { person: "viktor", spot: "bar" } },
     ] },
   ],
+  paths: [{ a: [-1800, 0, 0], b: [0, 0, 0], wide: 200 }],
   goals: [
     { id: "viktor", say: "Eliminate Viktor Sorel", when: "dead:viktor" },
     { id: "ledger", say: "Take the ledger", when: "has:ledger", optional: true },

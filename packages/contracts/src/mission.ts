@@ -115,6 +115,8 @@ export const MissionSchema = z.object({
   things: z.array(MissionThingSchema).max(300).refine(once, "Two things have the same id."),
   stories: z.array(MissionStorySchema).max(12),
   goals: z.array(MissionGoalSchema).min(1).max(12),
+  /** Where people rather walk than through what grows. */
+  paths: z.array(z.object({ a: At, b: At, wide: z.number().min(50).max(2000) })).max(400).default([]),
 });
 export type Mission = z.infer<typeof MissionSchema>;
 export const MissionProblemSchema = z.object({ where: z.string(), say: z.string() });

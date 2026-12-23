@@ -107,44 +107,59 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
   const wrong = checkSite(plan);
   if (wrong.length) throw new OrchestratorError("SITE_BROKEN", wrong.join("\n"));
 
-  const size = plan.land.size * 100, seed = 1 + Math.floor(chance(plan.title) * 1e6);
-  const shape: LandShape & { flat: NonNullable<LandShape["flat"]> } = { at: [0, 0, 0], size: [size, size * 0.72], seed, high: 220 + plan.land.hills * 900, beach: 2500, lagoon: 9000, wild: 0.55, flat: [] };
-  const bare = new Land(shape);
-  const lots: Lot[] = [];
-
-  /** The nearest free lot to the side that is asked for, at the line where `fits` begins to hold on the way to the sea. */
-  const settle = (id: string, side: string, reach: Rect, kind: "inland" | "beach" | "water" | "edge"): Frame => {
-    const want = (SITE_SIDES.indexOf(side as (typeof SITE_SIDES)[number]) * Math.PI) / 4;
-    for (const deeper of [0, 1, 2]) for (let turn = 0; turn <= 60; turn++) {
-      const out = want + (turn % 2 ? 1 : -1) * Math.ceil(turn / 2) * 0.052;
-      const goal = { water: -900 - deeper * 900, beach: 1500 + deeper * 1800, inland: 6500 - deeper * 1500, edge: 500 }[kind];
-      const probe = kind === "water" || kind === "edge" ? reach.y0 : reach.y1;
-      let r = size * 0.62;
-      while (r > 0 && bare.shore((r + probe) * Math.cos(out), (r + probe) * Math.sin(out)) < goal) r -= 100;
-      const frame = new Frame(r * Math.cos(out), r * Math.sin(out), out);
-      // What stands in the water has a way to dry land, and that takes room too.
-      let back = reach.y0;
-      if (kind === "water" || kind === "edge") while (back > reach.y0 - 14_000 && bare.height(...(frame.at(0, back).slice(0, 2) as P2)) < DECK_HIGH - 22) back -= 100;
-      const whole = { ...reach, y0: back }, mine = corners(frame, whole, 260);
-      if (r <= 0 && kind !== "inland") continue;
-      if (kind === "water" && corners(frame, reach).some(([x, y]) => bare.shore(x, y) > -350)) continue;
-      if ((kind === "beach" || kind === "inland") && corners(frame, reach).some(([x, y]) => bare.shore(x, y) < 700)) continue;
-      if (lots.some((lot) => !apart(mine, corners(lot.frame, lot.reach, 260)))) continue;
-      lots.push({ id, frame, reach: whole, water: kind === "water" || kind === "edge" });
-      return frame;
-    }
-    throw new OrchestratorError("SITE_FULL", `There is no room for ${id} on land of ${plan.land.size} m. Make the land larger, or build less.`);
-  };
-
+  const seed = 1 + Math.floor(chance(plan.title) * 1e6);
   const houses = plan.buildings.map((b) => ({ b, layout: layHouse(b) }));
-  const homes = new Map<string, Frame>();
-  // What the sea decides is placed first; what may stand anywhere fills in.
-  const order = { water: 0, beach: 1, inland: 2 };
-  for (const { b, layout } of [...houses].sort((p, q) => order[p.b.stands] - order[q.b.stands])) homes.set(b.id, settle(b.id, b.side, rowed(b, layout.reach), b.stands));
-  for (const g of plan.grounds) {
-    const [w, d] = groundSize(g.use);
-    homes.set(g.id, settle(g.id, g.side, { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 }, g.use === "dock" ? "edge" : g.use === "yard" || g.use === "garden" ? "inland" : "beach"));
+  const measure = (metres: number) => {
+    const size = metres * 100;
+    const shape: LandShape & { flat: NonNullable<LandShape["flat"]> } = { at: [0, 0, 0], size: [size, size * 0.72], seed, high: 220 + plan.land.hills * 900, beach: 2500, lagoon: 9000, wild: 0.55, flat: [] };
+    const bare = new Land(shape);
+    const lots: Lot[] = [];
+
+    /** The nearest free lot to the side that is asked for, at the line where `fits` begins to hold on the way to the sea. */
+    const settle = (id: string, side: string, reach: Rect, kind: "inland" | "beach" | "water" | "edge"): Frame => {
+      const want = (SITE_SIDES.indexOf(side as (typeof SITE_SIDES)[number]) * Math.PI) / 4;
+      for (const deeper of [0, 1, 2]) for (let turn = 0; turn <= 60; turn++) {
+        const out = want + (turn % 2 ? 1 : -1) * Math.ceil(turn / 2) * 0.052;
+        const goal = { water: -900 - deeper * 900, beach: 1500 + deeper * 1800, inland: 6500 - deeper * 1500, edge: 500 }[kind];
+        const probe = kind === "water" || kind === "edge" ? reach.y0 : reach.y1;
+        let r = size * 0.62;
+        while (r > 0 && bare.shore((r + probe) * Math.cos(out), (r + probe) * Math.sin(out)) < goal) r -= 100;
+        const frame = new Frame(r * Math.cos(out), r * Math.sin(out), out);
+        // What stands in the water has a way to dry land, and that takes room too.
+        let back = reach.y0;
+        if (kind === "water" || kind === "edge") while (back > reach.y0 - 14_000 && bare.height(...(frame.at(0, back).slice(0, 2) as P2)) < DECK_HIGH - 22) back -= 100;
+        const whole = { ...reach, y0: back }, mine = corners(frame, whole, 260);
+        if (r <= 0 && kind !== "inland") continue;
+        if (kind === "water" && corners(frame, reach).some(([x, y]) => bare.shore(x, y) > -350)) continue;
+        if ((kind === "beach" || kind === "inland") && corners(frame, reach).some(([x, y]) => bare.shore(x, y) < 700)) continue;
+        if (lots.some((lot) => !apart(mine, corners(lot.frame, lot.reach, 260)))) continue;
+        lots.push({ id, frame, reach: whole, water: kind === "water" || kind === "edge" });
+        return frame;
+      }
+      throw new OrchestratorError("SITE_FULL", `There is no room for ${id} on land of ${metres} m. Build less.`);
+    };
+
+    const homes = new Map<string, Frame>();
+    // What the sea decides is placed first; what may stand anywhere fills in.
+    const order = { water: 0, beach: 1, inland: 2 };
+    for (const { b, layout } of [...houses].sort((p, q) => order[p.b.stands] - order[q.b.stands])) homes.set(b.id, settle(b.id, b.side, rowed(b, layout.reach), b.stands));
+    for (const g of plan.grounds) {
+      const [w, d] = groundSize(g.use);
+      homes.set(g.id, settle(g.id, g.side, { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 }, g.use === "dock" ? "edge" : g.use === "yard" || g.use === "garden" ? "inland" : "beach"));
+    }
+    return { size, shape, bare, lots, homes };
+  };
+  // Land that is larger than what is built on it needs is only a long walk, so the plan says no more than the most.
+  let fit: ReturnType<typeof measure> | undefined;
+  for (let metres = 280; !fit; metres += 40) {
+    try {
+      measure(metres);
+      fit = measure(Math.max(Math.min(plan.land.size, metres * 1.45), metres));
+    } catch (error) {
+      if (metres >= 1200) throw error;
+    }
   }
+  const { size, shape, bare, lots, homes } = fit;
 
   for (const lot of lots) {
     const { frame: f, reach: r } = lot;
@@ -180,7 +195,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     start: { at: [0, 0, 0], yaw: 0 },
     start_with: plan.hero.start_with,
     outfits: plan.outfits,
-    zones: [], spots: [], people: [], things: [], stories: [], goals: plan.goals.map((g) => ({ ...g, when: g.when as Mission["goals"][number]["when"] })),
+    zones: [], spots: [], people: [], things: [], stories: [], paths: [], goals: plan.goals.map((g) => ({ ...g, when: g.when as Mission["goals"][number]["when"] })),
   };
 
   /** Everything that a room or a ground offers to those who are in it. */
@@ -191,7 +206,9 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
   };
 
   const paths: Array<{ a: P2; b: P2; wide: number }> = [];
-  const ways: Array<{ out: number; end: P2 }> = [];
+  /** Where a path may come to each place. The shortest is laid. */
+  const ways: P2[][] = [];
+  const ends = (f: Frame, ...at: P2[]) => ways.push(at.map(([x, y]) => f.at(x, y).slice(0, 2) as P2));
   const clear: NonNullable<Grow["clear"]> = [];
   const FLOOR = 46;
   for (const { b, layout } of houses) {
@@ -240,7 +257,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
       mission.things.push({ id: name(`${d.room} door`), name: room.name, kind: "door", at: f.at(d.at[0], d.at[1], up + d.at[2]), yaw: round(d.yaw + f.yaw), mesh: LEAF, scale: 1, ...(room.key && { needs: room.key }), does: "", illegal: false, count: 1, silenced: false, says: "", size: [d.wide, 5, d.high] });
     }
     const r = layout.reach;
-    if (b.stands !== "water") ways.push({ out: f.out, end: f.at(0, r.y0 - 120).slice(0, 2) as P2 });
+    if (b.stands !== "water") ends(f, [0, r.y0 - 120], [0, r.y1 + 120], [r.x0 - 120, 0], [r.x1 + 120, 0]);
   }
 
   /** Planks from the back of a house in the water to where the beach is as high as they are. */
@@ -255,7 +272,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     for (let at = back - 60; at > end; at -= 380) for (const x of [-92, 92]) posts.push({ at: [x, at], from: -700, to: -12, wide: 20 });
     for (const x of [-98, 98]) rails.push({ a: [x, back + 4], b: [x, back - long * 0.6] });
     drawn(`${id} jetty`, f, { high: 300, floors: [{ at: [0, y], size: [210, long], top: -3, thick: 12, of: "deck" }, ...spurs], walls: [], posts, beams: [], rails, steps: [] });
-    ways.push({ out: f.out, end: f.at(0, end - 40).slice(0, 2) as P2 });
+    ends(f, [0, end - 40]);
     clear.push({ at: f.at(0, y).slice(0, 2) as P2, size: [700, long + 400], yaw: round(f.yaw) });
   }
 
@@ -272,9 +289,9 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
       while (end > -d / 2 - 6000 && land.height(...(f.at(0, end).slice(0, 2) as P2)) < f.z - 22) end -= 50;
       const long = -d / 2 - end + 40;
       if (long > 60) drawn(`${g.id} jetty`, f, { high: 300, floors: [{ at: [0, -d / 2 - long / 2], size: [240, long], top: 0, thick: 12, of: "deck" }], walls: [], posts: [{ at: [-105, -d / 2 - 20], from: -500, to: -12, wide: 20 }, { at: [105, -d / 2 - 20], from: -500, to: -12, wide: 20 }], beams: [], rails: [], steps: [] });
-      ways.push({ out: f.out, end: f.at(0, end - 60).slice(0, 2) as P2 });
+      ends(f, [0, end - 60]);
       clear.push({ at: f.at(0, -d / 2 - long / 2).slice(0, 2) as P2, size: [700, long + 400], yaw: round(f.yaw) });
-    } else ways.push({ out: f.out, end: f.at(0, -d / 2 - 60).slice(0, 2) as P2 });
+    } else ends(f, [0, -d / 2 - 60], [0, d / 2 + 60], [-w / 2 - 60, 0], [w / 2 + 60, 0]);
   }
 
   // One path round the land behind everything, and one from it to each place.
@@ -283,16 +300,19 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     const out = (i * Math.PI) / 24;
     let r = size * 0.5;
     while (r > 0 && bare.shore(r * Math.cos(out), r * Math.sin(out)) < Math.min(5200, size * 0.13)) r -= 100;
-    let p: P2 = [r * Math.cos(out), r * Math.sin(out)];
-    // Round what stands in the way, on the inside.
-    for (let n = 0; n < 60 && lots.some((lot) => !lot.water && !apart([p, p, p, p], corners(lot.frame, lot.reach, 200))); n++) p = [p[0] * 0.95, p[1] * 0.95];
+    // Round what stands in the way, on the side that is nearer and still dry.
+    const at = (far: number): P2 => [far * Math.cos(out), far * Math.sin(out)];
+    const bars = (p: P2) => lots.some((lot) => !lot.water && !apart([p, p, p, p], corners(lot.frame, lot.reach, 200)));
+    const step = Array.from({ length: 80 }, (_, n) => (n % 2 ? -1 : 1) * Math.ceil(n / 2) * 100).find((s) => !bars(at(r + s)) && bare.shore(...at(r + s)) > 1500) ?? 0;
+    const p = at(r + step);
     ring.push(p);
   }
   ring.forEach((a, i) => paths.push({ a: a.map(round) as P2, b: ring[(i + 1) % ring.length]!.map(round) as P2, wide: 240 }));
-  for (const { end } of ways) {
-    const near = ring.reduce((a, b) => (Math.hypot(a[0] - end[0], a[1] - end[1]) <= Math.hypot(b[0] - end[0], b[1] - end[1]) ? a : b));
-    paths.push({ a: end, b: near.map(round) as P2, wide: 200 });
+  for (const from of ways) {
+    const [near] = from.flatMap((end) => ring.map((p) => ({ end, p, far: Math.hypot(p[0] - end[0], p[1] - end[1]) }))).sort((a, b) => a.far - b.far);
+    paths.push({ a: near!.end, b: near!.p.map(round) as P2, wide: 200 });
   }
+  mission.paths = paths.map(({ a, b, wide }) => ({ a: [...a, round(land.height(...a))], b: [...b, round(land.height(...b))], wide }));
   for (const { a, b, wide } of paths) clear.push({ at: [round((a[0] + b[0]) / 2), round((a[1] + b[1]) / 2)], size: [round(Math.hypot(b[0] - a[0], b[1] - a[1]) + wide), wide + 160], yaw: round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI) });
   for (const lot of lots) if (!lot.water) {
     const r = lot.reach, [x, y] = lot.frame.at((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);

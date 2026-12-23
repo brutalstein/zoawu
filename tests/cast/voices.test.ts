@@ -9,6 +9,7 @@ describe("who is heard in a mission", () => {
   it("gives each person one voice that agrees with their look, the same each time", () => {
     expect(Object.keys(voices)).toEqual(mission().people.map((p) => p.id));
     for (const p of mission().people) if (/\bman\b/i.test(p.look)) expect(voices[p.id]!.instruction).toMatch(/ man with /);
+    for (const v of Object.values(voices)) expect(v.pitch[1]).toBeLessThan(/ man with /.test(v.instruction) ? 170 : 260);
     expect(castVoices(mission(), playBook("barks") as BarkBook).voices).toEqual(voices);
   });
 

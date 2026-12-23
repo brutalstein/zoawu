@@ -3,7 +3,10 @@
 #include "ZwHero.h"
 #include "ZwMind.h"
 #include "ZwThing.h"
+#include "ZwEar.h"
+#include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformMisc.h"
@@ -19,8 +22,10 @@ void AZwTester::Begin(AZwGame* InGame)
 	Game = InGame;
 	Game->Hero->bTester = true;
 	Game->bGhost = FParse::Param(FCommandLine::Get(), TEXT("ZwGhost"));
-	float Fast = 1;
-	if (FParse::Value(FCommandLine::Get(), TEXT("ZwFast="), Fast)) GetWorldSettings()->SetTimeDilation(FMath::Clamp(Fast, 1.f, 8.f));
+	bFaces = FParse::Param(FCommandLine::Get(), TEXT("ZwFaces"));
+	if (bFaces) Game->bGhost = true;
+	FParse::Value(FCommandLine::Get(), TEXT("ZwFast="), Fast);
+	GetWorldSettings()->SetTimeDilation(FMath::Clamp(Fast, 1.f, 8.f));
 	TArray<FString> Facts;
 	FString Story;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ZwWay="), Story))
@@ -62,6 +67,30 @@ void AZwTester::Survey()
 	for (const FZwSpot& Spot : Game->Mission->Spots) if (!Reach(Spot.At)) { ++Lost; Note(FString::Printf(TEXT("unreachable spot %s"), *Spot.Id.ToString())); }
 	for (const AZwThing* Thing : Game->Things) if (!Thing->IsHidden() && !Reach(Thing->GetActorLocation())) { ++Lost; Note(FString::Printf(TEXT("unreachable thing %s"), *Thing->Spec.Id.ToString())); }
 	Note(FString::Printf(TEXT("people=%d of %d spots=%d things=%d lost=%d"), Game->People.Num(), Game->Mission->People.Num(), Game->Mission->Spots.Num(), Game->Things.Num(), Lost));
+}
+
+void AZwTester::Portrait(float DeltaSeconds)
+{
+	const float Before = Since;
+	Since += DeltaSeconds;
+	if (Sitter < 0 || Since > 2.4f)
+	{
+		if (++Sitter >= Game->People.Num()) { Stop(TEXT("everybody was looked at")); return; }
+		Since = 0;
+	}
+	AZwPerson* Who = Game->People[Sitter];
+	const FVector Face = Who->Eyes(), From = Face + Who->GetActorRotation().RotateVector(FVector(95, 22, 2));
+	if (!Lens) Lens = GetWorld()->SpawnActor<ACameraActor>(From, FRotator::ZeroRotator);
+	Lens->GetCameraComponent()->SetFieldOfView(28);
+	Lens->GetCameraComponent()->bConstrainAspectRatio = false;
+	Lens->SetActorLocationAndRotation(From, (Face - FVector(0, 0, 4) - From).Rotation());
+	APlayerController* Eye = GetWorld()->GetFirstPlayerController();
+	Eye->SetViewTarget(Lens);
+	if (Eye->GetHUD()) Eye->GetHUD()->bShowHUD = false;
+	// The picture needs a moment to become sharp before anybody speaks.
+	const auto Is = [&](float At) { return Before < At && Since >= At; };
+	if (Is(1.f)) if (const FZwBark* Line = Who->Spec.Barks.FindByPredicate([](const FZwBark& Each) { return !Each.Voice.IsEmpty(); })) Game->Ear->Speak(Line->Voice, Who);
+	if (Is(0.9f) || Is(1.4f) || Is(1.9f)) { ++Shots; Picture(*Who->Spec.Id.ToString()); }
 }
 
 void AZwTester::Stop(const FString& Why)
@@ -127,6 +156,55 @@ bool AZwTester::IsWatched(float From) const
 	});
 }
 
+bool AZwTester::Evade(float DeltaSeconds, FZwWill& Will)
+{
+	AZwHero* Hero = Game->Hero;
+	TArray<const AZwPerson*> Against;
+	bool bCalm = true;
+	for (const AZwPerson* Who : Game->People)
+	{
+		const AZwMind* Mind = Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr;
+		if (!Mind) continue;
+		const bool bAfter = Mind->Mood == EZwMood::Fight || Mind->Mood == EZwMood::Warn;
+		if (bAfter || (Mind->Mood == EZwMood::Search && FVector::Dist(Who->GetActorLocation(), Hero->GetActorLocation()) < 2500) || Mind->Notice > 0.05f) bCalm = false;
+		if (bAfter || (Mind->Notice > 0.3f && Game->Judge(Who).Rate > 0)) Against.Add(Who);
+	}
+	if (Hiding <= 0)
+	{
+		// Whoever has had to turn back this often goes through with it.
+		if (!Against.Num() || Evaded >= 8) return false;
+		double Best = MAX_dbl;
+		for (const FZwSpot& Spot : Game->Mission->Spots)
+		{
+			const FZwZone* Zone = Game->ZoneAt(Spot.At);
+			const double Far = FVector::Dist(Spot.At, Hero->GetActorLocation());
+			if (Far < 500 || Far >= Best || (Zone && Zone->Rule != TEXT("public") && !Zone->Allows.Contains(Hero->Outfit))) continue;
+			const bool bOpen = Against.ContainsByPredicate([&](const AZwPerson* Who)
+			{
+				FCollisionQueryParams Without(FName(TEXT("ZwHide")), false, Who);
+				Without.AddIgnoredActor(Hero);
+				return FVector::Dist(Who->GetActorLocation(), Spot.At) < Far * 0.8 || !GetWorld()->LineTraceTestByChannel(Who->Eyes(), Spot.At + FVector(0, 0, 110), ECC_Visibility, Without);
+			});
+			if (bOpen || !WayTo(Spot.At).Num()) continue;
+			Best = Far;
+			Refuge = Spot.At;
+		}
+		if (Best == MAX_dbl) return false;
+		++Evaded;
+		Hiding = 60;
+		Note(FString::Printf(TEXT("gets out of sight of %s: %s"), *Against[0]->Spec.Id.ToString(), *Game->Judge(Against[0]).Why.ToString()));
+	}
+	Hiding -= DeltaSeconds;
+	if (Hero->bDrawn) Will.bWeapon = true;
+	if (!Walk(Refuge, 100, Will)) { Will.bRun = true; return true; }
+	if (!bCalm && Hiding > 0 && !Against.Num()) return true;
+	Hiding = 0;
+	// Nobody goes back in clothes that everybody looks for.
+	const FName Own = Game->Mission->Hero.Outfit;
+	if (Game->IsBurnt(Hero->Outfit) && !Game->IsBurnt(Own)) Plan.AddUnique(TEXT("wears:") + Own.ToString());
+	return false;
+}
+
 void AZwTester::GoAndUse(AZwThing* Thing, FZwWill& Will)
 {
 	AZwHero* Hero = Game->Hero;
@@ -186,7 +264,9 @@ void AZwTester::Pursue(const FString& Fact, FZwWill& Will)
 	}
 	else if (Kind == TEXT("wears"))
 	{
-		for (AZwThing* Thing : Game->Things) if (Thing->Spec.Kind == TEXT("outfit") && Thing->Spec.Does == Of) { GoAndUse(Thing, Will); return; }
+		AZwThing* Near = nullptr;
+		for (AZwThing* Thing : Game->Things) if (Thing->Spec.Kind == TEXT("outfit") && Thing->Spec.Does == Of && (!Near || FVector::Dist(Thing->GetActorLocation(), Hero->GetActorLocation()) < FVector::Dist(Near->GetActorLocation(), Hero->GetActorLocation()))) Near = Thing;
+		if (Near) { GoAndUse(Near, Will); return; }
 		AZwPerson* Best = nullptr;
 		for (AZwPerson* Who : Game->People)
 		{
@@ -212,7 +292,9 @@ void AZwTester::Pursue(const FString& Fact, FZwWill& Will)
 		AZwPerson* Who = Game->Person(Of);
 		if (!Who) return;
 		// It is a matter of waiting, and nobody does that beside what they have done.
-		if (Game->IsTrapSet()) { if (Hero->bDrawn) Will.bWeapon = true; else Walk(Game->Mission->Start, 200, Will); return; }
+		const FName Own = Game->Mission->Hero.Outfit;
+		if (Game->IsTrapSet() && Game->IsBurnt(Hero->Outfit) && !Game->IsBurnt(Own)) { Plan.Add(TEXT("wears:") + Own.ToString()); return; }
+		if (Game->IsTrapSet()) { if (Hero->bDrawn) Will.bWeapon = true; else bWaits = Walk(Game->Mission->Start, 200, Will); return; }
 		const bool bWire = Hero->Has.ContainsByPredicate([&](FName Item) { const AZwThing* Thing = Game->Thing(Item); return Thing && Thing->Spec.Kind == TEXT("wire"); });
 		FZwThingSpec Gun;
 		// Where nobody minds, the pistol is tried.
@@ -249,6 +331,7 @@ void AZwTester::Tick(float DeltaSeconds)
 		if (Since > 4) FPlatformMisc::RequestExit(false);
 		return;
 	}
+	if (bFaces) { if (Alive > 3) Portrait(DeltaSeconds); return; }
 	if ((PictureIn -= DeltaSeconds) <= 0) { PictureIn = 10; ++Shots; Picture(TEXT("play")); }
 	if (Game->IsOver()) { Stop(Game->End->Text); return; }
 	if (!bSurveyed)
@@ -268,12 +351,13 @@ void AZwTester::Tick(float DeltaSeconds)
 		On = 0;
 	}
 	// Whoever a trap waits for may have an island to cross.
-	if ((On += DeltaSeconds) > (Game->IsTrapSet() ? 900 : 600)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
+	if ((On += DeltaSeconds) > (Game->IsTrapSet() ? 2400 : 600)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
 
 	FZwWill Will;
+	bWaits = false;
 	StuckFor = FVector::Dist(Stuck, Hero->GetActorLocation()) < 60 ? StuckFor + DeltaSeconds : 0;
 	if (StuckFor == 0) Stuck = Hero->GetActorLocation();
-	if (Plan.Num()) Pursue(Plan.Last(), Will);
+	if (Plan.Num() && !Evade(DeltaSeconds, Will)) Pursue(Plan.Last(), Will);
 	if (Hero->Near && Hero->Near->Spec.Kind == TEXT("door") && !Hero->Near->bOpen && !Will.Move.IsNearlyZero())
 	{
 		if (Hero->Lacks.IsEmpty()) Will.bUse = true;
@@ -284,7 +368,11 @@ void AZwTester::Tick(float DeltaSeconds)
 		Note(FString::Printf(TEXT("stuck at %s"), *Hero->GetActorLocation().ToCompactString()));
 		StuckFor = 0;
 		Way.Reset();
-		Will.Move = FVector2D(FMath::FRandRange(-1.f, 1.f), 1);
+		Aside = 0.7f;
+		AsideTo = FVector2D(FMath::FRandRange(-1.f, 0.2f), FMath::RandBool() ? 1 : -1);
 	}
+	if ((Aside -= DeltaSeconds) > 0) Will.Move = AsideTo;
+	// While there is nothing to do but wait, the clock may run twice as fast.
+	GetWorldSettings()->SetTimeDilation(FMath::Clamp(bWaits ? Fast * 2 : Fast, 1.f, 8.f));
 	Hero->Obey(Will, DeltaSeconds);
 }

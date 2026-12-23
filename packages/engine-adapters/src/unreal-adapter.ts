@@ -166,13 +166,13 @@ const readable = (text: string) => text.replace(/[\uff80-\uffff]+/g, (bytes) => 
 export function parseUnrealCppErrors(output: string): string[] {
   const matches = [
     ...output.matchAll(
-      /^\s*(.+?\.(?:cpp|h|hpp|inl|cs))(?:\((\d+),(\d+)\)|:(\d+):(\d+)):\s*(?:fatal )?error(?: \w+)?:\s*(.+)$/gm,
+      /^\s*(.+?\.(?:cpp|h|hpp|inl|cs))(?:\((\d+)(?:,(\d+))?\)|:(\d+):(\d+)):\s*(?:fatal )?error(?: \w+)?:\s*(.+)$/gim,
     ),
   ];
   return [
     ...new Set(
       matches.map(
-        (m) => `${m[1]}:${m[2] ?? m[4]}:${m[3] ?? m[5]} ${readable(String(m[6] ?? "").trim())}`,
+        (m) => `${m[1]}:${m[2] ?? m[4]}:${m[3] ?? m[5] ?? 1} ${readable(String(m[6] ?? "").trim())}`,
       ),
     ),
   ].slice(0, 40);

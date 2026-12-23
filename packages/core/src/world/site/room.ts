@@ -54,7 +54,7 @@ class Groups {
       const x = s * (w / 2 + nw / 2 + 8);
       this.add(g, "nightstand", x, nd / 2 + 4);
       const lamp = this.add(g, "table-lamp", x, nd / 2 + 4, 0, nh);
-      if (lamp) g.lamps.push({ x, y: nd / 2 + 4, z: nh + lamp[2] * 0.7, lumens: 380, kelvin: 3100 });
+      if (lamp) g.lamps.push({ x, y: nd / 2 + 4, z: nh + lamp[2] * 0.7, lumens: 380, kelvin: 3900 });
       g.tops.push({ x: x + 9, y: nd / 2 + 15, z: nh });
     }
     g.spots.push({ act: "stand", x: 0, y: d + 45, yaw: -90 });
@@ -93,7 +93,7 @@ class Groups {
     this.add(g, "desk", 0, y + d / 2);
     this.add(g, "laptop", 0, y + 26, 180, h);
     const lamp = this.add(g, "table-lamp", -w / 2 + 28, y + d - 30, 0, h);
-    if (lamp) g.lamps.push({ x: -w / 2 + 28, y: y + d - 30, z: h + lamp[2] * 0.7, lumens: 380, kelvin: 3100 });
+    if (lamp) g.lamps.push({ x: -w / 2 + 28, y: y + d - 30, z: h + lamp[2] * 0.7, lumens: 380, kelvin: 3900 });
     this.add(g, "books", w / 2 - 34, y + d - 32, -20, h);
     g.tops.push({ x: w / 2 - 40, y: y + 24, z: h }, { x: w / 4, y: y + d - 24, z: h });
     this.seat(g, "type", 0, y - cd / 2 - 4, cd - 30);
@@ -122,10 +122,10 @@ class Groups {
     const g = this.start(), size = this.size(role);
     this.add(g, role, 0, size[1] / 2);
     const top = on ? this.add(g, on, 0, size[1] / 2, 0, size[2]) : undefined;
-    if (top && on === "table-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] + top[2] * 0.7, lumens: 380, kelvin: 3100 });
+    if (top && on === "table-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] + top[2] * 0.7, lumens: 380, kelvin: 3900 });
     if (act) g.spots.push({ act, x: 0, y: size[1] + 38, yaw: -90 });
     if (size[2] < 120) g.tops.push({ x: size[0] * 0.28, y: size[1] / 2, z: size[2] });
-    if (role === "floor-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] * 0.86, lumens: 620, kelvin: 3100 });
+    if (role === "floor-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] * 0.86, lumens: 620, kelvin: 3900 });
     return g;
   }
 }
@@ -227,7 +227,11 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
           }
         }
       }
-      const best = found.sort((a, b) => b.worth - a.worth)[0];
+      const ways = holes.filter((h) => h.way).map((h) => middle(before(h, room, 110, 0)));
+      const best = found.sort((a, b) => b.worth - a.worth).slice(0, 40).find((f) => {
+        const spots = [...out.spots, ...g.spots.map((s) => { const [dx, dy] = turned(s.x, s.y, f.yaw); return { x: f.x + dx, y: f.y + dy }; })];
+        return leavesWay(room, [...taken, f.box], ways, spots);
+      });
       if (!best) {
         tries.shift();
         continue;
@@ -254,6 +258,36 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
     if (![...taken, ...free].some((t) => over(box, t))) out.free.push({ x, y });
   }
   return { ...out, spots: out.spots.filter((s) => s.x > room.x0 + 25 && s.x < room.x1 - 25 && s.y > room.y0 + 25 && s.y < room.y1 - 25 && (seated(s.act) || !taken.some((t) => over({ x0: s.x - 18, x1: s.x + 18, y0: s.y - 18, y1: s.y + 18 }, t)))) };
+}
+const middle = (r: Rect) => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 });
+
+/** Whether somebody can still walk from every door to every other and to where people stand or sit. */
+export function leavesWay(room: Rect, taken: Rect[], ways: Array<{ x: number; y: number }>, spots: Array<{ x: number; y: number }>): boolean {
+  if (!ways.length) return true;
+  const CELL = 20, BODY = 40, nx = Math.ceil((room.x1 - room.x0) / CELL), ny = Math.ceil((room.y1 - room.y0) / CELL);
+  const at = (i: number, j: number) => ({ x: room.x0 + (i + 0.5) * CELL, y: room.y0 + (j + 0.5) * CELL });
+  const open = new Uint8Array(nx * ny);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    const p = at(i, j);
+    if (p.x - BODY < room.x0 || p.x + BODY > room.x1 || p.y - BODY < room.y0 || p.y + BODY > room.y1) continue;
+    if (!taken.some((t) => p.x > t.x0 - BODY && p.x < t.x1 + BODY && p.y > t.y0 - BODY && p.y < t.y1 + BODY)) open[i * ny + j] = 1;
+  }
+  const near = (p: { x: number; y: number }, far: number, mark: number) => {
+    for (let i = Math.max(0, Math.floor((p.x - far - room.x0) / CELL)); i < nx && at(i, 0).x <= p.x + far; i++) for (let j = 0; j < ny; j++) {
+      const q = at(i, j);
+      if (open[i * ny + j] === mark && Math.hypot(q.x - p.x, q.y - p.y) <= far) return i * ny + j;
+    }
+    return -1;
+  };
+  const first = near(ways[0]!, 45, 1);
+  if (first < 0) return false;
+  const next = [first];
+  open[first] = 2;
+  for (let k; (k = next.pop()) !== undefined; ) {
+    const j = k % ny;
+    for (const n of [k - ny, k + ny, j ? k - 1 : -1, j < ny - 1 ? k + 1 : -1]) if (open[n] === 1) { open[n] = 2; next.push(n); }
+  }
+  return ways.every((w) => near(w, 45, 2) >= 0) && spots.every((s) => near(s, 160, 2) >= 0);
 }
 const seated = (act: SiteAct) => act === "sit" || act === "eat" || act === "type";
 

@@ -151,7 +151,66 @@
     ]
    },
    {
-    "every": 185,
+    "every": 330,
+    "bare": 0.45,
+    "between": [
+     150,
+     100000
+    ],
+    "kinds": [
+     {
+      "asset": "/Game/GV_FreeShrubsPack/Meshes/Shrubs/Wind/Shrub_A/GV_Vol7_Shrub_A_full_type1",
+      "share": 3,
+      "size": [
+       0.7,
+       1.1
+      ],
+      "far": 15000,
+      "solid": true
+     },
+     {
+      "asset": "/Game/GV_FreeShrubsPack/Meshes/Shrubs/Wind/Shrub_B/GV_Vol7_Shrub_B_full_type1",
+      "share": 3,
+      "size": [
+       0.5,
+       0.9
+      ],
+      "far": 15000,
+      "solid": true
+     },
+     {
+      "asset": "/Game/GV_FreeShrubsPack/Meshes/Shrubs/Wind/Shrub_D/GV_Vol7_Shrub_D_full_type1",
+      "share": 2,
+      "size": [
+       0.35,
+       0.6
+      ],
+      "far": 15000,
+      "solid": true
+     },
+     {
+      "asset": "/Game/GV_FreeShrubsPack/Meshes/Shrubs/Wind/Shrub_G/GV_Vol7_Shrub_G_full_type1_C",
+      "share": 2,
+      "size": [
+       0.3,
+       0.5
+      ],
+      "far": 15000,
+      "solid": true
+     },
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_Bush_Flower",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ],
+      "far": 15000
+     }
+    ]
+   },
+   {
+    "every": 140,
     "bare": 0.36,
     "between": [
      165,
@@ -187,11 +246,38 @@
       "asset": "/Game/TropicalGardenLounge/Vegetation/StaticMeshes/SM_BambooGrass",
       "share": 1,
       "far": 12000
+     },
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_Bush_Flower1",
+      "share": 1,
+      "size": [
+       0.6,
+       1
+      ],
+      "far": 12000
+     },
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_Bush_Flower2",
+      "share": 1,
+      "size": [
+       0.6,
+       1
+      ],
+      "far": 12000
+     },
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_Grass_Lemon_01",
+      "share": 1,
+      "size": [
+       0.35,
+       0.6
+      ],
+      "far": 12000
      }
     ]
    },
    {
-    "every": 90,
+    "every": 72,
     "bare": 0.45,
     "between": [
      175,

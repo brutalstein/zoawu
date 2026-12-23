@@ -144,10 +144,10 @@ export function App() {
     return () => clearInterval(timer);
   }, [refresh, working]);
 
-  function openProject(id: string) {
+  function openProject(id: string, room: "game" | "play" = "game") {
     localStorage.setItem("zoawu.project", id);
     setActiveId(id);
-    if (route.view === "new") go("game");
+    if (route.view === "new") go(room);
   }
 
   /** Goes to a place or a person of the story. */
@@ -258,9 +258,9 @@ export function App() {
               first={projects?.length === 0}
               onBack={() => history.back()}
               onRestored={loadProjects}
-              onCreated={(project) => {
+              onCreated={(project, room) => {
                 setProjects((list) => [project, ...(list ?? [])]);
-                openProject(project.project_id);
+                openProject(project.project_id, room);
               }}
             />
           ) : !ready || kits.length === 0 ? (

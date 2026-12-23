@@ -59,7 +59,7 @@ const playUnreal: Player = ({ projectFile, map, name, way, log, signal }) =>
     const began = Date.now();
     const game = spawn(
       unreal().editorExe,
-      [projectFile, map, "-game", "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-LogCmds=LogTemp Verbose", `-abslog=${log}`],
+      [projectFile, map, "-game", "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-ExecCmds=r.MotionBlur.Amount 0", "-LogCmds=LogTemp Verbose", `-abslog=${log}`],
       { stdio: "ignore", timeout: TRIAL_MS, ...(signal && { signal }) },
     );
     game.once("error", reject);

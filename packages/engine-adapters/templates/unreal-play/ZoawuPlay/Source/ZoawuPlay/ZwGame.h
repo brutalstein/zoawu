@@ -78,6 +78,7 @@ public:
 	AZwPerson* Dragged() const { return InHand; }
 	void HideHero(AZwThing* In);
 	void Dress(FName Outfit, AZwPerson* From);
+	bool IsBurnt(FName Outfit) const { return Burnt.Contains(Outfit); }
 	void Leave(const FString& By);
 	bool MayLeave() const;
 	void Fact(const TCHAR* Kind, FName Of);
@@ -100,6 +101,7 @@ public:
 	FString News;
 	double NewsUntil = 0;
 	TSharedPtr<FZwEnd> End;
+	void LeaveClothes();
 	TSet<FName> Burnt;  // outfits that they look for
 	TMap<FName, int32> Told;  // how far each story is
 	TSet<FName> Done;

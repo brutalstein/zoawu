@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { SitePlanSchema, type SitePlan } from "@zoawu/contracts";
 import { buildSite, checkMission, checkSite, Land, type Goods, type SiteLook } from "@zoawu/core";
 import { describe, expect, it } from "vitest";
+import { leavesWay } from "../../packages/core/src/world/site/room.js";
 import { atoll } from "../support/atoll.js";
 
 const read = (name: string) => JSON.parse(readFileSync(`packages/engine-adapters/templates/unreal-play/${name}`, "utf8")) as unknown;
@@ -44,12 +45,26 @@ describe("a site", () => {
     expect(tight).toEqual([]);
   });
 
+  it("puts nothing where it shuts a door off from the rest of a room", () => {
+    const room = { x0: 0, x1: 600, y0: 0, y1: 400 }, doors = [{ x: 60, y: 200 }, { x: 540, y: 200 }], seat = [{ x: 300, y: 90 }];
+    expect(leavesWay(room, [], doors, seat)).toBe(true);
+    expect(leavesWay(room, [{ x0: 250, x1: 350, y0: 0, y1: 260 }], doors, seat)).toBe(true);
+    expect(leavesWay(room, [{ x0: 250, x1: 350, y0: 0, y1: 340 }], doors, [])).toBe(false);
+    expect(leavesWay(room, [{ x0: 100, x1: 560, y0: 0, y1: 240 }], doors, seat)).toBe(false);
+  });
+
   it("has room to turn onto the stairs at both ends", () => {
     for (const p of built.recipe.pieces) if (p.what === "house" && p.drawing.floors.some((f) => f.top === 360)) {
       const left = Math.min(...p.drawing.walls.map((w) => w.a[0])), [flight] = p.drawing.steps, bay = p.drawing.walls.find((w) => w.low === 0 && w.a[0] === w.b[0] && w.a[0] > left && w.a[1] < 0)!.a[0];
       expect(flight!.at[0] - (Math.ceil(flight!.drop / 17) * flight!.run!) - left).toBeGreaterThan(95);
       expect(bay - flight!.at[0]).toBeGreaterThan(130);
     }
+  });
+
+  it("hangs no roof where a head would meet it", () => {
+    const low = built.recipe.pieces.flatMap((p) => (p.what === "house" ? [...(p.drawing.roof ? [p.drawing.roof] : []), ...(p.drawing.roofs ?? [])] : [])).map((r) => r.base - (r.over ?? 0) * Math.tan(((r.pitch ?? 0) * Math.PI) / 180));
+    expect(low.length).toBeGreaterThan(3);
+    expect(Math.min(...low)).toBeGreaterThan(200);
   });
 
   it("lets nobody stand in what stands there", () => {
@@ -86,9 +101,16 @@ describe("a site", () => {
     expect(() => build(plan)).toThrow(/no ground/);
   });
 
-  it("says so when the land is too small", () => {
-    const plan = atoll();
-    plan.land.size = 200;
-    expect(() => build(plan)).toThrow(/larger/);
+  it("makes the land as large as what stands on it needs, whatever the plan says", () => {
+    const sized = (size: number, plan = atoll()) => { plan.land.size = size; return (build(plan).recipe.pieces.find((p) => p.what === "land") as { size: number[] }).size[0]!; };
+    expect(sized(200)).toBeGreaterThan(20_000);
+    expect(sized(1200)).toBeLessThan(60_000);
+  });
+  it("leads a path to every place, through none", () => {
+    const land = built.recipe.pieces.find((p) => p.what === "land") as { flat: Array<{ at: number[]; size: number[]; yaw: number }>; paths: Array<{ a: number[]; b: number[] }> };
+    for (const { a, b } of land.paths) for (const f of land.flat) {
+      const t = (-f.yaw * Math.PI) / 180, x = (a[0]! + b[0]!) / 2 - f.at[0]!, y = (a[1]! + b[1]!) / 2 - f.at[1]!;
+      expect(Math.abs(x * Math.cos(t) - y * Math.sin(t)) < f.size[0]! / 2 - 300 && Math.abs(x * Math.sin(t) + y * Math.cos(t)) < f.size[1]! / 2 - 300).toBe(false);
+    }
   });
 });
