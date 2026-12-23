@@ -1,0 +1,121 @@
+/* ---------- sheets ---------- */
+.sheet {
+  position: absolute;
+  top: var(--top);
+  bottom: var(--gap);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.sheet.left {
+  left: var(--gap);
+}
+.sheet.right {
+  right: var(--gap);
+}
+.grip {
+  position: absolute;
+  top: 50%;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 120px;
+  margin-top: -28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.grip.left {
+  left: 0;
+  transform: translateX(var(--left));
+}
+.grip.right {
+  right: 0;
+  transform: translateX(calc(-1 * var(--right)));
+}
+.grip > * {
+  grid-area: 1 / 1;
+}
+.grip i {
+  width: 5px;
+  height: 40px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.36);
+  box-shadow: 0 0 4px rgb(0 0 0 / 0.4);
+  transition: height 0.4s var(--spring), background 0.15s;
+}
+.grip:hover i,
+.grip[data-held] i {
+  height: 64px;
+  background: #fff;
+}
+.grip svg {
+  opacity: 0;
+}
+.grip[data-tucked] {
+  width: 30px;
+  height: 64px;
+  margin-top: 0;
+  border-radius: 14px 0 0 14px;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--rim);
+  cursor: pointer;
+}
+.grip.left[data-tucked] {
+  border-radius: 0 14px 14px 0;
+}
+.grip[data-tucked] i {
+  display: none;
+}
+.grip[data-tucked] svg {
+  opacity: 1;
+}
+.sheet-head {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 12px;
+}
+.sheet-head > label {
+  font-weight: 650;
+}
+.scroll {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 26px;
+  min-height: 0;
+  padding: 16px 16px 28px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-3) transparent;
+}
+/* No line where things end: they fade as they go under. */
+.sheet-head + .scroll,
+.tabs + .scroll {
+  padding-top: 10px;
+  mask-image: linear-gradient(transparent, #000 12px);
+}
+.scroll > fieldset,
+.group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.sheet-foot {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  text-align: center;
+}
+.scroll:has(+ .sheet-foot) {
+  mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 20px), transparent);
+}
+

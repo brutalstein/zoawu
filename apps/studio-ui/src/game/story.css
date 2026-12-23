@@ -1,0 +1,181 @@
+/* ---------- the story ---------- */
+.reading.tale {
+  display: grid;
+  align-content: start;
+  gap: 40px;
+  padding-bottom: 110px;
+}
+.tale > * {
+  width: min(1040px, 100%);
+  margin-inline: auto;
+}
+.tale button {
+  text-align: left;
+  cursor: pointer;
+}
+.tale-head {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.tale-head h1 {
+  font-size: clamp(2.2rem, 1.2rem + 4cqi, 3.8rem);
+  letter-spacing: -0.032em;
+}
+.tale-head p {
+  max-width: 68ch;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.tale-head .hint {
+  font-size: 0.86rem;
+}
+.tale section > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.tale h2 {
+  font-size: 1.32rem;
+  letter-spacing: -0.016em;
+}
+.faces,
+.scenes {
+  display: grid;
+  gap: 12px;
+}
+.faces {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.scenes {
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+}
+:is(.faces, .scenes) button {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: linear-gradient(#2b2d31, #17181a);
+  box-shadow: var(--rim);
+  overflow: hidden;
+  transition: transform 0.4s var(--spring);
+}
+.faces button {
+  aspect-ratio: 4 / 5;
+}
+.scenes button {
+  aspect-ratio: 16 / 9;
+}
+:is(.faces, .scenes) button:hover {
+  transform: scale(1.015);
+}
+:is(.faces, .scenes) button:active {
+  transform: scale(0.975);
+  transition-duration: 0.08s;
+}
+:is(.faces, .scenes, .beats) button[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+:is(.faces, .scenes) :is(img, .thumb-empty) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.faces img[data-stand-in] {
+  opacity: 0.55;
+  filter: saturate(0.5);
+}
+.label {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 1px;
+  padding: 34px 14px 12px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
+  line-height: 1.3;
+}
+.label > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: rgb(255 255 255 / 0.8);
+  font-size: 0.766rem;
+}
+.label strong {
+  font-size: 0.92rem;
+}
+.label small,
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgb(255 255 255 / 0.8);
+}
+.label .pulse,
+.waiting .pulse {
+  display: block;
+}
+.label .bad {
+  color: var(--bad);
+}
+.beats {
+  display: grid;
+  gap: 4px;
+}
+.beats button {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  padding: 14px 16px 14px 10px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  transition: background 0.15s;
+}
+.beats button:hover,
+.beats button[aria-pressed="true"] {
+  background: var(--fill);
+}
+.beats .num {
+  color: var(--muted);
+  font-size: 1.06rem;
+  font-weight: 650;
+  text-align: center;
+}
+.beats strong {
+  margin-right: 10px;
+  font-size: 0.98rem;
+}
+.beats .play {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 88ch;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--muted);
+}
+.chips .btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.scroll.group {
+  align-content: start;
+  gap: 14px;
+}
+.sheet-foot.row {
+  display: flex;
+}
+/* Over the camera's own bar. */
+.stage-bar.upper {
+  bottom: calc(var(--bottom) + 70px);
+}
+

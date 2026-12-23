@@ -1,0 +1,125 @@
+/* ---------- dialogs ---------- */
+dialog {
+  width: min(430px, calc(100vw - 32px));
+  padding: 24px;
+  border: 0;
+  border-radius: 28px;
+  color: var(--text);
+  overscroll-behavior: contain;
+  opacity: 0;
+  filter: blur(10px);
+  transform: scale(0.4);
+  transition: opacity 0.2s, filter 0.3s, transform 0.5s var(--spring), display 0.3s allow-discrete, overlay 0.3s allow-discrete;
+}
+dialog[open] {
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0);
+  transition: background 0.3s, display 0.3s allow-discrete, overlay 0.3s allow-discrete;
+}
+dialog[open]::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    filter: blur(10px);
+    transform: scale(0.4);
+  }
+  dialog[open]::backdrop {
+    background: rgb(0 0 0 / 0);
+  }
+}
+dialog form {
+  display: grid;
+  gap: 18px;
+}
+dialog h2 {
+  font-size: 1.3rem;
+  letter-spacing: -0.015em;
+}
+dialog .actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+dialog.crowd {
+  width: min(600px, calc(100vw - 24px));
+  max-height: calc(100dvh - 48px);
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-3) transparent;
+}
+dialog.crowd[open] {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+}
+dialog h3 {
+  margin: 0;
+  padding-top: 18px;
+  border-top: 0.5px solid var(--line);
+  font-size: 1.06rem;
+  font-weight: 650;
+}
+.stock,
+.fits {
+  display: grid;
+  gap: 6px;
+}
+.stock li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 10px 8px 14px;
+  border-radius: var(--r-in);
+  background: var(--fill);
+}
+.stock svg {
+  width: 20px;
+  height: 20px;
+}
+.stock span {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stock small.ok {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ok);
+}
+.fits li {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px;
+}
+.fits select {
+  width: 100%;
+  min-width: 0;
+}
+.fits strong {
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+.colour {
+  display: flex;
+  align-items: center;
+}
+.colour .swatch {
+  flex: 1;
+}
+@media (max-width: 560px) {
+  .fits li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px 0;
+  }
+}
+

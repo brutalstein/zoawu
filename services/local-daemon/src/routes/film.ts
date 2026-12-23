@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Films } from "../film.js";
+import type { Films } from "../film/film.js";
 import { roomRoute, type RoomRoute } from "./rooms.js";
 
 const NewSchema = z.object({ id: z.string(), name: z.string().trim().min(1).max(60), place: z.string(), story: z.string().optional() });

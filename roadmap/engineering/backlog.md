@@ -49,7 +49,7 @@ Gate: real installed Unreal + Blender, not a mock-only result. One-room proof fi
 
 Status, 2026-12-22. The live engine is Unity 6 per ADR-0002, so the Unreal rows were proved on Unity instead.
 
-- Proved live: U03, U04, U06, U07, U08, U09, U10 (`docs/phase-1-t2-evidence.json`).
+- Proved live: U03, U04, U06, U07, U08, U09, U10 (`docs/evidence/phase-1-t2-evidence.json`).
 - U06 now plans from any brief: reader (rules, or a local Ollama model), editable plan, checked room layout, GDD revision, DAG. One closed room with one to five goals; the rest of a brief is listed as not buildable.
 - Software done, live proof open: U01 and U02 on Unreal, U05 (Ollama ran live, Meshy did not).
 - U10: after approval the release step packs the source with its notices, unpacks it in an empty folder, builds it there with Unity alone and plays that build to its ending. It was not tried on a second computer.

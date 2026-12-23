@@ -1,5 +1,5 @@
-import type { Crowds } from "../crowd.js";
-import { readJsonBody, sendJson } from "../http.js";
+import type { Crowds } from "../cast/crowd.js";
+import { readJsonBody, sendJson } from "../server/http.js";
 import type { Route } from "./rooms.js";
 
 export const crowdRoute = (crowds: Crowds): Route => async (req, res, url) => {

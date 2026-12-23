@@ -1,0 +1,471 @@
+/* ---------- controls ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--fill-2);
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.3s var(--spring), background 0.15s, color 0.15s, opacity 0.15s;
+}
+.btn:hover {
+  background: var(--fill-3);
+}
+.btn:active:not(:disabled),
+.keep:active:not(:disabled) {
+  transform: scale(0.95);
+  transition-duration: 0.08s;
+}
+.btn svg {
+  width: 17px;
+  height: 17px;
+}
+.btn.icon {
+  flex: none;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  background: none;
+}
+.btn.icon:hover:not(:disabled) {
+  background: var(--fill-2);
+}
+.btn[aria-pressed="true"] {
+  background: var(--text);
+  color: #131314;
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+.btn.primary:hover {
+  background: var(--accent-hover);
+}
+.btn.big {
+  width: 100%;
+  min-height: 46px;
+  font-size: 0.94rem;
+}
+.btn:disabled,
+.btn.primary:disabled {
+  background: var(--fill);
+  color: var(--faint);
+  cursor: not-allowed;
+}
+.btn.icon:disabled {
+  background: none;
+  opacity: 0.45;
+}
+select,
+textarea,
+input:not([type="range"], [type="color"], [type="radio"]) {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-in);
+  background: var(--fill);
+  transition: background 0.15s;
+}
+select:hover,
+textarea:hover,
+input:not([type="range"], [type="color"], [type="radio"]):hover {
+  background: var(--fill-2);
+}
+textarea {
+  width: 100%;
+  padding: 9px 12px;
+  line-height: 1.45;
+  resize: none;
+  field-sizing: content;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--faint);
+}
+select {
+  max-width: 240px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+option {
+  background: #26262a;
+}
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  select::picker-icon {
+    color: var(--muted);
+    font-size: 0.6em;
+    transition: rotate 0.35s var(--spring);
+  }
+  select:open::picker-icon {
+    rotate: 180deg;
+  }
+  ::picker(select) {
+    max-height: 380px;
+    margin: 6px 0;
+    padding: 6px;
+    border: 0;
+    border-radius: 16px;
+    background: rgb(42 42 46 / 0.86);
+    -webkit-backdrop-filter: var(--blur-thick);
+    backdrop-filter: var(--blur-thick);
+    box-shadow: var(--rim), 0 14px 44px rgb(0 0 0 / 0.5);
+    color: var(--text);
+    opacity: 0;
+    transform: scale(0.94);
+    transform-origin: top;
+    transition: opacity 0.16s, transform 0.4s var(--spring), display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+    scrollbar-width: thin;
+    scrollbar-color: var(--fill-3) transparent;
+  }
+  ::picker(select):popover-open {
+    opacity: 1;
+    transform: none;
+  }
+  @starting-style {
+    ::picker(select):popover-open {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+  }
+  option {
+    min-height: 32px;
+    padding: 5px 12px 5px 8px;
+    border-radius: 10px;
+    background: none;
+  }
+  option:hover,
+  option:focus-visible {
+    outline: none;
+    background: var(--fill-2);
+  }
+  option:disabled {
+    color: var(--faint);
+  }
+}
+.capsule select {
+  /* A long name is cut, and never pushes what stands next to it. */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.capsule > :is(.btn, .brand, .sign) {
+  flex: none;
+}
+.capsule select,
+.stage-bar select {
+  border-radius: 99px;
+  background: none;
+  font-weight: 600;
+}
+.field {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.field select {
+  max-width: none;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.group > .row {
+  flex-wrap: wrap;
+}
+.group > .row > .btn {
+  flex: 1 0 auto;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chips .btn.icon {
+  background: var(--fill);
+}
+
+.segments {
+  display: flex;
+  min-width: 0;
+  padding: 0 3px;
+  border-radius: 99px;
+  background: var(--fill);
+  touch-action: pan-y;
+  user-select: none;
+}
+.segments::before {
+  top: 3px;
+  bottom: 3px;
+}
+.segments label {
+  position: relative;
+  flex: 1;
+}
+.segments input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.segments span {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 99px;
+  color: var(--muted);
+  font-weight: 550;
+  white-space: nowrap;
+  transition: color 0.2s, transform 0.3s var(--spring);
+}
+.segments label:active span {
+  transform: scale(0.94);
+}
+.segments label:hover span,
+.segments [data-on] span {
+  color: var(--text);
+}
+.segments input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.stage-bar .segments {
+  background: none;
+}
+
+/* The whole row is the handle. Past its end it stretches and springs back. */
+.slider {
+  --pull: calc(var(--stretch, 0) * var(--stretch, 0));
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-in);
+  background: var(--fill);
+  overflow: hidden;
+  cursor: ew-resize;
+  touch-action: pan-y;
+  user-select: none;
+  transform: translateX(calc(var(--stretch, 0) * 50%)) scale(calc(1 + max(var(--stretch, 0), var(--stretch, 0) * -1)), calc(1 - max(var(--stretch, 0), var(--stretch, 0) * -1) * 1.6));
+  transition: background 0.15s;
+}
+.slider > * {
+  position: relative;
+  z-index: 1;
+}
+.slider::before,
+.slider::after {
+  position: absolute;
+  inset: 0;
+  background: var(--fill-2);
+  content: "";
+  transform: scaleX(var(--share));
+  transform-origin: left;
+  transition: background 0.15s;
+}
+.slider::after {
+  right: auto;
+  left: calc(5px + (100% - 13px) * var(--share));
+  width: 3px;
+  margin: 9px 0;
+  border-radius: 3px;
+  background: #fff;
+  opacity: 0.4;
+  transform: none;
+  transition: opacity 0.15s, margin 0.3s var(--spring);
+}
+.slider:hover {
+  background: rgb(255 255 255 / 0.095);
+}
+.slider:hover::after,
+.slider[data-held]::after,
+.slider:focus-within::after {
+  opacity: 1;
+}
+.slider[data-held]::before {
+  background: rgb(255 255 255 / 0.19);
+}
+.slider[data-held]::after {
+  margin: 5px 0;
+}
+.slider > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slider output {
+  color: var(--muted);
+}
+.slider input,
+.pad input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.slider:has(input:focus-visible),
+.pad:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A slider of a colour shows the colour it goes through, along its foot. */
+.slider[data-paint] {
+  background: linear-gradient(var(--fill), var(--fill)), var(--paint) bottom / 100% 5px no-repeat;
+  min-height: 42px;
+  padding-bottom: 5px;
+}
+.slider[data-paint]::before {
+  display: none;
+}
+.slider[data-paint]::after {
+  top: auto;
+  height: 15px;
+  margin: 0;
+  bottom: -5px;
+  opacity: 1;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+}
+
+.pad {
+  position: relative;
+  height: 128px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.2);
+  cursor: crosshair;
+  touch-action: none;
+}
+.pad i {
+  position: absolute;
+  top: calc(var(--y) * 100%);
+  left: calc(var(--x) * 100%);
+  width: 26px;
+  height: 26px;
+  margin: -13px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.55), inset 0 0 0 1px rgb(0 0 0 / 0.25);
+  transition: scale 0.35s var(--spring);
+}
+.pad[data-held] {
+  cursor: none;
+}
+.pad[data-held] i {
+  top: calc(var(--py) * 100%);
+  left: calc(var(--px) * 100%);
+  scale: 1.35;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.swatches.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+.swatch {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.766rem;
+}
+input[type="color"] {
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-in);
+  background: none;
+  cursor: pointer;
+  transition: transform 0.3s var(--spring);
+}
+input[type="color"]:active {
+  transform: scale(0.94);
+}
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: var(--r-in);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35);
+}
+
+dl {
+  display: grid;
+  gap: 9px;
+}
+dl > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+}
+dt {
+  color: var(--muted);
+}
+dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.checks {
+  display: grid;
+  gap: 9px;
+}
+.checks li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 9px;
+}
+.checks svg {
+  width: 18px;
+  height: 18px;
+}
+.checks span {
+  overflow-wrap: anywhere;
+}
+.checks small {
+  display: block;
+}
+.actions {
+  display: grid;
+  gap: 8px;
+}
+.thumb-empty {
+  display: grid;
+  place-items: center;
+  max-width: 100%;
+  color: var(--muted);
+}
+.thumb-empty svg {
+  width: 26px;
+  height: 26px;
+}
+

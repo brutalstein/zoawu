@@ -12,9 +12,9 @@
   "scripts": {
     "typecheck": "pnpm -r typecheck",
     "build": "pnpm -r build",
-    "test": "vitest run --configLoader native --exclude tests/live-blender-and-unity.test.ts",
-    "test:watch": "vitest --configLoader native --exclude tests/live-blender-and-unity.test.ts",
-    "test:live": "vitest run --configLoader native tests/live-blender-and-unity.test.ts",
+    "test": "vitest run --configLoader native --exclude tests/engines/live-blender-and-unity.test.ts",
+    "test:watch": "vitest --configLoader native --exclude tests/engines/live-blender-and-unity.test.ts",
+    "test:live": "vitest run --configLoader native tests/engines/live-blender-and-unity.test.ts",
     "check": "pnpm typecheck && pnpm test",
     "zoawu": "pnpm --filter @zoawu/cli exec tsx src/index.ts",
     "kits:preview": "tsx scripts/build-kit-previews.ts",

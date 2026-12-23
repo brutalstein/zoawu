@@ -1,0 +1,15 @@
+/* ---------- the material ---------- */
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--rim), 0 6px 24px rgb(0 0 0 / 0.28);
+}
+.sheet.glass,
+dialog.glass {
+  background: var(--glass-thick);
+  -webkit-backdrop-filter: var(--blur-thick);
+  backdrop-filter: var(--blur-thick);
+  box-shadow: var(--rim), 0 18px 60px rgb(0 0 0 / 0.42);
+}
+

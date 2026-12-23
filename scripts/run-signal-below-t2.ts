@@ -102,7 +102,7 @@ async function main() {
   const exe = path.join(projectDir, "Builds", "Win64", "Game.exe");
   const unity = readUnityProject(projectDir);
   const film = JSON.parse(readFileSync(path.join(projectDir, "Assets", "Zoawu", "Cinematics", "intro-camera.json"), "utf8")) as CameraPath;
-  const evidencePath = path.resolve(repoRoot, "docs", "phase-1-t2-evidence.json");
+  const evidencePath = path.resolve(repoRoot, "docs", "evidence", "phase-1-t2-evidence.json");
   const evidence = {
     schema_version: 4,
     proof: "Phase 1 live T2 vertical slice: Signal Below, run through the Zoawu pipeline",

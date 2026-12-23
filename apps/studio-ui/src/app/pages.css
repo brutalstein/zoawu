@@ -1,0 +1,45 @@
+/* ---------- pages ---------- */
+.page {
+  height: 100%;
+  padding: calc(var(--top) + 36px) max(28px, calc((100vw - 1180px) / 2)) 64px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-3) transparent;
+}
+.page > * + * {
+  margin-top: 20px;
+}
+/* What scrolls goes under the bar, and is gone before it could be read through it. */
+.page::before {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: calc(var(--top) + 26px);
+  background: linear-gradient(var(--sky-top) 40%, transparent);
+  content: "";
+  pointer-events: none;
+}
+.page h1 {
+  font-size: clamp(1.9rem, 1.4rem + 1.6vw, 2.75rem);
+  letter-spacing: -0.028em;
+}
+.lede {
+  max-width: 68ch;
+  color: var(--muted);
+}
+.sheet .lede {
+  font-size: 0.8rem;
+}
+.empty {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 16px;
+  max-width: 46ch;
+  min-height: 56vh;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.empty h1 {
+  color: var(--text);
+}

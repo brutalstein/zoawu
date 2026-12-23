@@ -1,0 +1,411 @@
+/* ---------- the world ---------- */
+/* The picture of the editor is always 16:9 and covers the stage. */
+.live-room {
+  container-type: size;
+  overflow: hidden;
+}
+.live .cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.5) saturate(0.85);
+  transition: opacity 0.6s;
+}
+.live[data-seen] .cover {
+  opacity: 0;
+}
+.live {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100cqw, 177.778cqh);
+  aspect-ratio: 16 / 9;
+  transform: translate(-50%, -50%);
+}
+.live > div {
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.live[data-seen] > div {
+  opacity: 1;
+}
+.live > div {
+  position: absolute !important;
+  inset: 0;
+  outline: none;
+}
+.live > div:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+}
+.live video {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.stage-bar.say {
+  width: min(720px, calc(100% - var(--left) - var(--right) - var(--shelf) - 24px));
+}
+@media (max-width: 860px) {
+  .stage-bar.say {
+    width: calc(100% - 24px);
+  }
+  /* A finger types here: who draws is chosen on a wider screen, or among the tools. */
+  .say .sign-picker {
+    display: none;
+  }
+}
+.say form {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.say form input {
+  flex: 1;
+  background: none;
+  border-radius: 99px;
+}
+.say p {
+  flex: 1;
+  min-width: 0;
+  padding: 0 14px;
+}
+.say a,
+.hint a {
+  color: var(--accent);
+}
+.part.split {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.part.split .picked {
+  flex: 0 1 auto;
+  max-height: 62%;
+  padding-bottom: 18px;
+}
+.part.split .picked + .scroll {
+  flex: 1 1 120px;
+  border-top: 0.5px solid var(--line);
+}
+.pieces {
+  display: grid;
+  gap: 2px;
+}
+.pieces button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.pieces button:hover {
+  background: var(--fill);
+}
+.pieces button[aria-pressed="true"] {
+  background: var(--fill-3);
+}
+.pieces svg {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+}
+.pieces svg.warn {
+  color: var(--warn);
+}
+.pieces span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search {
+  position: relative;
+  display: grid;
+}
+.search svg {
+  position: absolute;
+  top: 10px;
+  left: 11px;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search input:not([type="range"], [type="color"], [type="radio"]) {
+  padding-left: 34px;
+}
+.garment {
+  border-radius: var(--r-in);
+  background: var(--fill);
+}
+.garment + .garment {
+  margin-top: 6px;
+}
+.garment summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+}
+.garment summary::-webkit-details-marker {
+  display: none;
+}
+.garment summary:hover {
+  background: var(--fill);
+}
+.garment summary > :is(img, .thumb-empty) {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #0b0b0c;
+  object-fit: cover;
+}
+.garment summary > span:not(.thumb-empty) {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.garment > :not(summary) {
+  margin: 6px 10px 10px;
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 6px;
+}
+.swatches:empty {
+  display: none;
+}
+.swatch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px 0 6px;
+  border-radius: 10px;
+  background: var(--fill);
+  font-size: 0.766rem;
+  cursor: pointer;
+}
+.swatch::before {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  content: "";
+}
+.swatch:hover {
+  background: var(--fill-2);
+}
+.swatch:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.offer {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.xyz {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.xyz label {
+  position: relative;
+}
+.xyz span {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  color: var(--muted);
+}
+.xyz input:not([type="range"], [type="color"], [type="radio"]) {
+  width: 100%;
+  padding: 0 6px 0 26px;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+.xyz input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.blocks {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.blocks button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 11px 0 9px;
+  border: 0;
+  border-radius: var(--r-in);
+  background: var(--fill);
+  font-size: 0.766rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.3s var(--spring);
+}
+.blocks svg {
+  width: 21px;
+  height: 21px;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+.cards button {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 0 0 6px;
+  border: 0;
+  border-radius: var(--r-in);
+  background: var(--fill);
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.3s var(--spring);
+}
+.blocks button:hover,
+.cards button:hover {
+  background: var(--fill-2);
+}
+.blocks button:active,
+.cards button:active {
+  transform: scale(0.95);
+}
+.cards button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.bring {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  height: 100%;
+  min-height: 134px;
+  border: 1.5px dashed rgb(255 255 255 / 0.22);
+  border-radius: var(--r-in);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, transform 0.3s var(--spring);
+}
+.bring:hover,
+.bring:focus-within {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.bring:active {
+  transform: scale(0.95);
+}
+.bring[data-busy] {
+  opacity: 0.6;
+  cursor: progress;
+}
+.bring input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.bring svg {
+  width: 22px;
+  height: 22px;
+}
+.drop-here {
+  position: absolute;
+  inset: calc(var(--top) + 8px) 12px 12px;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r);
+  font-size: 1.3rem;
+  font-weight: 650;
+  pointer-events: none;
+}
+.cards img,
+.cards .thumb-empty {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  background: rgb(255 255 255 / 0.05);
+}
+.cards span,
+.cards small {
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: 0.766rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cards small {
+  font-size: 0.703rem;
+}
+.loading.small {
+  position: static;
+  height: 60px;
+}
+.shots li {
+  position: relative;
+}
+:is(.shots, .library) li .off {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 24px;
+  min-height: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  opacity: 0;
+}
+:is(.shots, .library) li:hover .off,
+:is(.shots, .library) li .off:focus-visible {
+  opacity: 1;
+}
+.shots li .off::after {
+  display: none;
+}
+.empty.wide {
+  width: min(520px, 100%);
+}
+.empty.wide form {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  margin-top: 8px;
+  text-align: left;
+}
+

@@ -1,0 +1,115 @@
+/* ---------- a new game ---------- */
+.start {
+  --page: 860px;
+  padding-inline: max(28px, calc((100vw - var(--page)) / 2));
+  padding-top: max(calc(var(--top) + 36px), 17vh);
+}
+.start:has(.start-split) {
+  --page: 1080px;
+  padding-top: calc(var(--top) + 28px);
+}
+.start h1 {
+  font-size: clamp(2rem, 1.4rem + 2.6vw, 3.4rem);
+}
+.only-heard {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.ask {
+  display: block;
+  border-radius: var(--r);
+}
+.ask textarea:focus-visible {
+  outline: none;
+}
+.ask:focus-within {
+  box-shadow: var(--rim), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent), 0 6px 24px rgb(0 0 0 / 0.28);
+}
+.ask textarea {
+  display: block;
+  width: 100%;
+  min-height: 168px;
+  padding: 20px 22px;
+  border-radius: inherit;
+  background: none;
+  font-size: 1.12rem;
+  line-height: 1.5;
+  resize: none;
+  field-sizing: content;
+  max-height: 44vh;
+}
+.start-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.start-row.end {
+  position: sticky;
+  bottom: 16px;
+  align-items: end;
+  margin-inline: -20px;
+  padding: 16px 20px;
+  border-radius: var(--r);
+  background: var(--glass-thick, rgb(28 30 36 / 0.72));
+  -webkit-backdrop-filter: var(--blur-thick);
+  backdrop-filter: var(--blur-thick);
+  box-shadow: var(--rim), 0 12px 40px rgb(0 0 0 / 0.36);
+}
+@media (max-width: 860px) {
+  .start-row.end {
+    position: static;
+  }
+}
+.start-go {
+  display: flex;
+  gap: 8px;
+}
+.start .btn.primary {
+  min-height: 46px;
+  padding-inline: 26px;
+  font-size: 0.98rem;
+}
+.start .back {
+  margin-left: -8px;
+  background: none;
+  color: var(--muted);
+}
+.title-field input[name] {
+  width: 100%;
+  min-height: 0;
+  margin-left: -12px;
+  padding: 4px 12px;
+  background: none;
+  font-family: "Segoe UI Variable Display", -apple-system, "Segoe UI", system-ui, sans-serif;
+  font-size: clamp(1.9rem, 1.4rem + 1.8vw, 2.9rem);
+  font-weight: 650;
+  letter-spacing: -0.028em;
+}
+.start-split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 28px 56px;
+  padding-top: 10px;
+}
+.start-split section {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.pair-fields {
+  display: grid;
+  gap: 12px;
+}
+.folder {
+  flex: 1 1 380px;
+  max-width: 620px;
+}
+.folder input {
+  flex: 1;
+}
+.loading {
+  height: 100%;
+}
+

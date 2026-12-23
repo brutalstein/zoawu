@@ -1,0 +1,133 @@
+/* ---------- tools ---------- */
+.switch {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  background: var(--fill-3);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+/* A finger or a tired hand gets 44px. */
+.switch::after {
+  position: absolute;
+  inset: -8px 0;
+  content: "";
+}
+.switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 99px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+  transition: transform 0.4s var(--spring), width 0.4s var(--spring);
+}
+.switch:active i {
+  width: 29px;
+}
+.switch[aria-checked="true"] {
+  background: var(--accent);
+}
+.switch[aria-checked="true"] i {
+  transform: translateX(18px);
+}
+.switch[aria-checked="true"]:active i {
+  transform: translateX(13px);
+}
+.switch:disabled {
+  opacity: 0.55;
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.switch-row small {
+  display: block;
+}
+.tools-page section {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.for-game {
+  padding: 22px 24px;
+  border-radius: var(--r);
+  background: rgb(255 255 255 / 0.055);
+}
+.tool-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  gap: 34px 48px;
+  padding-top: 12px;
+}
+.tool-groups ul {
+  display: grid;
+  gap: 18px;
+}
+.tool-groups li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  --sign: 38px;
+}
+.tool-groups li small {
+  display: block;
+  margin-top: 2px;
+}
+.tool-groups strong {
+  font-weight: 650;
+}
+.tool-groups strong small {
+  display: inline;
+  margin-left: 4px;
+  font-weight: 450;
+}
+.tool-groups p {
+  color: var(--muted);
+}
+.toolset {
+  display: grid;
+  gap: 14px;
+}
+.toolset li {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 14px;
+}
+.toolset li > span {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+  color: var(--muted);
+}
+.toolset strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-left: 7px;
+  font-weight: 650;
+}
+.toolset small {
+  display: block;
+  padding: 3px 12px 0;
+}
+.toolset .better {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.better small {
+  padding-top: 0;
+}
+

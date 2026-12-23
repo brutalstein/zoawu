@@ -1,0 +1,8 @@
+# Documents
+
+- [How the repository is laid out](architecture.md): layers, departments, and where something new goes.
+- [Status of the first phases](status.md)
+- [Decisions](adr): one record for each decision that is hard to turn back.
+- [Evidence](evidence): what was measured, and the audits of the foundation.
+- [Roadmap](../roadmap/README.md): what is planned, and the specifications.
+- [Working on Zoawu](../CONTRIBUTING.md)

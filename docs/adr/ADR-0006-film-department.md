@@ -13,7 +13,7 @@ The Studio could already make a person (Cast) and a place (World) in Unreal from
 ## Decision
 
 1. **A scene is a declarative recipe** (`FilmRecipeSchema`, `film/<id>.json`): place, genre shares, people with their marks, beats (who, to whom, what is said, feeling, meaning, tension, walk, rest) and shots (whom, size, height, move, lens, focus, reason). The recipe holds what somebody decided. Timing and camera places are derived and not written into it, except a camera that a person set up by hand (`eye`).
-2. **The director is plain code** (`packages/core/src/direction.ts`). Genre shares are mixed into tendencies (dwell, closeness, stillness, withholding, height, focus, lens). `cutSheet` says when each beat and shot happens, from the recorded voice where there is one and from a word count where there is none. `planShots` gives every shot a reason and keeps what is `locked`. `filmProblems` names shots an editor would send back.
+2. **The director is plain code** (`packages/core/src/film/direction.ts`). Genre shares are mixed into tendencies (dwell, closeness, stillness, withholding, height, focus, lens). `cutSheet` says when each beat and shot happens, from the recorded voice where there is one and from a word count where there is none. `planShots` gives every shot a reason and keeps what is `locked`. `filmProblems` names shots an editor would send back.
 3. **A mind writes the scene, not the shots.** `scene.ts` asks for people, marks and beats in a flat schema and keeps only cast members that exist. The daemon then plans the shots again when genres, gentle mode, people or beats changed.
 4. **The camera is solved against the real geometry, in the engine** (`workers/unreal/framing.py`, `film.py`). Many spots are tried with traces against the walls and people that are there. The solver is plain geometry behind three questions (`sees`, `free`, `depth`), so it is checked offline with boxes. People are moved to free floor, and every correction is reported.
 5. **The take is the engine's own timeline** (`workers/unreal/reel.py`): one Level Sequence with the people, a camera per shot and the camera cuts. There is no second timeline format.
@@ -40,7 +40,7 @@ The Studio could already make a person (Cast) and a place (World) in Unreal from
 ## Consequences
 
 - A new genre is one member of `GenreSchema` and one row of numbers. A changed line leads to a new cut sheet and the same recipe.
-- Shots, timing and genre rules are tested offline (`tests/direction.test.ts`, `tests/film-service.test.ts`). `framing.py`, `acting.py`, `meter.py` and `blend.py` check themselves and run from `tests/cast-recipe.test.ts`. `film.py`, `reel.py` and `splice.py` have no offline check; only a run in the editor tests them.
+- Shots, timing and genre rules are tested offline (`tests/film/direction.test.ts`, `tests/film/film-service.test.ts`). `framing.py`, `acting.py`, `meter.py` and `blend.py` check themselves and run from `tests/cast/cast-recipe.test.ts`. `film.py`, `reel.py` and `splice.py` have no offline check; only a run in the editor tests them.
 - Scenes are cut between cameras. ADR-0005 (one unbroken camera that hands over to play) still holds for the Unity game and is not met by this department.
 - The department stands beside the production DAG: it writes no bible entries, has no task steps and passes no sync point.
 - Who can play and where depends on what Cast and World made. A person or place that a scene uses is not removed.

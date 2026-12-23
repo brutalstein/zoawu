@@ -64,7 +64,7 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     set: PropertiesSchema.optional(),
   }),
   z.object({ ...piece, what: z.literal("start") }),
-  /** Land without walls. `packages/core/src/land.ts` and `workers/unreal/nature.py` count its heights the same way. */
+  /** Land without walls. `packages/core/src/world/land.ts` and `workers/unreal/nature.py` count its heights the same way. */
   z.object({
     ...piece,
     what: z.literal("land"),
@@ -97,7 +97,7 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
       solid: z.boolean().optional(), skins: z.record(z.string().regex(/^\d{1,2}$/), GameAsset).optional(), lean: z.number().min(0).max(45).optional(), sink: Length.optional(),
     })).min(1).max(40),
   }),
-  /** A building from its drawing: see `HouseDrawing` in `packages/core/src/site/house.ts`. */
+  /** A building from its drawing: see `HouseDrawing` in `packages/core/src/world/site/house.ts`. */
   z.object({ ...piece, what: z.literal("house"), drawing: z.record(z.string(), z.json()), of: z.record(z.string(), z.object({ surface: SurfaceIdSchema, tile: z.number().min(10).max(10_000).optional(), tone: z.tuple([z.number().min(0).max(4), z.number().min(0).max(4), z.number().min(0).max(4)]).optional() })).optional() }),
 ]);
 export type WorldPiece = z.infer<typeof WorldPieceSchema>;

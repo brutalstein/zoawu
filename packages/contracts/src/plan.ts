@@ -36,7 +36,7 @@ export type Moment = z.infer<typeof MomentSchema>;
 
 /**
  * What the camera does from a line on. Described the way a film crew would, so that no engine is
- * named: `packages/core/src/camera.ts` works out where the camera stands in a given room.
+ * named: `packages/core/src/film/camera.ts` works out where the camera stands in a given room.
  */
 export const ShotSchema = z.object({
   /** `room`, `door`, or a goal as `goal.g1`. */

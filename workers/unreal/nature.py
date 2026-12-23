@@ -18,7 +18,7 @@ def smooth(low, high, x):
 
 
 class Noise:
-    """Soft hills of chance, -1 to 1. `packages/core/src/land.ts` counts the same way, to the digit: what stands on
+    """Soft hills of chance, -1 to 1. `packages/core/src/world/land.ts` counts the same way, to the digit: what stands on
     the land is placed there."""
 
     def __init__(self, seed):

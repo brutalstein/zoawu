@@ -14,3 +14,4 @@ Zoawu is a local-first, open-source (Apache-2.0), provider-independent AI game-p
    - Never silently switch from `LOCAL` or `BYOK` to paid `MANAGED_CREDITS`.
    - Loopback daemon binds strictly to `127.0.0.1` and requires a per-home bearer token.
 5. **License exclusions**: never import `IvanMurzak/*` RQL/Code-Exec (PolyForm Shield), `WASD-Engine` (GPL-3.0), or `chongdashu/unreal-mcp` (missing LICENSE).
+6. **Layout**: put new code with its department, as `docs/architecture.md` says. `tests/platform/structure.test.ts` checks it.

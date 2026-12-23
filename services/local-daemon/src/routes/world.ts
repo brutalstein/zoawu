@@ -1,5 +1,5 @@
 import { WorldDeskSchema } from "@zoawu/contracts";
-import type { World } from "../world.js";
+import type { World } from "../world/world.js";
 import { roomRoute, type RoomRoute } from "./rooms.js";
 
 /** The places. */

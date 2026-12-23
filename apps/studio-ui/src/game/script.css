@@ -1,0 +1,228 @@
+/* ---------- script ---------- */
+.reading {
+  position: absolute;
+  inset: 0 var(--right) var(--bottom) var(--left);
+  padding: calc(var(--top) + 62px) 28px 48px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fill-3) transparent;
+  container-type: inline-size;
+  mask-image: linear-gradient(transparent calc(var(--top) + 34px), #000 calc(var(--top) + 66px));
+}
+.script {
+  display: grid;
+  gap: 44px;
+  max-width: 960px;
+  margin: 0 auto;
+}
+.scene {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.scene > * {
+  width: 100%;
+}
+.scene > .btn {
+  width: auto;
+}
+.scene header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.scene h2 {
+  font-size: 1.4rem;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+.scene header span {
+  color: var(--muted);
+}
+.scene summary {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--muted);
+  cursor: pointer;
+}
+.scene summary:hover {
+  color: var(--text);
+}
+.scene .notes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 14px 0 6px;
+}
+.script textarea,
+.character textarea {
+  min-height: 56px;
+}
+.script textarea[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--bad);
+}
+.scene ol {
+  display: grid;
+  gap: 8px;
+}
+.line {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.03);
+  transition: background 0.2s;
+}
+.line.current {
+  background: rgb(255 255 255 / 0.065);
+}
+.line-head {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 220px) 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.line time {
+  color: var(--muted);
+}
+.line.current time {
+  color: var(--accent);
+  font-weight: 650;
+}
+.line-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.line-tools .btn {
+  width: 34px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+}
+.line-tools .btn:hover:not(:disabled) {
+  background: var(--fill-2);
+  color: var(--text);
+}
+.line-tools .btn:disabled {
+  opacity: 0.35;
+}
+/* One row that reads like a sentence: what the camera shows, how, and why. */
+.shot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-left: 42px;
+  color: var(--muted);
+}
+.shot > svg {
+  width: 18px;
+  height: 18px;
+  margin-right: 2px;
+}
+.shot select,
+.shot input:not([type="range"], [type="color"], [type="radio"]) {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--text);
+}
+.shot select:first-of-type {
+  max-width: 220px;
+}
+.shot.stays select {
+  background: none;
+  color: var(--muted);
+}
+.shot .at-least {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.shot .at-least input {
+  width: 62px;
+}
+.shot .why {
+  flex: 1 1 100%;
+  margin-left: 26px;
+}
+.line-texts {
+  display: grid;
+  grid-template-columns: repeat(var(--languages), minmax(0, 1fr));
+  gap: 12px;
+  padding-left: 42px;
+}
+.line-texts textarea {
+  font-size: 0.94rem;
+}
+.line-texts small:empty {
+  display: none;
+}
+@container (max-width: 560px) {
+  .line-texts,
+  .scene .notes {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
+  .shot {
+    padding-left: 0;
+  }
+  .shot .why {
+    margin-left: 0;
+  }
+}
+.character {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 8px;
+  padding: 12px;
+  margin: 0 -4px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.04);
+}
+.character .wide {
+  grid-column: 1 / -1;
+}
+/* 16:9, with the text as large as the game draws it at medium: 28 of 900 pixels. */
+.screen {
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  container-type: size;
+  overflow: hidden;
+}
+.screen > * {
+  grid-area: 1 / 1;
+}
+.previs {
+  width: 100%;
+  height: 100%;
+}
+.previs canvas,
+.viewer canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.screen p {
+  z-index: 1;
+  margin-bottom: 5.3cqh;
+  padding: 1.2cqh 2.5cqh 1.4cqh;
+  border-radius: 0.9cqh;
+  background: rgb(5 6 8 / 0.72);
+  color: #fff;
+  font-size: 5.2cqh;
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre;
+}
+.screen strong {
+  display: block;
+  font-size: 3.9cqh;
+}
+

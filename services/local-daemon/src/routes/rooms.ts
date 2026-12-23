@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { CastIdSchema, SafeIdSchema } from "@zoawu/contracts";
-import type { Easel } from "../easel.js";
-import { briefOf, mindOf, readJsonBody, sendFile, sendJson } from "../http.js";
-import type { MindChoice } from "../minds.js";
+import type { Easel } from "../runtime/easel.js";
+import { briefOf, mindOf, readJsonBody, sendFile, sendJson } from "../server/http.js";
+import type { MindChoice } from "../runtime/minds.js";
 
 /** Says whether the request was for it, and has answered then. */
 export type Route = (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<boolean>;

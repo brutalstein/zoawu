@@ -1,0 +1,391 @@
+import {
+  MissionSchema,
+  SITE_SIDES,
+  WorldRecipeSchema,
+  type Mission,
+  type MissionThing,
+  type SiteAct,
+  type SitePlan,
+  type WorldPiece,
+  type WorldRecipe,
+} from "@zoawu/contracts";
+import { Land, type LandShape } from "../land.js";
+import { OrchestratorError } from "../../orchestration/orchestrator.js";
+import { chance, pick, turned, type Goods, type Rect } from "./goods.js";
+import { groundSize, layGround } from "./ground.js";
+import { layHouse, type HouseDrawing, type HouseLayout } from "./house.js";
+import { furnish, type Furnished } from "./room.js";
+
+export type { Good, Goods } from "./goods.js";
+type P2 = [number, number];
+type P3 = [number, number, number];
+type Grow = Extract<WorldPiece, { what: "grow" }>;
+
+/** How a kind of land looks: data, so another climate is another entry. */
+export interface SiteLook {
+  layers: Record<"sand" | "soil" | "rock", string>;
+  tone: P3;
+  of: Record<string, { surface: string; tile?: number; tone?: P3 }>;
+  growth: Array<Pick<Grow, "every" | "bare" | "between" | "kinds">>;
+}
+
+/** The leaf of a door, made by the house maker with its hinge at 0. */
+export const LEAF = "/Game/Zoawu/Worlds/Houses/Leaf";
+
+/** A frame somewhere on the land: turned so that its +y looks out to sea. */
+class Frame {
+  readonly yaw: number;
+  constructor(readonly x: number, readonly y: number, readonly out: number, public z = 0) {
+    this.yaw = (out * 180) / Math.PI - 90;
+  }
+  at(x: number, y: number, z = 0): P3 {
+    const [dx, dy] = turned(x, y, this.yaw);
+    return [round(this.x + dx), round(this.y + dy), round(this.z + z)];
+  }
+}
+const round = (n: number) => Math.round(n * 10) / 10;
+
+interface Lot { id: string; frame: Frame; reach: Rect; water: boolean }
+const corners = (f: Frame, r: Rect, more = 0): P2[] =>
+  ([[r.x0 - more, r.y0 - more], [r.x1 + more, r.y0 - more], [r.x1 + more, r.y1 + more], [r.x0 - more, r.y1 + more]] as P2[]).map(([x, y]) => f.at(x, y).slice(0, 2) as P2);
+function apart(a: P2[], b: P2[]): boolean {
+  for (const shape of [a, b]) for (let i = 0; i < 4; i++) {
+    const [px, py] = shape[i]!, [qx, qy] = shape[(i + 1) % 4]!, nx = qy - py, ny = px - qx;
+    const along = (s: P2[]) => s.map(([x, y]) => x * nx + y * ny);
+    const [p, q] = [along(a), along(b)];
+    if (Math.max(...p) < Math.min(...q) || Math.max(...q) < Math.min(...p)) return true;
+  }
+  return false;
+}
+
+/** What is wrong with a plan before anything is measured, in words for whoever wrote it. */
+export function checkSite(plan: SitePlan): string[] {
+  const wrong: string[] = [];
+  const rooms = plan.buildings.flatMap((b) => b.rooms.map((r) => r.id));
+  const places = [...rooms, ...plan.grounds.map((g) => g.id)];
+  const twice = (what: string, ids: string[]) => ids.forEach((id, i) => { if (ids.indexOf(id) !== i) wrong.push(`Two ${what} are called ${id}.`); });
+  twice("places", [...places, ...plan.buildings.map((b) => b.id)]);
+  twice("people", plan.people.map((p) => p.id));
+  twice("things", plan.things.map((t) => t.id));
+  const known = new Set(places);
+  const place = (who: string, id: string) => { if (!known.has(id)) wrong.push(`${who}: there is no room or ground called ${id}.`); };
+  if (!plan.grounds.some((g) => g.id === plan.hero.start)) wrong.push(`The player starts at ${plan.hero.start}, which is no ground.`);
+  for (const p of plan.people) {
+    for (const stop of p.round) place(p.id, stop.in);
+    if (!p.round.length && !p.guards) wrong.push(`${p.id} has no round and guards nobody.`);
+  }
+  for (const t of plan.things) {
+    place(t.id, t.in);
+    if (t.kind === "trap" && !plan.people.some((p) => p.role === "target" && p.round.some((s) => s.in === t.in && s.act === t.by))) wrong.push(`${t.id}: no target ever does "${t.by}" in ${t.in}.`);
+  }
+  for (const s of plan.stories) for (const step of s.steps) {
+    if (!step.who) continue;
+    const who = plan.people.find((p) => p.id === step.who);
+    if (!who) wrong.push(`${s.id}: there is no person called ${step.who}.`);
+    else if (!who.round.some((r) => r.in === step.in && r.act === step.act)) wrong.push(`${s.id}: "${step.act}" in ${step.in} is no stop on the round of ${step.who}.`);
+  }
+  if (!plan.things.some((t) => t.kind === "exit" && !t.needs)) wrong.push("There is no exit that needs nothing.");
+  return wrong;
+}
+
+const THING_ROLES: Partial<Record<MissionThing["kind"], string>> = { key: "phone", poison: "vase", tool: "basket", clue: "books", outfit: "basket", container: "wardrobe" };
+const SMALL: Partial<Record<MissionThing["kind"], number>> = { poison: 0.45, tool: 0.6 };
+
+/** Measures a plan out: the place with everything in it, and the mission that is played there. */
+export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: Goods): { recipe: WorldRecipe; mission: Mission } {
+  const wrong = checkSite(plan);
+  if (wrong.length) throw new OrchestratorError("SITE_BROKEN", wrong.join("\n"));
+
+  const size = plan.land.size * 100, seed = 1 + Math.floor(chance(plan.title) * 1e6);
+  const shape: LandShape & { flat: NonNullable<LandShape["flat"]> } = { at: [0, 0, 0], size: [size, size * 0.72], seed, high: 220 + plan.land.hills * 900, beach: 2500, lagoon: 9000, wild: 0.55, flat: [] };
+  const bare = new Land(shape);
+  const lots: Lot[] = [];
+
+  /** The nearest free lot to the side that is asked for, at the line where `fits` begins to hold on the way to the sea. */
+  const settle = (id: string, side: string, reach: Rect, kind: "inland" | "beach" | "water" | "edge"): Frame => {
+    const want = (SITE_SIDES.indexOf(side as (typeof SITE_SIDES)[number]) * Math.PI) / 4;
+    for (const deeper of [0, 1, 2]) for (let turn = 0; turn <= 60; turn++) {
+      const out = want + (turn % 2 ? 1 : -1) * Math.ceil(turn / 2) * 0.052;
+      const goal = { water: -900 - deeper * 900, beach: 1500 + deeper * 1800, inland: 6500 - deeper * 1500, edge: 500 }[kind];
+      const probe = kind === "water" || kind === "edge" ? reach.y0 : reach.y1;
+      let r = size * 0.62;
+      while (r > 0 && bare.shore((r + probe) * Math.cos(out), (r + probe) * Math.sin(out)) < goal) r -= 100;
+      const frame = new Frame(r * Math.cos(out), r * Math.sin(out), out), mine = corners(frame, reach, 260);
+      if (r <= 0 && kind !== "inland") continue;
+      if (kind === "water" && corners(frame, reach).some(([x, y]) => bare.shore(x, y) > -350)) continue;
+      if ((kind === "beach" || kind === "inland") && corners(frame, reach).some(([x, y]) => bare.shore(x, y) < 700)) continue;
+      if (lots.some((lot) => !apart(mine, corners(lot.frame, lot.reach, 260)))) continue;
+      lots.push({ id, frame, reach, water: kind === "water" || kind === "edge" });
+      return frame;
+    }
+    throw new OrchestratorError("SITE_FULL", `There is no room for ${id} on land of ${plan.land.size} m. Make the land larger, or build less.`);
+  };
+
+  const houses = plan.buildings.map((b) => ({ b, layout: layHouse(b) }));
+  const homes = new Map<string, Frame>();
+  // What the sea decides is placed first; what may stand anywhere fills in.
+  const order = { water: 0, beach: 1, inland: 2 };
+  for (const { b, layout } of [...houses].sort((p, q) => order[p.b.stands] - order[q.b.stands])) homes.set(b.id, settle(b.id, b.side, layout.reach, b.stands));
+  for (const g of plan.grounds) {
+    const [w, d] = groundSize(g.use);
+    homes.set(g.id, settle(g.id, g.side, { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 }, g.use === "dock" ? "edge" : g.use === "yard" || g.use === "garden" ? "inland" : "beach"));
+  }
+
+  for (const lot of lots) {
+    const { frame: f, reach: r } = lot;
+    if (lot.water) { f.z = 170; continue; }
+    const pts = [...corners(f, r), [f.x, f.y] as P2].map(([x, y]) => bare.height(x, y));
+    const high = Math.max(110, pts.reduce((a, b) => a + b, 0) / pts.length), [x, y] = f.at((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
+    f.z = round(high);
+    shape.flat.push({ at: [x, y], size: [r.x1 - r.x0 + 240, r.y1 - r.y0 + 240], high: f.z, yaw: round(f.yaw), soft: 1000 });
+  }
+  const land = new Land(shape);
+
+  const pieces: WorldPiece[] = [];
+  const names = new Set<string>();
+  const name = (words: string) => {
+    const base = words.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34);
+    let id = base;
+    for (let n = 2; names.has(id); n++) id = `${base}-${n}`;
+    names.add(id);
+    return id;
+  };
+  const drawn = (id: string, f: Frame, drawing: HouseDrawing, z = 0) => pieces.push({ id: name(id), what: "house", at: f.at(0, 0, z), turn: [0, round(f.yaw), 0], drawing: drawing as never, of: look.of });
+  const lay = (id: string, f: Frame, stuff: Furnished, z: number) => {
+    for (const p of stuff.puts) {
+      const good = Object.values(goods).flat().find((g) => g.asset === p.asset)!;
+      pieces.push({ id: name(`${id} ${p.role}`), what: "asset", asset: p.asset, at: f.at(p.x, p.y, z + p.z), turn: [0, round(p.yaw + f.yaw), 0], bounds: good.yaw && good.yaw % 180 ? [good.size[1], good.size[0], good.size[2]] : good.size });
+    }
+    for (const l of stuff.lamps) pieces.push({ id: name(`${id} light`), what: "light", light: "bulb", at: f.at(l.x, l.y, z + l.z), lumens: l.lumens, kelvin: l.kelvin, reach: 900 });
+  };
+
+  const mission: Mission = {
+    title: plan.title, place, briefing: plan.briefing,
+    hero: { person: "hero", name: plan.hero.name, outfit: plan.hero.outfit },
+    start: { at: [0, 0, 0], yaw: 0 },
+    start_with: plan.hero.start_with,
+    outfits: plan.outfits,
+    zones: [], spots: [], people: [], things: [], stories: [], goals: plan.goals.map((g) => ({ ...g, when: g.when as Mission["goals"][number]["when"] })),
+  };
+
+  /** Everything that a room or a ground offers to those who are in it. */
+  interface Here { frame: Frame; z: number; stuff: Furnished; holders: Array<{ x: number; y: number }>; used: Set<object>; allows: string[]; rule: "public" | "private" | "hostile" }
+  const here = new Map<string, Here>();
+  const zone = (id: string, label: string, f: Frame, r: Rect, z: number, high: number, rule: Here["rule"], allows: string[]) => {
+    mission.zones.push({ id, name: label, at: f.at((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, z), size: [round(r.x1 - r.x0), round(r.y1 - r.y0), high], yaw: round(f.yaw), rule, allows });
+  };
+
+  const paths: Array<{ a: P2; b: P2; wide: number }> = [];
+  const ways: Array<{ out: number; end: P2 }> = [];
+  const clear: NonNullable<Grow["clear"]> = [];
+  const FLOOR = 46;
+  for (const { b, layout } of houses) {
+    const f = homes.get(b.id)!, up = b.stands === "water" ? 0 : FLOOR;
+    drawn(b.id, f, layout.drawing, up);
+    houseRooms(b, layout, f, up);
+    if (b.stands === "water") jetty(b.id, f, layout.reach.y0);
+  }
+
+  function houseRooms(b: SitePlan["buildings"][number], layout: HouseLayout, f: Frame, up: number) {
+    const shut = b.rooms.every((r) => r.rule !== "public"), everyone = [...new Set(b.rooms.flatMap((r) => r.allows))];
+    const h = layout.rooms.filter((r) => r.use === "hall");
+    for (const r of h) if (shut) zone(name(`${b.id} hall ${r.z ? "up" : ""}`), b.name, f, r.rect, up + r.z, 330, "private", everyone);
+    for (const r of layout.rooms) {
+      if (r.use === "hall") {
+        const wide = r.rect.x1 - r.rect.x0;
+        for (let i = 0, n = Math.max(1, Math.round(wide / 520)); i < n; i++) {
+          const at = f.at(r.rect.x0 + (wide * (i + 0.5)) / n, (r.rect.y0 + r.rect.y1) / 2, up + r.z + 285);
+          pieces.push({ id: name(`${b.id} hall light`), what: "light", light: "bulb", at, lumens: 800, kelvin: 2900, reach: 800 });
+        }
+        continue;
+      }
+      const room = b.rooms.find((x) => x.id === r.id)!;
+      const stuff = furnish(r.use, r.rect, r.holes, goods, `${plan.title} ${r.id}`);
+      const mid = { x: (r.rect.x0 + r.rect.x1) / 2, y: (r.rect.y0 + r.rect.y1) / 2 }, pendant = pick(goods, "pendant", r.id);
+      if (pendant) stuff.puts.push({ role: "pendant", asset: pendant.asset, x: mid.x, y: mid.y, z: 332 - pendant.size[2], yaw: 0 });
+      stuff.lamps.push({ ...mid, z: 332 - (pendant?.size[2] ?? 20) - 12, lumens: r.use === "kitchen" || r.use === "security" ? 1700 : 1100, kelvin: r.use === "kitchen" || r.use === "security" ? 3800 : 2800 });
+      lay(r.id, f, stuff, up + r.z);
+      zone(r.id, room.name, f, r.rect, up + r.z, 330, room.rule, room.allows);
+      names.add(r.id);
+      here.set(r.id, { frame: f, z: up + r.z, stuff, holders: stuff.puts.filter((p) => p.role === "wardrobe" || p.role === "rack" || p.role === "shelf"), used: new Set(), allows: room.allows, rule: room.rule });
+    }
+    for (const d of layout.doors) {
+      const room = b.rooms.find((x) => x.id === d.room)!;
+      mission.things.push({ id: name(`${d.room} door`), name: room.name, kind: "door", at: f.at(d.at[0], d.at[1], up + d.at[2]), yaw: round(d.yaw + f.yaw), mesh: LEAF, scale: 1, ...(room.key && { needs: room.key }), does: "", illegal: false, count: 1, silenced: false, says: "", size: [d.wide, 5, d.high] });
+    }
+    const r = layout.reach;
+    if (b.stands !== "water") ways.push({ out: f.out, end: f.at(0, r.y0 - 120).slice(0, 2) as P2 });
+  }
+
+  /** Planks from the back of a house in the water to where the beach is as high as they are. */
+  function jetty(id: string, f: Frame, back: number) {
+    let end = back;
+    while (end > back - 12_000) {
+      const [x, y] = f.at(0, end);
+      if (land.height(x, y) > f.z - 22) break;
+      end -= 50;
+    }
+    const long = back - end + 60, y = back - long / 2, posts: HouseDrawing["posts"] = [], rails: HouseDrawing["rails"] = [];
+    for (let at = back - 60; at > end; at -= 380) for (const x of [-92, 92]) posts.push({ at: [x, at], from: -700, to: -12, wide: 20 });
+    for (const x of [-98, 98]) rails.push({ a: [x, back + 4], b: [x, back - long * 0.6] });
+    drawn(`${id} jetty`, f, { high: 300, floors: [{ at: [0, y], size: [210, long], top: -3, thick: 12 }], walls: [], posts, beams: [], rails, steps: [] });
+    ways.push({ out: f.out, end: f.at(0, end - 40).slice(0, 2) as P2 });
+    clear.push({ at: f.at(0, y).slice(0, 2) as P2, size: [700, long + 400], yaw: round(f.yaw) });
+  }
+
+  for (const g of plan.grounds) {
+    const f = homes.get(g.id)!, layout = layGround(g.use, goods, `${plan.title} ${g.id}`), [w, d] = layout.size;
+    const lift = g.use === "bar" || g.use === "dining" ? 34 : 0;
+    if (layout.drawing) drawn(g.id, f, layout.drawing, lift);
+    lay(g.id, f, layout, lift);
+    names.add(g.id);
+    zone(g.id, g.name, f, { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 }, -60, 700, g.rule, g.allows);
+    here.set(g.id, { frame: f, z: lift, stuff: layout, holders: layout.puts.filter((p) => p.role === "wardrobe" || p.role === "rack"), used: new Set(), allows: g.allows, rule: g.rule });
+    if (g.use === "dock") {
+      let end = -d / 2;
+      while (end > -d / 2 - 6000 && land.height(...(f.at(0, end).slice(0, 2) as P2)) < f.z - 22) end -= 50;
+      const long = -d / 2 - end + 40;
+      if (long > 60) drawn(`${g.id} jetty`, f, { high: 300, floors: [{ at: [0, -d / 2 - long / 2], size: [240, long], top: 0, thick: 12 }], walls: [], posts: [{ at: [-105, -d / 2 - 20], from: -500, to: -12, wide: 20 }, { at: [105, -d / 2 - 20], from: -500, to: -12, wide: 20 }], beams: [], rails: [], steps: [] });
+      ways.push({ out: f.out, end: f.at(0, end - 60).slice(0, 2) as P2 });
+      clear.push({ at: f.at(0, -d / 2 - long / 2).slice(0, 2) as P2, size: [700, long + 400], yaw: round(f.yaw) });
+    } else ways.push({ out: f.out, end: f.at(0, -d / 2 - 60).slice(0, 2) as P2 });
+  }
+
+  // One path round the land behind everything, and one from it to each place.
+  const ring: P2[] = [];
+  for (let i = 0; i < 48; i++) {
+    const out = (i * Math.PI) / 24;
+    let r = size * 0.5;
+    while (r > 0 && bare.shore(r * Math.cos(out), r * Math.sin(out)) < Math.min(5200, size * 0.13)) r -= 100;
+    let p: P2 = [r * Math.cos(out), r * Math.sin(out)];
+    // Round what stands in the way, on the inside.
+    for (let n = 0; n < 60 && lots.some((lot) => !lot.water && !apart([p, p, p, p], corners(lot.frame, lot.reach, 200))); n++) p = [p[0] * 0.95, p[1] * 0.95];
+    ring.push(p);
+  }
+  ring.forEach((a, i) => paths.push({ a: a.map(round) as P2, b: ring[(i + 1) % ring.length]!.map(round) as P2, wide: 240 }));
+  for (const { end } of ways) {
+    const near = ring.reduce((a, b) => (Math.hypot(a[0] - end[0], a[1] - end[1]) <= Math.hypot(b[0] - end[0], b[1] - end[1]) ? a : b));
+    paths.push({ a: end, b: near.map(round) as P2, wide: 200 });
+  }
+  for (const { a, b, wide } of paths) clear.push({ at: [round((a[0] + b[0]) / 2), round((a[1] + b[1]) / 2)], size: [round(Math.hypot(b[0] - a[0], b[1] - a[1]) + wide), wide + 160], yaw: round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI) });
+  for (const lot of lots) if (!lot.water) {
+    const r = lot.reach, [x, y] = lot.frame.at((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
+    clear.push({ at: [x, y], size: [r.x1 - r.x0 + 320, r.y1 - r.y0 + 320], yaw: round(lot.frame.yaw) });
+  }
+
+  // ---- who does what where
+
+  const spotOf = new Map<string, string>();
+  const stand = (h: Here, x: number, y: number, z = 0): P3 => h.frame.at(x, y, h.z + z);
+  const addSpot = (id: string, h: Here, act: SiteAct, x: number, y: number, z: number, yaw: number) => {
+    mission.spots.push({ id, at: stand(h, x, y, z), yaw: round((((yaw + h.frame.yaw) % 360) + 360) % 360), act, blends: [] });
+    return id;
+  };
+  const freeOf = (h: Here, near?: { x: number; y: number }) => {
+    const left = h.stuff.free.filter((p) => !h.used.has(p));
+    const best = near ? left.sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y))[0] : left[Math.floor(chance(`${plan.title} ${mission.spots.length} ${mission.things.length}`) * left.length)];
+    if (best) {
+      // Whoever stands there takes the floor around them too.
+      for (const p of h.stuff.free) if (Math.hypot(p.x - best.x, p.y - best.y) < 90) h.used.add(p);
+    }
+    return best;
+  };
+  const talkers = new Map<string, { x: number; y: number }>();
+  const spot = (person: string, where: string, act: SiteAct): string => {
+    const key = `${person} ${where} ${act}`, old = spotOf.get(key);
+    if (old) return old;
+    const h = here.get(where)!, id = name(`${where} ${act}`);
+    spotOf.set(key, id);
+    const made = h.stuff.spots.find((s) => s.act === act && !h.used.has(s)) ?? (act === "eat" || act === "sit" || act === "drink" || act === "rest" ? h.stuff.spots.find((s) => (s.act === "eat" || s.act === "sit") && !h.used.has(s)) : undefined);
+    if (made && act !== "talk") {
+      h.used.add(made);
+      return addSpot(id, h, act, made.x, made.y, made.z ?? 0, made.yaw);
+    }
+    const other = act === "talk" ? talkers.get(where) : undefined, at = freeOf(h, other) ?? { x: 0, y: 0 };
+    if (act === "talk") {
+      if (other) talkers.delete(where);
+      else talkers.set(where, at);
+    }
+    const yaw = other ? (Math.atan2(other.y - at.y, other.x - at.x) * 180) / Math.PI : chance(id) * 360;
+    if (other) {
+      const first = mission.spots.findLast((s) => s.act === "talk" && s.id.startsWith(`${where}-talk`));
+      if (first) first.yaw = round((((yaw + 180 + h.frame.yaw) % 360) + 360) % 360);
+    }
+    // Nobody types or sits in thin air.
+    return addSpot(id, h, act === "type" || act === "sit" || act === "eat" || act === "rest" ? "stand" : act, at.x, at.y, ("z" in at ? at.z : 0) ?? 0, yaw);
+  };
+
+  // The target chooses first: what is laid for them stands beside their place.
+  for (const p of [...plan.people].sort((a, b) => Number(b.role === "target") - Number(a.role === "target"))) {
+    const route = p.round.map((s) => ({ spot: spot(p.id, s.in, s.act), seconds: s.seconds, says: s.says }));
+    if (p.role === "staff" || p.role === "guard") for (const { spot: id } of route) {
+      const s = mission.spots.find((x) => x.id === id)!;
+      if (!s.blends.includes(p.outfit)) s.blends.push(p.outfit);
+    }
+    mission.people.push({ id: p.id, name: p.name, role: p.role, outfit: p.outfit, route, armed: p.armed, knows: p.knows, carries: p.carries, ...(p.guards && { guards: p.guards }) });
+  }
+
+  const carried = new Set([...plan.hero.start_with, ...plan.people.flatMap((p) => p.carries)]);
+  for (const t of plan.things) {
+    const h = here.get(t.in)!, role = THING_ROLES[t.kind], good = role && pick(goods, role, t.id);
+    const base = { id: t.id, name: t.name, kind: t.kind, yaw: round(chance(t.id) * 360), scale: SMALL[t.kind] ?? 1, does: t.does, illegal: t.illegal, count: t.count, silenced: t.silenced, says: t.says, ...(t.needs && { needs: t.needs }), ...(good && { mesh: good.asset }) };
+    names.add(t.id);
+    if (carried.has(t.id)) {
+      mission.things.push({ ...base, at: h.frame.at(0, 0, h.z) });
+      continue;
+    }
+    if (t.kind === "trap") {
+      const target = plan.people.find((p) => p.role === "target" && p.round.some((s) => s.in === t.in && s.act === t.by))!, id = spotOf.get(`${target.id} ${t.in} ${t.by}`)!;
+      const s = mission.spots.find((x) => x.id === id)!;
+      const near = h.stuff.tops.map((top) => ({ top, at: stand(h, top.x, top.y, top.z) })).sort((a, b) => Math.hypot(a.at[0] - s.at[0], a.at[1] - s.at[1]) - Math.hypot(b.at[0] - s.at[0], b.at[1] - s.at[1]))[0];
+      const close = near && Math.hypot(near.at[0] - s.at[0], near.at[1] - s.at[1]) < 220;
+      if (close) h.used.add(near.top);
+      const a = (s.yaw * Math.PI) / 180, glass = t.does === "poison" ? pick(goods, "glass", t.id) : undefined;
+      mission.things.push({ ...base, spot: id, at: close ? near.at : [round(s.at[0] + 70 * Math.cos(a)), round(s.at[1] + 70 * Math.sin(a)), s.at[2]], ...(glass && { mesh: glass.asset }) });
+      continue;
+    }
+    if (t.kind === "exit") {
+      const boat = "boat" in h.stuff ? (h.stuff as { boat?: { x: number; y: number } }).boat : undefined, at = boat ? { x: boat.x - 220, y: boat.y } : (freeOf(h) ?? { x: 0, y: 0 });
+      mission.things.push({ ...base, at: stand(h, at.x, at.y) });
+      continue;
+    }
+    if (t.kind === "container") {
+      const holder = h.holders.find((p) => !h.used.has(p));
+      if (holder) {
+        h.used.add(holder);
+        const { mesh: _, ...unseen } = base;
+        mission.things.push({ ...unseen, at: stand(h, holder.x, holder.y) });
+        continue;
+      }
+    }
+    const top = t.kind === "outfit" || t.kind === "container" || t.kind === "switch" ? undefined : h.stuff.tops.find((p) => !h.used.has(p));
+    if (top) h.used.add(top);
+    const at = top ?? freeOf(h) ?? { x: 0, y: 0 };
+    mission.things.push({ ...base, at: stand(h, at.x, at.y, ("z" in at ? at.z : 0) ?? 0) });
+  }
+
+  mission.stories = plan.stories.map((s) => ({
+    id: s.id, name: s.name,
+    steps: s.steps.map((step) => ({ say: step.say, when: step.when as Mission["stories"][number]["steps"][number]["when"], ...(step.who && step.act && { then: { person: step.who, spot: spotOf.get(`${step.who} ${step.in} ${step.act}`)! } }) })),
+  }));
+
+  const first = here.get(plan.hero.start)!, from = freeOf(first) ?? { x: 0, y: 0 }, z = ("z" in from ? from.z : 0) ?? 0;
+  const start = stand(first, from.x, from.y, z), inward = round((first.frame.out * 180) / Math.PI + 180);
+  mission.start = { at: start, yaw: inward };
+
+  const { hour, clouds, wind } = plan.land, day = Math.sin(((hour - 6) / 12) * Math.PI);
+  const eye = first.frame.at(from.x, from.y + 400, first.z + 260), sight = first.frame.at(from.x, from.y - 1500, first.z + 100);
+  const recipe: WorldRecipe = {
+    name: plan.title,
+    sky: { sun_height: round(day * 68), sun_bearing: round(hour * 15 - 90), clouds, fog: 0.02, rain: 0, wet: 0, wind, wind_bearing: 60, exposure: 0, warmth: 6500 },
+    pieces: [
+      { id: "land", what: "land", at: shape.at, size: shape.size, seed, high: round(shape.high!), beach: shape.beach, lagoon: shape.lagoon, wild: shape.wild, flat: shape.flat, paths, layers: look.layers, tone: look.tone },
+      { id: "sea", what: "sea", at: [0, 0, 0], waves: Math.round(4 + wind) },
+      ...look.growth.map((g, i): WorldPiece => ({ ...g, id: `growth-${i + 1}`, what: "grow", on: "land", at: [0, 0, 0], size: [round(size * 1.05), round(size * 0.77)], seed: seed + i, clear })),
+      ...pieces,
+      { id: "start", what: "start", at: start, turn: [0, inward, 0] },
+    ],
+    view: { at: eye, to: sight },
+  };
+  return { recipe: WorldRecipeSchema.parse(recipe), mission: MissionSchema.parse(mission) };
+}

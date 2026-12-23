@@ -1,0 +1,154 @@
+/* One picture, and glass over it.
+   The stage fills the window. What works on it floats above in glass, and lets the picture shine through.
+   Dark only: people and props are judged against a neutral, dim room, as in other picture tools.
+   Corners: sheets 22px, what lies in them 12px, capsules full. Motion that a hand can touch lives in motion.ts;
+   what only answers (press, hover, arrive) is a spring curve here. */
+@property --dim {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ff8242;
+}
+:root {
+  color-scheme: dark;
+  --bg: #0b0b0c;
+  --text: #f5f5f7;
+  --muted: rgb(235 235 240 / 0.7);
+  --faint: rgb(235 235 240 / 0.56);
+  --fill: rgb(255 255 255 / 0.075);
+  --fill-2: rgb(255 255 255 / 0.13);
+  --fill-3: rgb(255 255 255 / 0.2);
+  --line: rgb(255 255 255 / 0.1);
+  --glass: rgb(34 34 37 / 0.66);
+  --glass-thick: rgb(27 27 30 / 0.82);
+  --blur: blur(28px) saturate(1.8);
+  --blur-thick: blur(48px) saturate(1.7);
+  --rim: inset 0 0.5px 0 rgb(255 255 255 / 0.28), inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
+  --accent: #ff8242;
+  --accent-hover: #ff9860;
+  --on-accent: #1e0d04;
+  --sky-top: #1c1d20;
+  --ok: #7bd3a4;
+  --warn: #f0c466;
+  --bad: #ff9a8e;
+  --r: 22px;
+  --r-in: 12px;
+  --gap: 12px;
+  --top: 68px;
+  --spring: linear(0, 0.076, 0.228, 0.392, 0.538, 0.658, 0.752, 0.823, 0.875, 0.913, 0.939, 0.958, 0.971, 0.98, 0.987, 0.991, 0.994, 0.996, 0.997, 0.998, 0.999, 1);
+  --left: 0px;
+  --right: 0px;
+  --bottom: 0px;
+  font-family: -apple-system, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font-size: 100%;
+  font-optical-sizing: auto;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.844rem;
+  line-height: 1.45;
+}
+h1,
+h2,
+p,
+dl,
+dd,
+ul,
+ol,
+figure,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+fieldset {
+  min-width: 0;
+}
+h1 {
+  font-family: -apple-system, "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font-size: 1.9rem;
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+h2 {
+  font-size: 1.06rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.008em;
+}
+legend {
+  margin-bottom: 9px;
+  padding: 0;
+  font-weight: 650;
+}
+small,
+.hint {
+  color: var(--muted);
+  font-size: 0.766rem;
+  line-height: 1.4;
+  letter-spacing: 0.004em;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+code {
+  font-family: "Cascadia Mono", ui-monospace, Consolas, monospace;
+  font-size: 0.93em;
+}
+svg {
+  flex: none;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+main:focus {
+  outline: none;
+}
+.num,
+output,
+dd,
+time,
+small {
+  font-variant-numeric: tabular-nums;
+}
+.ok {
+  color: var(--ok);
+}
+.warn,
+.hint.warn,
+.field small.warn {
+  color: var(--warn);
+}
+.bad,
+.hint.bad,
+.field small.bad {
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+

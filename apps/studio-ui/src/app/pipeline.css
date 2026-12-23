@@ -1,0 +1,260 @@
+/* ---------- pipeline ---------- */
+.canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.canvas[data-held] {
+  cursor: grabbing;
+}
+.canvas:focus-visible {
+  outline: none;
+}
+.canvas > div {
+  position: absolute;
+  transform-origin: 0 0;
+}
+.wires {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.wires path {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.2);
+  stroke-width: 2;
+}
+.wires path.done {
+  stroke: color-mix(in srgb, var(--ok) 60%, transparent);
+}
+.node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 13px;
+  border-radius: 18px;
+  background: #2b2c30;
+  box-shadow: var(--rim), 0 6px 20px rgb(0 0 0 / 0.25);
+}
+.node .pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+/* The whole card is the button; what else can be pressed lies above it. */
+.node .pick::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+  cursor: pointer;
+}
+.canvas[data-held] .pick::after {
+  cursor: grabbing;
+}
+.node,
+.wires path {
+  transition: opacity 0.25s, stroke 0.25s, scale 0.35s var(--spring), background 0.2s;
+}
+.node:has(.pick:hover) {
+  background: #34353a;
+}
+.node:has(.pick:active) {
+  scale: 0.97;
+}
+.node:has(.pick:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.node .pick:focus-visible {
+  outline: none;
+}
+.node[data-picked] {
+  background: #3d3e44;
+}
+.node[data-dim] {
+  opacity: 0.5;
+}
+.wires path[data-lit] {
+  stroke: var(--text);
+}
+.wires path[data-dim] {
+  opacity: 0.3;
+}
+.node img {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+}
+.node h2 {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.node .btn,
+.node .state {
+  position: relative;
+  margin-top: auto;
+  align-self: flex-start;
+}
+.node .btn {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.state {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 550;
+}
+.node.is-ok .state {
+  color: var(--ok);
+}
+.node.is-run {
+  box-shadow: 0 0 0 2px var(--accent), 0 6px 24px rgb(0 0 0 / 0.3);
+}
+.node.is-run .state {
+  color: var(--accent);
+}
+.node.is-warn .state {
+  color: var(--warn);
+}
+.node.is-bad .state {
+  color: var(--bad);
+}
+.node.low {
+  padding: 8px 13px;
+  border-radius: 15px;
+}
+.node.low h2 {
+  font-size: 0.8rem;
+}
+.node .again {
+  margin-top: 6px;
+  background: var(--fill-3);
+  color: inherit;
+}
+.node.low .again {
+  min-height: 0;
+  margin-top: auto;
+  padding: 2px 10px;
+}
+.step,
+.departments,
+.bible,
+.frames,
+.files,
+.files ul,
+.log {
+  display: grid;
+  gap: 12px;
+}
+.departments dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 5px 0;
+}
+.departments dl {
+  gap: 0;
+}
+.departments ul {
+  position: relative;
+  text-align: left;
+}
+.departments li {
+  position: absolute;
+  height: 22px;
+  min-width: 3px;
+  overflow: hidden;
+  container-type: inline-size;
+  border-radius: 7px;
+  background: var(--fill-3);
+}
+.departments li.is-run {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.departments li.is-bad {
+  background: var(--bad);
+  color: var(--on-accent);
+}
+.departments li span {
+  display: block;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Too short for a readable name. The tooltip still has it. */
+@container (max-width: 56px) {
+  .departments li span {
+    visibility: hidden;
+  }
+}
+.frames > div {
+  display: grid;
+  gap: 12px;
+}
+.frames img,
+.frames .thumb-empty {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+}
+.frames figcaption {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.frames audio {
+  width: 100%;
+}
+.bible .table {
+  overflow-x: auto;
+}
+.bible table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.bible th,
+.bible td {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.bible thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.bible tbody th {
+  font-weight: 400;
+}
+.bible .old {
+  color: var(--warn);
+}
+.files code {
+  margin-right: 8px;
+}
+.log li {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 5px 0;
+}
+.log time,
+.log span:last-child {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.log span:last-child {
+  grid-column: 2;
+}
+

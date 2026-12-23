@@ -12,30 +12,30 @@ Short paths: `core` = `packages/core/src`, `daemon` = `services/local-daemon/src
 
 | Capability | State | File | Shown by |
 |---|---|---|---|
-| Production bible with revisions | Done | `core/bible.ts`, `core/production.ts` | `tests/production-bible.test.ts` |
-| Planner, DAG, parallel departments, crash recovery | Done | `core/planner.ts`, `core/orchestrator.ts` | `tests/departments.test.ts` |
-| Script, subtitles, sound synthesis (Unity game) | Done | `core/script.ts`, `subtitles.ts`, `sound.ts` | `tests/script.test.ts`, `release-and-sound.test.ts`; [T2 evidence](../../docs/phase-1-t2-evidence.json) |
-| One-take camera (Unity game) | Done | `core/camera.ts`, `engine-adapters/src/camera-proof.ts` | `tests/camera.test.ts`; T2 evidence, [07](../07-cinematic-studio.md) S04 |
-| Unity adapter, real engine | Done | `engine-adapters/src/unity-adapter.ts` | T2 evidence, recorded 2026-12-21; `tests/live-blender-and-unity.test.ts` |
-| Unreal adapter, real engine | Partial: no live proof of U01/U02 | `engine-adapters/src/unreal-adapter.ts` | `tests/phase1-adapters-and-planner.test.ts` |
+| Production bible with revisions | Done | `core/bible.ts`, `core/production.ts` | `tests/plan/production-bible.test.ts` |
+| Planner, DAG, parallel departments, crash recovery | Done | `core/planner.ts`, `core/orchestrator.ts` | `tests/platform/departments.test.ts` |
+| Script, subtitles, sound synthesis (Unity game) | Done | `core/src/script/`, `core/src/sound/` | `tests/plan/script.test.ts`, `release-and-sound.test.ts`; [T2 evidence](../../docs/evidence/phase-1-t2-evidence.json) |
+| One-take camera (Unity game) | Done | `core/camera.ts`, `engine-adapters/src/camera-proof.ts` | `tests/film/camera.test.ts`; T2 evidence, [07](../07-cinematic-studio.md) S04 |
+| Unity adapter, real engine | Done | `engine-adapters/src/unity-adapter.ts` | T2 evidence, recorded 2026-12-21; `tests/engines/live-blender-and-unity.test.ts` |
+| Unreal adapter, real engine | Partial: no live proof of U01/U02 | `engine-adapters/src/unreal-adapter.ts` | `tests/engines/phase1-adapters-and-planner.test.ts` |
 | Studio pages for game, cast, world | Partial: screens not tested in a browser here | `apps/studio-ui/src/{Game,Previs,Script,Cast,World,Live}.tsx` | `tests/studio-*.test.ts` cover helpers only |
 | Studio page for scenes | Missing | — | no call to `/film` in `apps/studio-ui` |
 | `pnpm check` on this revision | Missing here | — | not run |
-| Original T2 on a real engine | Done for 2026-12-21, not repeated | `docs/phase-1-t2-evidence.json` | the file |
+| Original T2 on a real engine | Done for 2026-12-21, not repeated | `docs/evidence/phase-1-t2-evidence.json` | the file |
 
 ## CR02 — creative brief and staffing
 
 | Capability | State | File | Shown by |
 |---|---|---|---|
-| Genre profile with mixed genres | Done | `packages/contracts/src/film.ts`, `core/direction.ts` | `tests/direction.test.ts` |
+| Genre profile with mixed genres | Done | `packages/contracts/src/film.ts`, `core/direction.ts` | `tests/film/direction.test.ts` |
 | Beats with meaning, feeling, tension | Done | `contracts/src/film.ts` | `direction.test.ts`, `film-service.test.ts` |
 | Shot rationale | Done | `FilmShot.why`, `direction.ts` | `direction.test.ts` |
-| Cast and asset capability (can the face move, what clothes are here) | Partial: state of the editor, not a contract | `ue/film.py` (`known`), `daemon/person.ts` | `tests/person-clothes.test.ts`; face state seen live, no record |
-| Scene state before and after | Partial: in the game script only, not in scenes | `packages/contracts/src/plan.ts` | `tests/script.test.ts` |
+| Cast and asset capability (can the face move, what clothes are here) | Partial: state of the editor, not a contract | `ue/film.py` (`known`), `daemon/person.ts` | `tests/cast/person-clothes.test.ts`; face state seen live, no record |
+| Scene state before and after | Partial: in the game script only, not in scenes | `packages/contracts/src/plan.ts` | `tests/plan/script.test.ts` |
 | Locked artifacts | Partial: shots only | `direction.ts`, `daemon/film.ts` | `direction.test.ts`, `film-service.test.ts` |
 | Role ownership | Missing | — | — |
 | Scenes in the versioned bible | Missing | — | — |
-| Fixture: unseen briefs | Partial: game plans, not scenes | `core/brief.ts`, `script.ts` | `tests/game-plan.test.ts`, `script.test.ts` |
+| Fixture: unseen briefs | Partial: game plans, not scenes | `core/brief.ts`, `script.ts` | `tests/plan/game-plan.test.ts`, `script.test.ts` |
 | Fixture: mixed genres | Done | `direction.ts` | `direction.test.ts` |
 | Fixture: missing rig or asset | Partial: missing person or place, unknown cast; not a missing rig | `daemon/film.ts`, `scene.ts` | `film-service.test.ts` |
 | Fixture: user override | Done | `direction.ts` | `direction.test.ts`, `film-service.test.ts` |
@@ -114,7 +114,7 @@ Short paths: `core` = `packages/core/src`, `daemon` = `services/local-daemon/src
 |---|---|---|---|
 | The seven fixtures of [04](04-evidence-and-benchmarks.md) | Missing | — | — |
 | Independent reviewers, blind comparison | Missing | — | — |
-| Baseline for comparison | Partial: T2 timings of the Unity game | `docs/phase-1-t2-evidence.json` | the file |
+| Baseline for comparison | Partial: T2 timings of the Unity game | `docs/evidence/phase-1-t2-evidence.json` | the file |
 | Cost, hardware and rights logs | Partial: rights gate and ledger in core; no scene logs | `core/policy-and-ledger.ts` | not run here |
 | Scorecard of [07](../07-cinematic-studio.md) | Partial: handover, subtitles, story state for Unity; none for scenes | `engine-adapters/src/*-proof.ts` | `release-and-sound.test.ts` |
 | Native package of a scene | Missing | — | — |

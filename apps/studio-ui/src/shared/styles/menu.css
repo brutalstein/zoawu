@@ -1,0 +1,177 @@
+/* ---------- the menu of a thing, and what was removed ---------- */
+.menu {
+  position: fixed;
+  inset: auto;
+  min-width: 204px;
+  max-width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--glass-thick);
+  -webkit-backdrop-filter: var(--blur-thick);
+  backdrop-filter: var(--blur-thick);
+  box-shadow: var(--rim), 0 16px 44px rgb(0 0 0 / 0.44);
+  color: var(--text);
+  opacity: 0;
+  transform: scale(0.86);
+  transition: opacity 0.12s, transform 0.3s var(--spring), display 0.14s allow-discrete, overlay 0.14s allow-discrete;
+}
+.menu:popover-open {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  .menu:popover-open {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}
+.menu > strong {
+  display: block;
+  padding: 6px 10px 7px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+.menu button:is(:hover, :focus-visible):not(:disabled) {
+  outline: 0;
+  background: var(--fill-2);
+}
+.menu button:active:not(:disabled) {
+  background: var(--fill-3);
+}
+.menu button:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+.menu button[data-first] {
+  position: relative;
+  margin-top: 11px;
+}
+.menu button[data-first]::before {
+  position: absolute;
+  inset: -6px 10px auto;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+.menu button[data-removes]:not(:disabled) {
+  color: var(--bad);
+}
+.menu svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.menu span {
+  flex: 1;
+}
+.menu kbd {
+  color: var(--faint);
+  font: inherit;
+  font-size: 0.75rem;
+}
+.btn.bad {
+  background: var(--bad);
+  color: #2b0a05;
+}
+dialog form > p {
+  margin: -8px 0 0;
+  color: var(--muted);
+}
+.library section {
+  margin-top: 30px;
+}
+.library section > h2 {
+  margin: 0 0 12px;
+}
+.library li {
+  position: relative;
+}
+.library li .off {
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  min-height: 30px;
+  height: 30px;
+}
+.faces.square :is(button:not(.off), .card) {
+  aspect-ratio: 1;
+}
+.library .card {
+  position: relative;
+  border-radius: 18px;
+  background: radial-gradient(80% 60% at 50% 38%, #56595c, #2a2b2e 100%);
+  box-shadow: var(--rim);
+  overflow: hidden;
+}
+.faces.square :is(img, .thumb-empty) {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
+}
+.removed {
+  display: grid;
+  gap: 6px;
+}
+.removed li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: var(--fill);
+}
+.removed li > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+.removed li > span:not(.sign) {
+  flex: 1;
+  min-width: 0;
+}
+.removed small {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.gone summary {
+  width: fit-content;
+  padding: 8px 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+@media (hover: none) {
+  .library li .off {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu,
+  .menu:popover-open {
+    transform: none;
+    transition: opacity 0.15s;
+  }
+}
+

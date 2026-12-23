@@ -1,0 +1,239 @@
+/* ---------- cast ---------- */
+.picture {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.picture:focus-visible {
+  outline: none;
+}
+.picture:focus-visible::after {
+  position: absolute;
+  inset: 3px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px var(--accent);
+  content: "";
+}
+.picture[data-over="spot"],
+.picture[data-held="pull"] {
+  cursor: move;
+}
+.picture[data-held="orbit"] {
+  cursor: grabbing;
+}
+.picture[data-idle] {
+  cursor: default;
+}
+.plate {
+  position: absolute;
+  inset: 0;
+  transform-origin: center;
+}
+.plate img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* Nobody is on the stage: the last shot stands in, and fades where it was cut. */
+.picture[data-idle] .plate {
+  opacity: 0.45;
+}
+.picture[data-idle] img {
+  width: auto;
+  margin: auto;
+  mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent);
+}
+.spots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.picture:hover .spots,
+.picture:focus-visible .spots,
+.picture[data-held] .spots {
+  opacity: 1;
+}
+.picture[data-held="orbit"] .spots {
+  opacity: 0;
+}
+.spots circle {
+  fill: rgb(255 255 255 / 0.55);
+  transition: r 0.3s var(--spring);
+}
+.spots [data-kind] circle {
+  fill: rgb(0 0 0 / 0.25);
+  stroke: #fff;
+  stroke-width: 2;
+}
+.spots [data-kind="chosen"] circle {
+  stroke: var(--accent);
+}
+.spots line {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.take {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: rgb(0 0 0 / calc(var(--dim) * 0.88));
+}
+.take-plate {
+  position: absolute;
+  top: calc((100% - var(--bottom)) / 2 + 4px);
+  left: calc(50% + var(--shift));
+  width: min(calc(100% - var(--left) - var(--right) - var(--shelf) - 56px), calc((100dvh - var(--bottom) - 200px) * var(--aspect)));
+  aspect-ratio: var(--aspect);
+  translate: -50% -50%;
+  border-radius: 16px;
+  background: #0f0f11;
+  box-shadow: 0 20px 70px rgb(0 0 0 / 0.6);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+.take-plate:active {
+  cursor: grabbing;
+}
+.take-plate img,
+.take-plate video,
+.take-plate .thumb-empty {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+.take-plate .thumb-empty {
+  display: grid;
+}
+.playhead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+.playhead .btn.icon {
+  background: var(--fill-2);
+}
+.stage-bar .playhead {
+  width: 250px;
+}
+.tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 10px 10px 0;
+}
+.tabs::before {
+  top: 0;
+  bottom: 0;
+  border-radius: 14px;
+}
+.tabs button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 9px 0 7px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.734rem;
+  font-weight: 550;
+  letter-spacing: 0.005em;
+  cursor: pointer;
+  transition: color 0.2s, transform 0.3s var(--spring);
+}
+.tabs button:active {
+  transform: scale(0.92);
+}
+.tabs svg {
+  width: 21px;
+  height: 21px;
+}
+.tabs button:hover,
+.tabs [data-on] {
+  color: var(--text);
+}
+.group .segments span {
+  padding: 0 6px;
+}
+.mix {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+}
+.mix > img,
+.mix > .thumb-empty {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #000;
+  object-fit: cover;
+}
+
+/* The person from above. */
+.lightmap {
+  position: relative;
+  width: min(100%, 300px);
+  margin: 2px auto 6px;
+  aspect-ratio: 1;
+}
+.lightmap > svg {
+  position: absolute;
+  inset: 0;
+}
+.lightmap circle {
+  fill: rgb(255 255 255 / 0.022);
+  stroke: rgb(255 255 255 / 0.12);
+  stroke-width: 0.35;
+}
+.lightmap .head {
+  fill: rgb(255 255 255 / 0.55);
+  stroke: rgb(255 255 255 / 0.55);
+  stroke-linejoin: round;
+}
+.puck {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -17px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(90deg, #ff9a3c, #ffd2a1 26%, #fff4e8 46%, #dbe6ff 70%, #b4ccff) var(--warm, 50%) 0 / 4000% 100%;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.45);
+  color: #1c1c1e;
+  cursor: grab;
+  touch-action: none;
+  transition: scale 0.35s var(--spring), box-shadow 0.15s;
+}
+.puck svg {
+  width: 17px;
+  height: 17px;
+}
+.puck.camera {
+  background: #48484d;
+  color: #fff;
+}
+.puck:hover {
+  scale: 1.1;
+}
+.puck[data-held] {
+  scale: 1.25;
+  cursor: grabbing;
+}
+.puck[aria-pressed="true"] {
+  box-shadow: 0 0 0 3px rgb(20 20 22), 0 0 0 5px var(--accent);
+}
+

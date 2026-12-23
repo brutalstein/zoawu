@@ -1,0 +1,34 @@
+/* ---------- the work place ---------- */
+.workspace {
+  position: absolute;
+  inset: 0;
+  /* Not hidden: that can still be scrolled, by focus or by a word that is found. */
+  overflow: clip;
+  /* Halfway between what covers it on the left and on the right. */
+  --shift: calc((var(--left) + var(--shelf) - var(--right)) / 2);
+  --shelf: 0px;
+}
+.workspace[data-shelf] {
+  --shelf: 96px;
+}
+.stage {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(90% 75% at 50% 42%, #5b6165 0%, #393d40 46%, #1d1f21 100%);
+}
+.stage.quiet {
+  background: none;
+}
+.stage.dark {
+  background: #000;
+}
+.backdrop {
+  position: absolute;
+  inset: 0 calc((var(--over) + var(--shelf)) / -2) var(--sunk);
+  transform: translateX(var(--shift));
+}
+.free {
+  position: absolute;
+  inset: var(--top) calc(var(--right) + var(--gap)) calc(var(--bottom) + var(--gap)) calc(var(--left) + var(--shelf) + var(--gap));
+}
+

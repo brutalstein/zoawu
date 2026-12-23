@@ -1,0 +1,295 @@
+/* ---------- what floats on the stage ---------- */
+.stage-bar {
+  position: absolute;
+  bottom: calc(var(--bottom) + 18px);
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - var(--left) - var(--right) - var(--shelf) - 24px);
+  padding: 4px;
+  border-radius: 99px;
+  transform: translateX(calc(var(--shift) - 50%));
+}
+.stage-bar > * {
+  flex: none;
+}
+.stage-bar > strong {
+  max-width: 220px;
+  padding: 0 8px 0 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage-title {
+  position: absolute;
+  top: calc(var(--top) + 8px);
+  left: calc(var(--left) + var(--gap) + 12px);
+  max-width: calc(100% - var(--left) - var(--right) - 120px);
+  pointer-events: none;
+}
+.stage-title h1 {
+  overflow-wrap: anywhere;
+}
+.stage-title p {
+  max-width: 34ch;
+  margin-top: 4px;
+  color: rgb(255 255 255 / 0.78);
+}
+.stage-left {
+  position: absolute;
+  top: var(--top);
+  left: var(--gap);
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+}
+.stage-ask {
+  position: absolute;
+  bottom: calc(var(--bottom) + 12%);
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(320px, calc(100% - var(--left) - var(--right) - var(--shelf) - 32px));
+  text-align: center;
+  text-shadow: 0 1px 8px #000;
+  transform: translateX(calc(var(--shift) - 50%));
+}
+.tools {
+  position: absolute;
+  top: var(--top);
+  right: calc(var(--right) + var(--gap));
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 99px;
+}
+.tools button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.3s var(--spring);
+}
+.tools button:active {
+  transform: scale(0.9);
+}
+.tools svg {
+  width: 18px;
+  height: 18px;
+}
+.tools button:hover {
+  background: var(--fill-2);
+}
+.tools button[aria-pressed="true"] {
+  background: var(--text);
+  color: #131314;
+}
+.shelf {
+  position: absolute;
+  top: calc(var(--top) + 52px);
+  bottom: calc(var(--bottom) + var(--gap));
+  left: calc(var(--left) + var(--gap));
+  z-index: 2;
+  width: 88px;
+}
+.strip,
+.shots ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.strip {
+  width: 72px;
+  mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  padding: 16px 0;
+}
+.strip button,
+.shots li button {
+  position: relative;
+  flex: none;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: rgb(20 20 22 / 0.55);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.35s var(--spring), box-shadow 0.15s;
+}
+.strip button:hover,
+.shots li button:hover {
+  transform: scale(1.04);
+}
+.strip button:active,
+.shots li button:active {
+  transform: scale(0.95);
+  transition-duration: 0.08s;
+}
+.strip button[aria-pressed="true"],
+.shots li button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.strip img {
+  display: block;
+  width: 72px;
+  height: 72px;
+}
+.shots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+.shots ul {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+  padding: 4px 0 16px;
+  mask-image: linear-gradient(transparent, #000 6px, #000 calc(100% - 16px), transparent);
+}
+.keep {
+  display: grid;
+  flex: none;
+  justify-items: center;
+  gap: 3px;
+  width: 88px;
+  padding: 11px 0 9px;
+  border: 0;
+  border-radius: 14px;
+  font-size: 0.766rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.3s var(--spring), opacity 0.15s;
+}
+.keep svg {
+  width: 22px;
+  height: 22px;
+}
+.keep:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
+}
+.shots li button {
+  width: 88px;
+  height: 62px;
+  background: #101012;
+}
+.shots li button::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.22);
+  content: "";
+}
+.shots li button[aria-pressed="true"]::after {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.shots img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.shots .thumb-empty {
+  height: 100%;
+}
+.shots li button > span:last-child {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 7px 4px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.78));
+  overflow: hidden;
+  font-size: 0.703rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-align: left;
+  white-space: nowrap;
+}
+.shots li svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* What is going on. It is as large as what it says. */
+.island {
+  position: absolute;
+  top: calc(var(--top) + 2px);
+  left: 50%;
+  z-index: 4;
+  border-radius: 22px;
+  overflow: hidden;
+  transform: translateX(calc(var(--shift, 0px) - 50%));
+  transform-origin: top;
+  transition: opacity 0.18s, transform 0.4s var(--spring), filter 0.25s;
+}
+.island[data-gone] {
+  opacity: 0;
+  filter: blur(8px);
+  pointer-events: none;
+  transform: translateX(calc(var(--shift, 0px) - 50%)) translateY(-10px) scale(0.86);
+}
+.island > div {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  min-height: 42px;
+  padding: 4px 6px 4px 16px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.island > div > :last-child:not(.btn) {
+  margin-right: 10px;
+}
+.island span {
+  overflow-wrap: anywhere;
+}
+/* On a stage it has what stands on the left beside it. */
+.stage .island > div {
+  max-width: min(400px, calc(100vw - 32px));
+}
+@media (max-width: 1360px) {
+  .stage .island {
+    top: calc(var(--top) + 54px);
+  }
+}
+.island small {
+  display: block;
+  font-weight: 400;
+}
+.island[data-tone="bad"] > div > span {
+  color: var(--bad);
+}
+.pulse {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.notice {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 8;
+}
+.notice .island {
+  top: 62px;
+}
+

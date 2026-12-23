@@ -82,7 +82,7 @@ Each step ends in something that runs. "Today" is the state on 2026-12-22. Later
 
 S01, measured on 2026-12-22 with real Blender and Unity on the development computer:
 
-- Up to four props are modeled at once, as many as free graphics memory and memory allow, while Unity opens and compiles the project next to them. One Unity runs at a time. The eight props of Signal Below took 32 seconds instead of about 92. The start and finish of every step are in [phase-1-t2-evidence.json](../docs/phase-1-t2-evidence.json).
+- Up to four props are modeled at once, as many as free graphics memory and memory allow, while Unity opens and compiles the project next to them. One Unity runs at a time. The eight props of Signal Below took 32 seconds instead of about 92. The start and finish of every step are in [phase-1-t2-evidence.json](../docs/evidence/phase-1-t2-evidence.json).
 - Compared with the serial run before it, seven of the eight models are identical to the byte. The eighth has the same triangles and differs by 12 bytes; two serial runs of the same props differed by 8 to 28 bytes too. The packaged game reached its ending, and so did the one built from the release archive.
 - The daemon was killed while four props and Unity were running. Finished steps were kept. The restarted daemon took up the five interrupted steps by itself after at most 30 seconds, and the game was built and played to its ending.
 - Studio shows who worked when, on the Pipeline page.

@@ -1,0 +1,497 @@
+/* ---------- film ---------- */
+/* The picture is whole here: what the frame leaves out is part of the shot. Under it lies the time. */
+.film {
+  --reel: 214px;
+}
+.film-room {
+  position: absolute;
+  inset: calc(var(--top) + 54px) calc(var(--right) + var(--gap)) calc(var(--bottom) + var(--reel) + 78px) calc(var(--left) + var(--shelf) + var(--gap) + 4px);
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.film-light {
+  position: absolute;
+  width: 80px;
+  height: 45px;
+  opacity: 0.32;
+  filter: blur(9px) saturate(1.3);
+  transform: scale(14);
+}
+.film-frame {
+  position: relative;
+  width: min(100cqw, 177.778cqh);
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  background: #08080a;
+  box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.14), 0 24px 80px rgb(0 0 0 / 0.7);
+}
+.film-frame > img,
+.film-frame > video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.film-shield {
+  position: absolute;
+  inset: 0;
+}
+.film-words {
+  position: absolute;
+  inset: auto 8% 5%;
+  z-index: 1;
+  font-size: clamp(0.82rem, 2.4cqw, 1.3rem);
+  font-weight: 550;
+  line-height: 1.35;
+  text-align: center;
+  text-shadow: 0 0 3px #000, 0 1px 10px rgb(0 0 0 / 0.9);
+  text-wrap: balance;
+  pointer-events: none;
+}
+.film-words strong {
+  color: var(--accent);
+}
+.film-ask {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  pointer-events: none;
+}
+.film-ask p {
+  max-width: 300px;
+}
+.film-ask .btn {
+  pointer-events: auto;
+}
+.film-ask .btn.big {
+  width: 280px;
+}
+.film-ask[data-still] {
+  place-content: start end;
+  padding: 10px;
+}
+.film-save {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: var(--text);
+  text-decoration: none;
+}
+a.btn {
+  text-decoration: none;
+}
+.film-desk {
+  position: absolute;
+  right: calc(var(--right) + var(--gap));
+  bottom: calc(var(--bottom) + var(--gap));
+  left: calc(var(--left) + var(--shelf) + var(--gap) + 4px);
+  z-index: 2;
+  display: grid;
+  gap: 10px;
+}
+.film-say {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: center;
+  width: min(720px, 100%);
+  min-height: 44px;
+  padding: 4px;
+  border-radius: 99px;
+}
+.reel {
+  display: flex;
+  flex-direction: column;
+  height: var(--reel);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.reel > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 7px 10px 5px 8px;
+}
+.reel .play {
+  background: var(--fill-2);
+}
+.reel .whole {
+  margin-left: -3px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.reel .reason {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reel > .hint {
+  margin: auto;
+  padding: 0 24px 20px;
+  text-align: center;
+}
+.making {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.making small {
+  margin-left: 8px;
+}
+.making i {
+  width: 110px;
+  height: 5px;
+  border-radius: 5px;
+  background: var(--fill-2);
+  overflow: hidden;
+}
+.making b {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+}
+.reel-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 14px 10px;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.reel-track {
+  position: relative;
+  display: grid;
+  grid-template-rows: 20px 60px 26px 1fr;
+  gap: 4px;
+  min-width: calc(var(--seconds) * 22px);
+  height: 100%;
+}
+.reel-ruler {
+  position: relative;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 0.703rem;
+  font-variant-numeric: tabular-nums;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.reel-ruler span {
+  position: absolute;
+  top: 1px;
+  padding-left: 5px;
+  border-left: 1px solid var(--fill-3);
+  line-height: 1.1;
+  pointer-events: none;
+}
+.reel-lane {
+  position: relative;
+  min-width: 0;
+}
+.reel-lane button {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  padding: 0;
+  border: 0;
+  border-right: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--fill-2) padding-box;
+  overflow: hidden;
+  cursor: pointer;
+}
+.reel-lane button:hover {
+  background-color: var(--fill-3);
+}
+.reel-lane button:active {
+  opacity: 0.75;
+}
+.reel-lane button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.reel-lane button:focus-visible {
+  z-index: 1;
+  outline-offset: -2px;
+}
+.of-shots img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.of-shots button[aria-pressed="true"]::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  content: "";
+}
+.of-shots button > svg {
+  width: 18px;
+  height: 18px;
+  color: var(--faint);
+}
+.reel-signs {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.66);
+}
+.reel-signs svg {
+  width: 11px;
+  height: 11px;
+}
+.of-lines button {
+  padding: 0 7px;
+  font-size: 0.75rem;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.of-lines button[data-voice] {
+  background-color: rgb(255 255 255 / 0.24);
+}
+.of-lines button[data-unspoken] {
+  color: var(--muted);
+  font-style: italic;
+}
+.of-beats svg:first-child {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.of-beats > svg path {
+  fill: var(--accent);
+  opacity: 0.34;
+}
+.of-beats button {
+  display: flex;
+  align-items: end;
+  gap: 4px;
+  padding: 0 0 2px 7px;
+  background: none;
+  font-size: 0.703rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.of-beats button svg {
+  width: 13px;
+  height: 13px;
+}
+.reel-over {
+  position: absolute;
+  inset: 0 -1px;
+  overflow: clip;
+  pointer-events: none;
+}
+.reel-over i {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.reel-over i::before {
+  position: absolute;
+  inset: 3px auto 0 0;
+  width: 2px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 5px rgb(0 0 0 / 0.7);
+  content: "";
+}
+.reel-over i::after {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px 3px 6px 6px;
+  background: #fff;
+  content: "";
+}
+.moments,
+.moments ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.moments > .btn {
+  margin-top: 8px;
+}
+.moment {
+  position: relative;
+  border-radius: 14px;
+  background: var(--fill);
+  scroll-margin: 14px;
+}
+.moment[data-open] {
+  background: rgb(255 255 255 / 0.11);
+}
+.moment[data-now]::before {
+  position: absolute;
+  inset: 12px auto 12px 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  content: "";
+}
+.moment-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 3px 6px;
+  width: 100%;
+  padding: 9px 12px 10px 14px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.moment-head:hover {
+  background: var(--fill);
+}
+.moment-head > span:first-child:not(.thumb-empty) {
+  color: var(--muted);
+}
+.moment-head strong {
+  color: var(--text);
+}
+.moment-head time {
+  grid-column: 4;
+  color: var(--muted);
+  font-size: 0.766rem;
+}
+.moment-head > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.moment-head > svg.warn {
+  color: var(--warn);
+}
+.moment-head .said {
+  grid-column: 1 / -1;
+}
+.moment-head .silent {
+  color: var(--muted);
+}
+.moment-body {
+  display: grid;
+  gap: 10px;
+  padding: 2px 12px 14px;
+}
+.moment-body .pair-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.moment-body .chips .btn {
+  min-height: 30px;
+  padding: 0 11px;
+}
+.moment-body .row .btn {
+  flex: 1;
+}
+.moment-body .field select,
+.film .whole:is(select) {
+  width: 100%;
+  max-width: none;
+}
+.shot-row .moment-head {
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: start;
+  gap: 11px;
+  padding: 7px 42px 7px 7px;
+}
+.shot-row .moment-head > :is(img, .thumb-empty) {
+  width: 112px;
+  height: 63px;
+  border-radius: 9px;
+  background: #0b0b0c;
+  object-fit: cover;
+}
+.shot-row .why {
+  padding-top: 2px;
+}
+.shot-row .why small {
+  display: block;
+  margin-top: 3px;
+}
+.shot-row > .lock {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 32px;
+  min-height: 32px;
+  color: var(--muted);
+}
+.shot-row > .lock[aria-pressed="true"] {
+  background: none;
+  color: var(--accent);
+}
+.shot-row > .hint {
+  padding: 0 12px 10px;
+}
+.shot-row > .hint svg {
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+}
+@media (max-width: 860px) {
+  .film {
+    --reel: 112px;
+    --shelf: 0px !important;
+  }
+  .film > .shelf {
+    display: none;
+  }
+  .film-light {
+    transform: scale(5);
+  }
+  .film-room {
+    inset: calc(var(--top) + 50px) 8px calc(var(--bottom) + var(--reel) + 66px);
+  }
+  .film-desk {
+    right: 8px;
+    bottom: calc(var(--bottom) + 8px);
+    left: 8px;
+    gap: 8px;
+  }
+  .reel-track {
+    grid-template-rows: 16px 1fr;
+  }
+  .reel .of-beats,
+  .reel .of-lines,
+  .reel .whole,
+  .reel .reason {
+    display: none;
+  }
+  .making {
+    margin-left: auto;
+  }
+  .making i {
+    display: none;
+  }
+}

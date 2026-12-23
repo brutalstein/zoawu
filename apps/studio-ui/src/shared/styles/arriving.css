@@ -1,0 +1,65 @@
+/* ---------- arriving ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .pulse {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.25;
+      scale: 0.7;
+    }
+  }
+  /* From the side on which the room lies in the bar. */
+  main {
+    animation: arrive 0.6s var(--spring);
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateX(calc(var(--way, 0) * 44px));
+    }
+  }
+  .scroll.part,
+  .sheet-head + .scroll {
+    animation: part 0.45s var(--spring);
+  }
+  @keyframes part {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+  .shots li {
+    animation: card 0.55s var(--spring);
+  }
+  @keyframes card {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+}
+/* Things still answer, they only no longer travel. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-property: opacity, background, color !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: #242427;
+    --glass-thick: #1d1d20;
+    --blur: none;
+    --blur-thick: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --glass: #161618;
+    --glass-thick: #111113;
+    --muted: #e6e6ea;
+    --faint: #cfcfd4;
+    --rim: inset 0 0 0 1px rgb(255 255 255 / 0.6);
+  }
+}
+

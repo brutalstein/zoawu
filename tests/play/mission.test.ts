@@ -1,0 +1,77 @@
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { checkMission, chooseMoves, stageMission, type MoveBook } from "@zoawu/core";
+import { yard } from "../support/yard.js";
+
+const book = JSON.parse(readFileSync("packages/engine-adapters/templates/unreal-play/moves.json", "utf8")) as MoveBook;
+const nothing = { bodies: {}, hero: {}, moves: { ways: {}, acts: {} }, sounds: {} };
+
+describe("a mission", () => {
+  it("that hangs together has no problems", () => expect(checkMission(yard())).toEqual([]));
+
+  it("says what would keep it from being played", () => {
+    const m = yard();
+    m.goals = m.goals.filter((g) => g.id !== "viktor");
+    m.things = m.things.filter((t) => t.id !== "rat-poison" && t.kind !== "exit");
+    m.people[2]!.route[0]!.spot = "nowhere";
+    m.zones[2]!.allows = ["linen"];
+    m.outfits.push({ id: "pilot", name: "Pilot", look: "", colour: "#ffffff" });
+    m.zones[1]!.allows = ["pilot"];
+    const said = checkMission(m).map((p) => `${p.where}: ${p.say}`);
+    expect(said).toEqual(expect.arrayContaining([
+      "guard-gate: There is no spot called nowhere.",
+      "glass: There is no item called rat-poison.",
+      "one-for-the-road: There is no item called rat-poison.",
+      "viktor: Viktor Sorel is a target, and no goal asks for them.",
+      "things: There is no way out that is always open.",
+      "house: Nobody wears what House allows.",
+    ]));
+    expect(() => stageMission(m, nothing)).toThrow();
+  });
+
+  it("notices a trap that no target ever comes to", () => {
+    const m = yard();
+    m.things.find((t) => t.id === "glass")!.spot = "stove";
+    expect(checkMission(m)).toEqual([{ where: "glass", say: "No target ever comes to Viktor's glass." }]);
+  });
+
+  it("is staged in the words of the engine", () => {
+    const staged = stageMission(yard(), { ...nothing, bodies: { guard: "/Game/G", viktor: "/Game/V" }, voices: { "Another one. And colder this time.": "/Game/L" } });
+    expect(staged.Start).toEqual({ X: -1800, Y: 0, Z: 0 });
+    expect(staged.People.map((p) => p.Body)).toEqual(["/Game/V", "/Game/G", "/Game/G", "", "", ""]);
+    expect(staged.People[0]!.Route[0]!.Voice).toBe("/Game/L");
+    expect(staged.Stories[0]!.Steps[1]!.Then).toBe("viktor>bar");
+    expect(staged.Outfits[0]!.Colour.R).toBeCloseTo(0.016, 3);
+  });
+
+  // The names of fields are what the two sides share. A field that the engine does not know is lost without a word.
+  it("uses only fields that the plugin has", () => {
+    const header = readFileSync("packages/engine-adapters/templates/unreal-play/ZoawuPlay/Source/ZoawuPlay/ZwMission.h", "utf8");
+    const known = new Map([...header.matchAll(/struct (FZw\w+)\s*\{([\s\S]*?)\n\};/g)].map(([, name, body]) => [name!, new Set([...body!.matchAll(/UPROPERTY\(\) [\w<>, ]+? (\w+)(?: =.*)?;/g)].map((m) => m[1]!))]));
+    const same = (struct: string, value: object) => expect([struct, Object.keys(value).filter((k) => !known.get(struct)!.has(k))]).toEqual([struct, []]);
+    const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true) });
+    same("FZwMission", staged);
+    same("FZwPersonSpec", staged.Hero);
+    for (const [struct, list] of [["FZwOutfit", staged.Outfits], ["FZwZone", staged.Zones], ["FZwSpot", staged.Spots], ["FZwPersonSpec", staged.People], ["FZwThingSpec", staged.Things], ["FZwStory", staged.Stories], ["FZwGoal", staged.Goals]] as const) for (const each of list) same(struct, each);
+    for (const person of staged.People) for (const stop of person.Route) same("FZwStop", stop);
+    for (const way of Object.values(staged.Moves.Ways)) same("FZwWays", way);
+    for (const act of Object.values(staged.Moves.Acts)) same("FZwAct", act);
+  });
+});
+
+describe("the clips of a game", () => {
+  it("are the best that it has, and never half a walk", () => {
+    const own = chooseMoves(book, (asset) => asset.startsWith("/Game/Characters/"));
+    expect(Object.keys(own.ways)).toEqual(["unarmed", "pistol"]);
+    expect(own.acts.choke!.clip).toBe("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02");
+    expect(own.acts.drink).toBeUndefined();
+  });
+  it("cover every act that the plugin asks for", () => {
+    const dir = "packages/engine-adapters/templates/unreal-play/ZoawuPlay/Source/ZoawuPlay";
+    expect(existsSync(dir)).toBe(true);
+    const code = ["ZwHero", "ZwMind", "ZwPerson"].map((f) => readFileSync(`${dir}/${f}.cpp`, "utf8")).join("");
+    const acts = [...code.matchAll(/\bDo\((?:\w+ \? )?TEXT\("(\w+)"\)/g)].map((m) => m[1]!);
+    expect(acts.length).toBeGreaterThan(10);
+    expect(acts.filter((act) => !book.acts[act])).toEqual([]);
+  });
+});

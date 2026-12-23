@@ -1,5 +1,5 @@
 import { CastViewSchema } from "@zoawu/contracts";
-import type { Cast } from "../cast.js";
+import type { Cast } from "../cast/cast.js";
 import { roomRoute, type RoomRoute } from "./rooms.js";
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);

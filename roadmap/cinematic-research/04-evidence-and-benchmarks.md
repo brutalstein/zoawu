@@ -13,7 +13,7 @@ External results are dated, task-specific and mostly author-reported. They are n
 | [EditIQ](https://arxiv.org/html/2502.02172v1), 2025 | Comparative evaluation with 20 participants, BBC Old School and 11 theatre videos. | Useful editorial baseline. Static wide-angle footage, not interactive game state. |
 | [VBench-2.0](https://github.com/Vchitect/VBench/blob/master/VBench-2.0/README.md), 2025 onward | Five equally weighted dimensions: creativity, common sense, control, human fidelity, physics. | Use for optional generated video comparisons; report exact version and leaderboard snapshot. Not a native game benchmark or proof of human-quality cinematics. |
 | [Ubisoft GDC: Motion Matching](https://www.gdcvault.com/play/1023280/Motion-Matching-and-The-Road), [Naughty Dog GDC 2021](https://www.naughtydog.com/blog/naughty_dog_at_gdc_2021) | Production accounts of pose/trajectory database search and animator-led iteration, not public universal numerical scores. | Compare responsive gameplay and grounded movement rather than a single isolated clip. |
-| [Zoawu 07](../07-cinematic-studio.md), 2026-12-22 | Repository reports eight-prop production 32 s vs ~92 s serial; changed-line partial rebuild 142 s vs 184 s full. | Existing author-reported local evidence, not rerun here. Use [T2 evidence](../../docs/phase-1-t2-evidence.json) as baseline and remeasure. |
+| [Zoawu 07](../07-cinematic-studio.md), 2026-12-22 | Repository reports eight-prop production 32 s vs ~92 s serial; changed-line partial rebuild 142 s vs 184 s full. | Existing author-reported local evidence, not rerun here. Use [T2 evidence](../../docs/evidence/phase-1-t2-evidence.json) as baseline and remeasure. |
 
 ## Proposed Zoawu evaluation suite (not executed)
 

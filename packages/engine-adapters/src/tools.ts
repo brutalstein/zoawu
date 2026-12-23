@@ -11,7 +11,7 @@ interface Probe {
   version?: string;
   note?: string;
 }
-/** One program or service of this computer. `packages/core/src/toolset.ts` says which game it suits. */
+/** One program or service of this computer. `packages/core/src/orchestration/toolset.ts` says which game it suits. */
 export interface Tool {
   id: string;
   name: string;

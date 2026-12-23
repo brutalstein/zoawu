@@ -1,0 +1,171 @@
+/* ---------- game ---------- */
+.view-switch {
+  position: absolute;
+  top: var(--top);
+  left: 50%;
+  z-index: 2;
+  transform: translateX(calc(var(--shift) - 50%));
+}
+.view-switch .segments {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--rim);
+}
+.found {
+  display: grid;
+  gap: 6px;
+}
+.found ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+  color: var(--muted);
+  list-style: disc;
+}
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.item > select {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+.item-number {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+.item .wide {
+  flex-basis: 100%;
+}
+.item:has(.wide) > select {
+  flex-basis: calc(100% - 32px);
+}
+.item:has(.wide) .item-tools {
+  margin-left: 32px;
+}
+.item:has(.wide) {
+  padding: 12px;
+  margin: 0 -4px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.04);
+}
+.item .field span,
+.script .field > span,
+.character .field > span {
+  color: var(--muted);
+  font-size: 0.766rem;
+}
+.item .sound {
+  flex: 1;
+}
+.item:has(.sound) {
+  align-items: end;
+}
+.item .sound span {
+  color: inherit;
+  font-size: inherit;
+}
+.item-tools {
+  display: flex;
+  gap: 6px;
+}
+.item-tools input[type="color"] {
+  width: 36px;
+}
+.item-tools .btn {
+  padding: 0 10px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.stage-empty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+.stage-empty p {
+  max-width: 34ch;
+}
+.stage-empty svg {
+  width: 48px;
+  height: 48px;
+}
+.floor {
+  position: absolute;
+  inset: calc(var(--top) + 74px) calc(var(--right) + 28px) calc(var(--bottom) + 24px) calc(var(--left) + 28px);
+  width: calc(100% - var(--left) - var(--right) - 56px);
+  height: calc(100% - var(--top) - var(--bottom) - 98px);
+}
+.floor-room {
+  fill: #1b1c1f;
+  stroke-width: 0.2;
+  transition: x 0.45s var(--spring), y 0.45s var(--spring), width 0.45s var(--spring), height 0.45s var(--spring);
+}
+.floor-exit {
+  fill: rgb(255 255 255 / 0.05);
+}
+.floor-object {
+  stroke: rgb(255 255 255 / 0.4);
+  stroke-width: 0.03;
+  transition: transform 0.5s var(--spring);
+}
+.floor-path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 0.07;
+  stroke-dasharray: 0.22 0.14;
+  stroke-linejoin: round;
+}
+.floor-player {
+  fill: var(--text);
+}
+.floor-goal {
+  transition: transform 0.5s var(--spring);
+}
+.floor-goal circle {
+  fill: var(--accent);
+}
+.floor-goal text {
+  fill: var(--on-accent);
+  font-size: 0.34px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.floor-ghost {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 0.05;
+}
+.floor-pull {
+  touch-action: none;
+}
+.floor-pull rect {
+  fill: transparent;
+}
+.floor-pull line {
+  stroke: rgb(255 255 255 / 0.36);
+  stroke-width: 0.1;
+  stroke-linecap: round;
+  transition: stroke 0.15s;
+}
+.floor-pull:hover line,
+.floor-pull:active line {
+  stroke: #fff;
+}
+

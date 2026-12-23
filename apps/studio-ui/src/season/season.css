@@ -1,0 +1,146 @@
+/* ---------- the season ---------- */
+:root {
+  transition: --accent 0.7s ease;
+}
+.sky,
+.sky i,
+.air {
+  position: absolute;
+  inset: 0;
+}
+.sky {
+  background: radial-gradient(90% 60% at 50% 0%, #232427 0%, #121214 55%, #0d0d0e 100%);
+}
+.sky i {
+  transition: opacity 0.9s ease;
+}
+@starting-style {
+  .sky i {
+    opacity: 0;
+  }
+}
+/* How much of each is to be seen, as a width in px: the worker that draws them cannot read a style sheet. */
+.cue {
+  position: absolute;
+  visibility: hidden;
+  width: 100px;
+  height: 0;
+}
+/* A room to read in. */
+.app[data-room="tools"] .flakes {
+  width: 40px;
+}
+/* The ground is where nothing else is: on the other pages the text runs over it, and it steps back. */
+.app:is(:has(.page):not([data-room="new"]), :has(.start-split)) :is(.folk, .ground) {
+  width: 45px;
+}
+.app:not(:has(.page)) .ground {
+  width: 0;
+}
+@media (max-width: 760px), (max-height: 620px) {
+  .ground {
+    width: 0 !important;
+  }
+}
+.air,
+.on-glass {
+  width: 100%;
+  pointer-events: none;
+}
+.air {
+  height: 100%;
+}
+.on-glass {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 6;
+  height: 132px;
+}
+.seasons {
+  position: fixed;
+  inset: 64px 12px auto auto;
+  width: min(316px, calc(100vw - 24px));
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--glass-thick);
+  -webkit-backdrop-filter: var(--blur-thick);
+  backdrop-filter: var(--blur-thick);
+  color: var(--text);
+  opacity: 0;
+  transform: scale(0.92);
+  transform-origin: calc(100% - 26px) top;
+  transition: opacity 0.16s, transform 0.42s var(--spring), display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+}
+.seasons:popover-open {
+  display: grid;
+  gap: 14px;
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  .seasons:popover-open {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+.season-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.season-cards button {
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  height: 84px;
+  padding: 11px;
+  border: 0;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.22);
+  cursor: pointer;
+  transition: transform 0.35s var(--spring), box-shadow 0.15s;
+}
+.season-cards button.plain {
+  background: radial-gradient(90% 60% at 50% 0%, #34363a, #161618);
+  color: #ff8242;
+}
+.season-cards button:hover {
+  transform: scale(1.03);
+}
+.season-cards button:active {
+  transform: scale(0.95);
+  transition-duration: 0.08s;
+}
+.season-cards button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.season-cards svg {
+  width: 24px;
+  height: 24px;
+}
+.season-cards span {
+  color: var(--text);
+  font-size: 0.766rem;
+  font-weight: 600;
+}
+.seasons p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.seasons p svg {
+  width: 16px;
+  height: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .seasons,
+  .season-cards button {
+    transform: none !important;
+    transition: opacity 0.2s, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+  }
+}
+

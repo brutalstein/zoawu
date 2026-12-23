@@ -5,7 +5,7 @@ This product includes original software licensed under the Apache License, Versi
 
 Third-Party Provenance & Architectural Acknowledgements
 =======================================================
-The following open-source projects were audited during Phase -1 (see docs/phase-minus-1/R03-upstream-register.md and docs/adr/ADR-0001-foundation-and-architecture.md). No proprietary assets, brand marks, or competing-product-restricted components are included.
+The following open-source projects were audited during Phase -1 (see docs/evidence/phase-minus-1/R03-upstream-register.md and docs/adr/ADR-0001-foundation-and-architecture.md). No proprietary assets, brand marks, or competing-product-restricted components are included.
 
 1. OhMyGame (https://github.com/WhiteTowerAI/ohmygame)
    - Pinned audit revision: 57eddf60b04e04efb5478eee0378490e7557975b

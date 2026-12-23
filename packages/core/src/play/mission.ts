@@ -1,0 +1,155 @@
+import { ITEM_KINDS, type Mission, type MissionProblem } from "@zoawu/contracts";
+import { OrchestratorError } from "../orchestration/orchestrator.js";
+
+type Vector = readonly [number, number, number];
+const isItem = (kind: string) => (ITEM_KINDS as readonly string[]).includes(kind);
+
+/** What would keep a mission from being played to its end. Whether a way leads there is measured in the place itself. */
+export function checkMission(mission: Mission): MissionProblem[] {
+  const problems: MissionProblem[] = [];
+  const say = (where: string, text: string) => void problems.push({ where, say: text });
+  const outfits = new Set(mission.outfits.map((o) => o.id));
+  const spots = new Set(mission.spots.map((s) => s.id));
+  const people = new Map(mission.people.map((p) => [p.id, p]));
+  const things = new Map(mission.things.map((t) => [t.id, t]));
+  const items = new Set(mission.things.filter((t) => isItem(t.kind)).map((t) => t.id));
+  const known = (where: string, what: string, id: string, set: { has(id: string): boolean }) => {
+    if (!set.has(id)) say(where, `There is no ${what} called ${id}.`);
+  };
+
+  known("hero", "outfit", mission.hero.outfit, outfits);
+  for (const id of mission.start_with) known("start", "item", id, items);
+  for (const zone of mission.zones) for (const id of zone.allows) known(zone.id, "outfit", id, outfits);
+  for (const spot of mission.spots) for (const id of spot.blends) known(spot.id, "outfit", id, outfits);
+  for (const person of mission.people) {
+    known(person.id, "outfit", person.outfit, outfits);
+    for (const id of person.knows) known(person.id, "outfit", id, outfits);
+    for (const id of person.carries) known(person.id, "item", id, items);
+    for (const stop of person.route) known(person.id, "spot", stop.spot, spots);
+    if (person.guards) known(person.id, "person", person.guards, people);
+    if (!person.route.length && !person.guards) say(person.id, `${person.name} has nowhere to be.`);
+    if (person.guards === person.id) say(person.id, `${person.name} cannot guard themselves.`);
+  }
+  for (const thing of mission.things) {
+    if (thing.needs) known(thing.id, "item", thing.needs, items);
+    if (thing.needs === thing.id) say(thing.id, `${thing.name} needs itself.`);
+    if (thing.kind === "outfit") known(thing.id, "outfit", thing.does, outfits);
+    if (thing.kind === "trap") {
+      if (!["poison", "crush", "shock", "drown", "blast"].includes(thing.does)) say(thing.id, `${thing.name} does nothing.`);
+      if (!thing.spot || !mission.people.some((p) => p.role === "target" && p.route.some((s) => s.spot === thing.spot))) say(thing.id, `No target ever comes to ${thing.name}.`);
+    }
+  }
+
+  const facts = (where: string, fact: string) => {
+    const [kind = "", of = ""] = fact.split(":");
+    if (kind === "has") known(where, "item", of, items);
+    if (kind === "wears") known(where, "outfit", of, outfits);
+    if (kind === "used") known(where, "thing", of, things);
+    if (kind === "dead" || kind === "hid") known(where, "person", of, people);
+    if (kind === "near") known(where, "spot", of, spots);
+  };
+  for (const story of mission.stories) {
+    for (const step of story.steps) {
+      facts(story.id, step.when);
+      if (step.then) {
+        known(story.id, "person", step.then.person, people);
+        known(story.id, "spot", step.then.spot, spots);
+      }
+    }
+  }
+  for (const goal of mission.goals) facts(goal.id, goal.when);
+  for (const person of mission.people) {
+    if (person.role === "target" && !mission.goals.some((g) => g.when === `dead:${person.id}`)) say(person.id, `${person.name} is a target, and no goal asks for them.`);
+  }
+  if (!mission.goals.some((g) => !g.optional)) say("goals", "Nothing has to be done.");
+  if (!mission.things.some((t) => t.kind === "exit" && !t.needs)) say("things", "There is no way out that is always open.");
+
+  // An outfit is worn by somebody or lies somewhere. Otherwise nobody can put it on.
+  const worn = new Set([mission.hero.outfit, ...mission.people.map((p) => p.outfit), ...mission.things.filter((t) => t.kind === "outfit").map((t) => t.does)]);
+  for (const zone of mission.zones) {
+    if (zone.rule !== "public" && zone.allows.length && !zone.allows.some((id) => worn.has(id))) say(zone.id, `Nobody wears what ${zone.name} allows.`);
+  }
+  return problems;
+}
+
+/** What a mission needs from the engine: bodies, clips and sounds, by the names that the mission uses. */
+export interface Staging {
+  /** Asset of whoever wears what: `person` first, then `outfit`. */
+  bodies: Partial<Record<string, string>>;
+  /** The hero in an outfit. */
+  hero: Partial<Record<string, string>>;
+  moves: {
+    ways: Record<string, { idle: string; walk: string[]; jog: string[] }>;
+    acts: Record<string, { clip: string; loop?: boolean; upper?: boolean }>;
+  };
+  sounds: Record<string, string>;
+  /** Recording of a line, by its words. */
+  voices?: Record<string, string>;
+  pistol?: string | undefined;
+  calm?: string | undefined;
+  tense?: string | undefined;
+}
+
+/** The clips there are to choose from: for each act the best one first. */
+export interface MoveBook {
+  ways: Staging["moves"]["ways"];
+  acts: Record<string, { clips: string[]; loop?: boolean; upper?: boolean }>;
+}
+
+/** What of the book this game can play. A way that lacks a step is left out whole, or feet would stop in mid-air. */
+export function chooseMoves(book: MoveBook, has: (asset: string) => boolean): Staging["moves"] {
+  return {
+    ways: Object.fromEntries(Object.entries(book.ways).filter(([, w]) => [w.idle, ...w.walk, ...w.jog].every(has))),
+    acts: Object.fromEntries(Object.entries(book.acts).flatMap(([name, { clips, ...how }]) => {
+      const clip = clips.find(has);
+      return clip ? [[name, { clip, ...how }]] : [];
+    })),
+  };
+}
+
+const vector = ([x, y, z]: Vector) => ({ X: x, Y: y, Z: z });
+const colour = (hex: string) => {
+  const part = (at: number) => {
+    const c = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return { R: part(1), G: part(3), B: part(5), A: 1 };
+};
+
+/** The mission in the words of the ZoawuPlay plugin. A mission with a hole in it is not staged. */
+export function stageMission(mission: Mission, staging: Staging) {
+  const [problem] = checkMission(mission);
+  if (problem) throw new OrchestratorError("MISSION_BROKEN", `${problem.where}: ${problem.say}`);
+  const bodyOf = (id: string, outfit: string) => staging.bodies[id] ?? staging.bodies[outfit] ?? "";
+  return {
+    Title: mission.title,
+    Place: mission.place,
+    Briefing: mission.briefing,
+    Hero: { Id: mission.hero.person, Name: mission.hero.name, Outfit: mission.hero.outfit, Body: staging.hero[mission.hero.outfit] ?? "" },
+    Start: vector(mission.start.at),
+    StartYaw: mission.start.yaw,
+    StartWith: mission.start_with,
+    Outfits: mission.outfits.map((o) => ({ Id: o.id, Name: o.name, Colour: colour(o.colour), HeroBody: staging.hero[o.id] ?? "" })),
+    Zones: mission.zones.map((z) => ({ Id: z.id, Name: z.name, At: vector(z.at), Size: vector(z.size), Yaw: z.yaw, Rule: z.rule, Allows: z.allows })),
+    Spots: mission.spots.map((s) => ({ Id: s.id, At: vector(s.at), Yaw: s.yaw, Act: s.act, Blends: s.blends })),
+    People: mission.people.map((p) => ({
+      Id: p.id, Name: p.name, Role: p.role, Outfit: p.outfit, Body: bodyOf(p.id, p.outfit), Armed: p.armed, Knows: p.knows, Carries: p.carries,
+      ...(p.guards && { Guards: p.guards }),
+      Route: p.route.map((s) => ({ Spot: s.spot, Seconds: s.seconds, Says: s.says, Voice: staging.voices?.[s.says] ?? "" })),
+    })),
+    Things: mission.things.map((t) => ({
+      Id: t.id, Name: t.name, Kind: t.kind, At: vector(t.at), Yaw: t.yaw, Mesh: t.mesh ?? "", Scale: t.scale, Does: t.does, Illegal: t.illegal, Count: t.count, Silenced: t.silenced, Says: t.says,
+      ...(t.needs && { Needs: t.needs }), ...(t.spot && { Spot: t.spot }), ...(t.size && { Size: vector(t.size) }),
+    })),
+    Stories: mission.stories.map((s) => ({ Id: s.id, Name: s.name, Steps: s.steps.map((step) => ({ Say: step.say, When: step.when, Then: step.then ? `${step.then.person}>${step.then.spot}` : "" })) })),
+    Goals: mission.goals.map((g) => ({ Id: g.id, Say: g.say, When: g.when, Optional: g.optional })),
+    Moves: {
+      Ways: Object.fromEntries(Object.entries(staging.moves.ways).map(([name, w]) => [name, { Idle: w.idle, Walk: w.walk, Jog: w.jog }])),
+      Acts: Object.fromEntries(Object.entries(staging.moves.acts).map(([name, a]) => [name, { Clip: a.clip, Loop: a.loop ?? false, Upper: a.upper ?? false }])),
+    },
+    Sounds: staging.sounds,
+    Pistol: staging.pistol ?? "",
+    Calm: staging.calm ?? "",
+    Tense: staging.tense ?? "",
+  };
+}
