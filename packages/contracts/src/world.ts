@@ -28,6 +28,9 @@ const body = {
 const Times = z.number().min(0.01).max(1000);
 const Size = z.tuple([z.number().min(0).max(1e6), z.number().min(0).max(1e6), z.number().min(0).max(1e6)]);
 
+const Flat = z.tuple([z.number().min(1).max(2e6), z.number().min(1).max(2e6)]);
+const GameAsset = z.string().max(206).regex(/^\/Game(?:\/[A-Za-z0-9_-]+)+(?:\.[A-Za-z0-9_-]+)?$/);
+
 export const WorldPieceSchema = z.discriminatedUnion("what", [
   z.object({ ...piece, ...body, what: z.literal("scan"), scan: ScanIdSchema, size: Times.optional() }),
   z.object({
@@ -61,6 +64,41 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     set: PropertiesSchema.optional(),
   }),
   z.object({ ...piece, what: z.literal("start") }),
+  /** Land without walls. `packages/core/src/land.ts` and `workers/unreal/nature.py` count its heights the same way. */
+  z.object({
+    ...piece,
+    what: z.literal("land"),
+    size: Flat,
+    seed: z.number().int().min(0).max(2 ** 31).optional(),
+    high: z.number().min(0).max(100_000).optional(),
+    beach: Length.optional(),
+    lagoon: Length.optional(),
+    deep: Length.optional(),
+    wild: Share.optional(),
+    flat: z.array(z.object({ at: z.tuple([Length, Length]), size: Flat, high: Length, yaw: Degrees.optional(), soft: Length.optional() })).max(200).optional(),
+    paths: z.array(z.object({ a: z.tuple([Length, Length]), b: z.tuple([Length, Length]), wide: z.number().min(50).max(2000) })).max(400).optional(),
+    layers: z.record(z.enum(["sand", "soil", "rock"]), SurfaceIdSchema).optional(),
+    tone: z.tuple([z.number().min(0).max(4), z.number().min(0).max(4), z.number().min(0).max(4)]).optional(),
+  }),
+  z.object({ ...piece, what: z.literal("sea"), waves: z.number().min(0).max(400).optional(), from: Degrees.optional(), reach: z.number().min(1000).max(4e6).optional() }),
+  /** What grows on the land, in thousands. */
+  z.object({
+    ...piece,
+    what: z.literal("grow"),
+    on: CastIdSchema,
+    size: Flat,
+    every: z.number().min(40).max(10_000),
+    seed: z.number().int().min(0).optional(),
+    bare: Share.optional(),
+    between: z.tuple([Length, Length]).optional(),
+    clear: z.array(z.object({ at: z.tuple([Length, Length]), size: Flat, yaw: Degrees.optional() })).max(800).optional(),
+    kinds: z.array(z.object({
+      asset: GameAsset, share: z.number().min(0).max(1000).optional(), size: z.tuple([Times, Times]).optional(), far: Length.optional(),
+      solid: z.boolean().optional(), skins: z.record(z.string().regex(/^\d{1,2}$/), GameAsset).optional(), lean: z.number().min(0).max(45).optional(), sink: Length.optional(),
+    })).min(1).max(40),
+  }),
+  /** A building from its drawing: see `HouseDrawing` in `packages/core/src/site/house.ts`. */
+  z.object({ ...piece, what: z.literal("house"), drawing: z.record(z.string(), z.json()), of: z.record(z.string(), z.object({ surface: SurfaceIdSchema, tile: z.number().min(10).max(10_000).optional(), tone: z.tuple([z.number().min(0).max(4), z.number().min(0).max(4), z.number().min(0).max(4)]).optional() })).optional() }),
 ]);
 export type WorldPiece = z.infer<typeof WorldPieceSchema>;
 

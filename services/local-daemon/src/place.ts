@@ -4,7 +4,7 @@ import type { ScanMeasure } from "./library.js";
 type At = WorldPiece["at"];
 type XY = [number, number];
 type Light = Extract<WorldPiece, { what: "light" }>;
-type Body = Exclude<WorldPiece, Light | { what: "start" }>;
+type Body = Extract<WorldPiece, { what: "scan" | "shape" | "asset" }>;
 const radians = (degrees: number) => degrees * Math.PI / 180;
 const unit = (n: number) => Math.min(1, Math.max(0, n));
 const distance = (a: At, b: At) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -102,7 +102,7 @@ function hits(box: Box, at: At, to: At, room = 0): boolean {
 
 function bodies(world: WorldRecipe, scans: ReadonlyMap<string, ScanMeasure>) {
   return world.pieces.flatMap((p) => {
-    if (p.what === "start" || p.what === "light") return [];
+    if (p.what !== "scan" && p.what !== "shape" && p.what !== "asset") return [];
     const box = boxOf(p, p.what === "scan" ? scans.get(p.scan) : undefined);
     return box ? [box] : [];
   });

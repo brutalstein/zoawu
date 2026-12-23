@@ -226,7 +226,7 @@ function Measures({ piece, world, state }: WorldPartProps & { piece: WorldPiece 
         </>
       )}
       {piece.what === "light" && <LampMeasures piece={piece} pitch={pitch} set={set} turn={(n) => set({ turn: [n, yaw, roll] }, "pitch")} />}
-      {piece.what !== "light" && piece.what !== "start" && (
+      {(piece.what === "scan" || piece.what === "shape" || piece.what === "asset") && (
         <div className="chips">
           <button type="button" className="btn" aria-pressed={Boolean(piece.loose)} title="It falls, rolls and can be pushed around" onClick={() => set({ loose: !piece.loose }, "")}>
             Loose

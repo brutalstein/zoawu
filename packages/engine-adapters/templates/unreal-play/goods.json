@@ -1,0 +1,534 @@
+{
+ "bed": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Modern_Bed_2",
+   "size": [
+    235,
+    232,
+    113
+   ],
+   "yaw": 90
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Modern_Bed_1",
+   "size": [
+    299,
+    234,
+    114
+   ],
+   "yaw": 90
+  }
+ ],
+ "bunk": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Military_Bed",
+   "size": [
+    197,
+    87,
+    180
+   ]
+  }
+ ],
+ "sofa": [
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_1/GEOMETRY/FURNITURE/SM_SOFA_1",
+   "size": [
+    239,
+    143,
+    88
+   ]
+  },
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_2/GEOMETRY/FURNITURE/SM_SOFA_2",
+   "size": [
+    332,
+    133,
+    79
+   ]
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Leather_Sofa",
+   "size": [
+    292,
+    120,
+    99
+   ]
+  }
+ ],
+ "armchair": [
+  {
+   "asset": "/Game/TropicalGardenLounge/Living_Bedroom/StaticMeshes/SM_Chair",
+   "size": [
+    90,
+    98,
+    80
+   ]
+  },
+  {
+   "asset": "/Game/MODERN_LUXURY_ARMCHAIR_2/GEOMETRY/FURNITURE/SM_ARMCHAIR_2",
+   "size": [
+    88,
+    90,
+    78
+   ]
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Leather_Armchair",
+   "size": [
+    135,
+    119,
+    98
+   ]
+  }
+ ],
+ "low-table": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Tables/SM_Table_02_Low",
+   "size": [
+    110,
+    110,
+    40
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/KotatsuSet/SM_LivingKotatsu_01_120",
+   "size": [
+    120,
+    80,
+    40
+   ]
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Coffee_Table",
+   "size": [
+    94,
+    94,
+    37
+   ]
+  }
+ ],
+ "side-table": [
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_2/GEOMETRY/FURNITURE/SM_SIDE_TABLE_3",
+   "size": [
+    45,
+    45,
+    54
+   ]
+  },
+  {
+   "asset": "/Game/TropicalGardenLounge/Living_Bedroom/StaticMeshes/SM_CoffeeTable",
+   "size": [
+    44,
+    44,
+    45
+   ]
+  }
+ ],
+ "nightstand": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/StorageShelves/SM_Nightstand_01",
+   "size": [
+    30,
+    30,
+    40
+   ]
+  }
+ ],
+ "table": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Tables/SM_Table_02",
+   "size": [
+    110,
+    110,
+    70
+   ]
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Round_Table",
+   "size": [
+    131,
+    131,
+    77
+   ]
+  }
+ ],
+ "long-table": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Modern_Table",
+   "size": [
+    193,
+    91,
+    78
+   ]
+  }
+ ],
+ "chair": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/KotatsuSet/SM_KotatsuChair_01",
+   "size": [
+    53,
+    63,
+    83
+   ]
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_chair",
+   "size": [
+    58,
+    62,
+    122
+   ]
+  }
+ ],
+ "desk": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Modern_Table",
+   "size": [
+    193,
+    91,
+    78
+   ]
+  }
+ ],
+ "desk-chair": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Modern_Office_chair",
+   "size": [
+    62,
+    64,
+    102
+   ]
+  }
+ ],
+ "wardrobe": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Cupboard",
+   "size": [
+    136,
+    65,
+    210
+   ]
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Modern_Cupboard",
+   "size": [
+    282,
+    76,
+    257
+   ]
+  }
+ ],
+ "shelf": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Shelves/SM_Bookshelf_01_Open",
+   "size": [
+    83,
+    35,
+    183
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Cupboards/SM_Cupboard_03",
+   "size": [
+    140,
+    38,
+    203
+   ]
+  }
+ ],
+ "rack": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/StorageShelves/SM_Shelf_Storage_01_100",
+   "size": [
+    100,
+    43,
+    180
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Shelves/SM_Bookshelf_03",
+   "size": [
+    83,
+    35,
+    183
+   ]
+  }
+ ],
+ "sideboard": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/StorageShelves/SM_Sideboard_01_120",
+   "size": [
+    120,
+    35,
+    80
+   ]
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Commode",
+   "size": [
+    147,
+    61,
+    88
+   ]
+  },
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Commode_2",
+   "size": [
+    169,
+    45,
+    86
+   ]
+  }
+ ],
+ "tv": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_TV",
+   "size": [
+    150,
+    24,
+    96
+   ]
+  }
+ ],
+ "tv-stand": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/StorageShelves/SM_TV_Stand_01_170",
+   "size": [
+    170,
+    35,
+    45
+   ]
+  }
+ ],
+ "laptop": [
+  {
+   "asset": "/Game/LaptopModelPack/Meshes/SM_OpenLaptop",
+   "size": [
+    34,
+    29,
+    22
+   ],
+   "yaw": 90
+  }
+ ],
+ "toilet": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Toilet",
+   "size": [
+    44,
+    69,
+    79
+   ]
+  }
+ ],
+ "bath": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Bathtub",
+   "size": [
+    177,
+    100,
+    106
+   ]
+  }
+ ],
+ "mirror": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Props/SM_Mirror_01",
+   "size": [
+    29,
+    41,
+    148
+   ]
+  }
+ ],
+ "lounger": [
+  {
+   "asset": "/Game/Lounger_Grey/Static_Mesh/SM_Lounger_Grey",
+   "size": [
+    84,
+    199,
+    70
+   ],
+   "yaw": -90
+  }
+ ],
+ "floor-lamp": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Light/SM_Floorlamp_01",
+   "size": [
+    31,
+    31,
+    145
+   ]
+  },
+  {
+   "asset": "/Game/MODERN_LUXURY_ARMCHAIR_2/GEOMETRY/FURNITURE/SM_FLOOR_LAMP_4",
+   "size": [
+    46,
+    46,
+    155
+   ]
+  }
+ ],
+ "table-lamp": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Table_Lamp",
+   "size": [
+    35,
+    35,
+    57
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Light/SM_Tablelamp_01",
+   "size": [
+    23,
+    23,
+    43
+   ]
+  }
+ ],
+ "pendant": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Light/SM_CeilingLight_01",
+   "size": [
+    34,
+    34,
+    73
+   ]
+  }
+ ],
+ "plant": [
+  {
+   "asset": "/Game/ModernLivingRoom/StaticMesh/Furniture/SM_Plant",
+   "size": [
+    125,
+    140,
+    135
+   ]
+  }
+ ],
+ "picture": [
+  {
+   "asset": "/Game/FreeFurniturePack/Meshes/SM_Picture",
+   "size": [
+    60,
+    2,
+    60
+   ]
+  }
+ ],
+ "basket": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/SmallStorage/SM_Basket_01",
+   "size": [
+    38,
+    26,
+    22
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/SmallStorage/SM_Basket_03",
+   "size": [
+    38,
+    26,
+    24
+   ]
+  }
+ ],
+ "books": [
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_1/GEOMETRY/DECORATION/SM_DECO_BOOK_1",
+   "size": [
+    33,
+    20,
+    3
+   ]
+  },
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_2/GEOMETRY/DECORATION/SM_DECO_BOOK_3",
+   "size": [
+    34,
+    21,
+    4
+   ]
+  }
+ ],
+ "vase": [
+  {
+   "asset": "/Game/ModernLivingRoom/StaticMesh/Furniture/SM_Vase2",
+   "size": [
+    29,
+    29,
+    25
+   ]
+  },
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_2/GEOMETRY/DECORATION/SM_DECO_JAR_2",
+   "size": [
+    29,
+    22,
+    39
+   ]
+  }
+ ],
+ "glass": [
+  {
+   "asset": "/Game/TropicalGardenLounge/Glasses/StaticMeshes/SM_GlassWine",
+   "size": [
+    8,
+    8,
+    18
+   ]
+  }
+ ],
+ "rug": [
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_1/GEOMETRY/DECORATION/SM_RUG_1",
+   "size": [
+    277,
+    178,
+    1
+   ]
+  },
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_2/GEOMETRY/DECORATION/SM_RUG_2",
+   "size": [
+    346,
+    194,
+    1
+   ]
+  }
+ ],
+ "boat": [
+  {
+   "asset": "/Game/ShipAndSea/Meshes/SM_SpeedBoat",
+   "size": [
+    674,
+    213,
+    145
+   ]
+  }
+ ],
+ "phone": [
+  {
+   "asset": "/Game/HomeLife/Props/Meshes/SM_HL_Phone",
+   "size": [
+    15,
+    7,
+    1
+   ]
+  }
+ ],
+ "bench": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Sofa/SM_Sofa_01",
+   "size": [
+    126,
+    64,
+    73
+   ]
+  }
+ ]
+}

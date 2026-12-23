@@ -1,0 +1,29 @@
+/** What there is to furnish with. `size` is cm across, deep and tall once `yaw` has turned its face to +y. */
+export interface Good {
+  asset: string;
+  size: [number, number, number];
+  yaw?: number | undefined;
+}
+export type Goods = Record<string, Good[]>;
+
+/** A number from words: the same words always give the same number. */
+export function chance(words: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
+export function pick(goods: Goods, role: string, words: string): Good | undefined {
+  const list = goods[role] ?? [];
+  return list[Math.floor(chance(`${role} ${words}`) * list.length)];
+}
+
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
+export const over = (a: Rect, b: Rect, gap = 0) => a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.y0 < b.y1 + gap && b.y0 < a.y1 + gap;
+
+/** Turns a point about the middle: +x goes towards +y. */
+export function turned(x: number, y: number, yaw: number): [number, number] {
+  const a = (yaw * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return [x * c - y * s, x * s + y * c];
+}

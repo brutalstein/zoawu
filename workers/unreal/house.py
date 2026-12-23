@@ -11,8 +11,8 @@ import math
 
 EDGE = 0.7
 THICK = {"inner": 12, "outer": 24}
-MADE_OF = {"wall": "white_plaster_02", "floor": "wood_floor_deck", "frame": "dark_wooden_planks", "roof": "thatch_roof_angled", "ceiling": "bamboo_wall", "stone": "white_sandstone_blocks_02"}  # when the recipe names nothing
-TILE = {"wall": 260, "floor": 220, "frame": 180, "roof": 260, "ceiling": 240, "stone": 240}
+MADE_OF = {"wall": "white_plaster_rough_01", "floor": "wood_floor_deck", "frame": "dark_wooden_planks", "roof": "thatch_roof_angled", "ceiling": "bamboo_wall", "stone": "white_sandstone_blocks_02", "tiles": "interior_tiles"}  # when the recipe names nothing
+TILE = {"wall": 260, "floor": 220, "frame": 180, "roof": 260, "ceiling": 240, "stone": 240, "tiles": 120}
 
 
 # ---------------------------------------------------------------- the forms: no engine in here
@@ -180,13 +180,13 @@ def hipped(forms, x, y, w, d, base, over, pitch, courses=9, stuff="roof"):
         px = -a + 2 * a * i / count
         share = 1 if abs(px) <= ridge else max(0.02, (a - abs(px)) / max(1, a - ridge))
         for s in (-1, 1):
-            beam(forms["frame"], swap((px, s * b, low - 20)), swap((px, s * b * (1 - share), low + rise * share - 22)), 8, 11)
+            beam(forms["frame"], swap((px, s * b, low - 20)), swap((px, s * b * (1 - share), low + rise * share * 0.97 - 28)), 8, 11)
     beam(forms["frame"], swap((-ridge, 0, low + rise - 26)), swap((ridge, 0, low + rise - 26)), 14, 18)
 
 
 def draw(piece):
     """The whole house as forms, by what they are made of."""
-    forms = {k: Form() for k in ("wall", "floor", "frame", "roof", "ceiling", "stone", "glass")}
+    forms = {k: Form() for k in ("wall", "floor", "frame", "roof", "ceiling", "stone", "glass", "tiles", "water")}
     high = piece.get("high", 320)
     for each in piece.get("floors", []):
         (x, y), (w, d) = each["at"], each["size"]
@@ -220,12 +220,11 @@ def draw(piece):
             ox, oy = -math.sin(yaw) * s * (wide / 2 - 6), math.cos(yaw) * s * (wide / 2 - 6)
             far = run * count
             beam(forms["frame"], (x + ox, y + oy, z - 16), (x + ox + math.cos(yaw) * far, y + oy + math.sin(yaw) * far, z - flight["drop"] - 10), 7, 20)
-    roof = piece.get("roof")
-    if roof:
+    for roof in [r for r in (piece.get("roof"), *piece.get("roofs", [])) if r]:
         (x, y), (w, d) = roof["at"], roof["size"]
         base, over = roof.get("base", high), roof.get("over", 110)
         if roof["kind"] == "thatch":
-            hipped(forms, x, y, w, d, base, over, roof.get("pitch", 34))
+            hipped(forms, x, y, w, d, base, over, roof.get("pitch", 34), roof.get("courses", 9))
         else:
             forms["wall"].box((x, y, base + 14), (w / 2 + over, d / 2 + over, 14), 0.0, 2)
             forms["ceiling"].box((x, y, base - 1.5), (w / 2 + over - 14, d / 2 + over - 14, 1.5), 0.0, 0.3)
