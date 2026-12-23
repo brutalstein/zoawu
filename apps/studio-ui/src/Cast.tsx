@@ -158,6 +158,9 @@ export function Cast(props: CastProps) {
             <Sign of="unreal" />
             <h1>The cast needs an Unreal project</h1>
             <p>People are made in Unreal Engine on this computer. Choose or add a project whose folder holds a .uproject file.</p>
+            <a className="btn primary" href="#/new">
+              New game with Unreal
+            </a>
           </div>
         </div>
       ) : !id ? (

@@ -67,6 +67,9 @@ export function World(props: WorldProps) {
           <Sign of="unreal" />
           <h1>The world needs an Unreal project</h1>
           <p>Places are built live in Unreal Engine on this computer. Start a new game with Unreal, or add a folder that holds a .uproject file.</p>
+          <a className="btn primary" href="#/new">
+            New game with Unreal
+          </a>
         </div>
       </div>
     );
