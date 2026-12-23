@@ -22,6 +22,8 @@ const BUILDERS = ["world.py", "nature.py", "house.py"];
 /** The way from a brief to a game that is known to work. Whoever has a plan already begins with the place. */
 export const PLAY_STEPS = ["plan", "place", "voices", "packs", "plugin", "world", "test"] as const;
 export type PlayStep = (typeof PLAY_STEPS)[number];
+/** Each of these wants the graphics card or the engine for itself. */
+const HEAVY: ReadonlySet<PlayStep> = new Set(["voices", "plugin", "world", "test"]);
 interface Went {
   step: PlayStep;
   seconds: number;
@@ -97,6 +99,9 @@ export function readTrial(log: string, seconds: number): Trial {
 export class Plays {
   private readonly running = new Map<string, AbortController>();
   private readonly doing = new Map<string, string>();
+  /** Those who have the computer for a heavy step, or wait for it, one behind the other. */
+  private line: Promise<void> = Promise.resolve();
+  private inLine = 0;
 
   constructor(
     private readonly engine: ZoawuEngine,
@@ -204,7 +209,7 @@ export class Plays {
         const recipe = step === "world" ? BUILDERS.reduce((hash, file) => hash.update(readFileSync(path.join(WORKERS, "unreal", file))), createHash("sha256").update(JSON.stringify(this.world.read(projectId, id).recipe))).digest("hex") : "";
         // A place that did not change, nor what builds it, is not built again, unless somebody asks for just that.
         const stands = step === "world" && from !== "world" && state.built === recipe && hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap");
-        const said = stands ? "as it was" : await this.steps[step](projectId, id, end.signal);
+        const said = stands ? "as it was" : HEAVY.has(step) ? await this.alone(projectId, id, step, end.signal) : await this.steps[step](projectId, id, end.signal);
         end.signal.throwIfAborted();
         if (recipe) state.built = recipe;
         state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
@@ -218,6 +223,27 @@ export class Plays {
       keep();
     }
     return state;
+  }
+
+  /** Two missions may be made at once, but only one of them does something heavy. */
+  private async alone(projectId: string, id: string, step: PlayStep, signal: AbortSignal): Promise<string> {
+    const key = this.key(projectId, id);
+    let done!: () => void;
+    const before = this.line, mine = new Promise<void>((resolve) => (done = resolve));
+    this.line = before.then(() => mine);
+    if (this.inLine++) this.doing.set(key, "Waits until another mission is done with the computer");
+    try {
+      await Promise.race([before, new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }))]);
+      signal.throwIfAborted();
+      this.doing.delete(key);
+      const why = `${this.read(projectId, id).plan.title} is being made, and that takes the whole computer. Wait until it is done, or stop it in Play.`;
+      await this.world.reserve(why, step === "world" ? () => this.world.open(projectId, id) : undefined);
+      return await this.steps[step](projectId, id, signal);
+    } finally {
+      if (this.inLine === 1) this.world.release();
+      this.inLine--;
+      done();
+    }
   }
 
   private readonly steps: Record<PlayStep, (projectId: string, id: string, signal: AbortSignal) => Promise<string>> = {
@@ -261,7 +287,6 @@ export class Plays {
       return project.projectName;
     },
     world: async (projectId, id, signal) => {
-      this.world.open(projectId, id);
       try {
         for (;;) {
           signal.throwIfAborted();

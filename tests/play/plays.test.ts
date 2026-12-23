@@ -108,6 +108,8 @@ describe("a mission on its way from a plan to a game", () => {
       open: () => undefined,
       close: () => undefined,
       gone: async () => undefined,
+      reserve: async (_: string, open?: () => void) => open?.(),
+      release: () => undefined,
       status: () => status,
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }) } as unknown as RealUnrealEngineAdapter;
@@ -194,6 +196,27 @@ describe("a mission on its way from a plan to a game", () => {
     expect(await world("world")).toBe("7 pieces");
     all.lay(projectId, "atoll", { ...atoll(), land: { ...atoll().land, hour: 9 } });
     expect(await world()).toBe("7 pieces");
+  });
+
+  it("gives the computer to one mission at a time, and lets go of one that is stopped while it waits", async () => {
+    let [now, most] = [0, 0];
+    let begun!: () => void, end!: () => void;
+    const [playing, over] = [new Promise<void>((resolve) => (begun = resolve)), new Promise<void>((resolve) => (end = resolve))];
+    const all = plays(async () => {
+      most = Math.max(most, ++now);
+      begun();
+      await over;
+      now--;
+      return { won: true, told: [], seconds: 1 };
+    });
+    for (const id of ["one", "two", "three"]) all.lay(projectId, id, atoll());
+    const [one, two, three] = ["one", "two", "three"].map((id) => all.make(projectId, id, "test"));
+    await playing;
+    expect(all.state(projectId, "two").doing).toMatch(/^Waits until another mission/);
+    all.stop(projectId, "two");
+    expect((await two!).problem).toBe("Stopped.");
+    end();
+    expect([(await one!).problem, (await three!).problem, most]).toEqual([null, null, 1]);
   });
 
   it("does not call a mission done that the self-player lost", async () => {

@@ -76,6 +76,8 @@ export class Stage {
   private wanted: Room | undefined;
   private readonly leaving = new Set<string>();
   private readonly problems = new Map<string, string>();
+  /** Why nobody else may open a room now. */
+  private taken: string | null = null;
 
   constructor(
     private readonly openEditor: OpenEditor,
@@ -93,6 +95,7 @@ export class Stage {
   open(room: Room): void {
     this.problems.delete(room.out);
     if (this.wanted?.out === room.out) return;
+    if (this.taken) throw new OrchestratorError("STAGE_TAKEN", this.taken);
     const before = this.wanted;
     this.arrived();
     mkdirSync(room.out, { recursive: true });
@@ -124,6 +127,18 @@ export class Stage {
       this.leaving.add(room.out);
       this.hurry(this.editor);
     }
+  }
+
+  /** Puts every room away and keeps the computer for one work, which may `open` a room of its own. */
+  async reserve(why: string, open?: () => void): Promise<void> {
+    this.taken = why;
+    await this.closeAll();
+    this.taken = null;
+    open?.();
+    this.taken = why;
+  }
+  release(): void {
+    this.taken = null;
   }
 
   async closeAll(): Promise<void> {
@@ -271,6 +286,10 @@ export abstract class Rooms<Recipe, Desk> {
     const root = this.root(projectId);
     if (this.projectFile(root)) this.stage.close(this.room(root, id));
   }
+
+  /** The computer for one work alone: see `Stage`. */
+  reserve = (why: string, open?: () => void): Promise<void> => this.stage.reserve(why, open);
+  release = (): void => this.stage.release();
 
   /** The editor has saved it and gone. */
   async gone(projectId: string, id: string): Promise<void> {
