@@ -2,7 +2,7 @@ import type { CastLight, CastRecipe, CastTouch } from "@zoawu/contracts";
 import { ArrowsClockwise, Copy, FilmSlate, Lightbulb, Microphone, Plus, Sun, Trash, VideoCamera, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { CastList } from "./api";
-import { clamp, freeName, itemName, lampOf, mirrorOf, pick, placeLamp, put, REGIONS, sculptBoth, type Eyeline, type Region, type Vector } from "./eyeline";
+import { clamp, freeName, itemName, lampOf, lighter, mirrorOf, pick, placeLamp, put, REGIONS, sculptBoth, type Eyeline, type Region, type Vector } from "./eyeline";
 import { hold } from "./motion";
 import { menu, More, type Acts } from "./Menu";
 import { Pad, Segments, Slider, WARMTH, Writing } from "./parts";
@@ -680,7 +680,7 @@ function Lamp(props: { light: CastLight; name: string; set: (next: CastLight, ge
           step={0.01}
           value={Math.sqrt(paper[1] ?? 0.2)}
           shown={`${Math.round(Math.sqrt(paper[1] ?? 0.2) * 100)}%`}
-          onChange={(n) => set({ ...light, set: { ...light.set, color: paper.map((c) => Number(((c / Math.max(paper[1] ?? 0.2, 0.001)) * n * n).toFixed(4))) } }, "paper")}
+          onChange={(n) => set({ ...light, set: { ...light.set, color: lighter(paper, n) } }, "paper")}
         />
       )}
       <button type="button" className="btn" onClick={props.remove}>

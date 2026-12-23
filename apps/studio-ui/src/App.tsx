@@ -180,6 +180,10 @@ export function App() {
         ]
       : [];
 
+  // The name of the window is the first thing that a screen reader says of a room.
+  const room = VIEWS.find(([id]) => id === route.view)?.[1] ?? "New game";
+  useEffect(() => void (document.title = [room, active?.name, "Zoawu"].filter(Boolean).join(" · ")), [room, active?.name]);
+
   const ready = data?.id === projectId ? data : undefined;
   const minds = useMemo(() => mindsOf(desk.tools, models), [desk.tools, models]);
 

@@ -56,9 +56,10 @@ export function ClothesPart(props: PartProps) {
 
   const on = Boolean(wardrobe?.on);
   const none = !wardrobe?.found;
+  // Also once the person has signed in: what was asked before that was never answered.
   useEffect(() => {
-    if (live && on && none && !fab?.looking) look("");
-  }, [live, on, none]);
+    if (live && on && none && !fab?.looking && !fab?.need) look(words);
+  }, [live, on, none, fab?.need]);
 
   const cards = wardrobe?.cards ?? [];
   const pieces = cards.flatMap((card) => (card.pieces ?? []).map((piece) => ({ ...piece, card, name: card.pieces!.length === 1 ? card.name.replace(/^MetaHuman /, "") : piece.name })));
@@ -197,9 +198,13 @@ export function ClothesPart(props: PartProps) {
               ))}
             </div>
             {fab?.need && <Hurdle need={fab.need} signing={fab.signing} page={found[0]?.page} sign={() => ask({ sign: true })} again={() => fab.owed.forEach((listing) => ask({ fetch: listing }))} />}
-            {fab?.problem && <p className="hint bad">{fab.problem}</p>}
+            {fab?.problem && (
+              <p className="hint bad" role="alert">
+                {fab.problem}
+              </p>
+            )}
             {fab?.looking && found.length === 0 && <div className="loading small" role="status" aria-label="Loading" />}
-            {!fab?.looking && !none && found.length === 0 && <p className="hint">Nothing free by that name. Try one word, in English.</p>}
+            {!fab?.looking && !none && found.length === 0 && !wardrobe?.found?.more && <p className="hint">Nothing free by that name. Try one word, in English.</p>}
             <ul className="cards" aria-busy={fab?.looking}>
               {found.map((card) => (
                 <Offer
@@ -213,9 +218,10 @@ export function ClothesPart(props: PartProps) {
                 />
               ))}
             </ul>
-            {wardrobe?.found?.more && found.length > 0 && (
-              <button type="button" className="btn" disabled={fab?.looking} onClick={() => look(wardrobe.found!.words, true)}>
-                Show more
+            {wardrobe?.found?.more && (
+              // Not disabled: the keyboard would lose its place in the list.
+              <button type="button" className="btn" aria-busy={fab?.looking} onClick={() => fab?.looking || look(wardrobe.found!.words, true)}>
+                {fab?.looking ? "Looking for more" : "Show more"}
               </button>
             )}
             <p className="hint">
@@ -248,9 +254,9 @@ function Offer({ card, coming, onPick }: { card: Garment; coming: number | undef
 function Hurdle(props: { need: "sign-in" | "terms"; signing: boolean; page?: string | null | undefined; sign: () => void; again: () => void }) {
   return props.need === "sign-in" ? (
     <div className="offer" role="status">
-      <p className="hint">Fab gives its clothes to people with a free Epic account. You sign in at Epic, in your own browser, once.</p>
-      <button type="button" className="btn primary" disabled={props.signing} onClick={props.sign}>
-        <SignIn aria-hidden /> {props.signing ? "Waiting for you in the browser" : "Sign in at Epic"}
+      <p className="hint">{props.signing ? "Epic waits for you in your browser. This goes on by itself when you are signed in." : "Fab gives its clothes to people with a free Epic account. You sign in at Epic, in your own browser, once."}</p>
+      <button type="button" className={props.signing ? "btn" : "btn primary"} onClick={props.sign}>
+        <SignIn aria-hidden /> {props.signing ? "Open the sign-in again" : "Sign in at Epic"}
       </button>
     </div>
   ) : (
