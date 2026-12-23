@@ -27,6 +27,12 @@ describe("a site", () => {
     expect(allowed()).toContain(outfit);
   });
 
+  it("gives the player what the plan only lays at their feet", () => {
+    const plan = atoll(), had = plan.hero.start_with;
+    plan.hero.start_with = [];
+    expect(build(plan).mission.start_with).toEqual(had);
+  });
+
   it("keeps the clothes that a story hands out worth wearing", () => {
     const plan = atoll(), outfit = plan.outfits.find((o) => o.id !== plan.hero.outfit)!.id;
     for (const p of plan.people) p.knows = [outfit];

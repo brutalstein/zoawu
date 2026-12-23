@@ -60,6 +60,7 @@ private:
 	FVector Facing = FVector::ZeroVector;
 	void Find();
 	void Strike();
+	void Finish();
 	void Toss();
 	/** Whoever falls where no way leads back from, such as off a jetty, comes out where they last stood. */
 	void ComeBack();

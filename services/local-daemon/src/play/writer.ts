@@ -26,7 +26,7 @@ The ways to do it
 - Outfits lie as things of kind outfit (does: the id of the outfit) or are taken from people.
 - Two or more ways out. One needs nothing.
 - A container in six rooms or more. Keys for one or two rooms, carried by a guard or lying in a room of the staff. Three or more clues with something worth reading.
-- The player starts with a silenced pistol, a fibre wire and coins. These are things as well: put them on the ground where the player starts. Kinds: pistol, wire, coin.
+- The player starts with a silenced pistol, a fibre wire and coins. These are things as well, on the ground where the player starts, and named in start_with. Kinds: pistol, wire, coin.
 - Goals: dead:target, one or two optional ones, and left as the last.
 
 Form

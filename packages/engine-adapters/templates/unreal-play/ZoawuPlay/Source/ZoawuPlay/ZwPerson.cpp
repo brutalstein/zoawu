@@ -265,6 +265,32 @@ void AZwPerson::Tick(float DeltaSeconds)
 		return;
 	}
 	GetCapsuleComponent()->SetWorldLocation(Hips + FVector(0, 0, 60));
+	Lie(DeltaSeconds);
+}
+
+float AZwPerson::Lengths() const
+{
+	float Sum = 0;
+	for (const TCHAR* Side : { TEXT("l"), TEXT("r") })
+	{
+		const auto At = [&](const TCHAR* Of) { return Body()->GetSocketLocation(FName(*FString::Printf(TEXT("%s_%s"), Of, Side))); };
+		Sum += FVector::Dist(At(TEXT("thigh")), At(TEXT("calf"))) + FVector::Dist(At(TEXT("calf")), At(TEXT("foot"))) + FVector::Dist(At(TEXT("upperarm")), At(TEXT("lowerarm"))) + FVector::Dist(At(TEXT("lowerarm")), At(TEXT("hand")));
+	}
+	return Sum;
+}
+
+void AZwPerson::Lie(float DeltaSeconds)
+{
+	if (LiesFor < 0) return;
+	if (Game->Dragged() == this) { LiesFor = 0; return; }
+	if ((LiesFor += DeltaSeconds) < 6) return;
+	LiesFor = -1;
+	const FVector Hips = Body()->GetSocketLocation(TEXT("pelvis"));
+	FHitResult Floor;
+	FCollisionQueryParams Without(FName(TEXT("ZwLie")), false, this);
+	if (Skin) Without.AddIgnoredActor(Skin);
+	const bool bFloor = GetWorld()->LineTraceSingleByObjectType(Floor, Hips + FVector(0, 0, 15), Hips - FVector(0, 0, 600), FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllStaticObjects), Without);
+	UE_LOG(LogTemp, Display, TEXT("ZoawuPlay %s lies: above=%.0f stretch=%.2f speed=%.0f"), *Spec.Id.ToString(), bFloor ? Hips.Z - Floor.ImpactPoint.Z : 999.f, Lengths() / FMath::Max(Bones, 1.f), Body()->GetPhysicsLinearVelocity(TEXT("pelvis")).Size());
 }
 
 void AZwPerson::Climb(float DeltaSeconds)
@@ -324,6 +350,8 @@ void AZwPerson::Climb(float DeltaSeconds)
 
 void AZwPerson::Hurt(float Amount, AZwPerson* By, const FVector& Push, FName Bone)
 {
+	// Who lies there still has weight.
+	if (bLimp && !Push.IsNearlyZero()) Body()->AddImpulse(Push, Bone.IsNone() ? FName(TEXT("spine_03")) : Bone, true);
 	if (bDead) return;
 	// Nobody who lies there survives a bullet.
 	if (bOut) { Fall(true, false, Push, Bone); return; }
@@ -355,6 +383,8 @@ void AZwPerson::Fall(bool bKilled, bool bAccident, const FVector& Push, FName Bo
 	{
 		const float Seconds = Push.IsNearlyZero() ? Do(TEXT("collapse")) : 0;
 		LimpIn = Seconds > 0 ? Seconds * 0.7f : 0.02f;
+		// Who sinks down where they are has no way left in them when they lie there.
+		if (Seconds > 0) GetCharacterMovement()->StopMovementImmediately();
 	}
 	Game->WentDown(this);
 }
@@ -365,6 +395,8 @@ void AZwPerson::Limp()
 	if (!Now->GetPhysicsAsset()) return;
 	bLimp = true;
 	Stood = GetActorLocation().Z;
+	LiesFor = 0;
+	Bones = Lengths();
 	Now->SetCollisionProfileName(TEXT("Ragdoll"));
 	Now->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	Now->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
@@ -374,6 +406,8 @@ void AZwPerson::Limp()
 	// From the hips on. A body at the root has nothing to hold on to: it would fall for ever, and take the place of the whole along.
 	Now->SetAllBodiesBelowSimulatePhysics(TEXT("pelvis"), true, true);
 	Now->SetAllBodiesBelowPhysicsBlendWeight(TEXT("pelvis"), 1, false, true);
+	// A floor is thinner than what a push covers in a frame.
+	Now->SetAllUseCCD(true);
 	Now->WakeAllRigidBodies();
 	Now->SetAllPhysicsLinearVelocity(GetVelocity());
 	if (!Shove.IsNearlyZero()) Now->AddImpulse(Shove, ShoveAt.IsNone() ? TEXT("spine_03") : ShoveAt, true);
@@ -390,7 +424,8 @@ void AZwPerson::WakeUp()
 	Now->SetAllBodiesSimulatePhysics(false);
 	Now->SetSimulatePhysics(false);
 	Now->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	SetActorLocation(At + FVector(0, 0, 95), false, nullptr, ETeleportType::TeleportPhysics);
+	// They may lie against a wall or half below a table, and nobody gets up inside of that.
+	SetActorLocation(WayNear(At - FVector(0, 0, 12)) + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2), false, nullptr, ETeleportType::TeleportPhysics);
 	Now->AttachToComponent(Skin ? Skin->GetRootComponent() : GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	if (!Skin) Now->SetRelativeLocationAndRotation(FVector(0, 0, -91), FRotator(0, -90, 0));
 	Do(NAME_None);
@@ -501,12 +536,18 @@ bool AZwPerson::Shoot(const FVector& From, const FVector& Towards, bool bSilence
 	const bool bBody = GetWorld()->LineTraceSingleByChannel(Hit, From, End, ECC_GameTraceChannel1, Without);
 	const bool bWall = GetWorld()->LineTraceSingleByChannel(Wall, From, End, ECC_Visibility, Without);
 	if (bWall && (!bBody || Wall.Distance < Hit.Distance)) Hit = Wall;
+	// The eye finds the mark, the bullet leaves the barrel: what stands between those two stops it.
+	const FVector Barrel = Held->Bounds.Origin, Mark = bBody || bWall ? Hit.ImpactPoint : End;
+	const bool bBefore = GetWorld()->LineTraceSingleByChannel(Wall, Chest(), Barrel, ECC_Visibility, Without) || GetWorld()->LineTraceSingleByChannel(Wall, Barrel, Mark - (Mark - Barrel).GetSafeNormal() * 5, ECC_Visibility, Without);
+	if (bBefore) Hit = Wall;
 	UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay shot of %s hits %s %s at %.0f"), *Spec.Id.ToString(), *GetNameSafe(Hit.GetActor()), *Hit.BoneName.ToString(), Hit.Distance);
-	if (bBody || bWall)
+	if (bBody || bWall || bBefore)
 	{
 		if (AZwPerson* Who = Game->PersonOf(Hit.GetActor()))
 		{
-			const bool bHead = Hit.BoneName.ToString().Contains(TEXT("head")) || Hit.BoneName.ToString().Contains(TEXT("neck")) || Hit.ImpactPoint.Z > Who->Eyes().Z - 12;
+			// A hand that is held up is not a head.
+			const FString Bone = Hit.BoneName.ToString();
+			const bool bHead = Hit.BoneName.IsNone() ? Hit.ImpactPoint.Z > Who->Eyes().Z - 12 : Bone.Contains(TEXT("head")) || Bone.Contains(TEXT("neck"));
 			// The player is given the time to answer or to run; nobody else is.
 			Who->Hurt(Who == Game->Hero ? 15 : bHead ? 200 : 45, this, Along * 280, Hit.BoneName);
 		}

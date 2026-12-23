@@ -83,6 +83,10 @@ protected:
 	float GlanceIn = 0, Interest = 0, ShowIn = -1, Stood = 0;
 	AActor* PutOn(UClass* Class);
 	void Limp();
+	/** Tells once how a body came to rest: how far over the floor, how much longer its limbs got, how fast it still is. */
+	void Lie(float DeltaSeconds);
+	float Lengths() const;
+	float LiesFor = -1, Bones = 0;
 	/** Goes up a low edge that is in the way: a deck, a wall to sit on. */
 	void Climb(float DeltaSeconds);
 	void Steps(float DeltaSeconds);

@@ -10,6 +10,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/GameplayStaticsTypes.h"
 #include "Navigation/CrowdManager.h"
 #include "NavigationSystem.h"
 
@@ -251,6 +252,7 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 			if (Shoot(Eye->GetComponentLocation() + Eye->GetForwardVector() * Arm->TargetArmLength, Eye->GetComponentLocation() + Eye->GetForwardVector() * 10000, Gun.Silenced)) { Kick += 1.1f; AddControllerYawInput(FMath::FRandRange(-0.25f, 0.25f)); }
 		}
 		else if (Beside && Beside->IsUp()) Strike();
+		else if (Beside && !Beside->bDead && !bHauls) Finish();
 	}
 	if (Will.bReload && bDrawn && Rounds < 12) { Busy = Now + FMath::Max(1.2f, Do(TEXT("reload"))); Rounds = 12; Game->Sound(TEXT("reload"), GetActorLocation()); }
 	if (Will.bCoin && Coins() > 0) Toss();
@@ -340,6 +342,18 @@ void AZwHero::Strike()
 	Game->Sound(bBehind ? TEXT("choke") : TEXT("punch"), Who->GetActorLocation());
 }
 
+void AZwHero::Finish()
+{
+	// With bare hands, for whoever lies there: they would come round otherwise, and nobody is without a way to end it.
+	AZwPerson* Who = Beside;
+	Facing = Who->Chest();
+	Busy = GetWorld()->GetTimeSeconds() + FMath::Clamp(Handle(TEXT("take"), Facing) * 1.8f, 0.8f, 2.f);
+	Game->Crime(this, 2.5f);
+	Game->Noise(GetActorLocation(), 160, TEXT("thud"), this);
+	Game->Sound(TEXT("choke"), Who->GetActorLocation());
+	Who->Fall(true, false);
+}
+
 void AZwHero::Toss()
 {
 	Has.RemoveSingle(TEXT("coin"));
@@ -347,10 +361,19 @@ void AZwHero::Toss()
 	FHitResult Hit;
 	FCollisionQueryParams Without(FName(TEXT("ZwToss")), false, this);
 	if (Skin) Without.AddIgnoredActor(Skin);
-	const FVector From = Eye->GetComponentLocation(), Far = From + Eye->GetForwardVector() * 1600;
-	const FVector At = GetWorld()->LineTraceSingleByChannel(Hit, From, Far, ECC_Visibility, Without) ? Hit.ImpactPoint : Far;
+	// Thrown at what the eye is on, or at the ground below where a throw ends. It flies in an arc, and lands on what is in its way.
+	const FVector View = Eye->GetForwardVector(), From = Eye->GetComponentLocation() + View * Arm->TargetArmLength, Far = From + View * 1600;
+	const bool bAt = GetWorld()->LineTraceSingleByChannel(Hit, From, Far, ECC_Visibility, Without) || GetWorld()->LineTraceSingleByChannel(Hit, Far, Far - FVector(0, 0, 5000), ECC_Visibility, Without);
+	const FVector Hand = Chest() + GetActorForwardVector() * 30;
+	FVector Speed;
+	if (!UGameplayStatics::SuggestProjectileVelocity_CustomArc(this, Speed, Hand, bAt ? Hit.ImpactPoint : Far)) return;
+	FPredictProjectilePathParams Throw(2, Hand, Speed, 6, ECC_Visibility, this);
+	if (Skin) Throw.ActorsToIgnore.Add(Skin);
+	FPredictProjectilePathResult Flight;
+	UGameplayStatics::PredictProjectilePath(this, Throw, Flight);
+	const FVector At = Flight.LastTraceDestination.Location;
 	FTimerHandle Later;
-	GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, At] { Game->Sound(TEXT("coin"), At); Game->Noise(At, 1100, TEXT("coin"), nullptr); }), 0.7f, false);
+	GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, At] { Game->Sound(TEXT("coin"), At); Game->Noise(At, 1100, TEXT("coin"), nullptr); }), 0.35f + Flight.LastTraceDestination.Time, false);
 }
 
 void AZwHero::Find()

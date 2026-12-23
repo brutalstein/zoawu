@@ -143,10 +143,10 @@ namespace
 		{ TEXT("stand"), 2 }, { TEXT("walk"), 2.5f }, { TEXT("bend"), 3 }, { TEXT("run"), 2.5f }, { TEXT("stop"), 1.5f }, { TEXT("about"), 2 },
 		{ TEXT("draw"), 1.6f }, { TEXT("lowered"), 2.5f }, { TEXT("aim"), 1.2f }, { TEXT("sweep"), 4 }, { TEXT("strafe"), 2 }, { TEXT("fire"), 1.6f }, { TEXT("reload"), 2.6f }, { TEXT("holster"), 1.4f },
 		{ TEXT("low"), 1.2f }, { TEXT("creep"), 2.5f }, { TEXT("low_aim"), 2 }, { TEXT("up"), 1.6f },
-		{ TEXT("take_low"), 3 }, { TEXT("take_high"), 3 }, { TEXT("drag"), 8 },
+		{ TEXT("take_low"), 3 }, { TEXT("take_high"), 3 }, { TEXT("toss"), 2.5f }, { TEXT("drag"), 8 },
 		{ TEXT("one"), 3 }, { TEXT("two"), 3 }, { TEXT("three"), 3 }, { TEXT("four"), 3 }, { TEXT("five"), 3 }, { TEXT("six"), 3 },
 	};
-	constexpr int32 Alone = 21;
+	constexpr int32 Alone = 22;
 }
 
 void AZwTester::Show(float DeltaSeconds)
@@ -226,6 +226,7 @@ void AZwTester::Show(float DeltaSeconds)
 		if (Is(TEXT("fire"))) { Will.bFire = When(0.2f) || When(0.65f) || When(1.1f); if (bNew) Hand->SetControlRotation(FRotator(0, Hand->GetControlRotation().Yaw, 0)); }
 		if (Is(TEXT("reload"))) Will.bReload = bNew;
 		if (Is(TEXT("low"))) Will.bSneak = bNew;
+		if (Is(TEXT("toss"))) { if (bNew) Hero->Has.Add(TEXT("coin")); Will.bCoin = When(0.4f); }
 		if (Is(TEXT("take_low")) || Is(TEXT("take_high"))) { if (bNew) Lay(Is(TEXT("take_low")) ? 10 : 100); Will.bUse = When(0.5f); }
 		if (Is(TEXT("drag")))
 		{
@@ -479,6 +480,12 @@ void AZwTester::BringDown(AZwPerson* Who, FZwWill& Will)
 	{
 		Waited += GetWorld()->GetDeltaSeconds();
 		Walk(There, 600, Will);
+		return;
+	}
+	if (!Who->IsUp())
+	{
+		if (Hero->Beside == Who) Will.bFire = true;
+		else Walk(There, 40, Will);
 		return;
 	}
 	const bool bFace = FVector::DotProduct(Who->GetActorForwardVector(), (There - Here).GetSafeNormal2D()) < 0.3f;

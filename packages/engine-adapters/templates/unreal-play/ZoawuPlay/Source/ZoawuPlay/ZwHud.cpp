@@ -200,6 +200,7 @@ int32 SZwScreen::OnPaint(const FPaintArgs& Args, const FGeometry& Space, const F
 				else
 				{
 					Pen.Key(At, TEXT("G"), TEXT("Drag"));
+					if (!Who->bDead) Pen.Key(At + FVector2f(0, 64 * U), TEXT("LMB"), TEXT("Finish"));
 					if (!Who->bStripped) if (const FZwOutfit* Look = Rules->OutfitOf(Who->Outfit)) Pen.Key(At + FVector2f(0, 32 * U), TEXT("T"), FString::Printf(TEXT("Dress as %s"), *Look->Name));
 				}
 			}

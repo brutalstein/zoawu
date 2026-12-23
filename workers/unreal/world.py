@@ -23,6 +23,7 @@ from desk import apply, console, kept, wait
 
 HOME = "/Game/Zoawu/Worlds"
 SCANS = "/Game/Zoawu/Scans"
+WAYS_S = 180  # the engine may still be busy with new meshes
 SURFACE = "/Game/Zoawu/Surfaces"
 FITTED = "M_Fitted_1"
 MASTER = "M_Surface_1"  # another number when the material below is changed: projects keep what they were made with
@@ -267,7 +268,13 @@ def weather():
 def enter(name):
     """A generator: goes to the level of a place, and sees it as an eye does. Gives back how it was seen before, for `see`."""
     levels, path = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem), f"{HOME}/{name}"
-    levels.load_level(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else levels.new_level(path)
+    if not unreal.EditorAssetLibrary.does_asset_exist(path):
+        # The engine makes the map of the ways people walk only as it opens a level that has bounds for one: never in a level that is new.
+        levels.new_level(path)
+        ground = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_class(unreal.NavMeshBoundsVolume, unreal.Vector(0, 0, 0))
+        ground.tags = [MARK]
+        levels.save_current_level()
+    levels.load_level(path)
     yield from wait(5)
     levels.editor_set_viewport_realtime(True)
     for line in CLEAR:
@@ -796,14 +803,45 @@ class Desk(desk.Desk):
         ground.set_actor_location(unreal.Vector(middle[0], middle[1], middle[2] + 600), False, True)
         ground.set_actor_scale3d(unreal.Vector(half[0] / 100, half[1] / 100, 12))
         world, ways = self.view.get_editor_world(), unreal.NavigationSystemV1
-        ways.get_navigation_system(world).on_navigation_bounds_updated(ground)
-        yield from wait(10)
-        while ways.is_navigation_being_built_or_locked(world):  # it is locked for a while after a level was opened
-            yield
+        # The engine makes the map of the ways in its own time, and a new place has none yet: without one, the order to lay the ways does nothing and says nothing.
+        maps = unreal.GameplayStatics.get_all_actors_of_class
+        until, asked = time.time() + WAYS_S, 0
+        while not maps(world, unreal.RecastNavMesh) or ways.is_navigation_being_built_or_locked(world):  # it is locked for a while after a level was opened
+            if time.time() > until:
+                raise RuntimeError("Unreal made no map of the ways people walk.")
+            if time.time() > asked:
+                ways.get_navigation_system(world).on_navigation_bounds_updated(ground)
+                asked = time.time() + 2
+            yield from wait(5)
         unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
         yield from wait(10)
         while ways.is_navigation_being_built_or_locked(world):
             yield
+        self.walk_through(world)
+
+    def walk_through(self, world):
+        """A place where nobody can walk is told of now, and not after an hour of trials."""
+        start = next((p for p in self.recipe["pieces"] if p["what"] == "start"), None)
+        houses = [p for p in self.recipe["pieces"] if p["what"] == "house" and p["drawing"]["floors"]]
+        if not start or not houses:
+            return
+        # A bed or a pool may fill the middle of a floor: a house is reached where any part of it is.
+        def parts(house):
+            turn = unreal.Rotator(yaw=house["turn"][1])
+            for floor in house["drawing"]["floors"]:
+                for x, y in ((0, 0), (0.35, 0.35), (-0.35, 0.35), (0.35, -0.35), (-0.35, -0.35)):
+                    at = unreal.MathLibrary.greater_greater_vector_rotator(unreal.Vector(floor["at"][0] + x * floor["size"][0], floor["at"][1] + y * floor["size"][1], floor["top"]), turn)
+                    yield [house["at"][0] + at.x, house["at"][1] + at.y, house["at"][2] + at.z]
+        missed = [p["id"] for p in houses if not any(self.on_foot(world, start["at"], at) for at in parts(p))]
+        self.log.append(f"on foot from the start: {len(houses) - len(missed)} of {len(houses)} houses" + (f", not {', '.join(missed)}" if missed else ""))
+        if len(missed) == len(houses):
+            raise RuntimeError("Nobody can walk from the start to any house.")
+
+    def on_foot(self, world, here, there):
+        path = unreal.NavigationSystemV1.find_path_to_location_synchronously(world, unreal.Vector(*here), unreal.Vector(*there))
+        points = path.path_points if path and path.is_valid() else []
+        # What the engine calls a part of a way is not always one: what counts is where it ends.
+        return bool(points) and not path.is_partial() and math.hypot(points[-1].x - there[0], points[-1].y - there[1]) < 120
 
     def let_somebody_walk(self):
         unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/Game/ThirdPerson", "/Game/Characters", "/Game/Input"])

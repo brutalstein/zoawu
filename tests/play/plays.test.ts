@@ -81,6 +81,11 @@ describe("a trial", () => {
     expect(bad.won).toBe(false);
     expect(bad.told.at(-1)).toBe("hero moves badly: slide is over 120, aim is over 5");
   });
+  it("is not won where a body that fell is pulled apart", () => {
+    const lies = (stretch: string) => readTrial([line("end won=1"), line(`iso-lindqvist lies: above=14 stretch=${stretch} speed=7`)].join("\n"), 1);
+    expect(lies("0.87").won).toBe(true);
+    expect(lies("1.40")).toMatchObject({ won: false, told: expect.arrayContaining(["iso-lindqvist lies badly: the limbs are 1.40 times as long"]) as string[] });
+  });
 });
 
 describe("a mission on its way from a plan to a game", () => {

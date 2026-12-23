@@ -55,7 +55,7 @@ struct FZwGauge
 	double Slid = 0, Carried = 0;
 	/** cm between the left hand and its place on a weapon, summed over frames. */
 	double Gap = 0;
-	int32 Gripped = 0;
+	int32 Gripped = 0, Aimed = 0;
 	/** Degrees between where a weapon points and where it should. */
 	double Astray = 0;
 	/** cm of feet over or under the ground, summed over standing feet. */

@@ -16,12 +16,15 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Engine/PointLight.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "NavigationSystem.h"
 #include "Sound/SoundBase.h"
 #include "UObject/UObjectIterator.h"
@@ -308,7 +311,13 @@ void AZwGame::WentDown(AZwPerson* Who)
 	if (AZwMind* Mind = Cast<AZwMind>(Who->GetController())) Mind->WentDown();
 	for (const FName Item : Who->Has)
 	{
-		if (AZwThing* Kept = Thing(Item)) { Kept->bUsed = false; Kept->SetActorHiddenInGame(false); Kept->SetActorLocation(Who->GetActorLocation() + FVector(FMath::FRandRange(-50.f, 50.f), FMath::FRandRange(-50.f, 50.f), -86)); }
+		AZwThing* Kept = Thing(Item);
+		if (!Kept) continue;
+		// On a floor that can be walked to: a mission may hang on it.
+		const FVector Feet = Who->GetActorLocation() - FVector(0, 0, Who->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		Kept->bUsed = false;
+		Kept->SetActorHiddenInGame(false);
+		Kept->SetActorLocation(Who->WayNear(Feet + FVector(FMath::FRandRange(-50.f, 50.f), FMath::FRandRange(-50.f, 50.f), 0)));
 	}
 	Who->Has.Reset();
 	if (!Who->bDead) return;
@@ -335,11 +344,54 @@ void AZwGame::CameTo(AZwPerson* Who, FName At)
 		{
 			--Falling;
 			if (!Victim.IsValid() || !Victim->IsUp()) return;
+			if (const float Down = Does == TEXT("crush") ? Drop(Victim->Eyes()) : 0; Down > 0)
+			{
+				// They are hit when it gets there.
+				++Falling;
+				FTimerHandle Hits;
+				GetWorldTimerManager().SetTimer(Hits, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does]
+				{
+					--Falling;
+					if (!Victim.IsValid() || !Victim->IsUp()) return;
+					Sound(Does, Victim->GetActorLocation());
+					Victim->Fall(true, true, FVector(0, 0, -400), NAME_None);
+				}), Down, false);
+				return;
+			}
 			Sound(Does, Where);
 			const FVector Push = Does == TEXT("blast") ? FVector(0, 0, 700) : Does == TEXT("shock") ? FVector(0, 0, 120) : Does == TEXT("crush") ? FVector(0, 0, -400) : FVector::ZeroVector;
 			Victim->Fall(true, true, Push, NAME_None);
 		}), Does == TEXT("poison") ? 7.f : 2.5f, false);
 	}
+}
+
+float AZwGame::Drop(const FVector& Head) const
+{
+	UStaticMeshComponent* Above = nullptr;
+	float Near = 220;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		UStaticMeshComponent* Each = It->GetStaticMeshComponent();
+		const UBodySetup* Hard = Each->GetStaticMesh() ? Each->GetStaticMesh()->GetBodySetup() : nullptr;
+		const FBoxSphereBounds Size = Each->Bounds;
+		const float Foot = Size.Origin.Z - Size.BoxExtent.Z, Far = FVector::Dist2D(Size.Origin, Head);
+		if (!Hard || !Hard->AggGeom.GetElementCount() || Each->Mobility != EComponentMobility::Movable || Far > Near || Foot < Head.Z + 10 || Foot > Head.Z + 500 || Size.BoxExtent.GetMax() > 200) continue;
+		// It hangs from something, and nothing is between it and the head.
+		const FCollisionQueryParams Without(FName(TEXT("ZwDrop")), false, *It);
+		if (!GetWorld()->LineTraceTestByChannel(Size.Origin, Size.Origin + FVector(0, 0, Size.BoxExtent.Z + 60), ECC_Visibility, Without) || GetWorld()->LineTraceTestByChannel(FVector(Size.Origin.X, Size.Origin.Y, Foot), Head + FVector(0, 0, 25), ECC_Visibility, Without)) continue;
+		Near = Far;
+		Above = Each;
+	}
+	if (!Above) return 0;
+	for (TActorIterator<APointLight> It(GetWorld()); It; ++It) if (FVector::Dist(It->GetActorLocation(), Above->Bounds.Origin) < Above->Bounds.SphereRadius + 40) It->SetEnabled(false);
+	const FVector Way = Head - Above->Bounds.Origin;
+	const float Seconds = FMath::Sqrt(2 * FMath::Max(-Way.Z - Above->Bounds.BoxExtent.Z, 5.f) / -GetWorld()->GetGravityZ());
+	Above->SetCollisionProfileName(TEXT("PhysicsActor"));
+	Above->SetUseCCD(true);
+	Above->SetSimulatePhysics(true);
+	Above->SetPhysicsLinearVelocity(FVector(Way.X, Way.Y, 0) / FMath::Max(Seconds, 0.2f));
+	UE_LOG(LogTemp, Display, TEXT("ZoawuPlay %s comes down in %.2f"), *Above->GetStaticMesh()->GetName(), Seconds);
+	return Seconds;
 }
 
 bool AZwGame::MayShoot() const

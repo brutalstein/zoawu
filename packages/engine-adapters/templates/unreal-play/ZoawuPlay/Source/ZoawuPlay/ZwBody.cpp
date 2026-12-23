@@ -72,6 +72,7 @@ void FZwGauge::Add(const FZwGauge& Other)
 	Gap += Other.Gap;
 	Gripped += Other.Gripped;
 	Astray += Other.Astray;
+	Aimed += Other.Aimed;
 	Off += Other.Off;
 	Stood += Other.Stood;
 	Jerks += Other.Jerks;
@@ -86,6 +87,7 @@ FZwGauge FZwGauge::Since(const FZwGauge& Before) const
 	Less.Gap -= Before.Gap;
 	Less.Gripped -= Before.Gripped;
 	Less.Astray -= Before.Astray;
+	Less.Aimed -= Before.Aimed;
 	Less.Off -= Before.Off;
 	Less.Stood -= Before.Stood;
 	Less.Jerks -= Before.Jerks;
@@ -96,7 +98,7 @@ FZwGauge FZwGauge::Since(const FZwGauge& Before) const
 FString FZwGauge::Say() const
 {
 	return FString::Printf(TEXT("slide=%.2f ground=%.2f grip=%.2f aim=%.2f jerks=%.2f frames=%d"),
-		Slid / FMath::Max(Carried, 0.01), Off / FMath::Max(Stood, 1), Gap / FMath::Max(Gripped, 1), Astray / FMath::Max(Gripped, 1), 1000.0 * Jerks / FMath::Max(Frames, 1), Frames);
+		Slid / FMath::Max(Carried, 0.01), Off / FMath::Max(Stood, 1), Gap / FMath::Max(Gripped, 1), Astray / FMath::Max(Aimed, 1), 1000.0 * Jerks / FMath::Max(Frames, 1), Frames);
 }
 
 void FZwBody::Reset()
@@ -283,7 +285,9 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 	{
 		const FTransform To = Sense.Grip * Rig.At(EZwBone::HandR), At = Rig.At(EZwBone::HandL);
 		Rig.Limb(EZwBone::ArmL, EZwBone::ForearmL, EZwBone::HandL, FMath::Lerp(At.GetLocation(), To.GetLocation(), Sense.Grips), FQuat::Slerp(At.GetRotation(), To.GetRotation(), Sense.Grips));
-		if (Sense.Grips >= 1) { Gauge.Gap += FVector::Dist(Rig.Place(EZwBone::HandL), To.GetLocation()); ++Gauge.Gripped; Gauge.Astray += FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Points(), Aim), -1.0, 1.0))); }
+		if (Sense.Grips >= 1) { Gauge.Gap += FVector::Dist(Rig.Place(EZwBone::HandL), To.GetLocation()); ++Gauge.Gripped; }
+		// Both hands stay on it while it goes up or down: that is not aimed badly.
+		if (Sense.Grips >= 1 && Sense.Aims >= 1) { ++Gauge.Aimed; Gauge.Astray += FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Points(), Aim), -1.0, 1.0))); }
 	}
 
 	// ---- the feet

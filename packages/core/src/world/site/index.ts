@@ -214,11 +214,13 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     for (const l of stuff.lamps) pieces.push({ id: name(`${id} light`), what: "light", light: "bulb", at: f.at(l.x, l.y, z + l.z), lumens: l.lumens, kelvin: l.kelvin, reach: l.lumens < 500 ? 450 : 900 });
   };
 
+  // What an agent brings along is on them, also where a plan lays it at their feet.
+  const startWith = [...new Set([...plan.hero.start_with, ...plan.things.filter((t) => ["pistol", "wire", "coin"].includes(t.kind) && t.in === plan.hero.start).map((t) => t.id)])].slice(0, 8);
   const mission: Mission = {
     title: plan.title, place, briefing: plan.briefing,
     hero: { person: "hero", name: plan.hero.name, outfit: plan.hero.outfit, look: plan.hero.look },
     start: { at: [0, 0, 0], yaw: 0 },
-    start_with: plan.hero.start_with,
+    start_with: startWith,
     outfits: plan.outfits,
     zones: [], spots: [], people: [], things: [], stories: [], paths: [], goals: plan.goals.map((g) => ({ ...g, when: g.when as Mission["goals"][number]["when"] })),
   };
@@ -402,7 +404,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     mission.people.push({ id: p.id, name: p.name, role: p.role, outfit: p.outfit, look: p.look, route, armed: p.armed, knows: p.knows, carries: p.carries, ...(p.guards && { guards: p.guards }) });
   }
 
-  const carried = new Set([...plan.hero.start_with, ...plan.people.flatMap((p) => p.carries)]);
+  const carried = new Set([...startWith, ...plan.people.flatMap((p) => p.carries)]);
   for (const t of plan.things) {
     const h = here.get(t.in)!, role = THING_ROLES[t.kind], good = role && pick(goods, role, t.id);
     const base = { id: t.id, name: t.name, kind: t.kind, yaw: round(chance(t.id) * 360), scale: SMALL[t.kind] ?? 1, does: t.does, illegal: t.illegal, count: t.count, silenced: t.silenced, says: t.says, ...(t.needs && { needs: t.needs }), ...(good && { mesh: good.asset }) };

@@ -75,6 +75,8 @@ public:
 	void CameTo(AZwPerson* Who, FName Spot);
 	/** People who fight together do not all shoot in the same moment. */
 	bool MayShoot() const;
+	/** Lets fall what hangs above somebody. Returns the seconds until it is down there, or 0 where nothing hangs. */
+	float Drop(const FVector& Head) const;
 	void Arm(AZwThing* Trap);
 	void Drag(AZwPerson* Body);
 	AZwPerson* Dragged() const { return InHand; }
