@@ -11,6 +11,7 @@ import {
 import { Canvas } from "../shared/Canvas";
 import { menu } from "../shared/Menu";
 import { formatBytes, Frame, Island, latestRevisions, Recording, Segments, Thumb } from "../shared/parts";
+import { Missions } from "../play/Missions";
 import { timeline } from "./timeline";
 import { Workspace } from "../shared/Workspace";
 
@@ -413,12 +414,17 @@ export function Pipeline(props: {
     return (
       <div className="page">
         <h1>Pipeline</h1>
-        <div className="empty">
-          <p>Nothing is planned yet. Describe a game and approve its plan, and the steps that build it appear here.</p>
-          <button type="button" className="btn primary" onClick={props.onPlan}>
-            Plan a game
-          </button>
-        </div>
+        <Missions
+          projectId={props.projectId}
+          otherwise={
+            <div className="empty">
+              <p>Nothing is planned yet. Describe a game and approve its plan, and the steps that build it appear here.</p>
+              <button type="button" className="btn primary" onClick={props.onPlan}>
+                Plan a game
+              </button>
+            </div>
+          }
+        />
       </div>
     );
   }

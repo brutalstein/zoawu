@@ -53,6 +53,7 @@ import { Island, openFrom, Segments } from "../shared/parts";
 import { useCast, useCastFile, useCastPicture, type CastHandle } from "./useCast";
 import { CrowdDialog } from "./Crowd";
 import { ClothesPart } from "./Clothes";
+import { Missions } from "../play/Missions";
 import { Playhead } from "../film/Playhead";
 import { Tabs } from "../shared/Tabs";
 import { useRoom, Workspace } from "../shared/Workspace";
@@ -175,6 +176,7 @@ export function Cast(props: CastProps) {
               <UsersThree aria-hidden /> Take a ready crowd
             </button>
           </div>
+          <Missions projectId={props.projectId} />
         </div>
       ) : (
         <Person key={id} {...props} id={id} voice={list.voice} people={people} />

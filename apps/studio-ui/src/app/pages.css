@@ -40,6 +40,9 @@
   color: var(--muted);
   font-size: 0.95rem;
 }
+.empty:has(+ section) {
+  min-height: 36vh;
+}
 .empty h1 {
   color: var(--text);
 }

@@ -9,6 +9,7 @@ import { Island, Writing } from "../shared/parts";
 import { SignPicker } from "../shared/Sign";
 import { usePicture, useRecipe } from "../shared/useRecipe";
 import { askOf, nameOfTool, Say, useWords, type Mind } from "../shared/words";
+import { Missions } from "../play/Missions";
 import { Workspace } from "../shared/Workspace";
 
 interface StoryProps {
@@ -292,6 +293,7 @@ function Begin(props: StoryProps & { words: ReturnType<typeof useWords>; telling
           </form>
         )}
       </div>
+      <Missions projectId={props.projectId} />
     </div>
   );
 }

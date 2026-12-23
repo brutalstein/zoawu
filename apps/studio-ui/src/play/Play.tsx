@@ -32,6 +32,8 @@ interface PlayProps {
   minds: readonly Mind[];
   picked: string | undefined;
   notify: (message: string) => void;
+  /** The mission that another room sent the person to. */
+  open: string | undefined;
 }
 
 /** From one wish to a mission that was won: what is done, what is seen of it, and the game itself. */
@@ -46,9 +48,9 @@ export function Play(props: PlayProps) {
   useEffect(() => {
     void playApi.list(projectId).then((all) => {
       setMissions(all);
-      setId((all.find((m) => m.now) ?? all[0])?.id ?? "mission");
+      setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now) ?? all[0])?.id ?? "mission");
     }, say);
-  }, [projectId]);
+  }, [projectId, props.open]);
 
   const look = useCallback(() => (id ? playApi.state(projectId, id).then(setState, say) : undefined), [projectId, id]);
   const now = state?.now;

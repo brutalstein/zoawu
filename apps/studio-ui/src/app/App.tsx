@@ -289,7 +289,7 @@ export function App() {
           ) : route.view === "film" ? (
             <Film key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : route.view === "play" ? (
-            <Play key={ready.id} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
+            <Play key={ready.id} open={route.assetId} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : route.view === "create" ? (
             <Create
               key={ready.id}

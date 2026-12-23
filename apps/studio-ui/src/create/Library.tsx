@@ -1,18 +1,20 @@
 import type { AssetRevision } from "@zoawu/contracts";
 import { ArrowCounterClockwise, Cube, FilmSlate, MapPin, Trash, User, type Icon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { castApi, trashApi, worldApi, type CastList, type OwnModel, type Removed, type WorldList } from "../shared/api";
+import { castApi, playApi, trashApi, worldApi, type CastList, type OwnModel, type PlayCard, type Removed, type WorldList } from "../shared/api";
 import { modelActs, personActs, placeActs, propActs } from "../shared/acts";
 import { askSure, complain, menu, More, type Acts } from "../shared/Menu";
 import { OwnPicture } from "./Models";
 import { latestRevisions, Thumb } from "../shared/parts";
 import { Cover, Face } from "../game/Story";
+import { Missions, MissionPicture } from "../play/Missions";
 
 interface Shelves {
   people: CastList["people"];
   places: WorldList["places"];
   models: OwnModel[];
   removed: Removed[];
+  missions: PlayCard[];
 }
 const KINDS: Record<Removed["what"], [icon: Icon, name: string]> = { place: [MapPin, "Place"], person: [User, "Person"], scene: [FilmSlate, "Scene"], model: [Cube, "Model"], prop: [Cube, "Prop"] };
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -28,8 +30,8 @@ export function Library(props: {
   const [has, setHas] = useState<Shelves>();
   const load = useCallback(async () => {
     try {
-      const [{ people }, { places }, { models }, { removed }] = await Promise.all([castApi.list(projectId), worldApi.list(projectId), worldApi.models(projectId), trashApi.list(projectId)]);
-      setHas({ people, places, models, removed });
+      const [{ people }, { places }, { models }, { removed }, missions] = await Promise.all([castApi.list(projectId), worldApi.list(projectId), worldApi.models(projectId), trashApi.list(projectId), playApi.list(projectId)]);
+      setHas({ people, places, models, removed, missions });
     } catch (error) {
       complain(error);
     }
@@ -39,7 +41,7 @@ export function Library(props: {
   if (!has) return <div className="loading" role="status" aria-label="Loading" />;
 
   const made = latestRevisions(props.assets);
-  const { people, places, models, removed } = has;
+  const { people, places, models, removed, missions } = has;
   const nothing = people.length + places.length + models.length + made.length === 0;
   return (
     <div className="page library">
@@ -52,10 +54,11 @@ export function Library(props: {
           </button>
         </div>
       )}
+      <Missions projectId={projectId} />
       <Shelf title="Places" className="scenes" items={places}>
         {(place) => (
           <Card key={place.id} title={place.name} acts={() => placeActs(projectId, place, { after, open: () => open("world", place.id) })} onOpen={() => open("world", place.id)}>
-            <Cover place={`${projectId}/${place.id}`} />
+            <PlaceCover projectId={projectId} place={place.id} mission={missions.find((m) => m.id === place.id && m.picture)} />
           </Card>
         )}
       </Shelf>
@@ -117,6 +120,11 @@ export function Library(props: {
       </Shelf>
     </div>
   );
+}
+
+/** A place that was played in shows what was seen there. */
+function PlaceCover({ projectId, place, mission }: { projectId: string; place: string; mission: PlayCard | undefined }) {
+  return mission ? <MissionPicture projectId={projectId} mission={mission} /> : <Cover place={`${projectId}/${place}`} />;
 }
 
 function Shelf<T>(props: { title: string; className: string; items: readonly T[]; children: (item: T) => ReactNode }) {

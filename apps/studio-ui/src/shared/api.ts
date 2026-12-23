@@ -459,8 +459,18 @@ export interface PlayState {
   pictures: string[];
 }
 const playRoute = roomRoute("play");
+/** A mission as the other rooms show it. */
+export interface PlayCard {
+  id: string;
+  title: string;
+  people: number;
+  stories: number;
+  picture?: string;
+  now: PlayStep | null;
+  problem: string | null;
+}
 export const playApi = {
-  list: (projectId: string) => request<Array<{ id: string; title: string; now: PlayStep | null }>>(playRoute(projectId)),
+  list: (projectId: string) => request<PlayCard[]>(playRoute(projectId)),
   read: (projectId: string, id: string) => request<{ plan: SitePlan }>(playRoute(projectId, id)),
   state: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "state")),
   picture: (projectId: string, id: string, name: string) => fileOf(playRoute(projectId, id, `file/${name}`), name),
