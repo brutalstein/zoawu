@@ -62,6 +62,8 @@ void AZwMind::GetOn()
 
 bool AZwMind::Put(const FVector& Floor)
 {
+	// A roof is ground too, but no way leads there.
+	if (!Me->HasWay(Floor)) return false;
 	const FVector Here = Me->GetActorLocation(), At = Floor + FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3);
 	StopMovement();
 	if (!Me->TeleportTo(At, Me->GetActorRotation())) return false;
@@ -102,7 +104,12 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 	{
 		Goal = Where;
 		if (Me->Anim() && Me->Anim()->IsActing()) Me->Do(NAME_None);
-		if (MoveToLocation(Where, Near, true, true, true) == EPathFollowingRequestResult::Failed) return true;
+		// On this floor and not on the roof above it: the engine looks for ground 250 cm up, and then somebody climbs.
+		FNavLocation Floor;
+		const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
+		const FVector Low = Where - FVector(0, 0, 45);
+		const bool bFloor = Ground && (Ground->ProjectPointToNavigation(Low, Floor, FVector(50, 50, 100)) || Ground->ProjectPointToNavigation(Low, Floor, FVector(200, 200, 100)));
+		if (!bFloor || MoveToLocation(Floor.Location, Near, true, true, false) == EPathFollowingRequestResult::Failed) return true;
 	}
 	if (FVector::Dist2D(Here, Mark) > 40)
 	{
@@ -300,7 +307,15 @@ void AZwMind::Live(float DeltaSeconds)
 		{
 			// Beside and behind, never in the way.
 			const float Side = GetTypeHash(Me->Spec.Id) % 2 ? 1 : -1;
-			const FVector Beside = Charge->GetActorLocation() - Charge->GetActorForwardVector() * 130 + Charge->GetActorRightVector() * Side * 110;
+			if (const double Now = GetWorld()->GetTimeSeconds(); Now > FlankIn)
+			{
+				FlankIn = Now + 0.4;
+				// In the same room, however small it is: no further than the wall.
+				const FVector From = Charge->WayNear(Charge->GetActorLocation() - FVector(0, 0, Charge->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+				const FVector To = From - Charge->GetActorForwardVector() * 130 + Charge->GetActorRightVector() * Side * 110;
+				if (!UNavigationSystemV1::NavigationRaycast(GetWorld(), From, To, Flank)) Flank = To;
+			}
+			const FVector Beside = Flank;
 			const float Away = FVector::Dist2D(Me->GetActorLocation(), Beside);
 			if (Away > 160) Go(Beside, Away > 500 ? 330 : FMath::Max(150.f, static_cast<float>(Charge->GetVelocity().Size2D()) * 1.15f), 50);
 			else { StopMovement(); Goal = FVector::ZeroVector; Face(Me->GetActorLocation() + Charge->GetActorForwardVector() * 300, DeltaSeconds); }

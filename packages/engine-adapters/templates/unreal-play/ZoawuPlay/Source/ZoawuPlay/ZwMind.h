@@ -32,6 +32,9 @@ public:
 	FName Why;
 	/** The floor beside the seat that they go to, and which seat that is. */
 	FVector SeatWay = FVector::ZeroVector;
+	/** Where a bodyguard stands beside their charge, and when that is looked at again. */
+	FVector Flank = FVector::ZeroVector;
+	double FlankIn = 0;
 	FName SeatOf;
 	FName AtSpot;
 	double Arrived = -1;

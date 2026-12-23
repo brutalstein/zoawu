@@ -50,6 +50,8 @@ public:
 	bool bSeated = false;
 	/** The nearest floor to a place from which the whole land can be reached, and not a table top or the gap below it. */
 	FVector WayNear(const FVector& Floor) const;
+	/** Whether the whole land can be reached from here. */
+	bool HasWay(const FVector& Floor) const;
 	void Say(const FString& Text, const FString& Voice = FString());
 	/** What this one calls out at such an event, if anything. */
 	void Bark(FName Of);

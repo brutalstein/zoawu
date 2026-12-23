@@ -596,6 +596,14 @@ void AZwPerson::Settle(const FVector& Floor, float Yaw, bool bSeat)
 	GetCharacterMovement()->DisableMovement();
 }
 
+bool AZwPerson::HasWay(const FVector& Floor) const
+{
+	const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
+	const ANavigationData* Ground = Ways ? Ways->GetDefaultNavDataInstance() : nullptr;
+	FNavLocation Start;
+	return Ground && Ways->ProjectPointToNavigation(Game->Mission->Start, Start, FVector(200, 200, 300)) && Ways->TestPathSync(FPathFindingQuery(this, *Ground, Floor, Start.Location));
+}
+
 FVector AZwPerson::WayNear(const FVector& Floor) const
 {
 	const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
