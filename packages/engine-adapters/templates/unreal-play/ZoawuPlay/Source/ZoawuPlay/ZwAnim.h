@@ -8,6 +8,15 @@
 class UAnimSequence;
 class UStaticMesh;
 
+struct FZwStride
+{
+	/** cm that a pair of steps covers. */
+	float Covers = 0;
+	/** Pairs of steps in the clip, and where in it the left foot is highest, 0 to 1. */
+	int32 Times = 1;
+	float Starts = 0;
+};
+
 /** The clips of one way to carry yourself, with the speed that each was recorded at. */
 USTRUCT()
 struct FZwGait
@@ -17,6 +26,7 @@ struct FZwGait
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Walk;
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Jog;
 	float WalkSpeed = 0, JogSpeed = 0;
+	TArray<FZwStride> WalkStrides, JogStrides;
 	/** Both hands are on what is held: the left one in this place beside the right one. */
 	bool bGrips = false;
 	FTransform Grip;
@@ -102,6 +112,8 @@ public:
 	float Look = 0;
 	/** On their feet, and not lifted by anything. */
 	bool bStands = true;
+	/** Sits, whatever the arms do. */
+	bool bSits = false;
 	/** A weapon is in the hand, and is it held out. */
 	bool bArmed = false, bAims = false;
 	float Nature = FMath::FRand();
@@ -116,8 +128,11 @@ private:
 		FZwClip Clip;
 		float Time = 0, Weight = 0, Target = 1, Rate = 1;
 	};
+	void Choose(FPlaying& To, const FZwClip& From) const;
 	void Gait(const FZwGait& From, float Share, float DeltaSeconds);
 	void Feel(float DeltaSeconds);
+	/** The clip of sitting, of this one's own choice. */
+	FPlaying Seat;
 	struct FArm
 	{
 		FVector At = FVector::ZeroVector;
@@ -132,6 +147,10 @@ private:
 	TArray<FPlaying> Playing;
 	TArray<FZwLayer, TInlineAllocator<8>> Steps;
 	FVector2f Going = FVector2f::ZeroVector;
-	float Phase = 0, IdleTime = 0, Change = 1;
+	/** Pairs of steps gone since the beginning. */
+	double Phase = 0;
+	/** How much of the way goes in each of eight directions, from ahead to the right. */
+	float Toward[8] = { 1, 0, 0, 0, 0, 0, 0, 0 };
+	float Stride = 0, IdleTime = 0, Change = 1;
 	FName Before, Now;
 };

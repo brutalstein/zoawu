@@ -64,6 +64,8 @@ struct FZwSpot
 	/** A name in FZwMoves::Acts, or stand. */
 	UPROPERTY() FName Act;
 	/** The hero can stand in here and is one of many, when dressed like this. */
+	/** Before a seat: whoever comes here sits down, whatever they do. */
+	UPROPERTY() bool Seat = false;
 	UPROPERTY() TArray<FName> Blends;
 };
 

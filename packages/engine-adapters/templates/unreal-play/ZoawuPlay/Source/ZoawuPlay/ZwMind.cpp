@@ -39,8 +39,8 @@ void AZwMind::GetOn()
 	if (Held < 3 || (Held < 12 && Me->Body()->WasRecentlyRendered(0.5f))) return;
 	const FNavPathSharedPtr Way = GetPathFollowingComponent()->GetPath();
 	const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
-	if (!Way.IsValid() || !Ground) return;
-	for (int32 i = FMath::Max<int32>(1, GetPathFollowingComponent()->GetNextPathIndex()); i < Way->GetPathPoints().Num(); ++i)
+	if (!Ground) return;
+	for (int32 i = FMath::Max<int32>(1, GetPathFollowingComponent()->GetNextPathIndex()); Way.IsValid() && i < Way->GetPathPoints().Num(); ++i)
 	{
 		FNavLocation There;
 		const FVector To = Way->GetPathPoints()[i].Location;
@@ -48,10 +48,28 @@ void AZwMind::GetOn()
 		StopMovement();
 		if (Me->TeleportTo(There.Location + FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3), Me->GetActorRotation())) { Held = 0; Goal = FVector::ZeroVector; return; }
 	}
+	// No way leads from here, such as from between a table and its chairs.
+	const FVector Feet = Here - FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	if (const FVector Free = Me->WayNear(Feet); FVector::Dist2D(Free, Feet) > 20)
+	{
+		StopMovement();
+		Held = 0;
+		Goal = FVector::ZeroVector;
+		Me->Settle(Free, Me->GetActorRotation().Yaw, false);
+	}
 }
 
 bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 {
+	if (Me->IsSettling()) return false;
+	if (Me->bSeated)
+	{
+		// Up from the seat first, to where a way begins.
+		const FVector Here = Me->GetActorLocation() - FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		Goal = FVector::ZeroVector;
+		Me->Settle(Me->WayNear(Here), (Where - Here).Rotation().Yaw, false);
+		return false;
+	}
 	Me->GetCharacterMovement()->MaxWalkSpeed = Speed;
 	if (Me->bAims) Me->Aim(false);
 	if (FVector::Dist2D(Me->GetActorLocation(), Where) < Near + 20)
@@ -89,6 +107,8 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 
 void AZwMind::Face(const FVector& Where, float DeltaSeconds)
 {
+	// Whoever sits turns the head only.
+	if (Me->bSeated || Me->IsSettling()) return;
 	const FRotator To(0, (Where - Me->GetActorLocation()).Rotation().Yaw, 0);
 	Me->SetActorRotation(FMath::RInterpTo(Me->GetActorRotation(), To, DeltaSeconds, 5));
 	SetControlRotation(Me->GetActorRotation());
@@ -274,8 +294,12 @@ void AZwMind::Live(float DeltaSeconds)
 		if (!bThere)
 		{
 			AtSpot = NAME_None;
-			if (Go(Spot->At, Me->Spec.Speed, 25))
+			if (Me->IsSettling()) return;
+			const bool bSat = Me->bSeated && FVector::Dist2D(Me->GetActorLocation(), Spot->At) < 15;
+			if (Spot->Seat && SeatOf != Spot->Id) { SeatOf = Spot->Id; SeatWay = Me->WayNear(Spot->At); }
+			if (bSat || Go(Spot->Seat ? SeatWay : Spot->At, Me->Spec.Speed, 25))
 			{
+				if (Spot->Seat && !bSat && FVector::Dist2D(Me->GetActorLocation(), Spot->At) < 420) { StopMovement(); Me->Settle(Spot->At, Spot->Yaw, true); return; }
 				bThere = true;
 				Left = Next.Seconds * FMath::FRandRange(0.9f, 1.15f);
 				AtSpot = Spot->Id;

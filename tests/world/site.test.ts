@@ -24,6 +24,14 @@ describe("a site", () => {
     expect(near).toEqual([]);
   });
 
+  it("knows which places are before a seat", () => {
+    const { spots } = built.mission;
+    // Nobody eats, sits or types on their feet, and nobody sits down where there is no chair.
+    for (const s of spots) if (s.act === "eat" || s.act === "sit" || s.act === "type") expect(s, s.id).toMatchObject({ seat: true });
+    for (const s of spots) if (s.act === "stand" || s.act === "talk") expect(s, s.id).toMatchObject({ seat: false });
+    expect(spots.filter((s) => s.seat).length).toBeGreaterThan(3);
+  });
+
   it("keeps everybody in the room where they are said to be", () => {
     for (const p of atoll().people) for (const [i, stop] of p.round.entries()) {
       const at = built.mission.spots.find((s) => s.id === built.mission.people.find((q) => q.id === p.id)!.route[i]!.spot)!.at, zone = built.mission.zones.find((z) => z.id === stop.in)!;

@@ -44,6 +44,12 @@ public:
 	/** Slips past whoever stands close by, until PassedBy finds nobody there. */
 	void PassBy();
 	void PassedBy();
+	/** Goes the last bit on to a seat, where no way leads, or off it again. */
+	void Settle(const FVector& Floor, float Yaw, bool bSeat);
+	bool IsSettling() const { return Settling >= 0; }
+	bool bSeated = false;
+	/** The nearest floor to a place from which the whole land can be reached, and not a table top or the gap below it. */
+	FVector WayNear(const FVector& Floor) const;
 	void Say(const FString& Text, const FString& Voice = FString());
 	/** What this one calls out at such an event, if anything. */
 	void Bark(FName Of);
@@ -84,6 +90,8 @@ protected:
 	void Hold();
 	TArray<TWeakObjectPtr<AZwPerson>> Passing;
 	float Climbing = -1, HeldUp = 0;
+	float Settling = -1, SettleYaw = 0, SettleSeconds = 1;
+	bool bToSeat = false;
 	/** Degrees in a second, walking and running. */
 	float TurnsSlow = 230, TurnsFast = 480;
 	FVector ClimbFrom, ClimbTo;

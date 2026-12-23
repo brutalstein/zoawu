@@ -116,7 +116,7 @@ namespace
 		{ TEXT("stand"), 2 }, { TEXT("walk"), 2.5f }, { TEXT("bend"), 3 }, { TEXT("run"), 2.5f }, { TEXT("stop"), 1.5f }, { TEXT("about"), 2 },
 		{ TEXT("draw"), 1.6f }, { TEXT("lowered"), 2.5f }, { TEXT("aim"), 1.2f }, { TEXT("sweep"), 4 }, { TEXT("strafe"), 2 }, { TEXT("fire"), 1.6f }, { TEXT("reload"), 2.6f }, { TEXT("holster"), 1.4f },
 		{ TEXT("low"), 1.2f }, { TEXT("creep"), 2.5f }, { TEXT("low_aim"), 2 }, { TEXT("up"), 1.6f },
-		{ TEXT("take_low"), 3 }, { TEXT("take_high"), 3 }, { TEXT("drag"), 4.5f },
+		{ TEXT("take_low"), 3 }, { TEXT("take_high"), 3 }, { TEXT("drag"), 8 },
 		{ TEXT("one"), 3 }, { TEXT("two"), 3 }, { TEXT("three"), 3 }, { TEXT("four"), 3 }, { TEXT("five"), 3 }, { TEXT("six"), 3 },
 	};
 	constexpr int32 Alone = 21;
@@ -208,7 +208,6 @@ void AZwTester::Show(float DeltaSeconds)
 				Who->TeleportTo(Hero->GetActorLocation() + Hero->GetActorForwardVector() * 85, FRotator(0, Hero->GetActorRotation().Yaw + 180, 0), false, true);
 				Who->Fall(false, true, Hero->GetActorForwardVector() * 60);
 			}
-			Will.Move.X = Played > 1.6f ? -1 : 0;
 			if (When(1.f) && Game->People.Num()) Game->Drag(Game->People.Last());
 		}
 		if (Is(TEXT("drag")) && Played + DeltaSeconds > Scenes[Scene].Seconds) Game->Drag(nullptr);

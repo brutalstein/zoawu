@@ -72,10 +72,21 @@ const openUnreal = (projectFile: string, map: string) => {
   game.unref();
 };
 
+/** What the plugin measures of everybody's body, and how much of it still looks right. A trial runs at three times the speed, so that these are wider than what a person sees. */
+const BODY_LIMITS = { slide: 120, ground: 2, grip: 2, aim: 5, jerks: 20 };
+const clumsy = (told: string[]) =>
+  told.flatMap((line) => {
+    const who = /(others move|hero moves): /.exec(line)?.[1];
+    if (!who) return [];
+    const over = Object.entries(BODY_LIMITS).filter(([what, most]) => Number(new RegExp(`${what}=([\\d.]+)`).exec(line)?.[1] ?? 0) > most);
+    return over.length ? [`${who} badly: ${over.map(([what, most]) => `${what} is over ${most}`).join(", ")}`] : [];
+  });
+
 /** The lines that the plugin wrote about the trial. */
 export function readTrial(log: string, seconds: number): Trial {
   const told = [...log.matchAll(/ZoawuPlay (.+)$/gm)].map((m) => m[1]!.trim());
   const faults = [...log.matchAll(/(?:Zoawu: |Fatal error|Assertion failed).*$/gm)].map((m) => m[0].trim());
+  faults.push(...clumsy(told));
   return { won: faults.length === 0 && told.some((t) => /^end won=1/.test(t)), told: [...told, ...faults].slice(-60), seconds: Math.round(seconds) };
 }
 

@@ -30,7 +30,9 @@ One prompt has to become a whole Unreal game that can be won. A model that write
 
 One solver, `ZwBody`, works on top of every clip, for the hero and everybody else, in every game: standing feet stay on the ground, both hands stay on a weapon that needs two, the weapon points where the body aims, knees and back bend to reach something low, and the head follows what is looked at. People steer around each other with the crowd following of the engine.
 
-`-ZwBody` shows each of these by itself and writes a line for each scene: how far a standing foot slides, how far the hands are from the grip, how far the aim is off, and how often something jumps. Known faults on 2026-12-23: whoever drags a body does not hold it by the shoulders, and feet still slide in running, creeping and sidestepping. No trial fails on these numbers yet.
+`-ZwBody` shows each of these by itself and writes a line for each scene: how far a standing foot slides, how far the hands are from the grip, how far the aim is off, and how often something jumps. In real time on 2026-12-23 a carrying foot of the hero slid 4.9 cm in a second over all scenes, and 43 in the scene that sets off running; that of other people 0.1. A trial fails when these numbers are past their limits (`BODY_LIMITS`).
+
+Steps of different clips are laid over each other by the strongest wave in the way of the left foot, so that both feet of a mixture come down together, and the clock of the steps runs as fast as the ground goes by. No way leads on to a seat between a table and its chair. A spot knows that it is one: whoever comes there walks to the nearest floor that is joined to the rest of the land, goes the last bit by themselves, sits down, and does with the arms what they came for. Whoever falls is simulated from the hips on: a body at the root holds on to nothing and would pull the head off the shoulders.
 
 ## Alternatives weighed
 

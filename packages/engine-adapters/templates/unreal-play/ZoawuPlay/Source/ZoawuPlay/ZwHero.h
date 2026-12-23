@@ -51,6 +51,10 @@ private:
 	FZwWill Keys() const;
 	/** Goes the last steps to a thing by themselves, so that the hand can be on it. */
 	bool Approach(float DeltaSeconds);
+	/** Goes behind the head of whoever is to be dragged. True once the hands can take hold. */
+	bool Fetch(float DeltaSeconds);
+	/** Seconds since the body was to be dragged, and since the hands have it. */
+	float FetchFor = 0, HoldsFor = -1;
 	UPROPERTY() TObjectPtr<AZwThing> Wanted;
 	float WantedFor = 0;
 	FVector Facing = FVector::ZeroVector;

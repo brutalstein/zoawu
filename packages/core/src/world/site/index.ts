@@ -14,7 +14,7 @@ import { OrchestratorError } from "../../orchestration/orchestrator.js";
 import { chance, pick, turned, type Goods, type Rect } from "./goods.js";
 import { groundSize, layGround } from "./ground.js";
 import { layHouse, type HouseDrawing, type HouseLayout } from "./house.js";
-import { furnish, type Furnished } from "./room.js";
+import { furnish, seated, type Furnished } from "./room.js";
 
 export type { Good, Goods } from "./goods.js";
 type P2 = [number, number];
@@ -323,8 +323,8 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
 
   const spotOf = new Map<string, string>();
   const stand = (h: Here, x: number, y: number, z = 0): P3 => h.frame.at(x, y, h.z + z);
-  const addSpot = (id: string, h: Here, act: SiteAct, x: number, y: number, z: number, yaw: number) => {
-    mission.spots.push({ id, at: stand(h, x, y, z), yaw: round((((yaw + h.frame.yaw) % 360) + 360) % 360), act, blends: [] });
+  const addSpot = (id: string, h: Here, act: SiteAct, x: number, y: number, z: number, yaw: number, seat = false) => {
+    mission.spots.push({ id, at: stand(h, x, y, z), yaw: round((((yaw + h.frame.yaw) % 360) + 360) % 360), act, seat, blends: [] });
     return id;
   };
   const freeOf = (h: Here, near?: { x: number; y: number }) => {
@@ -350,7 +350,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     const made = h.stuff.spots.find((s) => s.act === act && !h.used.has(s)) ?? (act === "eat" || act === "sit" || act === "drink" || act === "rest" ? h.stuff.spots.find((s) => (s.act === "eat" || s.act === "sit") && !h.used.has(s)) : undefined);
     if (made && act !== "talk") {
       h.used.add(made);
-      return addSpot(id, h, act, made.x, made.y, made.z ?? 0, made.yaw);
+      return addSpot(id, h, act, made.x, made.y, made.z ?? 0, made.yaw, seated(made.act));
     }
     const other = act === "talk" ? talkers.get(where) : undefined, at = freeOf(h, other) ?? { x: 0, y: 0 };
     if (act === "talk") {

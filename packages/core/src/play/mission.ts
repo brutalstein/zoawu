@@ -187,7 +187,7 @@ export function stageMission(mission: Mission, staging: Staging) {
     StartWith: mission.start_with,
     Outfits: mission.outfits.map((o) => ({ Id: o.id, Name: o.name, Colour: colour(o.colour), HeroBody: staging.hero[o.id] ?? "", HeroDress: dressed(staging.dress?.[`hero ${o.id}`]) })),
     Zones: mission.zones.map((z) => ({ Id: z.id, Name: z.name, At: vector(z.at), Size: vector(z.size), Yaw: z.yaw, Rule: z.rule, Allows: z.allows })),
-    Spots: mission.spots.map((s) => ({ Id: s.id, At: vector(s.at), Yaw: s.yaw, Act: s.act, Blends: s.blends })),
+    Spots: mission.spots.map((s) => ({ Id: s.id, At: vector(s.at), Yaw: s.yaw, Act: s.act, Seat: s.seat, Blends: s.blends })),
     People: mission.people.map((p) => ({
       Id: p.id, Name: p.name, Role: p.role, Outfit: p.outfit, Body: bodyOf(p.id, p.outfit), Dress: dressed(staging.dress?.[p.id]), Armed: p.armed, Knows: p.knows, Carries: p.carries,
       ...(p.guards && { Guards: p.guards }),

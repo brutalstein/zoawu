@@ -12,6 +12,8 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "NavigationData.h"
+#include "NavigationSystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCollection.h"
@@ -235,7 +237,8 @@ void AZwPerson::Tick(float DeltaSeconds)
 		Moves->Way = bIsCrouched ? TEXT("crouch") : bAims ? TEXT("pistol") : TEXT("unarmed");
 		Moves->bArmed = bDrawn && ShowIn < 0;
 		Moves->bAims = bAims;
-		Moves->bStands = IsUp() && Climbing < 0 && GetCharacterMovement()->IsMovingOnGround();
+		Moves->bStands = IsUp() && Climbing < 0 && (bSeated || Settling >= 0 || GetCharacterMovement()->IsMovingOnGround());
+		Moves->bSits = bSeated;
 		const FZwClip* Holds = Moves->Holding();
 		if (Holds && Prop->GetStaticMesh() != Holds->Held)
 		{
@@ -267,6 +270,20 @@ void AZwPerson::Tick(float DeltaSeconds)
 void AZwPerson::Climb(float DeltaSeconds)
 {
 	UCharacterMovementComponent* Legs = GetCharacterMovement();
+	if (Settling >= 0)
+	{
+		Settling = FMath::Min(1.f, Settling + DeltaSeconds / SettleSeconds);
+		SetActorLocation(FMath::Lerp(ClimbFrom, ClimbTo, Settling));
+		// The legs go with it. Whoever sits down turns their back to the seat at the end.
+		Legs->Velocity = Settling < 1 ? (ClimbTo - ClimbFrom) * FVector(1, 1, 0) / SettleSeconds : FVector::ZeroVector;
+		SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0, SettleYaw, 0), DeltaSeconds, bToSeat ? 5 : 3));
+		if (Settling < 1) return;
+		Settling = -1;
+		bSeated = bToSeat;
+		if (!bSeated) Legs->SetMovementMode(MOVE_Walking);
+		return;
+	}
+	if (bSeated) return;
 	if (Climbing >= 0)
 	{
 		Climbing = FMath::Min(1.f, Climbing + DeltaSeconds / 0.55f);
@@ -322,7 +339,8 @@ void AZwPerson::Fall(bool bKilled, bool bAccident, const FVector& Push, FName Bo
 	if (bDead || (bOut && !bKilled)) return;
 	const bool bWasUp = !bOut;
 	UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay %s goes down, dead=%d"), *Spec.Id.ToString(), bKilled);
-	Climbing = -1;
+	Climbing = Settling = -1;
+	bSeated = false;
 	bDead = bKilled;
 	bOut = !bKilled;
 	bByAccident = bAccident;
@@ -344,12 +362,6 @@ void AZwPerson::Limp()
 	USkeletalMeshComponent* Now = Body();
 	if (!Now->GetPhysicsAsset()) return;
 	bLimp = true;
-	// The head and whatever else is a part of its own lies where the body lies.
-	if (Skin)
-	{
-		TInlineComponentArray<USkeletalMeshComponent*> Parts(Skin);
-		for (USkeletalMeshComponent* Part : Parts) if (Part != Now) Part->AttachToComponent(Now, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	}
 	Stood = GetActorLocation().Z;
 	Now->SetCollisionProfileName(TEXT("Ragdoll"));
 	Now->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -357,8 +369,9 @@ void AZwPerson::Limp()
 	Now->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 	// Bodies that were only there to be hit have no weight. They are made again as bodies that fall.
 	Now->RecreatePhysicsState();
-	Now->SetAllBodiesSimulatePhysics(true);
-	Now->SetSimulatePhysics(true);
+	// From the hips on. A body at the root has nothing to hold on to: it would fall for ever, and take the place of the whole along.
+	Now->SetAllBodiesBelowSimulatePhysics(TEXT("pelvis"), true, true);
+	Now->SetAllBodiesBelowPhysicsBlendWeight(TEXT("pelvis"), 1, false, true);
 	Now->WakeAllRigidBodies();
 	Now->SetAllPhysicsLinearVelocity(GetVelocity());
 	if (!Shove.IsNearlyZero()) Now->AddImpulse(Shove, ShoveAt.IsNone() ? TEXT("spine_03") : ShoveAt, true);
@@ -511,6 +524,37 @@ void AZwPerson::PassBy()
 		MoveIgnoreActorAdd(Who);
 		Passing.Add(Who);
 	}
+}
+
+void AZwPerson::Settle(const FVector& Floor, float Yaw, bool bSeat)
+{
+	ClimbFrom = GetActorLocation();
+	ClimbTo = Floor + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2);
+	SettleYaw = Yaw;
+	SettleSeconds = FMath::Clamp(FVector::Dist2D(ClimbFrom, ClimbTo) / 85, 0.35, 3.0);
+	Settling = 0;
+	bToSeat = bSeat;
+	bSeated = false;
+	Do(NAME_None);
+	GetCharacterMovement()->DisableMovement();
+}
+
+FVector AZwPerson::WayNear(const FVector& Floor) const
+{
+	const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
+	const ANavigationData* Ground = Ways ? Ways->GetDefaultNavDataInstance() : nullptr;
+	FNavLocation Start, There;
+	if (!Ground || !Ways->ProjectPointToNavigation(Game->Mission->Start, Start, FVector(200, 200, 300))) return Floor;
+	for (const float Far : { 0.f, 45.f, 80.f, 120.f, 170.f, 230.f, 300.f })
+	{
+		for (int32 i = 0; i < (Far > 0 ? 12 : 1); ++i)
+		{
+			const FVector At = Floor + FRotator(0, 30 * i, 0).RotateVector(FVector(Far, 0, 0));
+			if (!Ways->ProjectPointToNavigation(At, There, FVector(18, 18, 45))) continue;
+			if (Ways->TestPathSync(FPathFindingQuery(this, *Ground, There.Location, Start.Location))) return There.Location;
+		}
+	}
+	return Floor;
 }
 
 void AZwPerson::PassedBy()

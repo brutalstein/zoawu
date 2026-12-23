@@ -198,8 +198,8 @@
   },
   "eat": {
    "clips": [
-    "/Game/FreeAnimationsPack/Animations/AS_EatingOnParty",
-    "/Game/FreeAnimationsPack2/Animations/AS_Eats"
+    "/Game/FreeAnimationsPack2/Animations/AS_Eats",
+    "/Game/FreeAnimationsPack/Animations/AS_EatingOnParty"
    ],
    "loop": true
   },

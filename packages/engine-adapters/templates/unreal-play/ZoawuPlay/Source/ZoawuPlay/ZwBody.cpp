@@ -115,9 +115,12 @@ void FZwBody::Place(int32 Side, const FVector& Ball, const FZwSense& Sense)
 	const FVector Want = Sense.Root.TransformPosition(Ball);
 	// How fast the clip carries the foot over the ground. A foot that stands does not go at all, when clip and way agree.
 	const float Pace = Now.bKnown ? (Sense.Root.TransformVector(Ball - Now.Was) / Seconds + Sense.Velocity).Size2D() : 0;
+	// A foot that carries goes back under the body.
+	Now.bCarries = Go < 15 || FVector::DotProduct(Sense.Root.TransformVector(Ball - Now.Was) / Seconds, Sense.Velocity.GetSafeNormal2D()) < -0.3f * Go;
 	Now.Was = Ball;
 	Now.bKnown = true;
-	const bool bOn = Sense.bStands && Ball.Z < 7 && Pace < (Now.bStands ? Go * 0.8f + 45 : Go * 0.45f + 25);
+	// Whoever stands does not push the feet over the ground into another stance, but lifts them.
+	const bool bOn = Sense.bStands && Ball.Z < 7 && Pace < (Go < 15 ? 600 : 0) +  (Now.bStands ? Go * 0.8f + 45 : Go * 0.45f + 25);
 
 	if (Now.Step >= 0)
 	{
@@ -318,8 +321,8 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 	{
 		FFoot& It = Foot[i];
 		const FVector Shows = Sense.Root.TransformPosition(Rig.Place(Toes[i]));
-		// The lower foot carries the body, whatever this code made of it.
-		if (bCounts && Sense.bStands && It.bShown && Ball[i].Z < 7 && Ball[i].Z <= Ball[1 - i].Z && It.Step < 0)
+		// What counts is what the clip does with the foot, not what this code made of it.
+		if (bCounts && Sense.bStands && It.bShown && It.bCarries && Ball[i].Z < 7 && Ball[i].Z <= Ball[1 - i].Z && It.Step < 0)
 		{
 			Gauge.Slid += FVector::Dist2D(Shows, It.Shown);
 			Gauge.Carried += Seconds;

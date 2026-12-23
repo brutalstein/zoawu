@@ -72,6 +72,13 @@ describe("a trial", () => {
     expect(readTrial(`${line("end won=1")}\nFatal error: [File:x]`, 1).won).toBe(false);
     expect(readTrial("", 1)).toEqual({ won: false, told: [], seconds: 1 });
   });
+  it("is not won by somebody who skates over the ground or holds a weapon askew", () => {
+    const moves = (hero: string) => readTrial([line("end won=1"), line("test 54.4 others move: slide=0.91 ground=0.00 grip=0.00 aim=0.00 jerks=0.34 frames=17763"), line(`test 54.4 hero moves: ${hero}`)].join("\n"), 1);
+    expect(moves("slide=55.63 ground=0.00 grip=0.00 aim=0.12 jerks=1.75 frames=573").won).toBe(true);
+    const bad = moves("slide=260.93 ground=0.17 grip=0.00 aim=9.00 jerks=3.25 frames=615");
+    expect(bad.won).toBe(false);
+    expect(bad.told.at(-1)).toBe("hero moves badly: slide is over 120, aim is over 5");
+  });
 });
 
 describe("a mission on its way from a plan to a game", () => {

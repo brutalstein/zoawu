@@ -289,7 +289,8 @@ export function leavesWay(room: Rect, taken: Rect[], ways: Array<{ x: number; y:
   }
   return ways.every((w) => near(w, 45, 2) >= 0) && spots.every((s) => near(s, 160, 2) >= 0);
 }
-const seated = (act: SiteAct) => act === "sit" || act === "eat" || act === "type";
+/** What is done on a seat. */
+export const seated = (act: SiteAct) => act === "sit" || act === "eat" || act === "type";
 
 function before(h: Hole, r: Rect, deep: number, more: number): Rect {
   if (h.side === "s") return { x0: h.from - more, x1: h.to + more, y0: r.y0, y1: r.y0 + deep };

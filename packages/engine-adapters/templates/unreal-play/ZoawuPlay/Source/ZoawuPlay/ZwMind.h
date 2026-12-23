@@ -30,6 +30,9 @@ public:
 	/** 0 nothing, 1 is sure. */
 	float Notice = 0;
 	FName Why;
+	/** The floor beside the seat that they go to, and which seat that is. */
+	FVector SeatWay = FVector::ZeroVector;
+	FName SeatOf;
 	FName AtSpot;
 	double Arrived = -1;
 

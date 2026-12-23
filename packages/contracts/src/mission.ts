@@ -36,6 +36,7 @@ export const MissionSpotSchema = z.object({
   at: At,
   yaw: Yaw,
   act: z.string().regex(/^[a-z][a-z0-9_]{0,30}$/).describe("what somebody does here"),
+  seat: z.boolean().default(false).describe("before a seat: whoever comes here sits down, whatever they do"),
   blends: z.array(Id).max(20).default([]).describe("outfits in which the hero passes for one of those who work here"),
 });
 
