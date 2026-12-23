@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Ride, Stroll } from "../apps/studio-ui/src/ride";
+import { freeSky, Ride, Stroll } from "../apps/studio-ui/src/ride";
 import { chosenSeason, Ledge, seasonOf, SEASONS } from "../apps/studio-ui/src/seasons";
 import { signOf, SIGNS } from "../apps/studio-ui/src/signs";
 
@@ -80,6 +80,19 @@ describe("who comes by at New Year", () => {
       ways.add(`${Math.round(before.x)} ${Math.round(before.y)} ${Math.round(seconds)}`);
     }
     expect(ways.size).toBeGreaterThan(190);
+  });
+  it("flies only where nobody reads", () => {
+    expect(freeSky([], 900)).toEqual([0, 900]);
+    expect(freeSky([[0, 80], [60, 300], [700, 760]], 900)).toEqual([300, 700]);
+    expect(freeSky([[0, 300], [420, 900]], 900)).toBeUndefined();
+    for (let flight = 0; flight < 60; flight++) {
+      let seed = flight + 1;
+      const ride = new Ride(1440, 900, () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646, [300, 700]);
+      for (let i = 0; i < 60 * 60 && ride.step(1 / 60); i++) {
+        expect(ride.at(0).y).toBeGreaterThanOrEqual(355);
+        expect(ride.at(0).y).toBeLessThanOrEqual(625);
+      }
+    }
   });
   it("strolls about without leaving its ground", () => {
     let seed = 5;

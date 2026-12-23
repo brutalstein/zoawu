@@ -13,10 +13,11 @@ export function Tabs<T extends string>(props: {
   const { name, tabs, value } = props;
   const { host } = useThumb<HTMLDivElement>(value);
   function key(event: KeyboardEvent) {
-    const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    if (!by) return;
+    const at = tabs.findIndex(([t]) => t === value);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: -1 }[event.key];
+    if (to === undefined) return;
     event.preventDefault();
-    const next = tabs[(tabs.findIndex(([t]) => t === value) + by + tabs.length) % tabs.length]![0];
+    const next = tabs.at(to % tabs.length)![0];
     props.onChange(next);
     document.getElementById(`${name}-${next}`)?.focus();
   }

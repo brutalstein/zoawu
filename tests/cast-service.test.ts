@@ -182,6 +182,9 @@ describe("the cast, from the panel to the editor", () => {
     expect((await call("POST", "", { id: "../x" })).status).toBe(400);
     expect((await call("GET", `/agent/file/${encodeURIComponent("../../../../zoawu.png")}`)).status).toBe(403);
     expect((await call("GET", "/agent/file/desk.json")).status).toBe(404);
+    // A portrait that was not taken yet is no error, and the page asks for many of them.
+    const portrait = await fetch(`${base}/agent/file/library/Nobody.png`, { headers: { authorization: `Bearer ${daemon.token}` } });
+    expect(portrait.status).toBe(204);
     expect((await fetch(`${base}/agent/state`)).status).toBe(401);
   });
 

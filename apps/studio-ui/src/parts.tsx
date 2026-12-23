@@ -303,7 +303,8 @@ export function Island(props: { children?: ReactNode; tone?: "bad" | undefined; 
   }, []);
   return (
     <div ref={outer} className="island glass" data-gone={!props.children || undefined} data-tone={props.tone} role={props.alert ? "alert" : "status"}>
-      <div ref={inner}>
+      {/* What it said last stays while it fades, and nobody can press it any more. */}
+      <div ref={inner} inert={!props.children}>
         {props.busy && <span className="pulse" aria-hidden />}
         {said.current}
       </div>

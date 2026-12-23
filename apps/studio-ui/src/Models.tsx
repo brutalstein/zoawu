@@ -3,6 +3,7 @@ import { Cube, Plus } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { loadArtifact, worldApi, type OwnModel } from "./api";
 import { modelActs } from "./acts";
+import { modelPicture } from "./studio3d";
 import { menu } from "./Menu";
 import { Thumb } from "./parts";
 import { usePicture } from "./useRecipe";
@@ -20,7 +21,7 @@ export function useModels(projectId: string, notify: (message: string) => void) 
       const { model } = await worldApi.bringModel(projectId, name, glb);
       if (!model.picture) {
         // It is as good without a picture.
-        const picture = await import("./modelPicture").then((m) => m.modelPicture(glb)).catch(() => undefined);
+        const picture = await modelPicture(glb).catch(() => undefined);
         if (picture) await worldApi.keepModelPicture(projectId, model.id, picture).catch(() => undefined);
       }
       await load();

@@ -1,4 +1,4 @@
-import type { AssetRevision, CastRecipe, CastView, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
+import type { AssetRevision, CastRecipe, CastView, CreateCrowd, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
 import type { Picture, Vector } from "./eyeline";
 
@@ -489,9 +489,22 @@ export const castApi = {
   file: (projectId: string, id: string, name: string) => fileOf(castRoute(projectId, id, `file/${name}`), name),
 };
 
+/** People that this computer has ready, for every game. */
+export interface CrowdStock {
+  id: string;
+  count: number;
+  /** How many of them look like nobody else in it. */
+  distinct: number;
+}
+export const crowdApi = {
+  list: () => request<{ crowds: CrowdStock[] }>("/v1/library/cast/crowds"),
+  create: (crowd: CreateCrowd) => request<CrowdStock>("/v1/library/cast/crowds", { method: "POST", body: JSON.stringify(crowd) }),
+  add: (projectId: string, id: string) => request<{ people: string[] }>(`/v1/projects/${encodeURIComponent(projectId)}/crowds/${encodeURIComponent(id)}`, { method: "POST" }),
+};
+
 async function fileOf(route: string, name: string): Promise<Blob> {
   const res = await ask(route);
-  if (!res.ok) throw new Error(`There is no ${name}.`);
+  if (!res.ok || res.status === 204) throw new Error(`There is no ${name}.`);
   return res.blob();
 }
 

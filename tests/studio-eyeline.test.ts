@@ -68,6 +68,17 @@ describe("the cast panel", () => {
     expect(CastRecipeSchema.safeParse(next).success).toBe(true);
   });
 
+  it("brings a background back from black, and keeps its colour on the way", () => {
+    expect(cast.lighter([0.2, 0.4, 0.1, 1], 0.5)).toEqual([0.125, 0.25, 0.0625, 1]);
+    expect(cast.lighter(cast.lighter([0.2, 0.4, 0.1], 0), 0.5)).toEqual([0.25, 0.25, 0.25]);
+  });
+
+  it("takes any name that somebody types", () => {
+    expect(cast.idOf(" Market Day! ")).toBe("market-day");
+    expect(cast.idOf("a very long name for a crowd of people", 27)).toBe("a-very-long-name-for-a-crow");
+    expect(cast.idOf("!?")).toBe("");
+  });
+
   it("names things so that they can be read, and never twice", () => {
     expect(cast.itemName("WI_Hair_S_SideSweptFringe")).toBe("Side swept fringe");
     expect(cast.freeName(["line-01", "line-02"], "line")).toBe("line-03");

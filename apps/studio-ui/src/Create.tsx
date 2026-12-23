@@ -11,17 +11,15 @@ import {
   WarningCircle,
   XCircle,
 } from "@phosphor-icons/react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { loadArtifact, studioApi, type TaskItem } from "./api";
 import { propActs } from "./acts";
 import { menu } from "./Menu";
 import { formatBytes, Island, latestRevisions, Segments, Slider, Thumb } from "./parts";
 import { clampSize, interpretPrompt } from "@zoawu/core/studio";
-import type { ViewerHandle, ViewMode } from "./Viewer";
+import { Viewer, type ViewerHandle, type ViewMode } from "./Viewer";
 import { Backdrop, Workspace } from "./Workspace";
 import { Sign } from "./Sign";
-
-const Viewer = lazy(() => import("./Viewer"));
 
 const VIEW_MODES: Array<[ViewMode, string]> = [
   ["textured", "Textured"],
@@ -229,7 +227,7 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
             <legend>Finish</legend>
             <div className="swatches">
               {(["paint", "accent", "glow"] as const).map((key) => (
-                <label key={key} className="swatch">
+                <label key={key} className="swatch" style={{ "--c": settings[key] } as CSSProperties}>
                   <input type="color" name={key} value={settings[key]} onChange={(e) => patch({ [key]: e.target.value })} />
                   <span>{{ paint: "Paint", accent: "Accent", glow: "Glow" }[key]}</span>
                 </label>
@@ -413,7 +411,6 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
     >
       <section className="stage" aria-label="3D view">
         <Backdrop>
-        <Suspense fallback={null}>
           <Viewer
             modelKey={shown?.hash ?? `kit:${kit.id}`}
             load={load}
@@ -425,7 +422,6 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
             onError={(message) => notify(`Could not show the model. ${message}`)}
             handle={viewer}
           />
-        </Suspense>
         </Backdrop>
 
         <header className="stage-title">
@@ -452,11 +448,7 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
             aria-label="Save image"
             title="Save image"
             onClick={() => {
-              const url = viewer.current?.snapshot();
-              if (!url) return;
-              void fetch(url)
-                .then((r) => r.blob())
-                .then((b) => saveAs(b, `${asset?.asset_id ?? kit.id}.png`));
+              void viewer.current?.snapshot().then((b) => b && saveAs(b, `${asset?.asset_id ?? kit.id}.png`), (e: Error) => notify(e.message));
             }}
           >
             <Camera aria-hidden />

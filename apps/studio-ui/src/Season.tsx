@@ -2,6 +2,7 @@ import { CalendarBlank, CircleHalf, Flower, Leaf, Snowflake, Sun, TreeEvergreen,
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Cue } from "./scenery";
 import { calm } from "./motion";
+import { freeSky, type Band } from "./ride";
 import { chosenSeason, seasonOf, SEASONS, type Choice, type Season } from "./seasons";
 
 const ICONS: Record<string, Icon> = { "new-year": TreeEvergreen, winter: Snowflake, spring: Flower, summer: Sun, autumn: Leaf };
@@ -112,6 +113,54 @@ export function Weather({ season, still }: { season: Season | undefined; still: 
   );
 }
 
+/** From the lower edge of the window to the hat of the snowman. */
+const GROUND = 160;
+
+/** Where something to read or to press stands now, from top to bottom. */
+function written(): Band[] {
+  const all: Band[] = [];
+  const add = ({ top, bottom, width }: DOMRect) => width > 0 && bottom > 0 && top < innerHeight && all.push([top - 8, bottom + 8]);
+  const app = document.querySelector(".app")!;
+  const words = document.createTreeWalker(app, NodeFilter.SHOW_TEXT);
+  while (words.nextNode()) if (words.currentNode.nodeValue!.trim()) add(words.currentNode.parentElement!.getBoundingClientRect());
+  for (const one of app.querySelectorAll("img, svg, input, textarea, button")) add(one.getBoundingClientRect());
+  return all;
+}
+
+/** Tells where nobody reads, each time that may have changed: nobody flies or walks through a text. Gives back how to stop. */
+function mind(tell: (clear: Extract<Cue, { is: "clear" }>) => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  let told = "";
+  const say = (sky: Band | undefined, ground: boolean) => {
+    const now = JSON.stringify([sky, ground]);
+    if (now !== told) tell({ is: "clear", sky, ground });
+    told = now;
+  };
+  const look = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const text = written();
+      say(freeSky(text, innerHeight), text.every(([, bottom]) => bottom < innerHeight - GROUND));
+    }, 200);
+  };
+  // What scrolls can be under them before it is measured, so they go at once.
+  const away = () => {
+    say(undefined, false);
+    look();
+  };
+  const watch = new MutationObserver(look);
+  watch.observe(document.querySelector(".app")!, { childList: true, subtree: true, characterData: true });
+  document.addEventListener("scroll", away, { capture: true, passive: true });
+  addEventListener("resize", away);
+  look();
+  return () => {
+    clearTimeout(timer);
+    watch.disconnect();
+    document.removeEventListener("scroll", away, { capture: true });
+    removeEventListener("resize", away);
+  };
+}
+
 /** Two canvases, and a worker that draws on them. Gives back how to take them down. */
 function hang(root: HTMLElement, season: Season, still: boolean): () => void {
   const canvases = ["air", "on-glass"].map((name) => Object.assign(document.createElement("canvas"), { className: name }));
@@ -138,6 +187,7 @@ function hang(root: HTMLElement, season: Season, still: boolean): () => void {
   };
   const watch = new ResizeObserver(measure);
   for (const one of [document.documentElement, ...capsules, ...cues]) watch.observe(one);
+  const unmind = season.guests && !still ? mind(tell) : undefined;
   const end = new AbortController();
   const { signal } = end;
   let told = 0;
@@ -164,6 +214,7 @@ function hang(root: HTMLElement, season: Season, still: boolean): () => void {
   look();
   return () => {
     end.abort();
+    unmind?.();
     clearTimeout(rest);
     watch.disconnect();
     worker.terminate();

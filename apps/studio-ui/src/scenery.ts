@@ -1,6 +1,6 @@
 import { Folk, type Paper } from "./folk";
 import { ground, paintLand } from "./land";
-import { Ride, sizeAt, Stroll, type Spot } from "./ride";
+import { Ride, type Band, sizeAt, Stroll, type Spot } from "./ride";
 import { CELL, Ledge, type Drift, type Season } from "./seasons";
 
 interface Flake {
@@ -46,6 +46,8 @@ export type Cue =
       bars: Array<{ left: number; top: number; width: number; height: number }>;
       share: Record<"flakes" | "folk" | "ground", number>;
     }
+  /** Where nobody reads: a stripe of the window to fly in, and whether the ground is free. */
+  | { is: "clear"; sky: Band | undefined; ground: boolean }
   | { is: "stroke"; x: number; y: number; at: number }
   | { is: "knock"; x: number; y: number }
   /** The person works in another window, or only looks on. */
@@ -92,6 +94,10 @@ export class Scenery {
     if (cue.is === "room") this.measure(cue);
     else if (cue.is === "stroke") this.stroke(cue);
     else if (cue.is === "knock") this.knock(cue);
+    else if (cue.is === "clear") {
+      this.valley?.free(cue);
+      this.wake();
+    }
     else this.away = cue.away;
   }
 
@@ -340,6 +346,10 @@ class Valley {
   private folk = new Folk(1);
   private ride: Ride | undefined;
   private wait = 2.5;
+  /** Nobody comes by over something to read. Until the page has said where that is, nobody comes at all. */
+  private clear: { sky: Band | undefined; ground: boolean } = { sky: undefined, ground: false };
+  private seen = 0;
+  private bare = 0;
   private specks: Speck[] = [];
   private width = 0;
   private height = 0;
@@ -361,21 +371,35 @@ class Valley {
     this.folk = new Folk(sharp);
   }
 
+  free(clear: typeof this.clear) {
+    this.clear = clear;
+  }
+
   show(to: Paper, dt: number, t: number, share: { folk: number; ground: number }) {
+    const fade = (now: number, on: boolean) => (this.calm ? Number(on) : now + (Number(on) - now) * (1 - Math.exp(-dt * 14)));
+    this.bare = fade(this.bare, this.clear.ground);
     if (share.ground > 0) this.below(to, dt, t, share.ground);
     if (this.calm) return;
+    const { sky } = this.clear;
     if (this.ride) {
-      if (!this.ride.step(dt)) {
+      const [top, bottom] = this.ride.band;
+      const open = sky !== undefined && sky[0] <= top && sky[1] >= bottom;
+      this.seen = fade(this.seen, open);
+      if (!this.ride.step(dt) || (!open && this.seen < 0.02)) {
+        if (!open) this.specks = [];
         this.ride = undefined;
         this.wait = 9 + Math.random() * 16;
       }
-    } else if ((this.wait -= dt) < 0) this.ride = new Ride(this.width, this.height);
-    if (this.ride || this.specks.length > 0) this.fly(to, dt, t, share.folk);
+    } else if ((this.wait -= dt) < 0 && sky) this.ride = new Ride(this.width, this.height, Math.random, sky);
+    if (!this.ride && !sky) this.specks = [];
+    if (this.ride || this.specks.length > 0) this.fly(to, dt, t, share.folk * this.seen);
   }
 
   private below(to: Paper, dt: number, t: number, share: number) {
     to.globalAlpha = share;
     to.drawImage(this.land, 0, this.height - LAND, this.width, LAND);
+    if (this.bare < 0.02) return void (to.globalAlpha = 1);
+    to.globalAlpha = share * this.bare;
     for (const walker of this.walkers) {
       const { stroll, size } = walker;
       if (!this.calm) stroll.step(dt, this.width * 0.3, this.width * 0.86);

@@ -210,6 +210,15 @@ export function itemName(item: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The same colour at another brightness, 0 to 1 as an eye sees it. Black has no colour left, so grey comes out of it. */
+export function lighter(colour: readonly number[], bright: number): number[] {
+  const now = colour[1] ?? 0;
+  return colour.map((c, i) => (i > 2 ? c : Number(((now > 0 ? c / now : 1) * bright * bright).toFixed(6))));
+}
+
+/** What somebody typed as a name, as the daemon takes one. */
+export const idOf = (name: string, most = 41) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").slice(0, most).replace(/-$/, "");
+
 /** A name that no shot or line has yet. */
 /** `bare`: the first of its name goes without a number. */
 export function freeName(taken: Iterable<string>, stem: string, bare = false): string {

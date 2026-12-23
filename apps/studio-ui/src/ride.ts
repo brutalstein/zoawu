@@ -13,6 +13,24 @@ const DEEP = 620; // px from near to far
 export const TEAM = 230; // px from the first nose to the end of the sleigh
 export const sizeAt = (z: number) => 1.12 - 0.58 * z;
 
+/** What the team takes over and under its line: antlers and Santa's cap, and the sparks that fall off the sleigh. */
+const [OVER, UNDER] = [55, 75];
+/** Less sky than this and they stay at home. */
+const LEAST_SKY = OVER + UNDER + 60;
+export type Band = readonly [top: number, bottom: number];
+
+/** The tallest stripe right across the window that nothing to read stands in, when there is one to fly in. */
+export function freeSky(written: readonly Band[], height: number): Band | undefined {
+  let best: Band = [0, 0];
+  let edge = 0;
+  for (const [top, bottom] of [...written, [height, height] as const].sort((a, b) => a[0] - b[0])) {
+    const end = Math.min(top, height);
+    if (end - edge > best[1] - best[0]) best = [edge, end];
+    edge = Math.max(edge, bottom);
+  }
+  return best[1] - best[0] >= LEAST_SKY ? best : undefined;
+}
+
 const within = (n: number, most: number) => Math.min(most, Math.max(-most, n));
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
@@ -31,10 +49,12 @@ export class Ride {
     private readonly width: number,
     height: number,
     random: () => number = Math.random,
+    readonly band: Band = [0, height],
   ) {
+    const [top, tall] = [band[0], band[1] - band[0]];
     const from = random() < 0.5 ? -1 : 1;
     // Mostly under what one reads and writes, where the window is empty.
-    const sky = () => ({ x: width * (0.08 + 0.84 * random()), y: height * (random() < 0.75 ? 0.55 + 0.23 * random() : 0.12 + 0.3 * random()), z: random() });
+    const sky = () => ({ x: width * (0.08 + 0.84 * random()), y: top + tall * (random() < 0.75 ? 0.55 + 0.23 * random() : 0.12 + 0.3 * random()), z: random() });
     this.lead = { x: from < 0 ? -50 : width + 50, y: sky().y, z: 0.3 + 0.5 * random(), yaw: from < 0 ? 0 : Math.PI, pitch: 0, long: 0 };
     let last: { x: number; y: number } = this.lead;
     for (let i = 3 + Math.floor(random() * 3); i > 0; i--) {
@@ -43,7 +63,7 @@ export class Ride {
       this.stops.push(next);
       last = next;
     }
-    this.stops.push({ x: random() < 0.5 ? -2000 : width + 2000, y: height * (0.1 + 0.3 * random()), z: 0.4 + 0.4 * random() });
+    this.stops.push({ x: random() < 0.5 ? -2000 : width + 2000, y: top + tall * (0.1 + 0.3 * random()), z: 0.4 + 0.4 * random() });
     this.trail.push({ ...this.lead });
   }
 
@@ -61,7 +81,7 @@ export class Ride {
     lead.pitch += within((climb - lead.pitch) * 1.6, 0.6) * dt;
     const go = SPEED * dt;
     lead.x += Math.cos(lead.yaw) * Math.cos(lead.pitch) * go * size;
-    lead.y -= Math.sin(lead.pitch) * go * size;
+    lead.y = Math.min(this.band[1] - UNDER, Math.max(this.band[0] + OVER, lead.y - Math.sin(lead.pitch) * go * size));
     lead.z = Math.min(1, Math.max(0, lead.z + (Math.sin(lead.yaw) * Math.cos(lead.pitch) * go) / DEEP));
     lead.long += go;
     this.trail.push({ ...lead });

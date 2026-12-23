@@ -184,8 +184,10 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
   }
   override file(projectId: string, id: string, name: string) {
     const chosen = /^library\/([A-Za-z0-9_-]+\.png)$/.exec(name)?.[1];
-    const file = chosen && path.join(this.shelf, chosen);
-    return file && existsSync(file) ? { bytes: readFileSync(file), type: "image/png" } : super.file(projectId, id, name);
+    if (!chosen) return super.file(projectId, id, name);
+    // A picture that the editor has not taken yet is no mistake of the page: it gets an empty answer.
+    const file = [path.join(this.shelf, chosen), path.join(this.outDir(this.root(projectId), id), name)].find((f) => existsSync(f));
+    return { bytes: file ? readFileSync(file) : Buffer.alloc(0), type: "image/png" };
   }
 
   private leading(root: SafePathBroker, id: string): string | null {
