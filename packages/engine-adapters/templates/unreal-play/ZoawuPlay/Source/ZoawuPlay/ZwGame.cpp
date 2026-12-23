@@ -76,6 +76,8 @@ void AZwGame::StartPlay()
 	How.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	for (const FZwPersonSpec& Spec : Mission->People)
 	{
+		// What somebody carries is found with them.
+		for (const FName Item : Spec.Carries) if (AZwThing* Kept = Thing(Item)) { Kept->bUsed = true; Kept->SetActorHiddenInGame(true); }
 		const FZwSpot* First = Spec.Route.Num() ? Spot(Spec.Route[0].Spot) : nullptr;
 		FVector At = First ? First->At : Mission->Start;
 		if (!Spec.Guards.IsNone()) if (const AZwPerson* Charge = Person(Spec.Guards)) At = Charge->GetActorLocation() - FVector(150, FMath::FRandRange(-120.f, 120.f), 90);
@@ -157,6 +159,7 @@ bool AZwGame::AnybodyNear(const FVector& At, float Within) const
 
 FZwVerdict AZwGame::Judge(const AZwPerson* Eye) const
 {
+	if (bGhost) return {};
 	const FName Wears = Hero->Outfit;
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (InHand) return { TEXT("body"), 3 };
@@ -263,6 +266,11 @@ void AZwGame::WentDown(AZwPerson* Who)
 {
 	if (Who == Hero) { Finish(false, TEXT("You were killed")); return; }
 	if (AZwMind* Mind = Cast<AZwMind>(Who->GetController())) Mind->WentDown();
+	for (const FName Item : Who->Has)
+	{
+		if (AZwThing* Kept = Thing(Item)) { Kept->bUsed = false; Kept->SetActorHiddenInGame(false); Kept->SetActorLocation(Who->GetActorLocation() + FVector(FMath::FRandRange(-50.f, 50.f), FMath::FRandRange(-50.f, 50.f), -86)); }
+	}
+	Who->Has.Reset();
 	if (!Who->bDead) return;
 	++Killed;
 	if (Who->Spec.Role != TEXT("target")) ++Innocent;
@@ -276,6 +284,7 @@ void AZwGame::CameTo(AZwPerson* Who, FName At)
 		AZwThing* Trap = Armed[i].Get();
 		if (!Trap || Trap->Spec.Spot != At || Who->Spec.Role != TEXT("target")) continue;
 		Armed.RemoveAt(i);
+		++Falling;
 		TWeakObjectPtr<AZwPerson> Victim = Who;
 		const FName Does = Trap->Spec.Does;
 		const FVector Where = Trap->GetActorLocation();
@@ -283,6 +292,7 @@ void AZwGame::CameTo(AZwPerson* Who, FName At)
 		// The glass has to be drunk, the button pushed.
 		GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does, Where]
 		{
+			--Falling;
 			if (!Victim.IsValid() || !Victim->IsUp()) return;
 			Sound(Does, Where);
 			const FVector Push = Does == TEXT("blast") ? FVector(0, 0, 700) : Does == TEXT("shock") ? FVector(0, 0, 120) : Does == TEXT("crush") ? FVector(0, 0, -400) : FVector::ZeroVector;
@@ -350,6 +360,7 @@ bool AZwGame::Holds(const FString& When) const
 	FString Kind, Of;
 	if (!When.Split(TEXT(":"), &Kind, &Of)) return false;
 	if (Kind == TEXT("wears")) return Hero->Outfit == FName(*Of);
+	if (Kind == TEXT("dead")) { const AZwPerson* Who = Person(FName(*Of)); return Who && Who->bDead; }
 	if (Kind == TEXT("near")) { const FZwSpot* At = Spot(FName(*Of)); return At && FVector::Dist(At->At, Hero->GetActorLocation()) < 400; }
 	return Facts.Contains(FString::Printf(TEXT("%s:%s"), *Kind, *Of.ToLower()));
 }

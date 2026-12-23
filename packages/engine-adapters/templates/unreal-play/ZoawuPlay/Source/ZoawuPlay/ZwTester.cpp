@@ -3,8 +3,11 @@
 #include "ZwHero.h"
 #include "ZwMind.h"
 #include "ZwThing.h"
+#include "Camera/CameraComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "UnrealClient.h"
@@ -15,19 +18,69 @@ void AZwTester::Begin(AZwGame* InGame)
 {
 	Game = InGame;
 	Game->Hero->bTester = true;
-	const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
-	const auto Reach = [&](const FVector& Point) { UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), Game->Hero->GetActorLocation(), Point); return Path && Path->IsValid() && !Path->IsPartial(); };
+	Game->bGhost = FParse::Param(FCommandLine::Get(), TEXT("ZwGhost"));
+	float Fast = 1;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ZwFast="), Fast)) GetWorldSettings()->SetTimeDilation(FMath::Clamp(Fast, 1.f, 8.f));
+	TArray<FString> Facts;
+	FString Story;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ZwWay="), Story))
+	{
+		const FZwStory* Found = Game->Mission->Stories.FindByPredicate([&](const FZwStory& Each) { return Each.Id == FName(*Story); });
+		if (!Found) { Stop(TEXT("there is no story ") + Story); return; }
+		for (const FZwStep& Step : Found->Steps) Facts.Add(Step.When);
+	}
+	for (const FZwGoal& Each : Game->Mission->Goals) if (!Each.Optional && Each.When != TEXT("left")) Facts.Add(Each.When);
+	Facts.Add(TEXT("left"));
+	for (int32 i = Facts.Num() - 1; i >= 0; --i) Plan.Add(Facts[i]);
+}
+
+TArray<FVector> AZwTester::WayTo(const FVector& Point) const
+{
+	// What lies on a table is reached from beside the table.
+	const FVector Here = Game->Hero->GetActorLocation();
+	for (const float Ring : { 0.f, 60.f, 110.f, 150.f })
+	{
+		TArray<FVector> Best;
+		double Shortest = MAX_dbl;
+		for (int32 i = 0; i < (Ring > 0 ? 8 : 1); ++i)
+		{
+			const FVector To = Point + FRotator(0, i * 45, 0).RotateVector(FVector(Ring, 0, 0));
+			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), Here, To);
+			if (!Path || !Path->IsValid() || Path->IsPartial() || FVector::Dist2D(Path->PathPoints.Last(), Point) > 170 || Path->GetPathLength() >= Shortest) continue;
+			Shortest = Path->GetPathLength();
+			Best = Path->PathPoints;
+		}
+		if (Best.Num()) return Best;
+	}
+	return {};
+}
+
+void AZwTester::Survey()
+{
+	const auto Reach = [&](const FVector& Point) { return WayTo(Point).Num() > 0; };
 	int32 Lost = 0;
-	for (const FZwSpot& Spot : Game->Mission->Spots) if (!Ways || !Reach(Spot.At)) { ++Lost; Note(FString::Printf(TEXT("unreachable spot %s"), *Spot.Id.ToString())); }
-	for (const FZwThingSpec& Thing : Game->Mission->Things) if (!Reach(Thing.At)) Note(FString::Printf(TEXT("unreachable thing %s"), *Thing.Id.ToString()));
-	Note(FString::Printf(TEXT("people=%d of %d spots=%d lost=%d things=%d"), Game->People.Num(), Game->Mission->People.Num(), Game->Mission->Spots.Num(), Lost, Game->Things.Num()));
+	for (const FZwSpot& Spot : Game->Mission->Spots) if (!Reach(Spot.At)) { ++Lost; Note(FString::Printf(TEXT("unreachable spot %s"), *Spot.Id.ToString())); }
+	for (const AZwThing* Thing : Game->Things) if (!Thing->IsHidden() && !Reach(Thing->GetActorLocation())) { ++Lost; Note(FString::Printf(TEXT("unreachable thing %s"), *Thing->Spec.Id.ToString())); }
+	Note(FString::Printf(TEXT("people=%d of %d spots=%d things=%d lost=%d"), Game->People.Num(), Game->Mission->People.Num(), Game->Mission->Spots.Num(), Game->Things.Num(), Lost));
+}
+
+void AZwTester::Stop(const FString& Why)
+{
+	if (bEnded) return;
+	bEnded = true;
+	Since = 0;
+	Note(FString::Printf(TEXT("over won=%d %s"), Game->End && Game->End->bWon, *Why));
+	++Shots;
+	Picture(TEXT("end"));
 }
 
 void AZwTester::Note(const FString& Text) const { UE_LOG(LogTemp, Display, TEXT("ZoawuPlay test %.1f %s"), Alive, *Text); }
 
 void AZwTester::Picture(const TCHAR* Name) const
 {
-	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Play") / FString::Printf(TEXT("%03d_%s.png"), Shots, Name), true, false);
+	FString Folder;
+	FParse::Value(FCommandLine::Get(), TEXT("ZwShots="), Folder);
+	FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Play") / Folder / FString::Printf(TEXT("%03d_%s.png"), Shots, Name), true, false);
 }
 
 bool AZwTester::Walk(const FVector& To, float Near, FZwWill& Will)
@@ -39,10 +92,11 @@ bool AZwTester::Walk(const FVector& To, float Near, FZwWill& Will)
 	{
 		Goal = To;
 		At = 1;
-		const UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(), Here, To);
-		Way = Path && Path->IsValid() ? Path->PathPoints : TArray<FVector>{ Here, To };
+		Way = WayTo(To);
+		if (!Way.Num()) Way = { Here, To };
 	}
 	while (At < Way.Num() && FVector::Dist2D(Here, Way[At]) < 60) ++At;
+	if (At >= Way.Num() && Way.Num() && FVector::Dist2D(Way.Last(), To) > Near && FVector::Dist2D(Here, Way.Last()) < 70) return true;
 	const FVector Next = At < Way.Num() ? Way[At] : To;
 	const FRotator View = Hero->GetControlRotation();
 	const float Turn = FRotator::NormalizeAxis((Next - Here).Rotation().Yaw - View.Yaw);
@@ -53,56 +107,150 @@ bool AZwTester::Walk(const FVector& To, float Near, FZwWill& Will)
 	return false;
 }
 
+bool AZwTester::Turn(const FVector& To, FZwWill& Will) const
+{
+	const AZwHero* Hero = Game->Hero;
+	const FRotator View = Hero->GetControlRotation(), Want = (To - Hero->Eye->GetComponentLocation()).Rotation();
+	const float Yaw = FRotator::NormalizeAxis(Want.Yaw - View.Yaw), Pitch = FRotator::NormalizeAxis(Want.Pitch - View.Pitch);
+	Will.Look.X = FMath::Clamp(Yaw * 0.15f, -4.f, 4.f);
+	Will.Look.Y = FMath::Clamp(Pitch * 0.15f, -3.f, 3.f);
+	return FMath::Abs(Yaw) < 0.6f && FMath::Abs(Pitch) < 0.8f;
+}
+
+void AZwTester::GoAndUse(AZwThing* Thing, FZwWill& Will)
+{
+	AZwHero* Hero = Game->Hero;
+	if (Hero->Near == Thing)
+	{
+		if (Hero->Lacks.IsEmpty()) Will.bUse = true;
+		else Plan.Add(TEXT("has:") + Thing->Spec.Needs.ToString());
+		return;
+	}
+	if (Walk(Thing->Middle(), 70, Will)) Turn(Thing->Middle(), Will);
+}
+
+void AZwTester::BringDown(AZwPerson* Who, FZwWill& Will)
+{
+	AZwHero* Hero = Game->Hero;
+	const FVector Here = Hero->GetActorLocation(), There = Who->GetActorLocation();
+	const float Far = FVector::Dist(Here, There);
+	const bool bFace = FVector::DotProduct(Who->GetActorForwardVector(), (There - Here).GetSafeNormal2D()) < 0.3f;
+	if (Hero->Beside == Who && (!bFace || Far < 90)) { Will.bFire = true; return; }
+	Walk(Far > 400 ? There : There - Who->GetActorForwardVector() * 90, 30, Will);
+	Will.bRun = Far > 1200;
+	if (Far < 200) Turn(There, Will);
+}
+
+void AZwTester::Pursue(const FString& Fact, FZwWill& Will)
+{
+	AZwHero* Hero = Game->Hero;
+	FString Kind, Name;
+	if (!Fact.Split(TEXT(":"), &Kind, &Name)) Kind = Fact;
+	const FName Of(*Name);
+	if (Kind == TEXT("left"))
+	{
+		AZwThing* Out = nullptr;
+		for (AZwThing* Thing : Game->Things)
+		{
+			if (Thing->Spec.Kind == TEXT("exit") && Thing->Spec.Needs.IsNone() && (!Out || FVector::Dist(Thing->GetActorLocation(), Hero->GetActorLocation()) < FVector::Dist(Out->GetActorLocation(), Hero->GetActorLocation()))) Out = Thing;
+		}
+		if (Out) GoAndUse(Out, Will);
+		Will.bRun = true;
+	}
+	else if (Kind == TEXT("near"))
+	{
+		if (const FZwSpot* Spot = Game->Spot(Of)) Walk(Spot->At, 100, Will);
+	}
+	else if (Kind == TEXT("has") || Kind == TEXT("used"))
+	{
+		AZwThing* Thing = Game->Thing(Of);
+		for (AZwPerson* Who : Game->People) if (Who->IsUp() && Who->Has.Contains(Of)) { BringDown(Who, Will); return; }
+		if (Thing) GoAndUse(Thing, Will);
+	}
+	else if (Kind == TEXT("wears"))
+	{
+		for (AZwThing* Thing : Game->Things) if (Thing->Spec.Kind == TEXT("outfit") && Thing->Spec.Does == Of) { GoAndUse(Thing, Will); return; }
+		AZwPerson* Best = nullptr;
+		for (AZwPerson* Who : Game->People)
+		{
+			if (Who->Outfit != Of || Who->bStripped || Who->bHidden || Who->Spec.Role == TEXT("target")) continue;
+			if (!Who->IsUp()) { Best = Who; break; }
+			if (!Best || FVector::Dist(Who->GetActorLocation(), Hero->GetActorLocation()) < FVector::Dist(Best->GetActorLocation(), Hero->GetActorLocation())) Best = Who;
+		}
+		if (!Best) return;
+		if (Best->IsUp()) BringDown(Best, Will);
+		else if (Hero->Beside == Best) Will.bTake = true;
+		else Walk(Best->GetActorLocation(), 60, Will);
+	}
+	else if (Kind == TEXT("hid"))
+	{
+		AZwPerson* Who = Game->Person(Of);
+		if (!Who) return;
+		if (Who->IsUp()) { BringDown(Who, Will); return; }
+		if (Game->Dragged() != Who) { if (Hero->Beside == Who) Will.bDrag = true; else Walk(Who->GetActorLocation(), 60, Will); return; }
+		for (AZwThing* Thing : Game->Things) if (Thing->Spec.Kind == TEXT("container") && Thing->Inside < 2) { GoAndUse(Thing, Will); return; }
+	}
+	else if (Kind == TEXT("dead"))
+	{
+		AZwPerson* Who = Game->Person(Of);
+		if (!Who || Game->IsTrapSet()) return;  // it is a matter of waiting
+		const bool bWire = Hero->Has.ContainsByPredicate([&](FName Item) { const AZwThing* Thing = Game->Thing(Item); return Thing && Thing->Spec.Kind == TEXT("wire"); });
+		FZwThingSpec Gun;
+		if (bWire && Who->IsUp()) { BringDown(Who, Will); return; }
+		if (!Hero->Pistol(Gun)) { BringDown(Who, Will); return; }
+		FHitResult Wall;
+		FCollisionQueryParams Without(FName(TEXT("ZwTest")), false, Hero);
+		Without.AddIgnoredActor(Who);
+		if (FVector::Dist(Who->Chest(), Hero->GetActorLocation()) > 1200 || GetWorld()->LineTraceSingleByChannel(Wall, Hero->Eyes(), Who->Chest(), ECC_Visibility, Without)) { Walk(Who->GetActorLocation(), 200, Will); return; }
+		if (!Hero->bDrawn) { Will.bWeapon = true; return; }
+		Will.bAim = true;
+		if (Turn(Who->Chest(), Will)) Will.bFire = true;
+		Will.bReload = Hero->Rounds == 0;
+	}
+}
+
 void AZwTester::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!Game) return;
 	Alive += DeltaSeconds;
 	AZwHero* Hero = Game->Hero;
-	if ((PictureIn -= DeltaSeconds) <= 0) { PictureIn = 12; ++Shots; Picture(TEXT("play")); }
-	if (Game->IsOver() || Alive > 900)
+	if (bEnded)
 	{
-		if (!bEnded)
-		{
-			bEnded = true;
-			Since = 0;
-			Note(Game->IsOver() ? FString::Printf(TEXT("over won=%d %s"), Game->End->bWon, *Game->End->Text) : TEXT("over won=0 out of time"));
-			++Shots;
-			Picture(TEXT("end"));
-		}
-		else if ((Since += DeltaSeconds) > 4) FPlatformMisc::RequestExit(false);
+		if ((Since += DeltaSeconds) > 3 && Shots < 1000) { Shots += 1000; Picture(TEXT("after")); }
+		if (Since > 4) FPlatformMisc::RequestExit(false);
 		return;
 	}
+	if ((PictureIn -= DeltaSeconds) <= 0) { PictureIn = 10; ++Shots; Picture(TEXT("play")); }
+	if (Game->IsOver()) { Stop(Game->End->Text); return; }
+	if (!bSurveyed)
+	{
+		// Ways are worked out after the place is there.
+		const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
+		if (Alive < 2 || (Alive < 90 && Ways && UNavigationSystemV1::IsNavigationBeingBuilt(GetWorld()))) return;
+		bSurveyed = true;
+		Survey();
+	}
+	while (Plan.Num() && Game->Holds(Plan.Last()))
+	{
+		Note(TEXT("done ") + Plan.Last());
+		++Shots;
+		Picture(*Plan.Last().Replace(TEXT(":"), TEXT("_")));
+		Plan.Pop();
+		On = 0;
+	}
+	if ((On += DeltaSeconds) > 300) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
+
 	FZwWill Will;
 	StuckFor = FVector::Dist(Stuck, Hero->GetActorLocation()) < 60 ? StuckFor + DeltaSeconds : 0;
 	if (StuckFor == 0) Stuck = Hero->GetActorLocation();
-
-	AZwPerson* Target = nullptr;
-	for (AZwPerson* Who : Game->People) if (Who->Spec.Role == TEXT("target") && Who->IsUp()) { Target = Who; break; }
-	if (Target)
+	if (Plan.Num()) Pursue(Plan.Last(), Will);
+	if (Hero->Near && Hero->Near->Spec.Kind == TEXT("door") && !Hero->Near->bOpen && !Will.Move.IsNearlyZero())
 	{
-		// The plainest way there is: up to the target, and from behind.
-		const FVector Back = Target->GetActorLocation() - Target->GetActorForwardVector() * 90;
-		if (Hero->Beside == Target) { Will.bFire = true; Note(TEXT("strikes")); }
-		else Walk(FVector::Dist(Hero->GetActorLocation(), Target->GetActorLocation()) > 500 ? Target->GetActorLocation() : Back, 40, Will);
-		Will.bRun = FVector::Dist(Hero->GetActorLocation(), Target->GetActorLocation()) > 1500;
+		if (Hero->Lacks.IsEmpty()) Will.bUse = true;
+		else Plan.Add(TEXT("has:") + Hero->Near->Spec.Needs.ToString());
 	}
-	else
-	{
-		const AZwThing* Out = nullptr;
-		for (const AZwThing* Thing : Game->Things)
-		{
-			if (Thing->Spec.Kind == TEXT("exit") && Thing->Spec.Needs.IsNone() && (!Out || FVector::Dist(Thing->GetActorLocation(), Hero->GetActorLocation()) < FVector::Dist(Out->GetActorLocation(), Hero->GetActorLocation()))) Out = Thing;
-		}
-		if (Out)
-		{
-			Walk(Out->GetActorLocation(), 90, Will);
-			Will.bRun = true;
-			if (Hero->Near && Hero->Near->Spec.Kind == TEXT("exit")) Will.bUse = true;
-		}
-	}
-	if (Hero->Near && Hero->Near->Spec.Kind == TEXT("door") && !Hero->Near->bOpen) Will.bUse = true;
-	if (StuckFor > 6)
+	if (StuckFor > 6 && !Will.Move.IsNearlyZero())
 	{
 		Note(FString::Printf(TEXT("stuck at %s"), *Hero->GetActorLocation().ToCompactString()));
 		StuckFor = 0;

@@ -155,7 +155,7 @@ namespace
 		Layer.Sequence->GetAnimationPose(Data, FAnimExtractContext(static_cast<double>(Layer.Time), false));
 		// The capsule carries the body. What the clip walked would be added to it.
 		const FCompactPoseBoneIndex Root(0);
-		Pose[Root] = Pose.GetRefPose(Root);
+		Pose[Root] = Layer.Sequence->IsValidAdditive() ? FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector) : Pose.GetRefPose(Root);
 	}
 }
 
@@ -182,10 +182,23 @@ bool FZwAnimProxy::Evaluate(FPoseContext& Output)
 	{
 		if (!Layer.Sequence || Layer.Weight <= 0) continue;
 		FPoseContext Next(this);
+		const bool bAdds = Layer.Sequence->IsValidAdditive();
+		if (bAdds) Next.ResetToAdditiveIdentity();
 		Sample(Layer, Next.Pose, Next.Curve, Next.CustomAttributes);
+		float Share = Layer.Weight;
+		if (bAdds)
+		{
+			// A flinch or a recoil is written as a change to a pose, and is no pose of its own.
+			FPoseContext Sum(this);
+			Sum = Output;
+			FAnimationPoseData To(Sum), Change(Next);
+			FAnimationRuntime::AccumulateAdditivePose(To, Change, Layer.Weight, Layer.Sequence->GetAdditiveAnimType());
+			Next = Sum;
+			Share = 1;
+		}
 		for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex())
 		{
-			if (!Layer.bUpper || Above(Bone)) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Layer.Weight);
+			if (!Layer.bUpper || Above(Bone)) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Share);
 		}
 	}
 

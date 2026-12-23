@@ -82,6 +82,7 @@ public:
 	void Tell(const FString& Text);
 
 	bool IsHunted() const { return Hunted > 0; }
+	bool IsTrapSet() const { return Armed.Num() > 0 || Falling > 0; }
 	bool IsOver() const { return End.IsValid(); }
 	void Again();
 
@@ -99,6 +100,8 @@ public:
 	TSet<FName> Done;
 	int32 Following = -1;
 	double Began = 0;
+	/** Nobody minds what the hero does. For trying whether a way can be gone at all. */
+	bool bGhost = false;
 
 private:
 	void Finish(bool bWon, const FString& Text);
@@ -109,5 +112,5 @@ private:
 	TSet<FString> Facts;
 	double GuiltyUntil = -1;
 	float Hunted = 0, FollowIn = 0;
-	int32 Killed = 0, Innocent = 0, Bodies = 0, Spotted = 0;
+	int32 Falling = 0, Killed = 0, Innocent = 0, Bodies = 0, Spotted = 0;
 };

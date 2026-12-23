@@ -1,0 +1,209 @@
+{
+ "ways": {
+  "unarmed": {
+   "idle": "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle",
+   "walk": [
+    "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd_Right",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Right",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Bwd_Right",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Bwd",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Bwd_Left",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Left",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd_Left"
+   ],
+   "jog": [
+    "/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd_Right",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Right",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Bwd_Right",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Bwd",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Bwd_Left",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Left",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd_Left"
+   ]
+  },
+  "pistol": {
+   "idle": "/Game/Characters/Mannequins/Anims/Pistol/MF_Pistol_Idle_ADS",
+   "walk": [
+    "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Fwd",
+    "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Fwd_Right",
+    "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Right",
+    "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Bwd_Right",
+    "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Bwd",
+    "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Bwd_Left",
+    "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Left",
+    "/Game/Characters/Mannequins/Anims/Pistol/Walk/MF_Pistol_Walk_Fwd_Left"
+   ],
+   "jog": [
+    "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Fwd",
+    "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Fwd_Right",
+    "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Right",
+    "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Bwd_Right",
+    "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Bwd",
+    "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Bwd_Left",
+    "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Left",
+    "/Game/Characters/Mannequins/Anims/Pistol/Jog/MF_Pistol_Jog_Fwd_Left"
+   ]
+  },
+  "crouch": {
+   "idle": "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Idle",
+   "walk": [
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Fwd_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Fwd_Right_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Right_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Bwd_Right_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Bwd_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Bwd_Left_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Left_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Fwd_Left_Loop"
+   ],
+   "jog": [
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Fwd_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Fwd_Right_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Right_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Bwd_Right_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Bwd_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Bwd_Left_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Left_Loop",
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Fwd_Left_Loop"
+   ]
+  }
+ },
+ "acts": {
+  "hit": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Rifle/HitReact/MM_HitReact_Front_Med_01"
+   ],
+   "upper": true
+  },
+  "collapse": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01"
+   ]
+  },
+  "fire": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Fire"
+   ],
+   "upper": true
+  },
+  "dry": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_DryFire"
+   ],
+   "upper": true
+  },
+  "reload": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Pistol/MM_Pistol_Reload"
+   ],
+   "upper": true
+  },
+  "strike": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01"
+   ]
+  },
+  "choke": {
+   "clips": [
+    "/Game/FreeAnimationsPack2/Animations/AS_TakeDown",
+    "/Game/FreeAnimationLibrary/Animations/Counter-Finisher/anim_Finisher_Attack_05",
+    "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02"
+   ]
+  },
+  "throw": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03"
+   ],
+   "upper": true
+  },
+  "take": {
+   "clips": [
+    "/Game/FreeAnimationLibrary/Animations/Interaction/anim_Touch_R",
+    "/Game/Free_Interaction_Animation/Animations/Lever/anim_ReachLever"
+   ],
+   "upper": true
+  },
+  "use": {
+   "clips": [
+    "/Game/FreeAnimationLibrary/Animations/Interaction/anim_PushButton_R",
+    "/Game/Free_Interaction_Animation/Animations/Lever/anim_PullLever"
+   ],
+   "upper": true
+  },
+  "open": {
+   "clips": [
+    "/Game/Free_Interaction_Animation/Animations/Door/anim_OpenDoor_R"
+   ],
+   "upper": true
+  },
+  "search": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"
+   ]
+  },
+  "cower": {
+   "clips": [
+    "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Idle"
+   ],
+   "loop": true
+  },
+  "stand": {
+   "clips": [
+    "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"
+   ],
+   "loop": true
+  },
+  "talk": {
+   "clips": [
+    "/Game/FreeAnimationsPack/Animations/AS_Talk"
+   ],
+   "loop": true
+  },
+  "drink": {
+   "clips": [
+    "/Game/FreeAnimationsPack2/Animations/AS_DrinkingWineFromGlass"
+   ],
+   "loop": true
+  },
+  "eat": {
+   "clips": [
+    "/Game/FreeAnimationsPack/Animations/AS_EatingOnParty",
+    "/Game/FreeAnimationsPack2/Animations/AS_Eats"
+   ],
+   "loop": true
+  },
+  "sit": {
+   "clips": [
+    "/Game/FreeAnimationsPack2/Animations/AS_AS_BenchConversation3"
+   ],
+   "loop": true
+  },
+  "rest": {
+   "clips": [
+    "/Game/FreeAnimationsPack/Animations/AS_Rest"
+   ],
+   "loop": true
+  },
+  "type": {
+   "clips": [
+    "/Game/FreeAnimationsPack2/Animations/AS_Hack"
+   ],
+   "loop": true
+  },
+  "phone": {
+   "clips": [
+    "/Game/FreeAnimationsPack2/Animations/AS_WalkingVideoCall"
+   ],
+   "loop": true,
+   "upper": true
+  },
+  "valve": {
+   "clips": [
+    "/Game/FreeAnimationLibrary/Animations/Interaction/anim_OpeningValve_R"
+   ],
+   "loop": true
+  }
+ }
+}

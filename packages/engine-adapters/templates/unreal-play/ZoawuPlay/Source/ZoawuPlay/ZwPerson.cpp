@@ -168,6 +168,8 @@ void AZwPerson::Limp()
 	Now->SetCollisionProfileName(TEXT("Ragdoll"));
 	Now->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	Now->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	// Bodies that were only there to be hit have no weight. They are made again as bodies that fall.
+	Now->RecreatePhysicsState();
 	Now->SetAllBodiesSimulatePhysics(true);
 	Now->SetSimulatePhysics(true);
 	Now->WakeAllRigidBodies();
