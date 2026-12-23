@@ -68,6 +68,10 @@ public:
 
 	UPROPERTY() TObjectPtr<AZwGame> Game;
 	UPROPERTY() TObjectPtr<AActor> Skin;
+	/** Found once for each set of clothes: it is asked for all the time. */
+	mutable TWeakObjectPtr<USkeletalMeshComponent> Frame;
+	/** Who is far away moves in fewer steps, with the frames between filled in. A body that falls needs each one. */
+	void Spare(bool bMay);
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Held;
 	/** What an act needs in the hand: a glass, a phone. */
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Prop;

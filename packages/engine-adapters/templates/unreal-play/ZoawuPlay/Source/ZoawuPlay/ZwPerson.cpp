@@ -124,6 +124,7 @@ AActor* AZwPerson::PutOn(UClass* Class)
 
 void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Tint)
 {
+	Frame = nullptr;
 	if (Skin) { Skin->Destroy(); Skin = nullptr; }
 	if (UMetaHumanInstance* Whole = Dress.Pieces.Num() ? PutTogether(this, Dress) : nullptr)
 	{
@@ -159,8 +160,10 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 			if (UZwFace* Moves = Cast<UZwFace>(Face->GetAnimInstance())) Moves->Of = this;
 		}
 	}
+	Frame = nullptr;
 	USkeletalMeshComponent* Now = Body();
 	Now->SetAnimInstanceClass(UZwAnim::StaticClass());
+	Spare(true);
 	if (UZwAnim* Moves = Anim())
 	{
 		Moves->Clips = Game->Clips;
@@ -200,13 +203,22 @@ void AZwPerson::Steps(float DeltaSeconds)
 
 USkeletalMeshComponent* AZwPerson::Body() const
 {
+	if (Frame.IsValid()) return Frame.Get();
+	Frame = GetMesh();
 	if (Skin)
 	{
 		TInlineComponentArray<USkeletalMeshComponent*> Parts(Skin);
-		for (USkeletalMeshComponent* Part : Parts) if (Part->GetFName() == TEXT("Body")) return Part;
-		if (Parts.Num()) return Parts[0];
+		if (Parts.Num()) Frame = Parts[0];
+		for (USkeletalMeshComponent* Part : Parts) if (Part->GetFName() == TEXT("Body")) Frame = Part;
 	}
-	return GetMesh();
+	return Frame.Get();
+}
+
+void AZwPerson::Spare(bool bMay)
+{
+	// The player is always close.
+	TInlineComponentArray<USkeletalMeshComponent*> Parts(Skin ? Skin.Get() : this);
+	for (USkeletalMeshComponent* Part : Parts) Part->bEnableUpdateRateOptimizations = bMay && !IsA<AZwHero>();
 }
 
 UZwAnim* AZwPerson::Anim() const { return Cast<UZwAnim>(Body()->GetAnimInstance()); }
@@ -394,6 +406,7 @@ void AZwPerson::Limp()
 	USkeletalMeshComponent* Now = Body();
 	if (!Now->GetPhysicsAsset()) return;
 	bLimp = true;
+	Spare(false);
 	Stood = GetActorLocation().Z;
 	LiesFor = 0;
 	Bones = Lengths();
@@ -428,6 +441,7 @@ void AZwPerson::WakeUp()
 	SetActorLocation(WayNear(At - FVector(0, 0, 12)) + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2), false, nullptr, ETeleportType::TeleportPhysics);
 	Now->AttachToComponent(Skin ? Skin->GetRootComponent() : GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	if (!Skin) Now->SetRelativeLocationAndRotation(FVector(0, 0, -91), FRotator(0, -90, 0));
+	Spare(true);
 	Do(NAME_None);
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);

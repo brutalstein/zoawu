@@ -89,6 +89,8 @@ export function bringPlay(root: SafePathBroker, place: string, packs: string[] =
       "r.Shadow.Virtual.ResolutionLodBiasDirectional=0", "r.Shadow.Virtual.ResolutionLodBiasDirectionalMoving=0",
       "r.DynamicRes.OperationMode=2", "r.DynamicRes.FrameTimeBudget=16.6", "r.DynamicRes.MinScreenPercentage=50", "r.DynamicRes.MaxScreenPercentage=67",
       "r.TSR.History.ScreenPercentage=100",
+      // The shadow of a cloud is hundreds of metres wide and soft: half as fine costs a third.
+      "r.VolumetricCloud.ShadowMap.MaxResolution=256",
     ],
     // Bodies answer to shots on a channel of their own; walls do not.
     "/Script/Engine.CollisionProfile": ['+DefaultChannelResponses=(Channel=ECC_GameTraceChannel1,DefaultResponse=ECR_Ignore,bTraceType=True,bStaticObject=False,Name="ZoawuShot")'],
