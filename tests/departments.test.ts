@@ -143,7 +143,7 @@ describe("departments working at the same time", () => {
     const { departments, plan, engine, editor, step } = studio();
     const id = plan();
     const run = departments.run(id);
-    await expect.poll(() => editor.now).toBe(1);
+    await expect.poll(() => editor.now, { interval: 5, timeout: 10_000 }).toBe(1);
     const { task_id } = step(id, "_game_code");
     engine.cancelTask(task_id);
     engine.rerunTask(task_id);
@@ -153,11 +153,24 @@ describe("departments working at the same time", () => {
   });
 
   it("keeps the room out of date when a prop changes while it is being built", async () => {
-    const { departments, plan, engine, step } = studio();
+    const { departments, plan, engine, services, step } = studio();
     const id = plan();
     const door = step(id, "_asset_security_door_01");
+    // The room is held open until the new prop is there, however busy this computer is.
+    const [building, remade] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const editor = services.engineFor(undefined as never);
+    services.engineFor = () =>
+      Object.assign(Object.create(editor) as EnginePort, {
+        buildSlice: async (...args: Parameters<EnginePort["buildSlice"]>) => {
+          if (step(id, "_level_graybox").state === "RUNNING") {
+            building.resolve();
+            await remade.promise;
+          }
+          return editor.buildSlice(...args);
+        },
+      });
     const run = departments.run(id);
-    await expect.poll(() => step(id, "_level_graybox").state, { interval: 5 }).toBe("RUNNING");
+    await building.promise;
     const remake = engine.createTask({
       project_id: id,
       expected_project_revision: 1,
@@ -170,7 +183,7 @@ describe("departments working at the same time", () => {
       policy: door.policy,
       idempotency_key: "remake",
     });
-    await departments.run(id, { taskId: remake.task_id });
+    await departments.run(id, { taskId: remake.task_id }).finally(remade.resolve);
     await run;
     for (const suffix of ["_level_graybox", "_cinematics"]) {
       expect(step(id, suffix)).toMatchObject({ state: "SUCCEEDED", stale: true });
@@ -229,7 +242,7 @@ describe("after a crash", () => {
     const daemon = await startLocalDaemon({ homeDir: home, engine, services });
     try {
       await expect.poll(() => step(game, "_qa_compile_smoke").state, { timeout: 5000 }).toBe("SUCCEEDED");
-      await expect.poll(() => engine.getTask(made.task_id).state).toBe("SUCCEEDED");
+      await expect.poll(() => engine.getTask(made.task_id).state, { timeout: 5000 }).toBe("SUCCEEDED");
       expect(door.state).toBe("READY");
       expect(engine.getTask(door.task_id).attempt).toBe(0); // that plan was never started
     } finally {
@@ -264,7 +277,7 @@ describe("after a crash", () => {
     const { departments, plan, engine, editor, step } = studio();
     const id = plan();
     const run = departments.run(id);
-    await expect.poll(() => editor.now).toBe(1);
+    await expect.poll(() => editor.now, { interval: 5, timeout: 10_000 }).toBe(1);
     engine.zdb.db
       .prepare("UPDATE tasks SET lease_expires_at = '2000-01-01T00:00:00.000Z' WHERE state = 'RUNNING'")
       .run();

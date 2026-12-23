@@ -32,7 +32,10 @@ jobs:
           python-version: "3.12"
       - run: pnpm install --frozen-lockfile
       - run: python -m pip install ruff==0.17.3
-      - run: ruff check --select F workers tests/support
+      - run: ruff check --select F workers tests
+      # Without it the test that joins a real film skips itself.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       # Packages type-check against each other's build output.
       - run: pnpm build
       - run: pnpm check
