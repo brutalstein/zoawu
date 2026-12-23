@@ -38,6 +38,7 @@ export * from "./story.js";
 export * from "./task.js";
 export * from "./provider.js";
 export * from "./tools.js";
+export * from "./handling.js";
 
 export const CONTRACT_REGISTRY = {
   Project: ProjectSchema,
