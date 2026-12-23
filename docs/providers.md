@@ -1,0 +1,31 @@
+# Free sources, and what they are worth
+
+What each department uses, checked on 2026-12-23. Everything here costs nothing; nothing here can start to cost something without a key that the user gives and a budget that the user sets.
+
+| Department | Used now | Rights | Enough? |
+|---|---|---|---|
+| Thinking | Claude or Codex by the user's own subscription, Ollama on the computer | The user's own | Yes. Ollama keeps a private project on the computer, with weaker plans |
+| Surfaces | Poly Haven, ambientCG (about 1,900 with all maps) | CC0 | Yes |
+| Objects, skies | Poly Haven, Blender | CC0, own work | Skies yes. Objects only for common things |
+| Plants, buildings, furniture | Free packs from Fab and Epic's samples | Epic's terms, per listing | Yes for a warm coast. Each other climate needs its packs named in `goods.json` |
+| People, clothes | MetaHuman, Epic's crowd sample, free clothes from Fab | Epic's terms | Good, but suits and shirts are few |
+| Movement | Epic's samples | Epic's terms | Yes for walking, sitting, fighting. Few gestures for talk |
+| Sounds | CC0 packs, Epic's samples | CC0, Epic's terms | Yes |
+| Voices | A voice program on the computer | **Non-commercial** | For trials only. A release needs another one, and the release check says so |
+| Music | Made by Zoawu itself | Own work | The weakest part |
+| Objects from a sentence | Meshy, with the user's key | By plan | There is no free one that fits; see below |
+
+## Looked at and left out
+
+| What | Why not |
+|---|---|
+| DLSS for Unreal 5.9 | Only a beta for the second preview of 5.9, marked as not for shipping. The engine's own upscaler does the work |
+| TRELLIS.2 | Free license, but it wants Linux and 24 GB of graphics memory |
+| Hunyuan3D | The license leaves out the EU, the United Kingdom and South Korea |
+| Step1X-3D | Free license, but about 27 GB of graphics memory |
+| TripoSR | Would run on 8 GB, with a free license. The quality is under that of a scan. Worth having for things that no library holds |
+| Freesound | The interface for programs is free for non-commercial use only |
+
+## Adding a library of scans
+
+Write one class that implements `ScanSource` (`packages/providers/src/scan-source.ts`), add it to the list in `services/local-daemon/src/library/library.ts`, to the tools in `packages/engine-adapters/src/tools.ts`, and its pages to `release-rights.ts`. The Studio, the planner and the release check then treat it like the others. The decision is in [ADR-0009](adr/ADR-0009-libraries-behind-one-door.md).

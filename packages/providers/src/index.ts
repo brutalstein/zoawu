@@ -1,5 +1,7 @@
 export * from "./forge.js";
 export * from "./polyhaven.js";
+export * from "./ambientcg.js";
+export * from "./scan-source.js";
 export * from "./local-llm.js";
 export * from "./meshy-byok.js";
 export * from "./mind.js";

@@ -257,6 +257,16 @@ export function localTools({ voice }: { voice: () => string | undefined }): Tool
       probe: async () => ({ state: "ready" }),
     },
     {
+      id: "ambientcg",
+      name: "ambientCG",
+      group: "library",
+      does: "Two thousand free surfaces for any use.",
+      get: "https://ambientcg.com",
+      sends: "The names of the things it downloads",
+      // Its pictures come apart, and FFmpeg puts them together.
+      probe: async () => (findProgram("ffmpeg") ? { state: "ready" } : { state: "missing", detail: "Needs FFmpeg." }),
+    },
+    {
       id: "voice",
       name: "Voice studio",
       group: "voice",

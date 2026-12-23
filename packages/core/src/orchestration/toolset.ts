@@ -69,6 +69,7 @@ export const CRAFTS: Craft[] = [
     label: "Light and surfaces",
     tools: [
       { tool: "polyhaven", base: 3, per: { realism: 2, open: 1 }, engine: "unreal", why: "Measured skies and scanned ground" },
+      { tool: "ambientcg", base: 2, per: { realism: 2 }, engine: "unreal", why: "Two thousand more scanned surfaces, free for any use" },
       { tool: BUILT_IN, base: 4, why: "Lamps and plain walls" },
     ],
   },

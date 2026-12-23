@@ -3,35 +3,13 @@ import { CONTRACT_SCHEMA_VERSION, type ProviderManifest } from "@zoawu/contracts
 import { ProviderAdapterError } from "@zoawu/provider-sdk";
 import known from "./polyhaven-parts.json" with { type: "json" };
 import { assemble, type Gltf, type ScanPart } from "./scan-parts.js";
+import type { ScanCard, ScanFile, ScanKind, ScanSource } from "./scan-source.js";
 
 /** Which things a file of the library holds, by `scripts/polyhaven-parts.ts`: name, width, depth and height. */
 const PARTS = known as unknown as Record<string, Array<[string, number, number, number]>>;
 
 const HOSTS = new Set(["api.polyhaven.com", "dl.polyhaven.org", "cdn.polyhaven.com"]);
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{1,79}$/;
-
-/** What the library lends out: whole things, and the surfaces that things are made of. */
-export type ScanKind = "models" | "textures";
-export interface ScanCard {
-  id: string;
-  name: string;
-  about: string;
-  /** Words it can be found by. */
-  tags: string[];
-  /** Width, depth and height in cm. Of a surface, one repeat of it. */
-  size: number[];
-  /** The size of everything in the file. */
-  whole: number[];
-  /** The things in the file, when there are several. `id#1` is the second of them. */
-  parts?: ScanPart[];
-  picture: string;
-  by: string[];
-}
-export interface ScanFile {
-  /** Where it goes in the folder of the scan. */
-  path: string;
-  bytes: Buffer;
-}
 
 interface Listed {
   name?: string;
@@ -48,7 +26,8 @@ interface Offered {
 }
 
 /** Poly Haven: scans of real things under CC0, free for any use. Without an account, over its public API. */
-export class PolyHaven {
+export class PolyHaven implements ScanSource {
+  readonly tool = "polyhaven";
   readonly manifest: ProviderManifest = {
     schema_version: CONTRACT_SCHEMA_VERSION,
     id: "polyhaven.cc0",
@@ -66,6 +45,10 @@ export class PolyHaven {
   };
 
   constructor(private readonly fetchFn: typeof fetch = fetch) {}
+
+  /** Its ids stand without a mark: it was the first. */
+  has = (id: string) => !/^[a-z]{2,5}-[A-Z]/.test(id);
+  page = (id: string) => `https://polyhaven.com/a/${id}`;
 
   async catalog(kind: ScanKind): Promise<ScanCard[]> {
     const listed = (await (await this.get(`https://api.polyhaven.com/assets?t=${kind}`)).json()) as Record<string, Listed>;

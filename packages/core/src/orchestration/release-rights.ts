@@ -11,6 +11,9 @@ function voiceLicense(said: unknown): LicenseClassification {
   return license === "cc_by" ? "unknown" : license; // the notices of a release do not name the voices yet
 }
 
+/** Where a scan must say it comes from, for its license to be believed: both libraries give everything away as CC0. */
+export const scanPage = (scan: string): string => (scan.startsWith("acg-") ? `https://ambientcg.com/a/${scan.slice(4)}` : `https://polyhaven.com/a/${scan}`);
+
 /** Studio files travel with a project and have no asset revision in the database. */
 export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker): string[] {
   const blockers: string[] = [];
@@ -68,7 +71,7 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
       const scan = piece.what === "scan" ? piece.scan.split("#")[0] : piece.what === "shape" ? piece.surface : undefined;
       if (!scan) continue;
       const source = read(`Scans/${scan}/source.json`) as { source?: unknown; license?: unknown } | undefined;
-      check(`Place ${parsed.data.name}'s scan ${scan}`, "it with a scan cleared for commercial use", source?.license === "cc0" && source.source === `https://polyhaven.com/a/${scan}` ? "cc0" : "unknown");
+      check(`Place ${parsed.data.name}'s scan ${scan}`, "it with a scan cleared for commercial use", source?.license === "cc0" && source.source === scanPage(scan) ? "cc0" : "unknown");
     }
   }
   const scenes = new Map<string, string>();

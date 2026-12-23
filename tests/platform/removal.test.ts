@@ -48,7 +48,7 @@ beforeEach(async () => {
     homeDir: home,
     engine,
     services: testServices(engine),
-    programs: { openEditor: (input) => heldEditor ?? fakeEditor(input), library: new Library(engine, { allowed: () => new Set() } as unknown as Tools, home, new PolyHaven()), bringPlayer: () => undefined },
+    programs: { openEditor: (input) => heldEditor ?? fakeEditor(input), library: new Library(engine, { allowed: () => new Set() } as unknown as Tools, home, [new PolyHaven()]), bringPlayer: () => undefined },
   });
   id = engine.adoptProject({ name: "Trial", root_path: root, engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
 });

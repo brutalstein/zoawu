@@ -381,7 +381,9 @@ function Shelf({ kind, chosen, onPick }: { kind: Kind; chosen?: string | undefin
         </button>
       )}
       {cards && <p className="hint">
-          <Sign of="polyhaven" /> From Poly Haven, free for any use.
+          {cards.some((card) => card.id.startsWith("acg-"))
+            ? <><Sign of="polyhaven" /> <Sign of="ambientcg" /> From Poly Haven and ambientCG, free for any use.</>
+            : <><Sign of="polyhaven" /> From Poly Haven, free for any use.</>}
         </p>}
     </>
   );

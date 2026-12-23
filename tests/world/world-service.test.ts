@@ -71,7 +71,7 @@ beforeEach(async () => {
   base = "";
   shelf = new Shelf();
   allowed = new Set(["polyhaven"]);
-  const library = new Library(engine, { allowed: () => allowed } as unknown as Tools, home, shelf);
+  const library = new Library(engine, { allowed: () => allowed } as unknown as Tools, home, [shelf]);
   daemon = await startLocalDaemon({
     homeDir: home,
     engine,

@@ -84,6 +84,14 @@ const CHANGE = "Answer with only what is new or different in pieces. Leave alone
 const isNew = (world: WorldRecipe) => world.pieces.every((p) => p.id === "ground" || p.what === "start");
 
 /** A place from words, or a change of one: the answer of the mind as a recipe that the editor can build. */
+/** How many of a library whose names say nothing are told of: the best liked, each with what it shows. */
+const TOLD = 160;
+function surfacesFor(cards: readonly ScanCard[]): string {
+  const fit = cards.filter((c) => !c.tags.some((t) => t === "aerial" || t === "moon"));
+  const [mute, speaking] = [fit.filter((c) => c.id.startsWith("acg-")), fit.filter((c) => !c.id.startsWith("acg-"))];
+  return [...speaking.map((c) => c.id), ...mute.slice(0, TOLD).map((c) => `${c.id}(${c.tags.slice(0, 4).join(",")})`)].join(" ");
+}
+
 export async function drawWorld(
   services: LocalRuntimeServices,
   library: Library,
@@ -134,7 +142,7 @@ Things you can use, with width x depth x height in cm. Some names hold several t
 ${things.map((c) => (c.parts ? `${c.id}: ${c.parts.map((p, i) => `#${i} ${p.name} ${p.size.join("x")}`).join(", ")}` : `${c.id} ${c.size.join("x")}`)).join("\n")}
 
 Surfaces you can use:
-${surfaces.filter((c) => !c.tags.some((t) => t === "aerial" || t === "moon")).map((c) => c.id).join(" ")}
+${surfacesFor(surfaces)}
 
 The game: ${input.brief ?? input.project.name}
 
