@@ -1,57 +1,149 @@
+<div align="center">
+
 # Zoawu
 
-**Local-first, open-source, provider-independent AI game-production operating system.**
+**Describe a game. Get an editable Unreal or Unity project, built and play-tested on your own computer.**
 
-Zoawu coordinates virtual studio workflows to turn a brief into editable, playable, tested, native 3D game projects — while preserving 100% local source ownership, deterministic tooling around probabilistic generation, strict budget/rights enforcement, and offline capability.
+[![CI](https://github.com/brutalstein/zoawu/actions/workflows/ci.yml/badge.svg)](https://github.com/brutalstein/zoawu/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-2f81f7)](LICENSE)
+![Unreal Engine 5.9](https://img.shields.io/badge/Unreal_Engine-5.9-0e1128)
+![Unity 6](https://img.shields.io/badge/Unity-6-222)
+![Node 24](https://img.shields.io/badge/Node-24-3c873a)
+![Status](https://img.shields.io/badge/status-early_development-d29922)
 
-## What works today
+[Gallery](#gallery) · [How it works](#how-it-works) · [Measured results](#measured-results) · [Limits](#limits) · [Quick start](#quick-start) · [Documentation](#documentation)
+
+</div>
+
+![A mission on a private island, seen by the self-player](docs/images/play-villas.webp)
+
+Zoawu is a local game studio. It writes a mission from a description, lays out the place, casts and dresses the people, records their voices, builds everything in the engine, and then plays the result to its end. You keep a normal engine project that opens without Zoawu.
+
+> [!NOTE]
+> Zoawu is in early development. Every picture on this page is a real capture from the Studio or from Unreal Engine; some are cropped, none is retouched. The characters, plants and furniture are ready-made assets from Epic Games and Fab. Zoawu selects, dresses, places and directs them.
+
+## Gallery
+
+### The game
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/play-grounds.webp" alt="The agent walks through palms and shrubs"></td>
+<td width="50%"><img src="docs/images/play-aim.webp" alt="The agent aims a pistol from between the trees"></td>
+</tr>
+<tr>
+<td>Third-person play in a planted, walkable place</td>
+<td>Disguises, suspicion, routines, weapons, traps and exits</td>
+</tr>
+</table>
+
+![A generated island from the air](docs/images/island.webp)
+
+*An earlier test island from the air. Land, sea, paths, houses and planting come from one site plan.*
+
+### The people
+
+![Eight MetaHuman characters, most of them speaking](docs/images/people.webp)
+
+*MetaHumans in Unreal Engine. The first two are from a film scene, the others from the crowd of the island mission. Their lips follow the recorded voice.*
+
+### The Studio
+
+![The Play room of the Studio](docs/images/studio-play.webp)
+
+*Play: each step from the description to the play test, and what the self-player sees.*
+
+![The Create room of the Studio](docs/images/studio.webp)
+
+*Create: props built to size by Blender on your computer.*
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Description] --> B[Mission plan]
+  B --> C[Site layout]
+  C --> D[Voices]
+  D --> E[Cast and props]
+  E --> F[Unreal world]
+  F --> G[Play test]
+  G -->|every way was won| H[Playable game]
+  G -->|a way was lost| B
+```
+
+A language model writes only the plan. Fixed code measures the layout, checks the rules and builds the place, so the same plan gives the same result. The last arrow back is a step that you start yourself.
 
 | Department | What it does | Built on |
 |---|---|---|
-| Game and script | Reads a brief, draws a plan that you edit and approve, writes the script in English and Turkish | rules in the core, or a mind you already have (Claude, Ollama) |
-| Unity game | Builds, plays and packages a one-room game from the plan | Unity 6, Blender |
-| Cast | People, their clothes and crowds, changed live | Unreal 5.9, MetaHuman, Fab |
-| World | Places that you walk through, and change by hand or in words | Unreal 5.9, Poly Haven |
-| Film | Scenes with direction, a solved camera, voices and a critic | Unreal 5.9 |
-| Play | Missions from data: disguises, suspicion, routines, traps, exits | the ZoawuPlay plugin for Unreal |
+| **Game** | Reads a description, drafts a plan that you edit and approve | Built-in rules, Claude, Codex or Ollama |
+| **World** | Lays out land, buildings, rooms, planting and light, and lets you change them live | Unreal Engine, Poly Haven |
+| **Cast** | Faces, bodies, clothes and crowds | MetaHuman, Fab |
+| **Film** | Scenes with direction, a solved camera and voices | Unreal Engine |
+| **Play** | Missions with guards, disguises, traps and several ways to finish | ZoawuPlay, an Unreal plugin in this repository |
+| **Create** | Props with textures and detail levels | Blender |
 
-**Not finished**: the way from one prompt to a whole Unreal game. The site compiler and the play department are being joined to the Studio. Unreal games cannot be released from the Studio yet. The Unity path, its proofs and its gaps are described in [docs/status.md](docs/status.md).
+## Measured results
 
-![Studio Create view](docs/images/studio.webp)
+One test mission, *Ouzo, No Ice*, on one laptop (RTX 5070 Laptop 8 GB, 31 GB RAM), 23 December 2026. The record is in [docs/evidence/island-mission.json](docs/evidence/island-mission.json).
 
-## Quick Start (Windows / Node 24+, Zero Credentials Required)
+| Step | Result | Time |
+|---|---|---:|
+| Mission plan | 9 buildings, 31 people, 5 stories | 13 min 29 s |
+| Voices | 31 voices, 239 of 239 lines passed a speech-recognition check | 9 min 28 s |
+| World in Unreal | 1,243 pieces, no unreachable place among 95 spots and 98 objects | 1 min 44 s |
+| Play test, direct way | Won in 59 s of game time, guards set to ignore the player | about 1 min |
+| Play test, five stories | Not yet all won. In the first, the target was poisoned as planned, but the self-player did not reach the exit | in progress |
+
+The automated tests run offline, without accounts or keys, on Windows and Linux: `pnpm check`.
+
+## Limits
+
+- **Not yet proven from start to finish.** One description now starts the whole chain for an Unreal game, but no new project has completed it with every story won.
+- **One kind of Unreal mission.** The Play department makes third-person stealth missions. The only ready landscape style is a tropical island.
+- **Few faces.** The crowd uses 16 heads, so faces repeat in a large cast.
+- **No packaged Unreal games yet.** They run on the computer that made them. The Unity path packages a small, single-room game for Windows.
+- **Frame rate is not measured yet.**
+- **Voices are for non-commercial use.** The voice model used here does not allow commercial releases, and Zoawu blocks them.
+
+The Unity path and its gaps are described in [docs/status.md](docs/status.md).
+
+## Quick start
+
+Windows, [Node.js 24](https://nodejs.org) or later and pnpm. No account or key is needed to open the Studio.
 
 ```powershell
 pnpm install
 pnpm build
-pnpm check
-pnpm zoawu doctor
-pnpm zoawu serve --port 47123
-# Then open http://127.0.0.1:47123/ in your browser
+pnpm zoawu doctor              # shows which tools this computer has
+pnpm zoawu serve --port 47123  # then open http://127.0.0.1:47123/
 ```
 
-Generating props needs Blender 5.3 installed. Two more commands use the local tools:
+| To make | You also need |
+|---|---|
+| Props | Blender 5.3 |
+| The Unity sample | Unity 6 and Blender 5.3 |
+| Unreal places, people and missions | Unreal Engine 5.9 with MetaHuman, the asset packs from Fab, and Claude, Codex or Ollama for writing |
 
-```powershell
-pnpm kits:preview      # rebuild the kit thumbnails and models shown in Studio
-pnpm t2:signal-below   # run the whole pipeline on the sample project, write evidence
-```
+The asset packs are not in this repository, because their licenses do not allow it.
 
-## Layout
+## Security and ownership
 
-```text
-apps/       studio-ui (the Studio), cli
-services/   local-daemon: runs the work, serves the Studio on 127.0.0.1
-packages/   contracts, core, provider-sdk, providers, engine-adapters
-workers/    Python inside Unreal, Blender and the voice program
-tests/      by department, offline and without keys
-samples/    small projects that prove a part of Zoawu
-docs/       layout, decisions, evidence
-roadmap/    research and specifications
-```
+- The Studio listens on `127.0.0.1` only and asks for a token.
+- Keys stay in an encrypted store on your computer.
+- Files are written only inside the project folder.
+- Zoawu never changes from a local tool to a paid one by itself.
+- Assets with an unknown or unsuitable license are blocked from release.
 
-Each layer is divided into the same departments: [how the repository is laid out](docs/architecture.md). To work on it, see [CONTRIBUTING.md](CONTRIBUTING.md).
+## Documentation
+
+| | |
+|---|---|
+| [Architecture](docs/architecture.md) | How the repository is laid out |
+| [Decisions](docs/adr) | Why it is built this way |
+| [Status](docs/status.md) | The Unity path, its proofs and gaps |
+| [Roadmap](roadmap/README.md) | Research and what comes next |
+| [Contributing](CONTRIBUTING.md) | How to work on Zoawu |
 
 ## License
 
-Original Zoawu core is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for third-party provenance and explicit license exclusions.
+The code is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for third-party work and exclusions. Unreal Engine, MetaHuman and Fab are trademarks of Epic Games. Unity and Blender belong to their owners. Zoawu is not affiliated with any of them.

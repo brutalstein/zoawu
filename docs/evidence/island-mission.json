@@ -1,0 +1,63 @@
+{
+  "mission": "Ouzo, No Ice",
+  "date": "2026-12-23",
+  "computer": "RTX 5070 Laptop 8 GB, 31 GB RAM, Windows 11",
+  "engine": "Unreal Engine 5.9",
+  "ask": "A single, very detailed assassination mission in the open world of a private island resort in the Maldives, in the class of Hitman World of Assassination. Midday, clear sky. The target is a disgraced shipping magnate who hides behind a charity gala weekend. Many ways to do it.",
+  "note": "Seconds are of the last run that did the work of the step; later runs reuse what did not change.",
+  "steps": [
+    {
+      "step": "plan",
+      "seconds": 809,
+      "said": "Ouzo, No Ice: 9 buildings, 31 people, 5 stories"
+    },
+    {
+      "step": "place",
+      "seconds": 0,
+      "said": "31 people, 98 things"
+    },
+    {
+      "step": "voices",
+      "seconds": 568,
+      "said": "31 voices, 239 of 239 lines, each one listened to"
+    },
+    {
+      "step": "packs",
+      "seconds": 1,
+      "said": "dressed people, 3 ways to walk, 22 acts, 28 sounds"
+    },
+    {
+      "step": "plugin",
+      "seconds": 8,
+      "said": "built"
+    },
+    {
+      "step": "world",
+      "seconds": 104,
+      "said": "1243 pieces"
+    }
+  ],
+  "survey": {
+    "people": 31,
+    "spots": 95,
+    "things": 98,
+    "unreachable": 0
+  },
+  "trials": [
+    {
+      "way": "direct",
+      "guards_notice": false,
+      "won": true,
+      "game_seconds": 59,
+      "spotted": 0
+    },
+    {
+      "way": "st-ouzo",
+      "guards_notice": true,
+      "won": false,
+      "target_dead": true,
+      "spotted": 1,
+      "told": "could not leave: fell into the water beside the jetty"
+    }
+  ]
+}
