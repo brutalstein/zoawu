@@ -15,11 +15,18 @@ WORKERS = ("cast", "world", "film")
 
 
 def rooms():
+    before = None
     while True:
         with open(os.environ["ZOAWU_ROOM"], encoding="utf-8") as f:
             room = json.load(f)
-        if room["worker"] not in WORKERS or not os.path.exists(room["ZOAWU_DESK"]):
+        if room["worker"] not in WORKERS:
             return
+        if not os.path.exists(room["ZOAWU_DESK"]):
+            if room == before:
+                return
+            before = room
+            continue
+        before = room
         yield importlib.import_module(room["worker"]).Desk(room)
 
 

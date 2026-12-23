@@ -649,10 +649,18 @@ class Desk(desk.Desk):
     def work(self):
         self.say("working", "stage")
         eye = yield from enter(self.name)
-        self.let_somebody_walk()
-        self.world = World(os.path.join(os.path.dirname(os.path.dirname(self.recipe_path)), "Scans"))
-        yield from self.turns()
-        see(eye)
+        try:
+            self.let_somebody_walk()
+            self.world = World(os.path.join(os.path.dirname(os.path.dirname(self.recipe_path)), "Scans"))
+            yield from self.turns()
+            if self.levels.is_in_play_in_editor():
+                self.levels.editor_request_end_play()
+                while self.levels.is_in_play_in_editor():
+                    yield
+        finally:
+            if self.levels.is_in_play_in_editor():
+                self.levels.editor_request_end_play()
+            see(eye)
 
     def let_somebody_walk(self):
         unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/Game/ThirdPerson", "/Game/Characters", "/Game/Input"])

@@ -94,10 +94,14 @@ class Frames:
         self.goes = [(0.0, 0.0, 0.0), *(moment.get(shot["of"], (0, 0, 0)) for moment in later)]
         if shot.get("eye"):
             made = {"at": tuple(shot["eye"]["at"]), "aim": tuple(shot["eye"]["to"]), "lens": shot["lens"], "cost": 0.0, "problems": []}
-        elif not bodies:
-            return None
+            if math.dist(made["at"], made["aim"]) < 1 or any(math.dist(made["at"], b["eyes"]) < 1 for b in bodies.values()):
+                return self.stuck("The camera and its target need separate positions.")
+        elif not bodies or (shot["of"] != "all" and shot["of"] not in bodies):
+            return self.stuck("There is nobody to frame.")
         else:
             made = self.all(shot, bodies) if shot["of"] == "all" else self.one(shot, bodies, partner)
+        if not made.get("feasible", True):
+            return made
         made["aperture"] = 11.0 if shot["focus"] == "deep" and shot["size"] != "wide" else APERTURE[shot["size"]]
         self.move(made, shot, bodies)
         self.remember(made, shot, bodies, partner)
@@ -114,9 +118,10 @@ class Frames:
         best = None
         if shot["move"] == "follow" and any(math.dist(g, (0, 0, 0)) > 10 for g in self.goes):
             best = self.best(shot, bodies, partner, tall, middle, far, along=True) or self.best(shot, bodies, partner, tall, middle, far, along=False)
-        best = best or self.best(shot, bodies, partner, tall, middle, far)
+        else:
+            best = self.best(shot, bodies, partner, tall, middle, far)
         if best is None:
-            return self.stuck(shot, eyes, body["turn"], far)
+            return self.stuck()
         # Room in front of the face: the picture is aimed a little to where the person looks.
         ahead = way(body["turn"])
         across = way(best["turned"] + 90)
@@ -141,7 +146,7 @@ class Frames:
         spots = self.past_a_shoulder(shot, bodies, far) if shot.get("over") in bodies else self.around(body, far, HEIGHT[shot["height"]])
         best = None
         for at, wanted, cost in spots:
-            if along is not None and not all((not along or self.place.free(add(at, g))) and self.place.sees(add(at, g) if along else at, add(eyes, g)) and flat(at, add(eyes, g)) > 60 for g in self.goes):
+            if along is not None and not all(self.place.free(eye) and self.place.sees(eye, add(eyes, g)) and flat(eye, add(eyes, g)) > 60 for g in self.goes for eye in (add(at, g) if along else at,)):
                 continue
             if not self.place.free(at) or any(flat(at, b["feet"]) < BODY + 14 and at[2] < b["eyes"][2] + 30 for b in bodies.values()):
                 continue
@@ -156,10 +161,10 @@ class Frames:
             cost += 1.4 * abs(math.log(lens / shot["lens"]))
             turned = bearing(eyes, at)
             cost += apart(turned, wanted) / 45
-            if partner in bodies:
+            if partner in bodies and partner != shot["of"]:
                 pair = tuple(sorted((shot["of"], partner)))
                 a, b = (bodies[who]["eyes"] for who in pair)
-                if self.line.get(pair, side(a, b, at)) != side(a, b, at):
+                if flat(a, b) > 1 and self.line.get(pair, side(a, b, at)) != side(a, b, at):
                     cost += 6
             if self.before and self.before["of"] == shot["of"] and apart(self.before["turned"], turned) < 30 and abs(SIZES.index(self.before["size"]) - SIZES.index(shot["size"])) < 2:
                 cost += 3
@@ -204,7 +209,7 @@ class Frames:
         width = max(520.0, spread * 1.7 + 200)
         far = width * shot["lens"] / SENSOR[0]
         turns = [b["turn"] for b in bodies.values()]
-        pair = tuple(sorted(bodies)) if len(bodies) == 2 else None
+        pair = tuple(sorted(bodies)) if len(bodies) == 2 and spread > 1 else None
         best = None
         for nearer in (1.0, 1.25, 0.8, 0.62, 0.48, 0.36):
             for step in range(STEPS):
@@ -218,9 +223,9 @@ class Frames:
                     inside = math.degrees(math.atan(SENSOR[0] / 2 / lens)) * 0.9
                     out = [apart(bearing(at, b["eyes"]), bearing(at, middle)) > inside for b in bodies.values()]
                     hidden = sum(o or not self.place.sees(at, b["eyes"]) or any(in_the_way(at, b["eyes"], other) for other in bodies.values() if other is not b) for o, b in zip(out, bodies.values()))
-                    hidden += sum(self.hidden(at, who, None, False) for who in bodies)
                     if hidden == len(bodies):
                         continue
+                    hidden += sum(self.hidden(at, who, None, False) for who in bodies)
                     faces = sum(apart(turn, turned) > 100 for turn in turns) / len(turns)
                     cost = 4 * hidden + 1.2 * faces + 1.5 * abs(math.log(nearer)) + (0.35 if up == 0 else 0.0 if up == 60 else 0.3)
                     cost += 1.2 * (1 - min(1.0, self.place.depth(middle, way(turned + 180)) / 900))
@@ -234,14 +239,13 @@ class Frames:
                     if best is None or cost < best["cost"]:
                         best = {"at": at, "lens": lens, "cost": cost, "turned": turned, "hidden": hidden}
         if best is None:
-            return self.stuck(shot, middle, turns[0], far)
+            return self.stuck()
         best["aim"] = (middle[0], middle[1], middle[2] - 30)
         best["problems"] = ["Something hides one of them from everywhere a camera fits."] if best.pop("hidden") else []
         return best
 
-    def stuck(self, shot, eyes, turn, far):
-        spot = add(eyes, way(turn), min(far, 120.0))
-        return {"at": spot, "aim": eyes, "lens": shot["lens"], "cost": 99.0, "turned": turn, "problems": ["No camera fits here that sees the face. Give them more room, or set this shot up by hand."]}
+    def stuck(self, problem="No camera fits here that sees the subject. Give it more room, or set this shot up by hand."):
+        return {"feasible": False, "problems": [problem]}
 
     # ---- the way of the camera
 
@@ -276,10 +280,11 @@ class Frames:
         pair = tuple(sorted((shot["of"], partner))) if partner in bodies and shot["of"] in bodies else tuple(sorted(bodies)) if shot["of"] == "all" and len(bodies) == 2 else None
         if pair:
             a, b = (bodies[who]["eyes"] for who in pair)
-            now = side(a, b, at)
-            if self.line.get(pair, now) != now:
-                made["problems"].append("The camera crosses the line between them: they seem to change places.")
-            self.line[pair] = now
+            if flat(a, b) > 1:
+                now = side(a, b, at)
+                if self.line.get(pair, now) != now:
+                    made["problems"].append("The camera crosses the line between them: they seem to change places.")
+                self.line[pair] = now
         self.before = {"of": shot["of"], "size": shot["size"], "turned": made.pop("turned", bearing(made["aim"], at))}
 
 
@@ -338,7 +343,11 @@ def check():
     assert near["at"][0] < 95 and not near["problems"] and wall.sees(near["at"], two["a"]["eyes"])
     # Walled in: no picture is passed off as a good one.
     cell = Boxes(((-60, -60, 0), (60, -40, 300)), ((-60, 40, 0), (60, 60, 300)), ((-60, -60, 0), (-40, 60, 300)), ((40, -60, 0), (60, 60, 300)))
-    assert Frames(cell).shot(want("a", "medium"), {"a": two["a"]})["problems"]
+    blocked = Frames(cell).shot(want("a", "medium"), {"a": two["a"]})
+    assert not blocked.get("feasible", True) and blocked["problems"]
+    same = Frames(open_field).shot(want("a", "close", eye={"at": [0, 0, 165], "to": [0, 0, 165]}), two)
+    assert not same.get("feasible", True) and same["problems"]
+    assert not Frames(open_field).shot(want("all", "wide"), {}).get("feasible", True)
     # A push comes nearer, and stops before what stands in its way.
     push = Frames(open_field).shot(want("a", "close", move="push"), {"a": two["a"]})
     assert math.dist(push["to"], two["a"]["eyes"]) < math.dist(push["at"], two["a"]["eyes"]) - 10

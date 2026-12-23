@@ -1,3 +1,4 @@
+import { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +13,7 @@ let root: string;
 let engine: ZoawuEngine;
 let daemon: StartedDaemon;
 let id: string;
+let heldEditor: ChildProcess | undefined;
 
 const at = (file: string) => path.join(root, file);
 function lay(file: string, text = "x") {
@@ -36,6 +38,7 @@ async function until(check: () => boolean | Promise<boolean>) {
 }
 
 beforeEach(async () => {
+  heldEditor = undefined;
   home = mkdtempSync(path.join(os.tmpdir(), "zoawu-removal-"));
   root = path.join(home, "game");
   mkdirSync(root);
@@ -45,7 +48,7 @@ beforeEach(async () => {
     homeDir: home,
     engine,
     services: testServices(engine),
-    programs: { openEditor: fakeEditor, library: new Library(engine, { allowed: () => new Set() } as unknown as Tools, home, new PolyHaven()), bringPlayer: () => undefined },
+    programs: { openEditor: (input) => heldEditor ?? fakeEditor(input), library: new Library(engine, { allowed: () => new Set() } as unknown as Tools, home, new PolyHaven()), bringPlayer: () => undefined },
   });
   id = engine.adoptProject({ name: "Trial", root_path: root, engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
 });
@@ -92,6 +95,21 @@ describe("what is removed", () => {
     expect((await call("DELETE", `/${id}/trash/${removed.id}`)).status).toBe(404);
     expect((await call("DELETE", `/${id}/trash/${encodeURIComponent("../world")}`)).status).toBe(404);
     expect((await trash("person", "../marta")).status).toBe(400);
+  });
+
+  it("reserves the old name while an editor still has files that belong in trash", async () => {
+    heldEditor = new ChildProcess();
+    await call("POST", `/${id}/world`, { id: "alley" });
+    await call("POST", `/${id}/world/alley/open`);
+    try {
+      lay("Saved/World/alley/take.png", "old");
+      expect((await trash("place", "alley")).status).toBe(200);
+      expect((await call("POST", `/${id}/world`, { id: "alley" })).json.error?.code).toBe("ROOM_REMOVING");
+    } finally {
+      heldEditor.emit("exit");
+      await until(() => !existsSync(at("Saved/World/alley")));
+    }
+    expect((await call("POST", `/${id}/world`, { id: "alley" })).status).toBe(201);
   });
 
   it("takes only the recordings along that nobody else uses", async () => {

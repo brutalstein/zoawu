@@ -83,6 +83,19 @@ describe("the cut sheet", () => {
     expect(cutSheet(film).beats[0]!.length).toBeCloseTo(10);
   });
 
+  it("does not emit a rounded zero walk or an invisible cut for a short first walk", () => {
+    const film = talk({ beats: [{ id: "step", who: "marta", walk: [0.01, 0, 0], feeling: "calm", meaning: "She stirs.", tension: 0, rest: 0 }] });
+    const sheet = cutSheet(planned(film));
+    expect(sheet.beats[0]?.walk).toBeUndefined();
+    expect(sheet.shots.every((shot) => shot.length > 0)).toBe(true);
+  });
+
+  it("keeps long reasons within the contract when cutting closer", () => {
+    const film = talk({ genres: { action: 1 } });
+    film.beats = [{ ...film.beats[0]!, rest: 5 }, { ...film.beats[0]!, id: "again", meaning: "a".repeat(400), to: undefined }];
+    expect(() => FilmRecipeSchema.parse(planned(film))).not.toThrow();
+  });
+
   it("names what an editor would send back", () => {
     const film = planned(talk());
     const first = film.shots.find((s) => s.of === "marta")!;

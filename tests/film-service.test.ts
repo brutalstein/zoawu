@@ -1,11 +1,12 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FilmRecipeSchema, type FilmRecipe } from "@zoawu/contracts";
 import { ZoawuEngine } from "@zoawu/core";
 import { sceneOf, startLocalDaemon, wavSeconds, type StartedDaemon } from "@zoawu/local-daemon";
 import { fakeEditor, testServices } from "./support/doubles.js";
+import * as minds from "../services/local-daemon/src/minds.js";
 
 /** A recording of so many seconds: 8000 samples of one byte each. */
 function wav(seconds: number): Buffer {
@@ -37,6 +38,7 @@ let engine: ZoawuEngine;
 let daemon: StartedDaemon;
 let project: string;
 let asked: any;
+let waitForVoice: Promise<void> | undefined;
 
 async function call(method: string, route: string, body?: unknown) {
   const res = await fetch(`${project}${route}`, { method, headers: { authorization: `Bearer ${daemon.token}` }, ...(body !== undefined && { body: JSON.stringify(body) }) });
@@ -55,6 +57,7 @@ const save = (revision: string, recipe: unknown) => call("PUT", "/film/meeting",
 
 describe("the scenes of a game", () => {
   beforeEach(async () => {
+    waitForVoice = undefined;
     home = mkdtempSync(path.join(os.tmpdir(), "zoawu-film-"));
     root = path.join(home, "game");
     mkdirSync(root);
@@ -72,7 +75,12 @@ describe("the scenes of a game", () => {
         bringPlayer: () => undefined,
         record: async ({ recipe }: { recipe: string }) => {
           asked = JSON.parse(readFileSync(recipe, "utf8"));
-          for (const { speech } of Object.values<any>(asked.motions)) writeFileSync(path.join(path.dirname(recipe), speech.file), wav(4));
+          await waitForVoice;
+          for (const { speech } of Object.values<any>(asked.motions)) {
+            const file = path.join(path.dirname(recipe), speech.file);
+            writeFileSync(file, wav(4));
+            writeFileSync(file + ".json", JSON.stringify({ says: speech.says, voice: speech.voice }));
+          }
         },
       },
     });
@@ -113,6 +121,14 @@ describe("the scenes of a game", () => {
     expect(json.error.code).toBe("FILM_PEOPLE_MISSING");
   });
 
+  it("refuses an order for an empty scene and rejects malformed shot rows", async () => {
+    await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
+    const { recipe, revision } = await scene();
+    expect((await save(revision, { ...recipe, shots: [null] })).json.error.message).toContain("shots.0");
+    await call("POST", "/film/meeting/open", {});
+    expect((await call("POST", "/film/meeting/desk", { make: true })).json.error.code).toBe("FILM_EMPTY");
+  });
+
   it("cuts to the real length of the voices, and tells the open editor", async () => {
     await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
     const { recipe, revision } = await scene();
@@ -130,6 +146,44 @@ describe("the scenes of a game", () => {
     await until((s) => s.ordered > 0);
     await call("POST", "/film/meeting/desk", { make: false });
     await until((s) => s.ordered === undefined);
+  });
+
+  it("does not use a completed background take for a line edited in the meantime", async () => {
+    await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
+    const first = await scene();
+    await save(first.revision, { ...first.recipe, ...SCENE });
+    let release!: () => void;
+    waitForVoice = new Promise((resolve) => { release = resolve; });
+    try {
+      expect((await call("POST", "/film/meeting/record", {})).status).toBe(202);
+      const { recipe, revision } = await scene();
+      recipe.beats[1]!.says = "Come with me.";
+      expect((await save(revision, recipe)).status).toBe(200);
+    } finally {
+      release();
+    }
+    const { sheet } = await until((s) => !s.recording);
+    expect(sheet.beats[1].voice).toBeUndefined();
+  });
+
+  it("keeps an edit made while the writer is still answering", async () => {
+    await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
+    const answer = Promise.withResolvers<unknown>();
+    const writer = vi.spyOn(minds, "askJson").mockImplementation(() => answer.promise as never);
+    try {
+      expect((await call("POST", "/film/meeting/draw", { ask: "Write a scene." })).status).toBe(202);
+      const { recipe, revision } = await scene();
+      expect((await save(revision, { ...recipe, ...SCENE })).status).toBe(200);
+      answer.resolve({
+        say: "Done.", genres: [], people: [{ who: "ada", x: 0, y: 0, floor: 0, turn: 0 }],
+        beats: [{ id: "new", who: "ada", to: "", says: "", feeling: "calm", meaning: "She listens.", tension: 0, walks: false, x: 0, y: 0, rest: 0 }],
+      });
+      expect((await until((s) => s.drawing && (s.drawing.said !== undefined || s.drawing.problem))).drawing.problem).toContain("changed");
+      expect((await scene()).recipe.beats).toEqual(SCENE.beats);
+    } finally {
+      answer.resolve(undefined);
+      writer.mockRestore();
+    }
   });
 });
 
@@ -153,4 +207,14 @@ it("reads the length of a recording, and is not fooled by a file that is none", 
   expect(wavSeconds(wav(3))).toBe(3);
   expect(wavSeconds(wav(3).subarray(0, 44 + 8000))).toBe(1);
   expect(wavSeconds(Buffer.from("RIFF"))).toBe(0);
+});
+
+it("handles a truncated format chunk after another chunk", () => {
+  const bytes = Buffer.alloc(44);
+  bytes.write("RIFF");
+  bytes.write("WAVEJUNK", 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.write("fmt ", 36);
+  bytes.writeUInt32LE(16, 40);
+  expect(wavSeconds(bytes)).toBe(0);
 });

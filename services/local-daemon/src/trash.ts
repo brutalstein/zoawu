@@ -89,8 +89,9 @@ export class Trash {
   }
 
   /** Everything is where it belongs. */
-  async settled(): Promise<void> {
-    await Promise.all(this.moving.values());
+  async settled(id?: string): Promise<void> {
+    if (id !== undefined) await this.moving.get(id);
+    else await Promise.all(this.moving.values());
   }
 
   private read(root: SafePathBroker, id: string): Removed & { files: string[] } {

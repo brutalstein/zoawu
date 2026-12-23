@@ -37,4 +37,14 @@ describe("clothes chosen by whoever draws somebody", () => {
     shod.clothes.push({ piece: "Boots", colours: [] });
     expect(personOf(worn, shod, WARDROBE).recipe.clothes?.[0]?.set).toEqual({ Cloth: [0.123, 0.2, 0.3, 1], Rough: 0.9 });
   });
+
+  it("reports a dye that cannot be applied, and keeps only one copy of the garment", () => {
+    const result = personOf(bare, { ...answer(), clothes: [
+      { piece: "Boots", colours: [{ of: "Leather", hex: "#ffffff" }] },
+      { piece: BOOTS.item, colours: [] },
+    ] }, WARDROBE);
+    expect(result.say).toContain("Leather");
+    expect(result.say).toContain("Boots");
+    expect(result.recipe.clothes).toHaveLength(1);
+  });
 });

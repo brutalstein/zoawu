@@ -5,6 +5,7 @@ person at the Studio looks at and orders; when that file is gone, the worker put
 It answers in state.json. All work is a generator: every yield gives the editor a tick to draw, load and compile.
 """
 
+import hashlib
 import json
 import os
 import time
@@ -63,6 +64,25 @@ def console(line):
     unreal.SystemLibrary.execute_console_command(None, line)
 
 
+def write_json(path, data):
+    """A reader sees either whole version, including when Windows briefly locks the destination."""
+    pending = path + ".new"
+    try:
+        with open(pending, "w", encoding="utf-8") as f:
+            json.dump(data, f, allow_nan=False)
+        for attempt in range(50):
+            try:
+                os.replace(pending, path)
+                return
+            except PermissionError:
+                if attempt == 49:
+                    raise
+                time.sleep(0.01)
+    finally:
+        if os.path.exists(pending):
+            os.remove(pending)
+
+
 # ---------------------------------------------------------------- the desk
 
 
@@ -74,6 +94,7 @@ class Desk:
         self.asks = room.get("ZOAWU_DESK")
         self.log, self.card, self.seen = [], {}, {}
         self.recipe = self.desk = None
+        self.revision = None
         self.quiet = self.awake = time.time()
         self.resting = False  # between two turns, with nothing to do
         os.makedirs(self.out, exist_ok=True)
@@ -88,36 +109,43 @@ class Desk:
 
     def stirred(self):
         """Somebody changed the recipe or asks for something else."""
-        return any(p and os.path.exists(p) and os.stat(p).st_mtime_ns != self.seen.get(p) for p in (self.recipe_path, self.asks))
+        return not self.wanted() or any(self.changed(p) for p in (self.recipe_path, self.asks) if p)
+
+    def changed(self, path):
+        try:
+            return os.stat(path).st_mtime_ns != self.seen.get(path)
+        except FileNotFoundError:
+            return True
 
     def news(self, path):
         """What the file says, if it says something new. Half a file means that somebody is still writing it."""
-        stamp = os.stat(path).st_mtime_ns
+        try:
+            stamp = os.stat(path).st_mtime_ns
+        except FileNotFoundError:
+            return None
         if stamp == self.seen.get(path):
             return None
         try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-        except (json.JSONDecodeError, PermissionError):
+            with open(path, "rb") as f:
+                raw = f.read()
+            data = json.loads(raw)
+        except FileNotFoundError:
+            return None
+        except (json.JSONDecodeError, UnicodeDecodeError, PermissionError):
             if time.time() - stamp / 1e9 < 2:
                 return None
             self.seen[path] = stamp
             raise
         self.seen[path] = stamp
+        if path == self.recipe_path:
+            self.revision = hashlib.sha256(raw).hexdigest()[:16]
         self.quiet = self.awake = time.time()
         return data
 
     def say(self, status, part=None, **facts):
         """state.json: how it goes, and everything known so far."""
-        self.card.update(facts)
-        path = os.path.join(self.out, "state.json")
-        with open(path + ".new", "w", encoding="utf-8") as f:
-            json.dump({**self.card, "status": status, "part": part, "log": self.log[-40:]}, f)
-        for _ in range(50):
-            try:
-                return os.replace(path + ".new", path)
-            except PermissionError:  # Windows: somebody is reading it at this moment
-                time.sleep(0.01)
+        self.card.update(facts, status=status, part=part)
+        write_json(os.path.join(self.out, "state.json"), {**self.card, "log": self.log[-40:]})
 
     def failed(self):
         self.log.append(traceback.format_exc())
@@ -211,6 +239,9 @@ def run(rooms):
     console("r.HairStrands.SwapType 1")
 
     pace, at = Pace(), [None]
+    room = os.environ.get("ZOAWU_ROOM")
+    heartbeat = os.path.join(os.path.dirname(room), "zoawu-heartbeat") if room else None
+    next_beat = 0.0
 
     def work():
         for desk in rooms:
@@ -219,18 +250,31 @@ def run(rooms):
                 yield from desk.work()
             except Exception:
                 desk.failed()
+                while desk.asks and desk.wanted():
+                    yield
             yield from wait(5)
 
     steps = work()
 
     def tick(_):
+        nonlocal next_beat
         try:
             next(steps)
-        except StopIteration:
-            unreal.unregister_slate_post_tick_callback(handle)
-            unreal.EditorPythonScripting.set_keep_python_script_alive(False)
-            unreal.SystemLibrary.quit_editor()
+            pace.keep(at[0])
+            now = time.monotonic()
+            if heartbeat and now >= next_beat:
+                with open(heartbeat, "w", encoding="utf-8") as f:
+                    f.write(str(now))
+                next_beat = now + 1
+        except Exception as error:
+            if not isinstance(error, StopIteration):
+                unreal.log_error(traceback.format_exc())
+            try:
+                steps.close()
+            finally:
+                unreal.unregister_slate_post_tick_callback(handle)
+                unreal.EditorPythonScripting.set_keep_python_script_alive(False)
+                unreal.SystemLibrary.quit_editor()
             return
-        pace.keep(at[0])
 
     handle = unreal.register_slate_post_tick_callback(tick)

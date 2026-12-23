@@ -64,9 +64,9 @@ export function cutSheet(film: FilmRecipe, voices: ReadonlyMap<string, { file: s
   const beats = film.beats.map((beat) => {
     const voice = voices.get(beat.id);
     const says = beat.says ? LEAD_S + (voice?.seconds ?? Math.max(0.8, beat.says.split(/\s+/).length / WORDS_S)) : 0;
-    const walks = beat.walk ? walkSeconds(stands.get(beat.who)!, beat.walk) : 0;
+    const walks = beat.walk ? round(walkSeconds(stands.get(beat.who)!, beat.walk)) : 0;
     if (beat.walk) stands.set(beat.who, beat.walk);
-    const laid = { id: beat.id, at: round(at), length: round(Math.max(says, walks, SHORTEST_BEAT_S) + beat.rest), ...(voice && beat.says && { voice: voice.file }), ...(walks > 0 && { walk: round(walks) }) };
+    const laid = { id: beat.id, at: round(at), length: round(Math.max(says, walks, SHORTEST_BEAT_S) + beat.rest), ...(voice && beat.says && { voice: voice.file }), ...(walks > 0 && { walk: walks }) };
     at += laid.length;
     return laid;
   });
@@ -137,11 +137,11 @@ export function planShots(film: FilmRecipe, sheet: CutSheet = cutSheet({ ...film
     }
     const means = beat.meaning || (beat.says ? `What ${beat.who} says.` : `What ${beat.who} does.`);
     const size = beat === peak && peak.tension >= d.near + 0.2 ? "detail" : beat.tension >= d.near ? "close" : "medium";
-    const over = crowd && beat.to && size === "medium" ? { over: beat.to } : {};
+    const over = crowd && beat.to && beat.to !== beat.who && size === "medium" ? { over: beat.to } : {};
     const first = i === 0;
     let after = 0;
 
-    if (first && d.withhold < 0.5) {
+    if (first && d.withhold < 0.5 && (!beat.walk || seconds >= Math.max(d.dwell, 2) + d.dwell)) {
       put(beat, { of: "all", size: "wide", why: "Where we are, and who is here." });
       // The place is read, and then the words count.
       after = Math.max(d.dwell, 2);
@@ -156,13 +156,13 @@ export function planShots(film: FilmRecipe, sheet: CutSheet = cutSheet({ ...film
         const early = after === 0 && now?.shot.of === beat.who && seen < d.dwell;
         if (!early) put(beat, { of: beat.who, size, why: means, ...over, ...(after > 0 && { after }), ...(beat === peak && !film.gentle && { move: "push" }) });
       } else if (stale && size !== "detail") {
-        put(beat, { of: beat.who, size: SIZES[SIZES.indexOf(size) + 1]!, why: `Closer: ${means}`, ...(!film.gentle && { move: "push" }) });
+        put(beat, { of: beat.who, size: SIZES[SIZES.indexOf(size) + 1]!, why: `Closer: ${means}`.slice(0, 400), ...(!film.gentle && { move: "push" }) });
       }
     }
     // Somebody listens. How they take it is half of what was said.
     const reveals = d.withhold >= 0.5 && crowd && beat === reveal && seconds > d.dwell * 2;
     const turn = Math.max(after + d.dwell, seconds * (reveals ? 0.45 : 0.6));
-    if (beat.to && beat.says && seconds > d.long * 0.75 && seconds - turn >= d.dwell * (reveals ? 1.8 : 0.8)) {
+    if (beat.to && beat.to !== beat.who && beat.says && seconds > d.long * 0.75 && seconds - turn >= d.dwell * (reveals ? 1.8 : 0.8)) {
       put(beat, { of: beat.to, size: size === "medium" ? "medium" : "close", after: round(turn), why: `How ${beat.to} takes it.` });
       now!.seen = seconds - turn;
     } else if (now) now.seen = now.shot.beat === beat.id ? seconds - (now.shot.after ?? 0) : seen + seconds;

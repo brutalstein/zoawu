@@ -106,14 +106,15 @@ export type FilmRecipe = z.infer<typeof FilmRecipeSchema>;
 /** When everything happens: of a moment also what was recorded for it, and how long somebody walks. Worked out from the recipe and the recordings, and the same for the editor and the Studio. */
 export const CutSheetSchema = z.object({
   length: z.number().min(0),
-  beats: z.array(z.object({ id: CastIdSchema, at: z.number(), length: z.number(), voice: z.string().regex(/^voice\/[a-z0-9][a-z0-9-]{0,80}\.wav$/).optional(), walk: z.number().positive().optional() })),
-  shots: z.array(z.object({ id: CastIdSchema, at: z.number(), length: z.number() })),
+  beats: z.array(z.object({ id: CastIdSchema, at: z.number().min(0), length: z.number().positive(), voice: z.string().regex(/^voice\/[a-z0-9][a-z0-9_-]{0,82}\.wav$/).optional(), walk: z.number().positive().optional() })),
+  shots: z.array(z.object({ id: CastIdSchema, at: z.number().min(0), length: z.number().min(0) })),
 });
 export type CutSheet = z.infer<typeof CutSheetSchema>;
 
 /** What the Studio asks of the open scene. */
 export const FilmDeskSchema = z.object({
   sheet: CutSheetSchema.nullable(),
+  revision: z.string().regex(/^[a-f0-9]{16}$/).optional(),
   /** The second that is shown. A new number makes an ask new, even when it says the same. */
   show: z.object({ at: z.number().min(0), number: z.number() }).optional(),
   play: z.object({ from: z.number().min(0), number: z.number() }).nullable().optional(),

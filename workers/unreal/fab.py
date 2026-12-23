@@ -13,6 +13,8 @@ import time
 
 import unreal
 
+from desk import write_json
+
 TOOL = "FabToolset.FabToolset"
 HOME = "/Game/Fab/MetaHuman"  # where Epic's importer puts a package
 OTHERS = {"Humans", "Head", "Grooms", "Characters & Creatures", "Creatures & Monsters", "Unreal Engine"}  # people, hair and kits
@@ -29,7 +31,10 @@ class Refused(Exception):
 
 def ask(tool, **args):
     answer = unreal.ToolsetRegistry.execute_tool(TOOL, tool, json.dumps(args))
+    until = time.monotonic() + LIMIT
     while not answer.is_complete:
+        if time.monotonic() >= until:
+            raise Refused(f"{tool} did not answer in time")
         yield
     if answer.error:
         raise Refused(str(answer.error))
@@ -95,9 +100,7 @@ class Fab:
 
     def put(self, listing, card):
         os.makedirs(self.shelf, exist_ok=True)
-        with open(self.cards_file + ".new", "w", encoding="utf-8") as f:
-            json.dump({**self.cards(), listing: card}, f, indent=1)
-        os.replace(self.cards_file + ".new", self.cards_file)
+        write_json(self.cards_file, {**self.cards(), listing: card})
 
     def learn(self, sewn):
         """The knobs of a piece show only when it is worn. The shelf remembers them, so that whoever dresses somebody later knows its colours."""
@@ -169,9 +172,7 @@ class Fab:
             if not self.cursor:
                 break
         self.found += fresh
-        with open(self.found_file + ".new", "w", encoding="utf-8") as f:
-            json.dump({"words": words, "cards": self.found, "more": bool(self.cursor)}, f)
-        os.replace(self.found_file + ".new", self.found_file)
+        write_json(self.found_file, {"words": words, "cards": self.found, "more": bool(self.cursor)})
         self.told["n"] += 1
 
     def card(self, listing):
