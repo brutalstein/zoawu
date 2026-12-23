@@ -84,25 +84,26 @@ A language model writes only the plan. Fixed code measures the layout, checks th
 
 ## Measured results
 
-One test mission, *Ouzo, No Ice*, on one laptop (RTX 5070 Laptop 8 GB, 31 GB RAM), 23 December 2026. The record is in [docs/evidence/island-mission.json](docs/evidence/island-mission.json).
+One new project, *Low Tide at Paradise*, from one description, on one laptop (RTX 5070 Laptop 8 GB, 31 GB RAM), 23 December 2026. The record is in [docs/evidence/one-description-mission.json](docs/evidence/one-description-mission.json).
 
 | Step | Result | Time |
 |---|---|---:|
-| Mission plan | 9 buildings, 31 people, 5 stories | 13 min 29 s |
-| Voices | 31 voices, 239 of 239 lines passed a speech-recognition check | 9 min 28 s |
-| World in Unreal | 1,243 pieces, no unreachable place among 95 spots and 98 objects | 1 min 44 s |
-| Play test, direct way | Won in 59 s of game time, guards set to ignore the player | about 1 min |
-| Play test, five stories | Not yet all won. In the first, the target was poisoned as planned, but the self-player did not reach the exit | in progress |
+| Mission plan | 9 buildings, 34 people, 5 stories | 9 min 42 s |
+| Voices | 34 voices, 269 of 269 lines passed a speech-recognition check | 20 min 11 s |
+| World in Unreal | 1,160 pieces, no unreachable place among 108 spots and 97 objects | 1 min 14 s |
+| Play test | 6 of 6 ways won by the self-player, 87 to 548 s of game time each, one at the second try | 19 min 48 s |
+
+The plan was not edited. The run was not unattended: the first builds showed faults in Zoawu, which were repaired before the steps ran again.
 
 The automated tests run offline, without accounts or keys, on Windows and Linux: `pnpm check`.
 
 ## Limits
 
-- **Not yet proven from start to finish.** One description now starts the whole chain for an Unreal game, but no new project has completed it with every story won.
+- **Proven once.** One new project has gone from one description to six won ways. The self-player proves that a mission can be won, not that it is fun or looks right.
 - **One kind of Unreal mission.** The Play department makes third-person stealth missions. The only ready landscape style is a tropical island.
 - **Few faces.** The crowd uses 16 heads, so faces repeat in a large cast.
 - **No packaged Unreal games yet.** They run on the computer that made them. The Unity path packages a small, single-room game for Windows.
-- **Frame rate is not measured yet.**
+- **Frame rate is below the goal of 60.** In the editor build at 1280×720, tests ran at 26 to 55 frames per second on the laptop above, while other programs were in use.
 - **Voices are for non-commercial use.** The voice model used here does not allow commercial releases, and Zoawu blocks them.
 
 The Unity path and its gaps are described in [docs/status.md](docs/status.md).

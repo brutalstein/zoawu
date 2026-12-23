@@ -30,3 +30,5 @@ samples/*/.zoawu-checkpoints/
 samples/*/Assets/Imported/*_LOD*
 samples/*/*.csproj
 samples/*/*.sln
+# Studies of other products: their files are not ours and stay on this computer
+/analysis/

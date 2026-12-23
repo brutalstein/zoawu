@@ -1,0 +1,105 @@
+{
+  "mission": "Sunset Charter",
+  "project": "Low Tide at Paradise",
+  "date": "2026-12-23",
+  "computer": "RTX 5070 Laptop 8 GB, 31 GB RAM, Windows 11",
+  "engine": "Unreal Engine 5.9",
+  "ask": "One very detailed assassination mission in the open world of the Maldives, in the class of Hitman World of Assassination: a luxury resort across a large private island, late afternoon sun, one powerful target with bodyguards, crowds of guests and staff with their own routines, disguises, poison, accidents and hidden ways in. Third person, realistic, no cutscenes.",
+  "note": "A new project from one description. The plan was not edited. It was not an unattended first run: the first builds showed faults in Zoawu (no map of the ways in a new level, start items left on the ground), which were repaired in Zoawu before the steps were run again. Voices took 1211 s when they were recorded; later runs reused them.",
+  "steps": [
+    {
+      "step": "plan",
+      "seconds": 582,
+      "said": "9 buildings, 34 people, 5 stories"
+    },
+    {
+      "step": "voices",
+      "seconds": 1211,
+      "said": "34 voices, 269 of 269 lines, each one listened to"
+    },
+    {
+      "step": "plugin",
+      "seconds": 21,
+      "said": "built"
+    },
+    {
+      "step": "world",
+      "seconds": 74,
+      "said": "1160 pieces"
+    },
+    {
+      "step": "test",
+      "seconds": 1188,
+      "said": "6 ways played to the end, 1 of them at the second try"
+    }
+  ],
+  "survey": {
+    "people": 34,
+    "spots": 108,
+    "things": 97,
+    "unreachable": 0
+  },
+  "pictures_per_second_note": "The game ran in a 1280x720 window at three times its speed for the test, while other programs were in use.",
+  "trials": [
+    {
+      "way": "plain",
+      "how": "the direct way",
+      "guards_notice": false,
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 87,
+      "spotted": 0,
+      "pictures_per_second": 53.8
+    },
+    {
+      "way": "bitter-enough",
+      "how": "poison",
+      "guards_notice": true,
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 463,
+      "spotted": 0,
+      "pictures_per_second": 29.3
+    },
+    {
+      "way": "earth-strap",
+      "how": "electricity",
+      "guards_notice": true,
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 381,
+      "spotted": 0,
+      "pictures_per_second": 30.2
+    },
+    {
+      "way": "two-bolts",
+      "how": "a falling fan",
+      "guards_notice": true,
+      "won": true,
+      "rank": "A professional",
+      "game_seconds": 440,
+      "spotted": 0,
+      "pictures_per_second": 33.1
+    },
+    {
+      "way": "second-plank",
+      "how": "a loose plank",
+      "guards_notice": true,
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 548,
+      "spotted": 0,
+      "pictures_per_second": 26.4
+    },
+    {
+      "way": "one-cover",
+      "how": "gas",
+      "guards_notice": true,
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 305,
+      "spotted": 0,
+      "pictures_per_second": 31.8
+    }
+  ]
+}

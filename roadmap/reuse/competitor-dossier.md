@@ -35,3 +35,23 @@ Inspect electron/, shared/, src/, tests/, .harness/, scripts/ and package manife
 ## Required comparative evidence
 
 For each applicable project record source URL, pinned revision, declared and nested licenses, platform, engine/version, official API/CLI, local/offline support, account modes, paid/free/trial entitlement, asset pipeline, actual native cinematic and package evidence, cost, safety, test results, unsupported features and selected disposition. Use a shared original brief and fixtures, not competitor-owned assets. For closed products test only authorized public/trial behavior; for open products inspect source and test reproducible builds. Report unknowns and do not fabricate benchmark rankings. Update the Phase -1 ADR with all candidates, including Funplay; no full-product fork before passing hard gates.
+
+## Ryuo 1.1.0, read on 23 December 2026
+
+Read: its public documentation, changelog and research articles, and the names of the tools in the public Mac download. Nothing was copied, and the app was not run, so none of this measures its quality.
+
+| What it does | Zoawu today | What to take from it |
+|---|---|---|
+| Writes a complaint down in the user's words, takes the same view before and after a fix, and lets a fresh model decide whether it is gone ([article](https://www.ryuo.ai/research/why-ai-agents-say-fixed-when-it-isnt)) | The self-player proves that a mission can be won. A complaint about how something looks has no proof | Next: complaints in Play and Worlds that only a before-and-after judge can close |
+| Asks the navigation map whether goals can be reached, and compares where a way ends with where it should end ([article](https://www.ryuo.ai/research/can-an-ai-agent-check-that-enemies-can-reach-the-player)) | Done for spots and things in the trial; since today also for houses, as the world is built | The comparison of the end of the way: taken over as an idea |
+| Reads the engine's state after the work and ignores what the agent reports ([article](https://www.ryuo.ai/research/is-the-same-ai-agent-equally-good-in-every-engine)) | The same: only the log of the played game counts | Kill and reopen in the middle of a save, once Zoawu games save |
+| Checkpoints that reopen what depended on the restored files | Revisions of places; plans of missions have none | Revisions of mission plans |
+| Messages that steer work while it runs | A making is stopped and begun again from a step | Later |
+| Unity, Godot, Roblox and web games | Unreal missions, one small Unity path | Not before the Unreal path is solid |
+| Tests a generated model from four sides and makes the agent say where each thumb points (5 of 16 runs right without it, 14 of 16 with it) | Create shows the model in a viewer; nothing checks left, right and front | A check of the sides of a model in Create |
+| Found that textures weigh more than meshes: one lantern takes 536 MB of video memory at 8K and 67 MB at 2K | Not measured per model | A budget of video memory per model |
+| Tests clothes with raised arms | The body show plays poses; clothes are looked at, not measured | A measured test of clothes in raised-arm and deep poses |
+
+By its own documentation Ryuo tests for up to 60 seconds per run, has no face animation or lip sync, and plays cutscenes as generated videos. Those are the places where Zoawu is ahead and should stay ahead.
+
+Order: the present project is hardened first; none of these is started before that.
