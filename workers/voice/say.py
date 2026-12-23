@@ -2,11 +2,13 @@
 
   ZOAWU_VOICE_CLI    breeze-cli of Breeze-TTS-2.cpp
   ZOAWU_VOICE_MODEL  its model (.gguf). The model's license allows no commercial use, of recordings neither.
+  ZOAWU_VOICE_LICENSE  what its owner says of that. It goes into the slip next to a recording, for the release.
 
 A line says what is said (`says`) and who says it and how (`voice`: the options of breeze-cli). Only a line
-that changed is recorded again. The recording is not touched afterwards: moving its pitch makes it a robot.
+that changed, or whose license did, is recorded again. The recording is not touched afterwards: moving its pitch makes it a robot.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -35,12 +37,13 @@ def main(path):
         if not speech or "voice" not in speech:
             continue
         out = os.path.join(os.path.dirname(os.path.abspath(path)), speech["file"])
-        order = {"says": speech["says"], "voice": speech["voice"]}
+        order = {"says": speech["says"], "voice": speech["voice"], "license": os.environ.get("ZOAWU_VOICE_LICENSE", "unknown")}
         slip = out + ".json"  # what the recording on disk was made from
         if os.path.exists(out) and os.path.exists(slip):
             try:
                 with open(slip, encoding="utf-8") as f:
-                    if json.load(f) == order:
+                    made = json.load(f)
+                    if {key: made.get(key) for key in order} == order:
                         print(f"{name}: as it was")
                         continue
             except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
@@ -51,6 +54,8 @@ def main(path):
             pending, receipt = os.path.join(folder, "voice.wav"), os.path.join(folder, "voice.json")
             command = [os.environ["ZOAWU_VOICE_CLI"], os.environ["ZOAWU_VOICE_MODEL"], "--text", speech["says"], *options, "--output", pending]
             subprocess.run(command, check=True, capture_output=True, timeout=max(0, until - time.monotonic()))
+            with open(pending, "rb") as audio:
+                order["sha256"] = hashlib.sha256(audio.read()).hexdigest()
             with open(receipt, "w", encoding="utf-8") as f:
                 json.dump(order, f, indent=1, ensure_ascii=False)
             before = os.path.join(folder, "before.json")

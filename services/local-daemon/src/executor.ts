@@ -477,6 +477,13 @@ async function runTask(
       return failFrom(services, task, workerId, err);
     }
     const bundle = services.engine.exportAuditReport(project.project_id);
+    try {
+      const approval = bundle.approvals.findLast((record) => record.task_id === task.task_id && record.scope === "publish");
+      if (!approval) throw new PolicyViolationError("APPROVAL_NOT_GRANTED", "Approve publication of this release first.");
+      services.engine.policy.verifyApproval(approval, "publish", 0);
+    } catch (err) {
+      return failFrom(services, task, workerId, err);
+    }
     const outputs = bundle.release_rights_passed ? ["Release/audit.json", "Release/NOTICES.txt"] : [];
     const files: Array<{ file: string; bytes: number }> = [];
     if (bundle.release_rights_passed) {
@@ -533,7 +540,7 @@ async function runTask(
         passed: bundle.release_rights_passed,
         summary: bundle.release_rights_passed
           ? `Release audit bundle verified (${bundle.assets.length} assets, 0 rights blockers).${files.length > 0 ? " The exported project was rebuilt on its own and that build was played to its ending." : ""}`
-          : `Release blocked: ${bundle.rights_blockers.join("; ")}`,
+          : `Release blocked. ${bundle.rights_blockers.join(" ")}`,
       },
     });
     return { task: completed.task, evidenceId: completed.evidence.evidence_id };

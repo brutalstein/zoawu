@@ -34,8 +34,10 @@ describe("people made in Unreal", () => {
     ["measures the light on a face", "meter.py"],
   ] as const) {
     it(what, ({ skip }) => {
-      const run = spawnSync("python", ["-B", path.resolve("workers/unreal", file)], { encoding: "utf8" });
-      if (run.error) skip();
+      const run = spawnSync("python", ["-B", path.resolve("workers/unreal", file)], { encoding: "utf8", timeout: 12_000 });
+      if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") skip();
+      expect(run.error).toBeUndefined();
+      expect(run.status, run.stderr).toBe(0);
       expect(run.stderr).toBe("");
       expect(run.stdout.trim()).toBe("ok");
     });

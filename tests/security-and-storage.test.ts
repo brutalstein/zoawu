@@ -79,6 +79,10 @@ describe("C03 & C05: Storage, SafePathBroker (A08), DPAPI Vault, Policy (A09), B
     expect(() => broker.resolveRelative("Assets/door\0.glb")).toThrow(SecurityPathError);
     expect(() => broker.resolveRelative(".zoawu-secrets/key.json")).toThrow(SecurityPathError);
     expect(() => broker.resolveRelative("sub/.env")).toThrow(SecurityPathError);
+    if (process.platform === "win32") {
+      expect(() => broker.resolveRelative("sub/has-space.txt ")).toThrow(SecurityPathError);
+      expect(() => broker.resolveRelative("sub/file:stream")).toThrow(SecurityPathError);
+    }
 
     // Junction/symlink escape test (Windows supports directory junctions without admin!)
     const linkPath = path.join(root, "escape-link");

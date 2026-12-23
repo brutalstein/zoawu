@@ -13,6 +13,7 @@ let engine: ZoawuEngine;
 let daemon: StartedDaemon;
 let base: string;
 let recorded: string[];
+const leaving = () => path.join(home, "hold-editor");
 
 async function call(method: string, route: string, body?: unknown) {
   const res = await fetch(`${base}${route}`, {
@@ -46,7 +47,7 @@ beforeEach(async () => {
   engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: true });
   recorded = [];
   const programs = {
-    openEditor: fakeEditor,
+    openEditor: (input: Parameters<typeof fakeEditor>[0]) => fakeEditor(input, leaving()),
     record: async ({ recipe }: { recipe: string }) => {
       recorded.push(JSON.parse(readFileSync(recipe, "utf8")).motions["line-01"].speech.says);
       writeFileSync(path.join(root, "cast", "voice", "line-01.wav"), "RIFF");
@@ -63,6 +64,7 @@ beforeEach(async () => {
   base = `${daemon.url}/v1/projects/${project.project_id}/cast`;
 });
 afterEach(async () => {
+  rmSync(leaving(), { force: true });
   await call("POST", "/agent/close");
   await until((s) => s.status === "closed");
   await daemon.close();
@@ -218,10 +220,11 @@ describe("the cast, from the panel to the editor", () => {
   it("goes on when somebody is called back while the editor still leaves, and from person to person", async () => {
     await call("POST", "/agent/open");
     await until((s) => s.status === "ready");
+    writeFileSync(leaving(), "");
     expect((await call("POST", "/agent/close")).json.status).toBe("closing");
     expect((await call("POST", "/agent/desk", { stop: "x" })).status).toBeGreaterThanOrEqual(400); // would call the old one back
-    // It is there again at once when the editor had not looked up yet.
-    expect(["opening", "ready"]).toContain((await call("POST", "/agent/open")).json.status);
+    expect((await call("POST", "/agent/open")).json.status).toBe("opening");
+    rmSync(leaving());
     expect((await until((s) => s.status === "ready")).problem).toBeNull();
 
     await call("POST", "", { id: "twin", from: "agent" });

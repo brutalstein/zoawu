@@ -88,11 +88,14 @@ export class SafePathBroker {
           `Path traversal segment '..' denied: ${relativePath}`,
         );
       }
-      if (RESERVED_SEGMENTS.has(seg.toLowerCase())) {
+      if (RESERVED_SEGMENTS.has(seg.toLowerCase().replace(/[ .]+$/, ""))) {
         throw new SecurityPathError(
           "RESERVED_PATH_DENIED",
           `Access to protected segment '${seg}' is denied.`,
         );
+      }
+      if (process.platform === "win32" && /:|[ .]$/.test(seg)) {
+        throw new SecurityPathError("INVALID_PATH_SEGMENT", `Illegal Windows path segment: ${seg}`);
       }
     }
 
@@ -100,19 +103,17 @@ export class SafePathBroker {
     let current = this.canonicalRoot;
     for (const seg of segments) {
       const candidate = path.join(current, seg);
-      if (existsSync(candidate)) {
-        const stat = lstatSync(candidate);
-        if (stat.isSymbolicLink()) {
-          const targetReal = realpathSync(candidate);
-          if (!this.isInsideRoot(targetReal)) {
-            throw new SecurityPathError(
-              "SYMLINK_ESCAPE",
-              `Symlink or junction escapes project root: ${relativePath}`,
-            );
-          }
-          current = targetReal;
-          continue;
+      if (lstatSync(candidate, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        if (!existsSync(candidate)) throw new SecurityPathError("SYMLINK_ESCAPE", `Link has no accessible target: ${relativePath}`);
+        const targetReal = realpathSync(candidate);
+        if (!this.isInsideRoot(targetReal)) {
+          throw new SecurityPathError("SYMLINK_ESCAPE", `Symlink or junction escapes project root: ${relativePath}`);
         }
+        if (path.relative(this.canonicalRoot, targetReal).split(path.sep).some((part) => RESERVED_SEGMENTS.has(part.toLowerCase()))) {
+          throw new SecurityPathError("RESERVED_PATH_DENIED", `Link points to a protected path: ${relativePath}`);
+        }
+        current = targetReal;
+        continue;
       }
       current = candidate;
     }

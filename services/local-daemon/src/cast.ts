@@ -156,7 +156,8 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
   /** Records the lines that changed. The Studio sees the end of it in `status`. */
   record(projectId: string, id: string): Promise<void> {
     const root = this.root(projectId);
-    this.recipeBytes(root, id);
+    const recipe = this.parsed(this.recipeBytes(root, id));
+    this.recordings.checkDestinations(root, voicesOf(recipe).map((file) => `cast/${file}`));
     const key = this.recipeFile(root, id);
     return this.recordings.begin(key, this.voice(), () => key, () => {
       if (this.isOpen(root, id) && this.desk(root, id)) this.ask(projectId, id, {}); // the editor looks again, and finds the new recording

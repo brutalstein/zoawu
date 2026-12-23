@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import http, { type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -9,6 +9,7 @@ import {
   OrchestratorError,
   PolicyViolationError,
   redactSecrets,
+  SafePathBroker,
   SecurityPathError,
   writeFileAtomicSync,
   type ZoawuEngine,
@@ -28,7 +29,7 @@ import { drawWorld } from "./draw.js";
 import type { LocalRuntimeServices } from "./executor.js";
 import { Films } from "./film.js";
 import { freeFolder, pickFolder } from "./folders.js";
-import { briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
+import { BodyTooLarge, briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
 import { Library } from "./library.js";
 import { Live } from "./live.js";
 import type { MindChoice } from "./minds.js";
@@ -91,29 +92,26 @@ function tryServeUiAsset(
 ): boolean {
   if (!uiDistDir || !existsSync(uiDistDir)) return false;
 
-  const cleanPath = pathname === "/" ? "/index.html" : pathname;
-  if (cleanPath.includes("..") || cleanPath.includes("\0")) return false;
-
-  const candidate = path.resolve(uiDistDir, `.${cleanPath}`);
-  const rootResolved = path.resolve(uiDistDir);
-  if (!candidate.toLowerCase().startsWith(rootResolved.toLowerCase())) return false;
-
-  const targetFile = existsSync(candidate) ? candidate : path.join(rootResolved, "index.html");
-  if (!existsSync(targetFile)) return false;
+  const root = new SafePathBroker(uiDistDir);
+  const candidate = root.resolveRelative(pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1)));
+  const targetFile = existsSync(candidate) && statSync(candidate).isFile() ? candidate : root.resolveRelative("index.html");
+  if (!existsSync(targetFile) || !statSync(targetFile).isFile()) return false;
 
   const ext = path.extname(targetFile).toLowerCase();
-  const mime = MIME_BY_EXT[ext] ?? "application/octet-stream";
+  const mime = MIME_BY_EXT[ext];
+  if (!mime) return false;
 
   if (ext === ".html") {
     let html = readFileSync(targetFile, "utf8");
     // Loopback-only session bootstrap script (no CORS wildcard exposed)
-    const bootstrap = `<script>window.__ZOAWU_BOOTSTRAP__=${JSON.stringify({ token })};</script>`;
+    const bootstrap = `<script>window.__ZOAWU_BOOTSTRAP__=${JSON.stringify({ token }).replaceAll("<", "\\u003c")};</script>`;
     html = html.includes("</head>") ? html.replace("</head>", `${bootstrap}</head>`) : `${bootstrap}${html}`;
     res.writeHead(200, {
       "content-type": mime,
       "content-length": Buffer.byteLength(html),
       "cache-control": "no-store",
       "x-frame-options": "DENY",
+      "x-content-type-options": "nosniff",
     });
     res.end(html);
     return true;
@@ -124,6 +122,7 @@ function tryServeUiAsset(
     "content-type": mime,
     "content-length": bytes.byteLength,
     "cache-control": "public, max-age=300",
+    "x-content-type-options": "nosniff",
   });
   res.end(bytes);
   return true;
@@ -697,6 +696,10 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       });
     } catch (err) {
       const safeMessage = redactSecrets(err instanceof Error ? err.message : String(err), [token]);
+      if (err instanceof BodyTooLarge) {
+        sendJson(res, 413, { error: { code: "BODY_TOO_LARGE", message: safeMessage } });
+        return;
+      }
       if (err instanceof PolicyViolationError || err instanceof SecurityPathError) {
         sendJson(res, 403, { error: { code: err.code, message: safeMessage } });
         return;

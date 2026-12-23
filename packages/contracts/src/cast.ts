@@ -7,7 +7,7 @@ import { z } from "zod";
  */
 export const CastIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/, "Use a-z, 0-9 and -, 41 characters at most.");
 const PropertyNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
-const LibraryItemSchema = z.string().regex(/^[A-Za-z0-9_/.]{1,200}$/);
+const LibraryItemSchema = z.string().max(200).regex(/^(?:[A-Za-z0-9_]+|(?:\/[A-Za-z0-9_-]+){2,}(?:\.[A-Za-z0-9_-]+)?)$/);
 const VectorSchema = z.tuple([z.number().min(-1e5).max(1e5), z.number().min(-1e5).max(1e5), z.number().min(-1e5).max(1e5)]);
 const PropertiesSchema = z.record(PropertyNameSchema, z.json());
 
@@ -22,8 +22,8 @@ export type CastTouch = z.infer<typeof CastTouchSchema>;
 
 export const CastLightSchema = z.object({
   why: z.string().max(200).optional(),
-  class: z.string().regex(/^[A-Z][A-Za-z]{2,40}$/),
-  part: z.string().regex(/^[A-Z][A-Za-z]{2,60}$/).optional(),
+  class: z.string().regex(/^(Backdrop|DirectionalLight|PointLight|RectLight|SkyAtmosphere|SkyLight|SpotLight)$/),
+  part: z.string().regex(/^(DirectionalLight|PointLight|RectLight|SkyAtmosphere|SkyLight|SpotLight)Component$/).optional(),
   at: VectorSchema.optional(),
   aim: VectorSchema.optional(),
   turn: VectorSchema.optional(),

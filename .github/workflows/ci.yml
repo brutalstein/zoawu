@@ -4,10 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Run the live Blender and Unity test on the studio runner
+        type: boolean
+        default: false
 
 jobs:
   verify:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -17,10 +27,32 @@ jobs:
         with:
           node-version: "24"
           cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - run: pnpm install --frozen-lockfile
+      - run: python -m pip install ruff==0.17.3
+      - run: ruff check --select F workers tests
+      # Without it the test that joins a real film skips itself.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       # Packages type-check against each other's build output.
       - run: pnpm build
-      - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm check
+        env:
+          ZOAWU_TEST_BUILT_UI: "1"
       - name: Run local-only CLI doctor smoke (no secrets)
         run: pnpm zoawu doctor --json
+
+  live:
+    if: github.event_name == 'workflow_dispatch' && inputs.live
+    runs-on: [self-hosted, Windows, blender, unity]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:live

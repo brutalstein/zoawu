@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -61,6 +63,8 @@ describe("the scenes of a game", () => {
     home = mkdtempSync(path.join(os.tmpdir(), "zoawu-film-"));
     root = path.join(home, "game");
     mkdirSync(root);
+    mkdirSync(path.join(home, "ui"));
+    writeFileSync(path.join(home, "ui", "index.html"), "<head></head>");
     writeFileSync(path.join(root, "Game.uproject"), "{}");
     mkdirSync(path.join(home, "tools", "voice"), { recursive: true });
     for (const f of ["cli.exe", "model.gguf"]) writeFileSync(path.join(home, "tools", "voice", f), "");
@@ -68,18 +72,19 @@ describe("the scenes of a game", () => {
     engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: false });
     daemon = await startLocalDaemon({
       homeDir: home,
+      uiDistDir: path.join(home, "ui"),
       engine,
       services: testServices(engine, home),
       programs: {
         openEditor: fakeEditor,
         bringPlayer: () => undefined,
-        record: async ({ recipe }: { recipe: string }) => {
+        record: async ({ recipe, voice }: { recipe: string; voice: { license: string } }) => {
           asked = JSON.parse(readFileSync(recipe, "utf8"));
           await waitForVoice;
           for (const { speech } of Object.values<any>(asked.motions)) {
             const file = path.join(path.dirname(recipe), speech.file);
             writeFileSync(file, wav(4));
-            writeFileSync(file + ".json", JSON.stringify({ says: speech.says, voice: speech.voice }));
+            writeFileSync(file + ".json", JSON.stringify({ says: speech.says, voice: speech.voice, license: voice.license }));
           }
         },
       },
@@ -90,8 +95,10 @@ describe("the scenes of a game", () => {
     for (const id of ["ada", "bo"]) await call("POST", "/cast", { id, name: id });
   });
   afterEach(async () => {
-    await call("POST", "/film/meeting/close", {}).catch(() => undefined);
-    await until((s) => s.status === "closed").catch(() => undefined);
+    if (existsSync(path.join(root, "film", "meeting.json"))) {
+      await call("POST", "/film/meeting/close", {});
+      await until((s) => s.status === "closed");
+    }
     await daemon.close();
     engine.close();
     rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -119,6 +126,128 @@ describe("the scenes of a game", () => {
     const { status, json } = await save(revision, { ...recipe, people: [{ who: "nobody", at: [0, 0, 0], turn: 0 }] });
     expect(status).toBeGreaterThanOrEqual(400);
     expect(json.error.code).toBe("FILM_PEOPLE_MISSING");
+  });
+
+  it("reports scene rights at release without blocking the local scene", async () => {
+    await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
+    const { recipe, revision } = await scene();
+    expect((await save(revision, { ...recipe, ...SCENE })).status).toBe(200);
+    expect((await call("POST", "/film/meeting/record", {})).status).toBe(202);
+    expect((await until((state) => !state.recording && state.sheet.beats.some((beat: { voice?: string }) => beat.voice))).problem).toBeNull();
+    const take = path.join(root, "film", "voice", "meeting_ask.wav");
+
+    const place = (await call("GET", "/world/alley")).json;
+    place.recipe.pieces.push({ id: "bench", what: "scan", scan: "bench#1", at: [0, 0, 0] }, { id: "lamp", what: "asset", asset: "/Game/Fab/Lamp", at: [0, 0, 0] });
+    expect((await call("PUT", "/world/alley", place)).status).toBe(200);
+    const person = (await call("GET", "/cast/ada")).json;
+    person.recipe.clothes = [{ item: "/Game/Fab/Coat", from: "11111111-1111-1111-1111-111111111111" }];
+    expect((await call("PUT", "/cast/ada", person)).status).toBe(200);
+
+    const audit = (await call("POST", "/export")).json;
+    expect(audit.release_rights_passed).toBe(false);
+    expect(audit.rights_blockers).toEqual(expect.arrayContaining([
+      expect.stringMatching(/Meeting.*ask.*non-commercial.*replace/i),
+      expect.stringMatching(/ada.*Coat.*replace/i),
+      expect.stringMatching(/Alley.*bench.*replace/i),
+      expect.stringMatching(/Alley.*Lamp.*replace/i),
+    ]));
+    expect((await call("POST", "/film/meeting/open")).status).toBe(202);
+    expect((await until((state) => state.status === "ready")).sheet.beats.some((beat: { voice?: string }) => beat.voice)).toBe(true);
+
+    const projectId = project.split("/").at(-1)!;
+    const release = engine.createTask({
+      project_id: projectId, expected_project_revision: engine.getProject(projectId).revision,
+      capability: "release.export_bundle", depends_on: [], inputs: [], payload: {},
+      output_contract: "release-audit.v1", idempotency_key: "release-test",
+      policy: { cloud_allowed: false, max_cost_micros: 0, max_attempts: 1, requires_editor_lock: false, requires_approval: false },
+    });
+    expect(release.state).toBe("APPROVAL_REQUIRED");
+    engine.recordApproval({ projectId, taskId: release.task_id, scope: "publish", decision: "APPROVED", actor: "tester", reason: "Check release rights" });
+    expect((await call("POST", "/run-once")).json.task).toMatchObject({ task_id: release.task_id, state: "FAILED" });
+    expect(existsSync(path.join(root, "Release"))).toBe(false);
+
+    const built = (await call("GET", "/world/alley")).json;
+    built.recipe.pieces = built.recipe.pieces.filter((piece: { id: string }) => piece.id !== "lamp");
+    expect((await call("PUT", "/world/alley", built)).status).toBe(200);
+    delete person.recipe.clothes;
+    expect((await call("PUT", "/cast/ada", { ...person, revision: (await call("GET", "/cast/ada")).json.revision })).status).toBe(200);
+    mkdirSync(path.join(root, "Scans", "bench"), { recursive: true });
+    writeFileSync(path.join(root, "Scans", "bench", "source.json"), JSON.stringify({ source: "https://polyhaven.com/a/bench", license: "cc0" }));
+    writeFileSync(`${take}.json`, JSON.stringify({ license: "commercial", sha256: createHash("sha256").update(wav(4)).digest("hex") }));
+    expect((await call("POST", "/export")).json).toMatchObject({ release_rights_passed: true, rights_blockers: [] });
+    writeFileSync(take, wav(2));
+    expect((await call("POST", "/export")).json.release_rights_passed).toBe(false);
+    rmSync(take);
+    // A line that nobody recorded has no rights to clear.
+    expect((await call("POST", "/export")).json.release_rights_passed).toBe(true);
+    writeFileSync(path.join(root, "Saved", "Film", "meeting", "film.mp4"), "local preview");
+    expect((await call("POST", "/export")).json.rights_blockers).toEqual([expect.stringMatching(/Rendered scene Meeting.*replace or remove/i)]);
+  });
+
+  it("bounds JSON requests and checks the host and bearer before reaching a room", async () => {
+    const rejectedHost = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request(daemon.url, { headers: { host: "studio.example.invalid" } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    expect(rejectedHost).toBe(403);
+    expect((await fetch(`${project}/film`, { headers: { authorization: "Bearer incorrect" } })).status).toBe(401);
+    expect((await call("POST", "/film", { name: "x".repeat(1_048_576) })).status).toBe(413);
+    const chunked = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request(`${project}/film`, { method: "POST", headers: { authorization: `Bearer ${daemon.token}` } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on("error", reject);
+      req.write(Buffer.alloc(524_288));
+      req.end(Buffer.alloc(524_289));
+    });
+    expect(chunked).toBe(413);
+  });
+
+  it("only serves media through a room and keeps the UI files in its own directory", async () => {
+    mkdirSync(path.join(root, "Saved", "Film", "meeting"), { recursive: true });
+    writeFileSync(path.join(root, "Saved", "Film", "meeting", "still.png"), "picture fixture");
+    const headers = { authorization: `Bearer ${daemon.token}` };
+    const still = await fetch(`${project}/film/meeting/file/still.png`, { headers });
+    expect(still.headers.get("content-type")).toBe("image/png");
+    expect(still.headers.get("x-content-type-options")).toBe("nosniff");
+    expect((await call("GET", "/film/meeting/file/desk.json")).status).toBe(404);
+    expect((await call("GET", "/film/meeting/file/%2e%2e%2fstill.png")).status).toBe(403);
+    symlinkSync(path.join(root, "Saved", "Film", "meeting"), path.join(home, "ui", "other"), "junction");
+    expect((await fetch(`${daemon.url}/other/still.png`)).status).toBe(403);
+    const reserved = path.join(root, ".zoawu-secrets");
+    mkdirSync(reserved);
+    writeFileSync(path.join(reserved, "example.png"), "fixture");
+    symlinkSync(reserved, path.join(root, "Saved", "Film", "meeting", "linked"), "junction");
+    expect((await fetch(`${project}/film/meeting/file/linked/example.png`, { headers })).status).toBe(403);
+  });
+
+  it("validates room IDs and recipe types before accepting worker data", async () => {
+    expect((await call("GET", "/cast/Invalid/clothes")).status).toBe(400);
+    const person = (await call("GET", "/cast/ada")).json;
+    person.recipe.looks.test = [{ class: "Actor" }];
+    expect((await call("PUT", "/cast/ada", person)).status).toBe(400);
+    const place = (await call("GET", "/world/alley")).json;
+    place.recipe.pieces.push({ id: "bench", what: "asset", asset: "/Game/../Bench", at: [0, 0, 0] });
+    expect((await call("PUT", "/world/alley", place)).status).toBe(400);
+    writeFileSync(path.join(root, "cast", "ada.json"), JSON.stringify(person.recipe));
+    expect((await call("POST", "/cast/ada/open")).status).toBe(400);
+  });
+
+  it("checks where the recorder would write before starting it", async () => {
+    asked = undefined;
+    const person = (await call("GET", "/cast/ada")).json;
+    person.recipe.motions.reply = { Face: "IdleFace", Body: "IdleBody", speech: { file: "voice/reply.wav", says: "Hello.", voice: { instruction: "Calm", seed: 1 } } };
+    expect((await call("PUT", "/cast/ada", person)).status).toBe(200);
+    const outside = path.join(home, "other");
+    mkdirSync(outside);
+    symlinkSync(outside, path.join(root, "cast", "voice"), "junction");
+    expect((await call("POST", "/cast/ada/record")).status).toBe(403);
+    expect(asked).toBeUndefined();
   });
 
   it("refuses an order for an empty scene and rejects malformed shot rows", async () => {

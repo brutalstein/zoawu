@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { OrchestratorError } from "@zoawu/core";
+import { OrchestratorError, type SafePathBroker } from "@zoawu/core";
 import { unreal, WORKERS } from "./room.js";
 import type { VoiceProgram } from "./tools.js";
 
@@ -18,7 +18,7 @@ export const recordLines: Recorder = ({ recipe, voice }) => {
       python,
       [path.join(WORKERS, "voice", "say.py"), recipe],
       {
-        env: { ...process.env, ZOAWU_VOICE_CLI: voice.cli, ZOAWU_VOICE_MODEL: voice.model, PYTHONIOENCODING: "utf-8" },
+        env: { ...process.env, ZOAWU_VOICE_CLI: voice.cli, ZOAWU_VOICE_MODEL: voice.model, ZOAWU_VOICE_LICENSE: voice.license, PYTHONIOENCODING: "utf-8" },
         timeout: 600_000,
         windowsHide: true,
       },
@@ -32,6 +32,13 @@ export class Recordings {
   private readonly now = new Map<string, { running: boolean; problem?: string }>();
 
   constructor(private readonly recorder: Recorder = recordLines) {}
+
+  checkDestinations(root: SafePathBroker, files: readonly string[]): void {
+    for (const file of files) {
+      root.resolveRelative(file);
+      root.resolveRelative(`${file}.json`);
+    }
+  }
 
   /** `key`: whose lines they are. `done` is called when they are there, or when they will not come. */
   begin(key: string, voice: VoiceProgram | null, list: () => string, done: () => void): Promise<void> {

@@ -242,6 +242,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
 
   /** The list that the voice program works through, next to the recordings. */
   private lines(root: SafePathBroker, id: string, recipe: FilmRecipe): string {
+    this.recordings.checkDestinations(root, recipe.beats.filter((beat) => beat.says).map((beat) => `film/${voiceOf(id, beat)}`));
     const motions = Object.fromEntries(
       recipe.beats.flatMap((beat) => {
         const speech = this.speech(root, beat);
@@ -267,7 +268,9 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     if (!beat.says || !existsSync(root.resolveRelative(`film/${file}`))) return undefined;
     const slip = root.resolveRelative(`film/${file}.json`);
     try {
-      if (isDeepStrictEqual(JSON.parse(readFileSync(slip, "utf8")), this.speech(root, beat))) return file;
+      // The slip also says under which license it was recorded, which only a release asks for.
+      const { says, voice } = (JSON.parse(readFileSync(slip, "utf8")) ?? {}) as Record<string, unknown>;
+      if (isDeepStrictEqual({ says, voice }, this.speech(root, beat))) return file;
     } catch (error) {
       if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }

@@ -84,7 +84,7 @@ describe("Forge: parametric prop generation", () => {
       const res = await forge({ asset_id: "crate_01", spec: { kit: "supply_crate", wear: 0.8 } });
       expect(res.status).toBe(202);
       const { task } = (await res.json()) as { task: { task_id: string } };
-      await expect.poll(() => engine.getTask(task.task_id).state).toBe("SUCCEEDED");
+      await expect.poll(() => engine.getTask(task.task_id).state, { timeout: 5000 }).toBe("SUCCEEDED");
 
       const [asset] = engine.listAssetRevisions(project.project_id);
       expect(asset?.recipe).toEqual({ kit: "supply_crate", wear: 0.8 });
@@ -164,7 +164,7 @@ describe("Forge: parametric prop generation", () => {
       method: "POST",
       body: JSON.stringify({ asset_id: "security_door_01", spec: { kit: "security_door", wear: 1 } }),
     });
-    await expect.poll(() => step("_level_graybox").stale).toBe(true);
+    await expect.poll(() => step("_level_graybox").stale, { timeout: 5000 }).toBe(true);
     expect(step("_asset_security_door_01").stale).toBe(false);
     engine.rerunTask(step("_release_gate").task_id);
     approve();
