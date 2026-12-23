@@ -272,6 +272,12 @@ export abstract class Rooms<Recipe, Desk> {
     if (this.projectFile(root)) this.stage.close(this.room(root, id));
   }
 
+  /** The editor has saved it and gone. */
+  async gone(projectId: string, id: string): Promise<void> {
+    const root = this.root(projectId);
+    if (this.projectFile(root)) await this.stage.left(this.room(root, id));
+  }
+
   /** Takes it out of the game, with all that was made of it. The editor leaves it first when it is there. */
   remove(projectId: string, id: string, trash: Trash): Removed {
     const root = this.root(projectId);

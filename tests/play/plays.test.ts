@@ -1,0 +1,204 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, utimesSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { WorldRecipe } from "@zoawu/contracts";
+import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
+import { bringPacks, bringPlay, packsOf, playBook, settle, type RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
+import { Plays, readTrial, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
+import type { World } from "../../services/local-daemon/src/world/world.js";
+import { atoll } from "../support/atoll.js";
+
+let home: string;
+let root: string;
+let store: string;
+let broker: SafePathBroker;
+beforeEach(() => {
+  home = mkdtempSync(path.join(os.tmpdir(), "zoawu-play-"));
+  [root, store] = [path.join(home, "game"), path.join(home, "warehouse")];
+  mkdirSync(root);
+  mkdirSync(store);
+  writeFileSync(path.join(root, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9", Plugins: [{ Name: "Water", Enabled: false }] }));
+  broker = new SafePathBroker(root);
+});
+afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+
+const pack = (name: string) => {
+  mkdirSync(path.join(store, "Content", name, "Meshes"), { recursive: true });
+  writeFileSync(path.join(store, "Content", name, "Meshes", "Chair.uasset"), name);
+};
+
+describe("what a game is given to play missions", () => {
+  it("links the packs that its data names, and tells which are nowhere", () => {
+    expect(packsOf({ a: "/Game/Resort/Meshes/Chair", b: ["/Game/Zoawu/Own/Thing", "/Engine/Basic"] }, "/Game/Boats/Boat.Boat")).toEqual(["Boats", "Resort"]);
+    pack("Resort");
+    expect(bringPacks(broker, store, ["Boats", "Resort"])).toEqual(["Boats"]);
+    const [from, to] = [path.join(store, "Content/Resort/Meshes/Chair.uasset"), path.join(root, "Content/Resort/Meshes/Chair.uasset")];
+    expect(statSync(to).ino).toBe(statSync(from).ino);
+    expect(bringPacks(broker, store, ["Resort"])).toEqual([]);
+  });
+
+  it("sets ini lines once, replaces a key and keeps what stands there", () => {
+    mkdirSync(path.join(root, "Config"));
+    writeFileSync(path.join(root, "Config/A.ini"), "[One]\r\nKey=1\r\nOther=2\r\n\r\n[Two]\r\nKey=9\r\n");
+    const wanted = { One: ["Key=3", "+List=a"], Three: ["New=1"] };
+    settle(broker, "Config/A.ini", wanted);
+    const once = readFileSync(path.join(root, "Config/A.ini"), "utf8");
+    expect(once).toBe("[One]\n+List=a\nKey=3\nOther=2\n\n[Two]\nKey=9\n\n[Three]\nNew=1\n");
+    settle(broker, "Config/A.ini", wanted);
+    expect(readFileSync(path.join(root, "Config/A.ini"), "utf8")).toBe(once);
+  });
+
+  it("puts the plugin and its settings in, as often as wanted", () => {
+    bringPlay(broker, "atoll");
+    const read = () => ["Game.uproject", "Config/DefaultEngine.ini", "Config/DefaultGame.ini"].map((f) => readFileSync(path.join(root, f), "utf8"));
+    const once = read();
+    bringPlay(broker, "atoll");
+    expect(read()).toEqual(once);
+    expect(JSON.parse(once[0]!).Plugins).toEqual(["Water", "ZoawuPlay", "GeometryScripting"].map((Name) => ({ Name, Enabled: true })));
+    expect(once[1]).toContain("GameDefaultMap=/Game/Zoawu/Worlds/atoll.atoll");
+    expect(existsSync(path.join(root, "Plugins/ZoawuPlay/ZoawuPlay.uplugin"))).toBe(true);
+  });
+});
+
+describe("a trial", () => {
+  const line = (text: string) => `[2026.12.23-06.27.38:450][345]LogTemp: Display: ZoawuPlay ${text}`;
+  it("is won only when it was ended without a fault", () => {
+    expect(readTrial([line("begin people=2"), line("end won=1 seconds=80")].join("\r\n"), 80.4)).toEqual({ won: true, told: ["begin people=2", "end won=1 seconds=80"], seconds: 80 });
+    expect(readTrial(line("end won=0"), 1).won).toBe(false);
+    expect(readTrial(`${line("end won=1")}\nFatal error: [File:x]`, 1).won).toBe(false);
+    expect(readTrial("", 1)).toEqual({ won: false, told: [], seconds: 1 });
+  });
+});
+
+describe("a mission on its way from a plan to a game", () => {
+  let engine: ZoawuEngine;
+  let projectId: string;
+  let recipes: Map<string, WorldRecipe>;
+  let asked: Array<string | undefined>;
+  let status: Record<string, unknown>;
+  let errors: string[];
+  const plays = (player?: Player, write: Writer = async () => atoll()) => {
+    const world = {
+      list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
+      create: (_: string, id: string, recipe: WorldRecipe) => recipes.set(id, recipe),
+      save: (_: string, id: string, __: string, recipe: WorldRecipe) => recipes.set(id, recipe),
+      read: (_: string, id: string) => ({ recipe: recipes.get(id), revision: "r" }),
+      open: () => undefined,
+      close: () => undefined,
+      gone: async () => undefined,
+      status: () => status,
+    } as unknown as World;
+    const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }) } as unknown as RealUnrealEngineAdapter;
+    const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
+    return new Plays(engine, world, store, write, player ?? winner, () => adapter);
+  };
+  const stock = () => {
+    packsOf(playBook("goods"), playBook("looks")).forEach(pack);
+    for (const [, asset] of JSON.stringify(playBook("moves")).matchAll(/"\/Game\/([^".]+)/g)) {
+      mkdirSync(path.dirname(path.join(store, "Content", asset!)), { recursive: true });
+      writeFileSync(path.join(store, "Content", `${asset}.uasset`), "");
+    }
+  };
+
+  beforeEach(() => {
+    engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: false });
+    projectId = engine.adoptProject({ name: "Play test", root_path: root, engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
+    [recipes, asked, errors] = [new Map(), [], []];
+    status = { status: "ready", problem: null, failed: {}, ways: true, owed: [], built: [7, 7] };
+  });
+  afterEach(() => engine.close());
+
+  it("goes every step, and is played plainly and by each of its stories", async () => {
+    stock();
+    const all = plays();
+    const mission = all.lay(projectId, "atoll", atoll());
+    const state = await all.make(projectId, "atoll");
+    expect(state.problem).toBeNull();
+    expect(state.went.map((w) => w.step)).toEqual(["place", "packs", "plugin", "world", "test"]);
+    expect(asked).toEqual([undefined, ...mission.stories.map((s) => s.id)]);
+    expect(JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")).People).toHaveLength(mission.people.length);
+    expect(JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")).Moves.Ways).toHaveProperty("unarmed");
+    expect(all.list(projectId)).toMatchObject([{ id: "atoll", title: "Still Water", now: null, problem: null }]);
+  });
+
+  it("begins with a wish, and changes the plan that is there with the next one", async () => {
+    stock();
+    const heard: Array<string | undefined> = [];
+    const all = plays(undefined, async (_, { ask }, plan) => (heard.push(plan?.title), { ...atoll(), title: ask }));
+    expect((await all.make(projectId, "atoll", "plan")).problem).toMatch(/Say first/);
+    const state = await all.make(projectId, "atoll", "plan", { ask: "Low Tide", mind: { tool: "claude" } });
+    expect(state).toMatchObject({ problem: null, wish: { ask: "Low Tide" } });
+    expect(state.went.map((w) => w.step)).toEqual(["plan", "place", "packs", "plugin", "world", "test"]);
+    await all.make(projectId, "atoll", "plan");
+    expect(heard).toEqual([undefined, "Low Tide"]);
+  });
+
+  it("stops at what is missing or broken and says so; goes on from the step that is asked for", async () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    expect((await all.make(projectId, "atoll")).problem).toMatch(/^Not on this computer yet: /);
+    stock();
+    errors = ["ZwGame.cpp(1): error"];
+    expect((await all.make(projectId, "atoll", "packs")).problem).toBe("ZwGame.cpp(1): error");
+    errors = [];
+    status = { ...status, failed: { rock: "no such scan" } };
+    const state = await all.make(projectId, "atoll", "plugin");
+    expect(state.problem).toBe("rock did not come: no such scan");
+    expect(state.went.map((w) => w.step)).toEqual(["place", "packs", "plugin"]);
+  });
+
+  it("does not build a place again that did not change, unless asked for just that", async () => {
+    stock();
+    const all = plays(), map = path.join(root, "Content/Zoawu/Worlds/atoll.umap");
+    const world = async (from?: "world") => (await all.make(projectId, "atoll", from)).went.find((w) => w.step === "world")!.said;
+    all.lay(projectId, "atoll", atoll());
+    expect(await world()).toBe("7 pieces");
+    mkdirSync(path.dirname(map), { recursive: true });
+    writeFileSync(map, "");
+    expect(await world()).toBe("as it was");
+    expect(await world("world")).toBe("7 pieces");
+    all.lay(projectId, "atoll", { ...atoll(), land: { ...atoll().land, hour: 9 } });
+    expect(await world()).toBe("7 pieces");
+  });
+
+  it("does not call a mission done that the self-player lost", async () => {
+    const all = plays(async ({ way }) => ({ won: !way, told: ["stuck at the pier"], seconds: 1 }));
+    const [story] = all.lay(projectId, "atoll", atoll()).stories;
+    expect((await all.make(projectId, "atoll", "test")).problem).toContain(`${story!.id}: stuck at the pier`);
+  });
+
+  it("shows what the self-player saw, and nothing else that lies on this computer", () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    const shot = (way: string, name: string, made: number) => {
+      const file = path.join(root, `Saved/Play/atoll-${way}`, name);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, name);
+      utimesSync(file, made, made);
+    };
+    shot("last-order", "001_play.png", 20);
+    shot("plain", "002_end.png", 10);
+    shot("plain", "notes.txt", 30);
+    shot("somewhere", "001_play.png", 40);
+    expect(all.pictures(projectId, "atoll")).toEqual(["plain/002_end.png", "last-order/001_play.png"]);
+    expect(all.picture(projectId, "atoll", "plain/002_end.png").bytes.toString()).toBe("002_end.png");
+    for (const name of ["plain/notes.txt", "../x/001_play.png", "plain/../../game.uproject"]) expect(() => all.picture(projectId, "atoll", name)).toThrow();
+    expect(() => all.start(projectId, "atoll")).toThrow(/not built/);
+  });
+
+  it("can be stopped, is made by one at a time, and does not seem busy after the daemon went", async () => {
+    let begun = () => {};
+    const started = new Promise<void>((done) => (begun = done));
+    const all = plays(({ signal }) => new Promise((_, reject) => (begun(), signal!.addEventListener("abort", () => reject(signal!.reason)))));
+    all.lay(projectId, "atoll", atoll());
+    const work = all.make(projectId, "atoll", "test");
+    await started;
+    await expect(all.make(projectId, "atoll")).rejects.toMatchObject({ code: "PLAY_BUSY" });
+    expect(plays().state(projectId, "atoll")).toMatchObject({ now: null, problem: "It was stopped before it was done." });
+    all.stop(projectId, "atoll");
+    expect(await work).toMatchObject({ now: null, problem: "Stopped." });
+    expect(() => all.read(projectId, "nowhere")).toThrow(/no mission/);
+    expect(() => all.read(projectId, "../x")).toThrow();
+  });
+});

@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { dressPeople, type Wardrobe } from "@zoawu/core";
+import { playBook } from "@zoawu/engine-adapters";
+
+const wardrobe = playBook("people") as Wardrobe;
+const outfits = [
+  { id: "waiter", look: "white shirt, black trousers", colour: "#f4f4f2" },
+  { id: "engineer", look: "blue overalls", colour: "#35506e" },
+  { id: "guest", look: "resort wear", colour: "#e6d9c6" },
+];
+const who = (id: string, outfit: string, look = "", free = false) => ({ id, outfit, look, free });
+const slot = (dress: ReturnType<typeof dressPeople>[string], name: string) => dress.pieces.find((p) => p.slot === name)!;
+
+describe("who wears what", () => {
+  it("dresses those who work in an outfit alike, in the colours that its words say", () => {
+    const { a, b, c } = dressPeople([who("a", "waiter", "man"), who("b", "waiter", "man"), who("c", "engineer", "man")], outfits, wardrobe) as Record<"a" | "b" | "c", ReturnType<typeof dressPeople>[string]>;
+    for (const part of ["Top Garment", "Bottom Garment", "Shoes"]) expect(slot(a, part)).toEqual(slot(b, part));
+    expect(slot(a, "Top Garment").dyes!.PrimaryColor).toBe("#eeece6");
+    expect(slot(a, "Bottom Garment").dyes!.PrimaryColor).toBe("#17181b");
+    expect(slot(c, "Bottom Garment").dyes).toEqual(slot(c, "Top Garment").dyes);
+    expect(slot(a, "Head").item).not.toBe(slot(b, "Head").item);
+  });
+
+  it("listens to what somebody looks like", () => {
+    const { a, b, c } = dressPeople([who("a", "guest", "woman, tall, African", true), who("b", "waiter", "man, 60, Japanese, heavy, grey hair"), who("c", "guest", "man, bald", true)], outfits, wardrobe) as Record<"a" | "b" | "c", ReturnType<typeof dressPeople>[string]>;
+    expect(slot(a, "Head").item).toMatch(/^TallFemale/);
+    expect(slot(b, "Head").item).toBe("HeavysetMale_Head01");
+    expect(slot(b, "Hair").numbers!.Whiteness).toBeGreaterThan(0.5);
+    expect(slot(c, "Hair")).toBeUndefined();
+  });
+
+  it("makes a crowd of different people, and the same one again", () => {
+    const many = Array.from({ length: 24 }, (_, i) => who(`guest-${i}`, "guest", "", true));
+    const crowd = dressPeople(many, outfits, wardrobe);
+    expect(dressPeople(many, outfits, wardrobe)).toEqual(crowd);
+    expect(new Set(Object.values(crowd).map((d) => JSON.stringify(d.pieces))).size).toBe(24);
+    expect(new Set(Object.values(crowd).map((d) => slot(d, "Head").item)).size).toBeGreaterThanOrEqual(14);
+  });
+
+  it("keeps one face in every outfit", () => {
+    const hero = outfits.map((o) => ({ ...who(`hero ${o.id}`, o.id, "man, European, tall"), face: "hero" }));
+    const looks = Object.values(dressPeople(hero, outfits, wardrobe)).map((d) => [slot(d, "Head"), slot(d, "Hair")]);
+    expect(looks[1]).toEqual(looks[0]);
+    expect(looks[2]).toEqual(looks[0]);
+  });
+});

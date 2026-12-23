@@ -23,10 +23,14 @@ export type CommandRunner = (
 
 export const defaultCommandRunner: CommandRunner = (executable, args, options) =>
   new Promise((resolve) => {
+    // Windows starts a batch file only through its shell, which reads the whole line: so each part stands in quotes of its own.
+    const batch = /\.(?:bat|cmd)$/i.test(executable);
+    if (batch && [executable, ...args].some((part) => /["%\r\n]/.test(part))) throw new Error("This cannot be handed to a batch file.");
     execFile(
-      executable,
-      args,
+      batch ? "cmd.exe" : executable,
+      batch ? ["/d", "/s", "/c", `"${[executable, ...args].map((part) => `"${part}"`).join(" ")}"`] : args,
       {
+        windowsVerbatimArguments: batch,
         cwd: options.cwd,
         encoding: "utf8",
         timeout: options.timeoutMs ?? 600_000,
@@ -59,6 +63,8 @@ export interface UProjectDescriptor {
   engineAssociation: string;
   version?: string;
   hasCppModules: boolean;
+  /** A plugin of the project itself with C++ in it. */
+  hasCppPlugins: boolean;
 }
 
 export interface UnrealMcpProbeResult {
@@ -150,8 +156,12 @@ export function readUProject(projectRoot: string): UProjectDescriptor {
     engineAssociation: association,
     version: /^\d+\.\d+$/.test(association) ? association : undefined,
     hasCppModules: Array.isArray(parsed.Modules) && parsed.Modules.length > 0,
+    hasCppPlugins: existsSync(path.join(projectRoot, "Plugins")) && readdirSync(path.join(projectRoot, "Plugins")).some((p) => existsSync(path.join(projectRoot, "Plugins", p, "Source"))),
   };
 }
+
+/** Unreal writes each byte of a compiler message in another language as a character of its own, with FF in front of it. */
+const readable = (text: string) => text.replace(/[\uff80-\uffff]+/g, (bytes) => Buffer.from([...bytes].map((c) => c.charCodeAt(0) & 0xff)).toString("utf8"));
 
 export function parseUnrealCppErrors(output: string): string[] {
   const matches = [
@@ -162,7 +172,7 @@ export function parseUnrealCppErrors(output: string): string[] {
   return [
     ...new Set(
       matches.map(
-        (m) => `${m[1]}:${m[2] ?? m[4]}:${m[3] ?? m[5]} ${String(m[6] ?? "").trim()}`,
+        (m) => `${m[1]}:${m[2] ?? m[4]}:${m[3] ?? m[5]} ${readable(String(m[6] ?? "").trim())}`,
       ),
     ),
   ].slice(0, 40);
@@ -301,6 +311,8 @@ export class RealUnrealEngineAdapter implements EnginePort {
         { Name: "Interchange", Enabled: true },
         { Name: "MetaHumanCharacter", Enabled: true, Optional: true },
         { Name: "HairStrands", Enabled: true },
+        // On by itself, and it writes a token into the settings.
+        { Name: "AndroidFileServer", Enabled: false },
       ],
     };
     writeFileAtomicSync(uprojectPath, `${JSON.stringify(content, null, 2)}\n`);
@@ -319,6 +331,7 @@ export class RealUnrealEngineAdapter implements EnginePort {
     for (const [from, to] of [
       [path.join(templates, "TP_ThirdPersonBP", "Content", "ThirdPerson", "Blueprints"), "Content/ThirdPerson/Blueprints"],
       ...["Characters", "Input", "LevelPrototyping"].map((pack) => [path.join(packs, pack, "Content"), `Content/${pack}`]),
+      [path.join(templates, "TemplateResources", "Standard", "Weapons", "Content", "Pistol"), "Content/Weapons/Pistol"],
     ] as Array<[string, string]>) {
       const target = pathBroker.resolveRelative(to);
       if (existsSync(from) && !existsSync(target)) cpSync(from, target, { recursive: true });
@@ -443,14 +456,14 @@ export class RealUnrealEngineAdapter implements EnginePort {
     errors: string[];
   }> {
     const { project, installation } = this.resolveInstallationForProject(projectRoot);
-    if (!project.hasCppModules) {
+    if (!project.hasCppModules && !project.hasCppPlugins) {
       return { built: false, skipped: true, errors: [] };
     }
     const platform = process.platform === "win32" ? "Win64" : "Linux";
     const res = await this.runner(
       installation.buildScript,
       [
-        `${project.projectName}Editor`,
+        project.hasCppModules ? `${project.projectName}Editor` : "UnrealEditor",
         platform,
         "Development",
         `-Project=${project.fullPath}`,

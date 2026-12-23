@@ -28,11 +28,27 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 		StopMovement();
 		return true;
 	}
+	const FVector Here = Me->GetActorLocation();
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!Goal.Equals(Where, 40)) { Mark = Here; MarkedAt = Now; }
 	if (!Goal.Equals(Where, 40) || GetMoveStatus() == EPathFollowingStatus::Idle)
 	{
 		Goal = Where;
 		if (Me->Anim() && Me->Anim()->IsActing()) Me->Do(NAME_None);
 		if (MoveToLocation(Where, Near, true, true, true) == EPathFollowingRequestResult::Failed) return true;
+	}
+	if (FVector::Dist2D(Here, Mark) > 40)
+	{
+		Mark = Here;
+		MarkedAt = Now;
+		Me->PassedBy();
+	}
+	else if (Now - MarkedAt > 2)
+	{
+		// Somebody has the place: beside it will do. Somebody is in the way: past them.
+		if (FVector::Dist2D(Here, Where) < Near + 150) { StopMovement(); return true; }
+		Me->PassBy();
+		MarkedAt = Now;
 	}
 	return false;
 }

@@ -49,6 +49,7 @@ export const MissionPersonSchema = z.object({
   name: Name,
   role: z.enum(["target", "guard", "staff", "guest"]),
   outfit: Id,
+  look: z.string().trim().max(300).default("").describe("sex, age, origin, face, hair, build"),
   route: z.array(Stop).max(24).describe("their round, over and over"),
   armed: z.boolean().default(false),
   knows: z.array(Id).max(20).default([]).describe("outfits whose wearers they know by face"),
@@ -104,7 +105,7 @@ export const MissionSchema = z.object({
   /** The place of `world/` that it is played in. */
   place: Id,
   briefing: z.string().trim().min(1).max(600),
-  hero: z.object({ person: Id, name: Name, outfit: Id }),
+  hero: z.object({ person: Id, name: Name, outfit: Id, look: z.string().trim().max(300).default("") }),
   start: z.object({ at: At, yaw: Yaw }),
   start_with: z.array(Id).max(8),
   outfits: z.array(MissionOutfitSchema).min(1).max(40).refine(once, "Two outfits have the same id."),

@@ -17,8 +17,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	void Become(AZwGame* InGame, const FZwPersonSpec& InSpec);
-	/** Puts on a body: a blueprint such as a MetaHuman, or a skeletal mesh. */
-	void Wear(const FString& Path, FLinearColor Tint);
+	/** Puts on a body: parts of a collection, a blueprint such as a MetaHuman, or a skeletal mesh. */
+	void Wear(const FString& Path, const FZwDress& Dress, FLinearColor Tint);
 
 	USkeletalMeshComponent* Body() const;
 	UZwAnim* Anim() const;
@@ -35,6 +35,9 @@ public:
 
 	void Draw(bool bShow);
 	bool Shoot(const FVector& From, const FVector& Towards, bool bSilenced);
+	/** Slips past whoever stands close by, until PassedBy finds nobody there. */
+	void PassBy();
+	void PassedBy();
 	void Say(const FString& Text, const FString& Voice = FString());
 
 	FZwPersonSpec Spec;
@@ -47,10 +50,20 @@ public:
 
 	UPROPERTY() TObjectPtr<AZwGame> Game;
 	UPROPERTY() TObjectPtr<AActor> Skin;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Held;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Held;
 
 protected:
+	AActor* PutOn(UClass* Class);
 	void Limp();
+	/** Goes up a low edge that is in the way: a deck, a wall to sit on. */
+	void Climb(float DeltaSeconds);
+	void Steps(float DeltaSeconds);
+	/** Puts the pistol where the clips expect it, on a hand that has no place for it too. */
+	void Hold();
+	TArray<TWeakObjectPtr<AZwPerson>> Passing;
+	float Climbing = -1, HeldUp = 0;
+	FVector ClimbFrom, ClimbTo;
+	float Gone = 0;
 	bool bLimp = false;
 	float LimpIn = -1;
 	FVector Shove = FVector::ZeroVector;

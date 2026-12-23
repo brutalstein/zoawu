@@ -1,0 +1,285 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { CastIdSchema, MissionSchema, SitePlanSchema, type Mission, type SitePlan } from "@zoawu/contracts";
+import { buildSite, chooseMoves, chooseSounds, dressPeople, OrchestratorError, stageMission, writeFileAtomicSync, type Goods, type MoveBook, type SafePathBroker, type SiteLook, type SoundBook, type Wardrobe, type ZoawuEngine } from "@zoawu/core";
+import { bringPacks, bringPlay, bringPlugins, hasAsset, packsOf, playBook, RealUnrealEngineAdapter, readUProject } from "@zoawu/engine-adapters";
+import { z } from "zod";
+import type { MindChoice } from "../runtime/minds.js";
+import { unreal } from "../runtime/room.js";
+import type { World } from "../world/world.js";
+
+/** What is kept of a mission in `play/<id>.json`: what was thought of, and what was measured out of it. */
+const PlayFileSchema = z.object({ plan: SitePlanSchema, mission: MissionSchema });
+
+/** The way from a brief to a game that is known to work. Whoever has a plan already begins with the place. */
+export const PLAY_STEPS = ["plan", "place", "packs", "plugin", "world", "test"] as const;
+export type PlayStep = (typeof PLAY_STEPS)[number];
+interface Went {
+  step: PlayStep;
+  seconds: number;
+  said: string;
+}
+export interface Wish {
+  ask: string;
+  mind: MindChoice;
+}
+/** Writes a plan, or changes the one there is. */
+export type Writer = (projectId: string, wish: Wish, plan: SitePlan | undefined, signal: AbortSignal) => Promise<SitePlan>;
+export interface PlayState {
+  now: PlayStep | null;
+  went: Went[];
+  problem: string | null;
+  /** What was asked for, and of whom. */
+  wish?: Wish | undefined;
+  /** Which recipe the place was last built from. */
+  built?: string | undefined;
+}
+
+export interface Trial {
+  won: boolean;
+  /** What the self-player reported. */
+  told: string[];
+  seconds: number;
+}
+/** Plays a mission by itself and tells how it went: one of its stories, or straight to the goals with nobody who minds. Tests put their own in place. */
+export type Player = (input: { projectFile: string; map: string; name: string; way?: string | undefined; log: string; signal?: AbortSignal | undefined }) => Promise<Trial>;
+
+const PICTURE = /^\d+_[\w-]+\.png$/;
+const TRIAL_MS = 15 * 60_000;
+
+const playUnreal: Player = ({ projectFile, map, name, way, log, signal }) =>
+  new Promise((resolve, reject) => {
+    const began = Date.now();
+    const game = spawn(
+      unreal().editorExe,
+      [projectFile, map, "-game", "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-LogCmds=LogTemp Verbose", `-abslog=${log}`],
+      { stdio: "ignore", timeout: TRIAL_MS, ...(signal && { signal }) },
+    );
+    game.once("error", reject);
+    game.once("exit", () => resolve(readTrial(existsSync(log) ? readFileSync(log, "utf8") : "", (Date.now() - began) / 1000)));
+  });
+
+const openUnreal = (projectFile: string, map: string) => {
+  const game = spawn(unreal().editorExe, [projectFile, map, "-game", "-fullscreen", "-nosplash"], { stdio: "ignore", detached: true });
+  game.once("error", () => undefined); // nothing opens, and the person sees that
+  game.unref();
+};
+
+/** The lines that the plugin wrote about the trial. */
+export function readTrial(log: string, seconds: number): Trial {
+  const told = [...log.matchAll(/ZoawuPlay (.+)$/gm)].map((m) => m[1]!.trim());
+  const faults = [...log.matchAll(/(?:Zoawu: |Fatal error|Assertion failed).*$/gm)].map((m) => m[0].trim());
+  return { won: faults.length === 0 && told.some((t) => /^end won=1/.test(t)), told: [...told, ...faults].slice(-60), seconds: Math.round(seconds) };
+}
+
+/** The missions of a game: each is played in the place of the same name. */
+export class Plays {
+  private readonly running = new Map<string, AbortController>();
+
+  constructor(
+    private readonly engine: ZoawuEngine,
+    private readonly world: World,
+    /** The packs of this computer lie here: an Unreal project of their own. */
+    private readonly store: string,
+    private readonly write: Writer,
+    private readonly play: Player = playUnreal,
+    private readonly adapter = () => new RealUnrealEngineAdapter(),
+    private readonly launch = openUnreal,
+  ) {}
+
+  list(projectId: string) {
+    const root = this.root(projectId), folder = root.resolveRelative("play");
+    return (existsSync(folder) ? readdirSync(folder) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort().map((id) => ({ id, title: this.read(projectId, id).plan.title, ...this.state(projectId, id) }));
+  }
+
+  read(projectId: string, id: string): z.infer<typeof PlayFileSchema> {
+    const file = this.fileOf(this.root(projectId), id);
+    if (!existsSync(file)) throw new OrchestratorError("PLAY_NOT_FOUND", `There is no mission called ${id}.`);
+    return PlayFileSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  }
+
+  /** Measures a plan out into a place and its mission, and lays both down. */
+  lay(projectId: string, id: string, plan: SitePlan): Mission {
+    const root = this.root(projectId);
+    const look = (playBook("looks") as Record<string, SiteLook>)[plan.land.look]!;
+    const { recipe, mission } = buildSite(plan, id, look, playBook("goods") as Goods);
+    if (this.world.list(projectId).places.some((p) => p.id === id)) this.world.save(projectId, id, this.world.read(projectId, id).revision, recipe);
+    else this.world.create(projectId, id, recipe);
+    mkdirSync(root.resolveRelative("play"), { recursive: true });
+    writeFileAtomicSync(this.fileOf(root, id), `${JSON.stringify({ plan, mission }, null, 1)}\n`);
+    return mission;
+  }
+
+  state(projectId: string, id: string): PlayState {
+    const file = this.stateFile(this.root(projectId), id);
+    const state = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as PlayState) : { now: null, went: [], problem: null };
+    // Nobody works on it any more when the daemon was closed in the middle.
+    return state.now && !this.running.has(this.key(projectId, id)) ? { ...state, now: null, problem: state.problem ?? "It was stopped before it was done." } : state;
+  }
+
+  /** What the self-player saw on its last ways, the newest last: `<way>/<picture>`. */
+  pictures(projectId: string, id: string): string[] {
+    const folder = this.root(projectId).resolveRelative("Saved/Play");
+    if (!existsSync(folder)) return [];
+    const { stories } = existsSync(this.fileOf(this.root(projectId), id)) ? this.read(projectId, id).mission : { stories: [] };
+    return ["plain", ...stories.map((s) => s.id)]
+      .flatMap((way) => {
+        const at = path.join(folder, `${id}-${way}`);
+        return existsSync(at) ? readdirSync(at).filter((f) => PICTURE.test(f)).map((f) => ({ name: `${way}/${f}`, made: statSync(path.join(at, f)).mtimeMs })) : [];
+      })
+      .sort((a, b) => a.made - b.made)
+      .map((p) => p.name);
+  }
+
+  picture(projectId: string, id: string, name: string): { bytes: Buffer; type: string } {
+    const [way = "", file = ""] = name.split("/");
+    const at = PICTURE.test(file) && this.root(projectId).resolveRelative(`Saved/Play/${CastIdSchema.parse(id)}-${CastIdSchema.parse(way)}/${file}`);
+    if (!at || !existsSync(at)) throw new OrchestratorError("PLAY_NOT_FOUND", "There is no such picture.");
+    return { bytes: readFileSync(at), type: "image/png" };
+  }
+
+  /** Opens the game for a person, in a window of its own that lives on without the daemon. */
+  start(projectId: string, id: string): void {
+    const root = this.root(projectId);
+    if (this.running.has(this.key(projectId, id))) throw new OrchestratorError("PLAY_BUSY", `${id} is still being made.`);
+    if (!hasAsset(root)(`/Game/Zoawu/Worlds/${CastIdSchema.parse(id)}`, "umap")) throw new OrchestratorError("PLAY_NOT_BUILT", "The place is not built yet.");
+    this.world.close(projectId, id);
+    this.launch(readUProject(root.canonicalRoot).fullPath, `/Game/Zoawu/Worlds/${id}`);
+  }
+
+  stop(projectId: string, id: string): void {
+    this.running.get(this.key(projectId, id))?.abort();
+  }
+
+  /** Goes the whole way from the plan to a mission that was played to its end, or from the step that is asked for. */
+  async make(projectId: string, id: string, from: PlayStep = "place", wish?: Wish): Promise<PlayState> {
+    const key = this.key(projectId, id);
+    if (this.running.has(key)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
+    const root = this.root(projectId);
+    if (from !== "plan") this.read(projectId, id);
+    const end = new AbortController();
+    this.running.set(key, end);
+    const first = PLAY_STEPS.indexOf(from);
+    const before = this.state(projectId, id);
+    const state: PlayState = { now: null, went: before.went.filter((w) => PLAY_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, built: before.built };
+    const keep = () => {
+      const file = this.stateFile(root, id);
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileAtomicSync(file, JSON.stringify(state));
+    };
+    try {
+      for (const step of PLAY_STEPS.slice(first)) {
+        state.now = step;
+        keep();
+        const began = Date.now();
+        const recipe = step === "world" ? createHash("sha256").update(JSON.stringify(this.world.read(projectId, id).recipe)).digest("hex") : "";
+        // A place that did not change is not built again, unless somebody asks for just that.
+        const stands = step === "world" && from !== "world" && state.built === recipe && hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap");
+        const said = stands ? "as it was" : await this.steps[step](projectId, id, end.signal);
+        end.signal.throwIfAborted();
+        if (recipe) state.built = recipe;
+        state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
+      }
+    } catch (error) {
+      state.problem = end.signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+    } finally {
+      this.running.delete(key);
+      state.now = null;
+      keep();
+    }
+    return state;
+  }
+
+  private readonly steps: Record<PlayStep, (projectId: string, id: string, signal: AbortSignal) => Promise<string>> = {
+    plan: async (projectId, id, signal) => {
+      const { wish } = this.state(projectId, id);
+      if (!wish) throw new OrchestratorError("PLAY_NO_WISH", "Say first what the mission should be.");
+      const old = existsSync(this.fileOf(this.root(projectId), id)) ? this.read(projectId, id).plan : undefined;
+      const plan = await this.write(projectId, wish, old, signal);
+      signal.throwIfAborted();
+      this.lay(projectId, id, plan);
+      return `${plan.title}: ${plan.buildings.length} buildings, ${plan.people.length} people, ${plan.stories.length} stories`;
+    },
+    place: async (projectId, id) => {
+      const { people, things } = this.lay(projectId, id, this.read(projectId, id).plan);
+      return `${people.length} people, ${things.length} things`;
+    },
+    packs: async (projectId, id) => {
+      const root = this.root(projectId), adapter = this.adapter();
+      adapter.bringPlayer(root);
+      const recipe = this.world.read(projectId, id).recipe, { mission } = this.read(projectId, id);
+      const missing = bringPacks(root, this.store, packsOf(recipe, mission));
+      if (missing.length) throw new OrchestratorError("PACKS_MISSING", `Not on this computer yet: ${missing.join(", ")}.`);
+      // A move or a sound that is not here has others that stand in for it.
+      bringPacks(root, this.store, packsOf(playBook("moves"), playBook("sounds")));
+      const people = playBook("people") as Wardrobe;
+      return this.stage(root, id, mission, bringPlugins(root, this.store, people.packs).length ? undefined : people);
+    },
+    plugin: async (projectId, id) => {
+      const root = this.root(projectId), project = readUProject(root.canonicalRoot);
+      this.world.close(projectId, id); // the editor holds the plugin while it is open
+      await this.world.gone(projectId, id);
+      const { packs } = playBook("people") as Wardrobe;
+      bringPlay(root, id, packs.filter((p) => existsSync(root.resolveRelative(`Plugins/${p}/${p}.uplugin`))));
+      const { errors } = await this.adapter().buildCppEditor(root.canonicalRoot);
+      if (errors.length) throw new OrchestratorError("PLUGIN_BROKEN", errors.slice(0, 5).join("\n"));
+      return project.projectName;
+    },
+    world: async (projectId, id, signal) => {
+      this.world.open(projectId, id);
+      try {
+        for (;;) {
+          signal.throwIfAborted();
+          const s: { status: string; problem: string | null; failed: Record<string, string>; ways?: boolean; owed?: string[]; built?: [number, number]; log?: string[] } = this.world.status(projectId, id);
+          if (s.problem) throw new Error(s.problem);
+          if (s.status === "closed") throw new Error("Unreal was closed before the place was built.");
+          if (s.status === "failed") throw new Error(s.log?.at(-1) ?? "The place could not be built.");
+          const [lost] = Object.entries(s.failed);
+          if (lost) throw new Error(`${lost[0]} did not come: ${lost[1]}`);
+          if (s.status === "ready" && s.ways && !s.owed?.length) return `${s.built?.[1] ?? 0} pieces`;
+          await sleep(1000);
+        }
+      } finally {
+        this.world.close(projectId, id);
+        await this.world.gone(projectId, id);
+      }
+    },
+    test: async (projectId, id, signal) => {
+      const root = this.root(projectId), { mission } = this.read(projectId, id);
+      const { fullPath } = readUProject(root.canonicalRoot);
+      const lost: string[] = [], ways = [undefined, ...mission.stories.map((s) => s.id)];
+      for (const way of ways) {
+        const name = `${id}-${way ?? "plain"}`;
+        rmSync(root.resolveRelative(`Saved/Play/${name}`), { recursive: true, force: true });
+        const trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name, way, log: root.resolveRelative(`Saved/Logs/play-${name}.log`), signal });
+        if (!trial.won) lost.push(`${way ?? "plain"}: ${trial.told.at(-1) ?? "it did not start"}`);
+      }
+      if (lost.length) throw new OrchestratorError("PLAY_LOST", `The self-player could not end it.\n${lost.join("\n")}`);
+      return `${ways.length} ways played to the end`;
+    },
+  };
+
+  /** Lays the mission where the plugin looks for it. */
+  private stage(root: SafePathBroker, id: string, mission: Mission, people: Wardrobe | undefined): string {
+    const { hero } = mission;
+    const all = [
+      // First, so that the player gets the face that fits best, and the same one in every outfit.
+      ...mission.outfits.map((o) => ({ ...hero, id: `hero ${o.id}`, face: hero.person, outfit: o.id, free: false })),
+      ...mission.people.map((p) => ({ ...p, free: p.role === "guest" })),
+    ];
+    const moves = chooseMoves(playBook("moves") as MoveBook, (asset) => hasAsset(root)(asset));
+    const sounds = chooseSounds(playBook("sounds") as SoundBook, "sea", (asset) => hasAsset(root)(asset));
+    const target = root.resolveRelative(`Content/Zoawu/Play/${id}.json`);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds })));
+    return `${people ? "dressed people" : "people without clothes (their pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
+  }
+
+  private key = (projectId: string, id: string) => `${projectId}/${id}`;
+  private root = (projectId: string) => this.engine.getProjectPathBroker(projectId);
+  private fileOf = (root: SafePathBroker, id: string) => root.resolveRelative(`play/${CastIdSchema.parse(id)}.json`);
+  private stateFile = (root: SafePathBroker, id: string) => root.resolveRelative(`Saved/Play/${CastIdSchema.parse(id)}.json`);
+}

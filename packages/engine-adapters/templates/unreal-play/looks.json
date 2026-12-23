@@ -101,17 +101,17 @@
       "tune": {
        "2": {
         "Base Color Tint": [
-         1.25,
-         1.35,
-         0.9
+         0.95,
+         1.15,
+         0.85
         ],
-        "SSS Power": 1.6
+        "SSS Power": 1.1
        },
        "0": {
         "Base Color Tint": [
-         1.1,
-         1.15,
-         0.9
+         0.95,
+         1.05,
+         0.85
         ]
        }
       }
@@ -175,7 +175,7 @@
      },
      {
       "asset": "/Game/PN_tropicalGroundPlants/Meshes/tropicalPlant_04_04",
-      "share": 2,
+      "share": 1,
       "far": 12000
      },
      {

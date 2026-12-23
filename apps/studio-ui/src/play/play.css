@@ -1,0 +1,131 @@
+/* ---------- the game that is made and played ---------- */
+.play > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.play .stage-title h1 {
+  font-size: clamp(2rem, 1.2rem + 3cqi, 3.4rem);
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  text-shadow: 0 1px 18px rgb(0 0 0 / 0.5);
+}
+.play-start {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  transform: translate(calc(var(--shift) - 50%), -50%);
+}
+.play-reel {
+  position: absolute;
+  bottom: calc(var(--bottom) + 76px);
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(460px, calc(100% - var(--left) - var(--right) - var(--shelf) - 24px));
+  padding: 8px 18px;
+  border-radius: 99px;
+  transform: translateX(calc(var(--shift) - 50%));
+}
+.play-reel span {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.play-reel span::first-letter {
+  text-transform: uppercase;
+}
+.play-reel input {
+  flex: 1;
+  min-width: 0;
+}
+.play-steps {
+  display: grid;
+  gap: 22px;
+  padding: 4px;
+}
+.play-steps header {
+  display: grid;
+  gap: 6px;
+  line-height: 1.5;
+}
+.play-steps :is(ol, ul) {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+}
+.play-steps ol > li {
+  display: grid;
+  grid-template-columns: 18px 1fr auto auto;
+  gap: 10px;
+  align-items: start;
+  padding: 9px 10px;
+  border-radius: var(--r-in);
+  transition: background 0.4s var(--spring);
+}
+.play-steps ol > li > svg {
+  margin-top: 2px;
+}
+.play-steps li strong {
+  display: block;
+  font-weight: 600;
+}
+.play-steps li span,
+.play-steps li small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.play-steps li small {
+  font-variant-numeric: tabular-nums;
+}
+.play-steps [data-is="now"] {
+  background: var(--fill-2);
+}
+.play-steps [data-is="now"] > svg {
+  color: var(--accent);
+}
+.play-steps [data-is="done"] > svg {
+  color: var(--ok);
+}
+.play-steps [data-is="bad"] :is(svg, span) {
+  color: var(--bad);
+}
+.play-steps [data-is="bad"] span {
+  white-space: pre-line;
+}
+.play-steps [data-is="later"] {
+  opacity: 0.62;
+}
+.play-steps ol .btn.icon {
+  margin: -5px 0;
+}
+.play-steps h2 {
+  margin-bottom: 8px;
+  font-size: 1rem;
+}
+.play-ways > li {
+  padding: 8px 10px;
+  border-radius: var(--r-in);
+  background: var(--fill);
+}
+.play-steps .spin {
+  animation: play-spin 1s linear infinite;
+}
+@keyframes play-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-steps .spin {
+    animation: none;
+  }
+}

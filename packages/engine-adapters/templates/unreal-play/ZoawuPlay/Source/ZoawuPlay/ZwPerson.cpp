@@ -1,18 +1,23 @@
 #include "ZwPerson.h"
 #include "ZwAnim.h"
+#include "ZwEar.h"
 #include "ZwGame.h"
+#include "ZwHero.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SkeletalMesh.h"
-#include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "MetaHumanCharacterActorInterface.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanCollectionBlueprintLibrary.h"
+#include "MetaHumanInstance.h"
+#include "StructUtils/PropertyBag.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PhysicsEngine/PhysicsAsset.h"
-#include "Sound/SoundBase.h"
 
 AZwPerson::AZwPerson()
 {
@@ -20,7 +25,7 @@ AZwPerson::AZwPerson()
 	GetCapsuleComponent()->InitCapsuleSize(34, 90);
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0, 0, -91), FRotator(0, -90, 0));
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPose;
-	Held = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Held"));
+	Held = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Held"));
 	Held->SetupAttachment(GetMesh());
 	Held->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Held->SetHiddenInGame(true);
@@ -29,7 +34,10 @@ AZwPerson::AZwPerson()
 	Legs->bOrientRotationToMovement = true;
 	Legs->RotationRate = FRotator(0, 400, 0);
 	Legs->MaxAcceleration = 900;
+	// More than the ways ask for (AgentMaxStepHeight), or somebody stops at an edge that the way leads over.
+	Legs->MaxStepHeight = 50;
 	Legs->BrakingDecelerationWalking = 900;
+	Legs->GetNavMovementProperties()->bUseAccelerationForPaths = true;
 	Legs->bUseRVOAvoidance = true;
 	Legs->AvoidanceConsiderationRadius = 160;
 	Legs->GetNavAgentPropertiesRef().bCanCrouch = true;
@@ -43,26 +51,86 @@ void AZwPerson::Become(AZwGame* InGame, const FZwPersonSpec& InSpec)
 	Outfit = Spec.Outfit;
 	Has = Spec.Carries;
 	const FZwOutfit* Look = Game->OutfitOf(Outfit);
-	Wear(Spec.Body, Look ? Look->Colour : FLinearColor::White);
-	if (UStaticMesh* Gun = Game->PistolMesh()) Held->SetStaticMesh(Gun);
+	Wear(Spec.Body, Spec.Dress, Look ? Look->Colour : FLinearColor::White);
+	if (USkeletalMesh* Gun = Game->PistolMesh()) Held->SetSkeletalMeshAsset(Gun);
 }
 
-void AZwPerson::Wear(const FString& Path, FLinearColor Tint)
+namespace
+{
+	/** Whoever has no body of their own gets this one. The clips were made for it. */
+	const TCHAR* Mannequin = TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple");
+
+	/** What a slot offers under this name. A head can go with several bodies, so what still fits comes first. */
+	bool Find(UMetaHumanInstance* Whole, const FZwPiece& Piece, FMetaHumanPaletteItemKey& Found)
+	{
+		const TArray<FMetaHumanPaletteItemKey> Keys = UMetaHumanCharacterInstanceBlueprintLibrary::GetAllowedItemKeysForSlot(Whole, Piece.Slot);
+		const FMetaHumanPaletteItemKey* Key = Keys.FindByPredicate([&](const FMetaHumanPaletteItemKey& Each) { return Each.ToAssetNameString().EndsWith(Piece.Item); });
+		if (!Key) Key = Keys.FindByPredicate([&](const FMetaHumanPaletteItemKey& Each) { return Each.ToAssetNameString().Contains(Piece.Item); });
+		if (Key) Found = *Key;
+		return Key != nullptr;
+	}
+
+	void Dye(UMetaHumanInstance* Whole, const FMetaHumanPaletteItemPath& Path, const FZwPiece& Piece)
+	{
+		FInstancedPropertyBag Bag = Whole->GetCurrentInstanceParametersForItem(Path);
+		const UPropertyBag* Shape = Bag.GetPropertyBagStruct();
+		if (!Shape) return;
+		TArray<FPropertyBagPropertyDesc> Each(Shape->GetPropertyDescs());
+		for (const FPropertyBagPropertyDesc& One : Each)
+		{
+			if (const float* Number = Piece.Numbers.Find(One.Name)) Bag.SetValueFloat(One.Name, *Number);
+			for (const auto& [Begins, Colour] : Piece.Dyes) if (One.Name.ToString().StartsWith(Begins)) Bag.SetValueStruct(One.Name, Colour);
+		}
+		Whole->OverrideInstanceParameters(Path, Bag);
+	}
+
+	UMetaHumanInstance* PutTogether(UObject* Owner, const FZwDress& Dress)
+	{
+		UMetaHumanCollection* Collection = LoadObject<UMetaHumanCollection>(nullptr, *Dress.Collection);
+		if (!Collection) return nullptr;
+		UMetaHumanInstance* Whole = NewObject<UMetaHumanInstance>(Owner);
+		Whole->SetMetaHumanCollection(Collection);
+		for (const FZwPiece& Piece : Dress.Pieces)
+		{
+			FMetaHumanPaletteItemKey Key;
+			if (!Find(Whole, Piece, Key)) { UE_LOG(LogTemp, Warning, TEXT("Zoawu: no %s fits as %s"), *Piece.Item, *Piece.Slot.ToString()); continue; }
+			Whole->SetSingleSlotSelection(Piece.Slot, Key);
+		}
+		Whole->Assemble();
+		for (const FMetaHumanPaletteItemPath& Path : UMetaHumanCharacterInstanceBlueprintLibrary::GetInstanceParameterItemPaths(Whole))
+		{
+			for (const FZwPiece& Piece : Dress.Pieces) if ((Piece.Dyes.Num() || Piece.Numbers.Num()) && Path.ToDebugString().Contains(Piece.Item)) Dye(Whole, Path, Piece);
+		}
+		return Whole;
+	}
+}
+
+AActor* AZwPerson::PutOn(UClass* Class)
+{
+	FActorSpawnParameters How;
+	How.Owner = this;
+	How.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* On = GetWorld()->SpawnActor<AActor>(Class, GetMesh()->GetComponentTransform(), How);
+	On->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	GetMesh()->SetSkeletalMeshAsset(nullptr);
+	return On;
+}
+
+void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Tint)
 {
 	if (Skin) { Skin->Destroy(); Skin = nullptr; }
-	const bool bBlueprint = Path.EndsWith(TEXT("_C"));
-	if (UClass* Class = bBlueprint ? LoadClass<AActor>(nullptr, *Path) : nullptr)
+	if (UMetaHumanInstance* Whole = Dress.Pieces.Num() ? PutTogether(this, Dress) : nullptr)
 	{
-		FActorSpawnParameters How;
-		How.Owner = this;
-		How.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		Skin = GetWorld()->SpawnActor<AActor>(Class, GetMesh()->GetComponentTransform(), How);
-		Skin->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-		TInlineComponentArray<UPrimitiveComponent*> Parts(Skin);
-		for (UPrimitiveComponent* Part : Parts) Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		GetMesh()->SetSkeletalMeshAsset(nullptr);
+		UClass* Class = LoadClass<AActor>(nullptr, *Dress.Actor);
+		if (Class && Class->ImplementsInterface(UMetaHumanCharacterActorInterface::StaticClass()))
+		{
+			Skin = PutOn(Class);
+			IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(Skin, Whole);
+		}
 	}
-	else if (USkeletalMesh* Asset = LoadObject<USkeletalMesh>(nullptr, Path.IsEmpty() || bBlueprint ? TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple") : *Path))
+	const bool bBlueprint = Path.EndsWith(TEXT("_C"));
+	if (UClass* Class = !Skin && bBlueprint ? LoadClass<AActor>(nullptr, *Path) : nullptr) Skin = PutOn(Class);
+	if (USkeletalMesh* Asset = Skin ? nullptr : LoadObject<USkeletalMesh>(nullptr, Path.IsEmpty() || bBlueprint ? Mannequin : *Path))
 	{
 		GetMesh()->SetSkeletalMeshAsset(Asset);
 		if (Path.IsEmpty() || bBlueprint)
@@ -72,6 +140,11 @@ void AZwPerson::Wear(const FString& Path, FLinearColor Tint)
 				if (UMaterialInstanceDynamic* Dye = GetMesh()->CreateDynamicMaterialInstance(i)) Dye->SetVectorParameterValue(TEXT("Paint Tint"), Tint);
 			}
 		}
+	}
+	if (Skin)
+	{
+		TInlineComponentArray<UPrimitiveComponent*> Parts(Skin);
+		for (UPrimitiveComponent* Part : Parts) Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	}
 	USkeletalMeshComponent* Now = Body();
 	Now->SetAnimInstanceClass(UZwAnim::StaticClass());
@@ -84,7 +157,29 @@ void AZwPerson::Wear(const FString& Path, FLinearColor Tint)
 	Now->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 	Now->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	Now->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-	Held->AttachToComponent(Now, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Now->DoesSocketExist(TEXT("HandGrip_R")) ? TEXT("HandGrip_R") : TEXT("hand_r"));
+	// A body that came with nothing to hit has no weight or shape yet.
+	Now->RecreatePhysicsState();
+	Hold();
+}
+
+void AZwPerson::Hold()
+{
+	const FName Grip = TEXT("HandGrip_R");
+	USkeletalMeshComponent* Now = Body();
+	if (Now->DoesSocketExist(Grip)) { Held->AttachToComponent(Now, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Grip); return; }
+	Held->AttachToComponent(Now, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
+	const USkeletalMesh* Manny = LoadObject<USkeletalMesh>(nullptr, Mannequin);
+	if (const USkeletalMeshSocket* Place = Manny ? Manny->FindSocket(Grip) : nullptr) Held->SetRelativeLocationAndRotation(Place->RelativeLocation, Place->RelativeRotation);
+}
+
+void AZwPerson::Steps(float DeltaSeconds)
+{
+	const float Speed = GetVelocity().Size2D();
+	if (Speed < 40 || !GetCharacterMovement()->IsMovingOnGround()) { Gone = 0; return; }
+	// A step gets longer the faster somebody goes.
+	if ((Gone += Speed * DeltaSeconds) < FMath::GetMappedRangeValueClamped(FVector2f(100, 480), FVector2f(68, 135), Speed)) return;
+	Gone = 0;
+	if (Game && !bIsCrouched) Game->Ear->Step(this, Speed > 300);
 }
 
 USkeletalMeshComponent* AZwPerson::Body() const
@@ -125,14 +220,58 @@ void AZwPerson::Tick(float DeltaSeconds)
 	{
 		Moves->Way = bDrawn ? TEXT("pistol") : bIsCrouched ? TEXT("crouch") : TEXT("unarmed");
 	}
+	if (IsUp()) { Climb(DeltaSeconds); Steps(DeltaSeconds); }
 	if (LimpIn >= 0 && (LimpIn -= DeltaSeconds) < 0) Limp();
 	// The capsule goes with the body that is dragged, so that it is found where it lies.
 	if (bLimp) GetCapsuleComponent()->SetWorldLocation(Body()->GetSocketLocation(TEXT("pelvis")) + FVector(0, 0, 60));
 }
 
+void AZwPerson::Climb(float DeltaSeconds)
+{
+	UCharacterMovementComponent* Legs = GetCharacterMovement();
+	if (Climbing >= 0)
+	{
+		Climbing = FMath::Min(1.f, Climbing + DeltaSeconds / 0.55f);
+		FVector Now = FMath::Lerp(ClimbFrom, ClimbTo, FMath::SmoothStep(0.3f, 1.f, Climbing));
+		Now.Z = FMath::Lerp(ClimbFrom.Z, ClimbTo.Z, FMath::SmoothStep(0.f, 0.6f, Climbing));
+		SetActorLocation(Now);
+		if (Climbing >= 1) { Climbing = -1; Legs->SetMovementMode(MOVE_Walking); }
+		return;
+	}
+	const FVector Wish = Legs->GetCurrentAcceleration().GetSafeNormal2D();
+	HeldUp = !Wish.IsNearlyZero() && Legs->IsMovingOnGround() && GetVelocity().Size2D() < 40 ? HeldUp + DeltaSeconds : 0;
+	if (HeldUp < 0.25f) return;
+	HeldUp = 0;
+	float Radius, Half;
+	GetCapsuleComponent()->GetScaledCapsuleSize(Radius, Half);
+	const FVector Here = GetActorLocation();
+	const float Feet = Here.Z - Half;
+	const FCollisionQueryParams Without(FName(TEXT("ZwClimb")), false, this);
+	// Room to stand, and more than a chair: so it is looked at twice.
+	FHitResult Top, Beyond;
+	const auto Look = [&](float Far, FHitResult& Hit)
+	{
+		const FVector Ahead = Here + Wish * Far;
+		return GetWorld()->LineTraceSingleByChannel(Hit, FVector(Ahead.X, Ahead.Y, Feet + 70), FVector(Ahead.X, Ahead.Y, Feet + 12), ECC_Pawn, Without)
+			&& !Hit.bStartPenetrating && Hit.ImpactNormal.Z > 0.75f && !Cast<APawn>(Hit.GetActor());
+	};
+	if (!Look(Radius + 28, Top) || !Look(Radius + 75, Beyond) || FMath::Abs(Top.ImpactPoint.Z - Beyond.ImpactPoint.Z) > 18) return;
+	const FVector To = Top.ImpactPoint + FVector(0, 0, Half + 3);
+	const FCollisionShape Room = FCollisionShape::MakeCapsule(Radius - 4, Half - 2);
+	const FVector Over(Here.X, Here.Y, To.Z);
+	if (GetWorld()->OverlapBlockingTestByChannel(To, FQuat::Identity, ECC_Pawn, Room, Without) || GetWorld()->OverlapBlockingTestByChannel(Over, FQuat::Identity, ECC_Pawn, Room, Without)) return;
+	ClimbFrom = Here;
+	ClimbTo = To;
+	Climbing = 0;
+	Legs->StopMovementImmediately();
+	Legs->SetMovementMode(MOVE_Flying);
+}
+
 void AZwPerson::Hurt(float Amount, AZwPerson* By, const FVector& Push, FName Bone)
 {
-	if (!IsUp()) return;
+	if (bDead) return;
+	// Nobody who lies there survives a bullet.
+	if (bOut) { Fall(true, false, Push, Bone); return; }
 	Health -= Amount;
 	LastHurt = GetWorld()->GetTimeSeconds();
 	if (Health <= 0) Fall(true, false, Push, Bone);
@@ -144,6 +283,8 @@ void AZwPerson::Fall(bool bKilled, bool bAccident, const FVector& Push, FName Bo
 {
 	if (bDead || (bOut && !bKilled)) return;
 	const bool bWasUp = !bOut;
+	UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay %s goes down, dead=%d"), *Spec.Id.ToString(), bKilled);
+	Climbing = -1;
 	bDead = bKilled;
 	bOut = !bKilled;
 	bByAccident = bAccident;
@@ -168,6 +309,7 @@ void AZwPerson::Limp()
 	Now->SetCollisionProfileName(TEXT("Ragdoll"));
 	Now->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	Now->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Now->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 	// Bodies that were only there to be hit have no weight. They are made again as bodies that fall.
 	Now->RecreatePhysicsState();
 	Now->SetAllBodiesSimulatePhysics(true);
@@ -234,17 +376,42 @@ bool AZwPerson::Shoot(const FVector& From, const FVector& Towards, bool bSilence
 	const bool bBody = GetWorld()->LineTraceSingleByChannel(Hit, From, End, ECC_GameTraceChannel1, Without);
 	const bool bWall = GetWorld()->LineTraceSingleByChannel(Wall, From, End, ECC_Visibility, Without);
 	if (bWall && (!bBody || Wall.Distance < Hit.Distance)) Hit = Wall;
+	UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay shot of %s hits %s %s at %.0f"), *Spec.Id.ToString(), *GetNameSafe(Hit.GetActor()), *Hit.BoneName.ToString(), Hit.Distance);
 	if (bBody || bWall)
 	{
 		if (AZwPerson* Who = Game->PersonOf(Hit.GetActor()))
 		{
 			const bool bHead = Hit.BoneName.ToString().Contains(TEXT("head")) || Hit.BoneName.ToString().Contains(TEXT("neck")) || Hit.ImpactPoint.Z > Who->Eyes().Z - 12;
-			Who->Hurt(bHead ? 200 : 45, this, Along * 280, Hit.BoneName);
+			// The player is given the time to answer or to run; nobody else is.
+			Who->Hurt(Who == Game->Hero ? 20 : bHead ? 200 : 45, this, Along * 280, Hit.BoneName);
 		}
 		else if (UPrimitiveComponent* Thing = Hit.GetComponent(); Thing && Thing->IsSimulatingPhysics()) Thing->AddImpulseAtLocation(Along * 900, Hit.ImpactPoint);
 		Game->Sound(TEXT("impact"), Hit.ImpactPoint);
 	}
 	return true;
+}
+
+void AZwPerson::PassBy()
+{
+	TArray<AZwPerson*> All = Game->People;
+	All.Add(Game->Hero);
+	for (AZwPerson* Who : All)
+	{
+		if (Who == this || Passing.Contains(Who) || FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) > 130) continue;
+		MoveIgnoreActorAdd(Who);
+		Passing.Add(Who);
+	}
+}
+
+void AZwPerson::PassedBy()
+{
+	for (int32 i = Passing.Num() - 1; i >= 0; --i)
+	{
+		AZwPerson* Who = Passing[i].Get();
+		if (Who && FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) < 90) continue;
+		if (Who) MoveIgnoreActorRemove(Who);
+		Passing.RemoveAt(i);
+	}
 }
 
 void AZwPerson::Say(const FString& Text, const FString& Voice)

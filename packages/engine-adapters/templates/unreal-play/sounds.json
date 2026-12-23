@@ -1,0 +1,360 @@
+{
+ "sounds": {
+  "shot": [
+   {
+    "of": [
+     "/Game/FreeWeaponSFX/Wav/Handgun/Gunshots/sfx_wpn_hgn_gunshot_0{1-3}"
+    ],
+    "volume": 1,
+    "far": 14000
+   },
+   {
+    "of": [
+     "/Game/FreeWeaponSFX/Wav/Handgun/Gunshots/sfx_wpn_hgn_tail_0{1-2}"
+    ],
+    "volume": 0.6,
+    "far": 20000
+   }
+  ],
+  "shot_quiet": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/shot_quiet_{1-3}"
+    ],
+    "volume": 0.8,
+    "far": 2500
+   }
+  ],
+  "impact": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/impact_{1-3}"
+    ],
+    "volume": 0.5,
+    "far": 2500
+   }
+  ],
+  "draw": [
+   {
+    "of": [
+     "/Game/FreeWeaponSFX/Wav/Handgun/Foley/sfx_wpn_hgn_foley_equip_0{1-2}"
+    ],
+    "volume": 0.6
+   }
+  ],
+  "reload": [
+   {
+    "of": [
+     "/Game/FreeWeaponSFX/Wav/Handgun/Reload/sfx_wpn_hgn_reload_02_magOut"
+    ],
+    "after": 0.25
+   },
+   {
+    "of": [
+     "/Game/FreeWeaponSFX/Wav/Handgun/Reload/sfx_wpn_hgn_reload_04_magIn"
+    ],
+    "after": 0.95
+   },
+   {
+    "of": [
+     "/Game/FreeWeaponSFX/Wav/Handgun/Reload/sfx_wpn_hgn_reload_05_charge"
+    ],
+    "after": 1.4
+   }
+  ],
+  "door": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/door_{1-3}"
+    ],
+    "volume": 0.7
+   }
+  ],
+  "locked": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/locked_1"
+    ],
+    "volume": 0.8
+   }
+  ],
+  "take": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/take_{1-2}"
+    ],
+    "volume": 0.6
+   }
+  ],
+  "use": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/switch_{1-2}"
+    ],
+    "volume": 0.6
+   }
+  ],
+  "clothes": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/cloth_{1-4}"
+    ],
+    "volume": 0.8
+   },
+   {
+    "of": [
+     "/Game/ZoawuSounds/cloth_{1-4}"
+    ],
+    "volume": 0.7,
+    "after": 0.5
+   }
+  ],
+  "punch": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/punch_{1-4}"
+    ],
+    "volume": 0.8
+   },
+   {
+    "of": [
+     "/Game/ZoawuSounds/cloth_{1-4}"
+    ],
+    "volume": 0.5,
+    "after": 0.35
+   }
+  ],
+  "choke": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/cloth_{1-4}"
+    ],
+    "volume": 0.6
+   },
+   {
+    "of": [
+     "/Game/ZoawuSounds/cloth_{1-4}"
+    ],
+    "volume": 0.5,
+    "after": 0.7
+   }
+  ],
+  "thud": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/crush_1"
+    ],
+    "volume": 0.5,
+    "pitch": 0.8
+   }
+  ],
+  "coin": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/coin_1"
+    ],
+    "volume": 0.8
+   }
+  ],
+  "poison": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/glass_1"
+    ],
+    "volume": 0.7
+   }
+  ],
+  "shock": [
+   {
+    "of": [
+     "/Game/SecurityCameras/Sounds/Wav_Electricity"
+    ],
+    "volume": 0.9
+   }
+  ],
+  "blast": [
+   {
+    "of": [
+     "/Game/FreeWeaponSFX/Wav/GrenadeLauncher/sfx_wpn_gl_explosion"
+    ],
+    "volume": 1,
+    "far": 30000
+   }
+  ],
+  "crush": [
+   {
+    "of": [
+     "/Game/ZoawuSounds/crush_1"
+    ],
+    "volume": 1,
+    "far": 6000
+   }
+  ],
+  "step_sand": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Sand/Footstep_Sand_Boots_Walk_{1-8}"
+    ],
+    "volume": 0.5,
+    "far": 1500
+   }
+  ],
+  "run_sand": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Sand/Footstep_Sand_Boots_Jog_{1-8}"
+    ],
+    "volume": 0.8,
+    "far": 2600
+   }
+  ],
+  "step_wood": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Wood/Footstep_Wood_Boots_Walk_{1-8}"
+    ],
+    "volume": 0.5,
+    "far": 1500
+   }
+  ],
+  "run_wood": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Wood/Footstep_Wood_Boots_Jog_{1-8}"
+    ],
+    "volume": 0.8,
+    "far": 2600
+   }
+  ],
+  "step_concrete": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Concrete/Footstep_Concrete_Boots_Walk_{1-8}"
+    ],
+    "volume": 0.5,
+    "far": 1500
+   }
+  ],
+  "run_concrete": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Concrete/Footstep_Concrete_Boots_Jog_{1-8}"
+    ],
+    "volume": 0.8,
+    "far": 2600
+   }
+  ],
+  "step_dirt": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Dirt/Footstep_Dirt_Boots_Walk_{1-8}"
+    ],
+    "volume": 0.5,
+    "far": 1500
+   }
+  ],
+  "run_dirt": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Dirt/Footstep_Dirt_Boots_Jog_{1-8}"
+    ],
+    "volume": 0.8,
+    "far": 2600
+   }
+  ],
+  "step_leaves": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Leaves/Footstep_FootstepLeaves_Boots_Walk_{1-8}"
+    ],
+    "volume": 0.5,
+    "far": 1500
+   }
+  ],
+  "run_leaves": [
+   {
+    "of": [
+     "/Game/Essential_Foosteps_SK/WAV/Leaves/Footstep_FootstepLeaves_Boots_Jog_{1-8}"
+    ],
+    "volume": 0.8,
+    "far": 2600
+   }
+  ]
+ },
+ "ground": [
+  {
+   "on": [
+    "wood",
+    "plank",
+    "parquet",
+    "deck",
+    "oak",
+    "teak"
+   ],
+   "as": "wood"
+  },
+  {
+   "on": [
+    "sand",
+    "beach",
+    "land",
+    "shore"
+   ],
+   "as": "sand"
+  },
+  {
+   "on": [
+    "leaves",
+    "forest",
+    "grass"
+   ],
+   "as": "leaves"
+  },
+  {
+   "on": [
+    "soil",
+    "dirt",
+    "mud"
+   ],
+   "as": "dirt"
+  },
+  {
+   "on": [
+    ""
+   ],
+   "as": "concrete"
+  }
+ ],
+ "around": {
+  "sea": [
+   {
+    "of": [
+     "/Game/Essential_Ambience_SK/WAV/Water/Ambience_Beach_2_without_Birds",
+     "/Game/Essential_Ambience_SK/WAV/Water/Ambience_Waves_1"
+    ],
+    "volume": 0.5,
+    "inside": 0.3
+   },
+   {
+    "of": [
+     "/Game/Essential_Ambience_SK/WAV/Pubilc_Place/Ambience_Park_2_Birds_Wind"
+    ],
+    "volume": 0.28,
+    "inside": 0.15
+   }
+  ],
+  "land": [
+   {
+    "of": [
+     "/Game/Essential_Ambience_SK/WAV/Pubilc_Place/Ambience_Park_2_Birds_Wind"
+    ],
+    "volume": 0.5,
+    "inside": 0.2
+   }
+  ]
+ },
+ "guns": [
+  "/Game/PistolHandGun/Mesh/SK_Pistol",
+  "/Game/Weapons/Pistol/Meshes/SKM_Pistol"
+ ]
+}

@@ -4,6 +4,28 @@
 
 /** What `packages/core/src/mission.ts` writes. The mission is data: nothing in this plugin knows one game from another. */
 
+/** One choice from a collection of MetaHuman parts: a body, a head, hair, a shirt. */
+USTRUCT()
+struct FZwPiece
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Slot;
+	UPROPERTY() FString Item;
+	/** Dyes by how the name of the parameter begins, such as PrimaryColor. */
+	UPROPERTY() TMap<FString, FLinearColor> Dyes;
+	UPROPERTY() TMap<FName, float> Numbers;
+};
+
+/** Somebody put together from the parts of a collection. What a choice allows depends on those before it. */
+USTRUCT()
+struct FZwDress
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Collection;
+	UPROPERTY() FString Actor;
+	UPROPERTY() TArray<FZwPiece> Pieces;
+};
+
 USTRUCT()
 struct FZwOutfit
 {
@@ -14,6 +36,7 @@ struct FZwOutfit
 	UPROPERTY() FLinearColor Colour = FLinearColor::White;
 	/** The hero in these clothes. */
 	UPROPERTY() FString HeroBody;
+	UPROPERTY() FZwDress HeroDress;
 };
 
 USTRUCT()
@@ -66,6 +89,8 @@ struct FZwPersonSpec
 	UPROPERTY() FName Outfit;
 	/** A blueprint or a skeletal mesh. */
 	UPROPERTY() FString Body;
+	/** Or put together from parts. */
+	UPROPERTY() FZwDress Dress;
 	UPROPERTY() TArray<FZwStop> Route;
 	UPROPERTY() bool Armed = false;
 	/** Sees through these outfits. */
@@ -73,7 +98,7 @@ struct FZwPersonSpec
 	UPROPERTY() TArray<FName> Carries;
 	/** Stays close to this person. */
 	UPROPERTY() FName Guards;
-	UPROPERTY() float Speed = 130;
+	UPROPERTY() float Speed = 145;
 };
 
 USTRUCT()
@@ -164,6 +189,44 @@ struct FZwMoves
 	UPROPERTY() TMap<FName, FZwAct> Acts;
 };
 
+/** One part of a sound: any of these recordings. */
+USTRUCT()
+struct FZwTake
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FString> Of;
+	UPROPERTY() float Volume = 1;
+	UPROPERTY() float Pitch = 1;
+	UPROPERTY() float After = 0;
+	UPROPERTY() float Far = 2000;
+};
+
+USTRUCT()
+struct FZwSound
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FZwTake> Layers;
+};
+
+/** How it sounds to walk on what has one of these words in the name of its material. */
+USTRUCT()
+struct FZwGround
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FString> On;
+	UPROPERTY() FString As;
+};
+
+/** Heard all the time, and how much of it is left under a roof. */
+USTRUCT()
+struct FZwAir
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FString> Of;
+	UPROPERTY() float Volume = 1;
+	UPROPERTY() float Inside = 1;
+};
+
 USTRUCT()
 struct FZwMission
 {
@@ -183,8 +246,10 @@ struct FZwMission
 	UPROPERTY() TArray<FZwStory> Stories;
 	UPROPERTY() TArray<FZwGoal> Goals;
 	UPROPERTY() FZwMoves Moves;
-	/** Name of a sound to its asset. What is not there stays silent. */
-	UPROPERTY() TMap<FName, FString> Sounds;
+	/** What is not there stays silent. */
+	UPROPERTY() TMap<FName, FZwSound> Sounds;
+	UPROPERTY() TArray<FZwGround> Ground;
+	UPROPERTY() TArray<FZwAir> Around;
 	UPROPERTY() FString Pistol;
 	/** Heard all the time, and while they hunt the hero. */
 	UPROPERTY() FString Calm;

@@ -117,13 +117,23 @@ bool AZwTester::Turn(const FVector& To, FZwWill& Will) const
 	return FMath::Abs(Yaw) < 0.6f && FMath::Abs(Pitch) < 0.8f;
 }
 
+bool AZwTester::IsWatched() const
+{
+	return Game->People.ContainsByPredicate([this](const AZwPerson* Who)
+	{
+		const AZwMind* Mind = Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr;
+		return Mind && Mind->Sees(Game->Hero->Chest(), Game->Hero, 3200);
+	});
+}
+
 void AZwTester::GoAndUse(AZwThing* Thing, FZwWill& Will)
 {
 	AZwHero* Hero = Game->Hero;
 	if (Hero->Near == Thing)
 	{
-		if (Hero->Lacks.IsEmpty()) Will.bUse = true;
+		if (Hero->Lacks.IsEmpty()) Will.bUse = !Thing->Spec.Illegal || !IsWatched() || Waited > 120;
 		else Plan.Add(TEXT("has:") + Thing->Spec.Needs.ToString());
+		Waited = Will.bUse ? 0 : Waited + GetWorld()->GetDeltaSeconds();
 		return;
 	}
 	if (Walk(Thing->Middle(), 70, Will)) Turn(Thing->Middle(), Will);
@@ -149,10 +159,16 @@ void AZwTester::Pursue(const FString& Fact, FZwWill& Will)
 	const FName Of(*Name);
 	if (Kind == TEXT("left"))
 	{
+		// The nearest way out, but rather one where these clothes may go.
 		AZwThing* Out = nullptr;
+		double Best = MAX_dbl;
 		for (AZwThing* Thing : Game->Things)
 		{
-			if (Thing->Spec.Kind == TEXT("exit") && Thing->Spec.Needs.IsNone() && (!Out || FVector::Dist(Thing->GetActorLocation(), Hero->GetActorLocation()) < FVector::Dist(Out->GetActorLocation(), Hero->GetActorLocation()))) Out = Thing;
+			if (Thing->Spec.Kind != TEXT("exit") || !Thing->Spec.Needs.IsNone()) continue;
+			const FZwZone* Zone = Game->ZoneAt(Thing->GetActorLocation());
+			const bool bMay = !Zone || Zone->Rule == TEXT("public") || Zone->Allows.Contains(Hero->Outfit);
+			const double Far = FVector::Dist(Thing->GetActorLocation(), Hero->GetActorLocation()) + (bMay ? 0 : 1e6);
+			if (Far < Best) { Best = Far; Out = Thing; }
 		}
 		if (Out) GoAndUse(Out, Will);
 		Will.bRun = true;
@@ -196,15 +212,23 @@ void AZwTester::Pursue(const FString& Fact, FZwWill& Will)
 		if (!Who || Game->IsTrapSet()) return;  // it is a matter of waiting
 		const bool bWire = Hero->Has.ContainsByPredicate([&](FName Item) { const AZwThing* Thing = Game->Thing(Item); return Thing && Thing->Spec.Kind == TEXT("wire"); });
 		FZwThingSpec Gun;
-		if (bWire && Who->IsUp()) { BringDown(Who, Will); return; }
+		// Where nobody minds, the pistol is tried.
+		if (bWire && Who->IsUp() && !Game->bGhost) { BringDown(Who, Will); return; }
 		if (!Hero->Pistol(Gun)) { BringDown(Who, Will); return; }
 		FHitResult Wall;
 		FCollisionQueryParams Without(FName(TEXT("ZwTest")), false, Hero);
 		Without.AddIgnoredActor(Who);
 		if (FVector::Dist(Who->Chest(), Hero->GetActorLocation()) > 1200 || GetWorld()->LineTraceSingleByChannel(Wall, Hero->Eyes(), Who->Chest(), ECC_Visibility, Without)) { Walk(Who->GetActorLocation(), 200, Will); return; }
+		// Nobody aims at what lies at their feet: the eye goes round with every turn.
+		if (FVector::Dist2D(Who->Chest(), Hero->GetActorLocation()) < 170) { Turn(Who->Chest(), Will); Will.Move = FVector2D(-1, 0.2f); return; }
 		if (!Hero->bDrawn) { Will.bWeapon = true; return; }
+		// One shot to the head, when nobody else looks, or at last when there is no such moment.
 		Will.bAim = true;
-		if (Turn(Who->Chest(), Will)) Will.bFire = true;
+		const FVector Mark = Who->IsUp() ? Who->Eyes() + Who->GetVelocity() * GetWorld()->GetDeltaSeconds() * 2 : Who->Chest();
+		Turn(Mark, Will);
+		Waited += GetWorld()->GetDeltaSeconds();
+		const bool bOnMark = FMath::PointDistToLine(Mark, Hero->Eye->GetForwardVector(), Hero->Eye->GetComponentLocation()) < 7;
+		if (bOnMark && (Hero->Health < 100 || Waited > 60 || !IsWatched())) { Will.bFire = true; Waited = 0; }
 		Will.bReload = Hero->Rounds == 0;
 	}
 }
@@ -239,7 +263,8 @@ void AZwTester::Tick(float DeltaSeconds)
 		Plan.Pop();
 		On = 0;
 	}
-	if ((On += DeltaSeconds) > 300) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
+	// Whoever a trap waits for may have an island to cross.
+	if ((On += DeltaSeconds) > (Game->IsTrapSet() ? 900 : 300)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
 
 	FZwWill Will;
 	StuckFor = FVector::Dist(Stuck, Hero->GetActorLocation()) < 60 ? StuckFor + DeltaSeconds : 0;

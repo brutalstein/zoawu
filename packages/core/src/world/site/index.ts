@@ -171,12 +171,12 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
       const good = Object.values(goods).flat().find((g) => g.asset === p.asset)!;
       pieces.push({ id: name(`${id} ${p.role}`), what: "asset", asset: p.asset, at: f.at(p.x, p.y, z + p.z), turn: [0, round(p.yaw + f.yaw), 0], bounds: good.yaw && good.yaw % 180 ? [good.size[1], good.size[0], good.size[2]] : good.size });
     }
-    for (const l of stuff.lamps) pieces.push({ id: name(`${id} light`), what: "light", light: "bulb", at: f.at(l.x, l.y, z + l.z), lumens: l.lumens, kelvin: l.kelvin, reach: 900 });
+    for (const l of stuff.lamps) pieces.push({ id: name(`${id} light`), what: "light", light: "bulb", at: f.at(l.x, l.y, z + l.z), lumens: l.lumens, kelvin: l.kelvin, reach: l.lumens < 500 ? 450 : 900 });
   };
 
   const mission: Mission = {
     title: plan.title, place, briefing: plan.briefing,
-    hero: { person: "hero", name: plan.hero.name, outfit: plan.hero.outfit },
+    hero: { person: "hero", name: plan.hero.name, outfit: plan.hero.outfit, look: plan.hero.look },
     start: { at: [0, 0, 0], yaw: 0 },
     start_with: plan.hero.start_with,
     outfits: plan.outfits,
@@ -218,9 +218,10 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     for (const r of layout.rooms) {
       if (r.use === "hall") {
         const wide = r.rect.x1 - r.rect.x0;
+        lay(name(`${b.id} hall ${r.z ? "up" : "down"}`), f, furnish("hall", r.rect, r.holes, goods, `${plan.title} ${b.id} ${r.z}`), up + r.z);
         for (let i = 0, n = Math.max(1, Math.round(wide / 520)); i < n; i++) {
           const at = f.at(r.rect.x0 + (wide * (i + 0.5)) / n, (r.rect.y0 + r.rect.y1) / 2, up + r.z + 285);
-          pieces.push({ id: name(`${b.id} hall light`), what: "light", light: "bulb", at, lumens: 800, kelvin: 2900, reach: 800 });
+          pieces.push({ id: name(`${b.id} hall light`), what: "light", light: "bulb", at, lumens: 900, kelvin: 3600, reach: 800 });
         }
         continue;
       }
@@ -228,7 +229,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
       const stuff = furnish(r.use, r.rect, r.holes, goods, `${plan.title} ${r.id}`);
       const mid = { x: (r.rect.x0 + r.rect.x1) / 2, y: (r.rect.y0 + r.rect.y1) / 2 }, pendant = pick(goods, "pendant", r.id);
       if (pendant) stuff.puts.push({ role: "pendant", asset: pendant.asset, x: mid.x, y: mid.y, z: 332 - pendant.size[2], yaw: 0 });
-      stuff.lamps.push({ ...mid, z: 332 - (pendant?.size[2] ?? 20) - 12, lumens: r.use === "kitchen" || r.use === "security" ? 1700 : 1100, kelvin: r.use === "kitchen" || r.use === "security" ? 3800 : 2800 });
+      stuff.lamps.push({ ...mid, z: 332 - (pendant?.size[2] ?? 20) - 12, lumens: r.use === "kitchen" || r.use === "security" ? 1700 : 1100, kelvin: r.use === "kitchen" || r.use === "security" ? 4200 : 3500 });
       lay(r.id, f, stuff, up + r.z);
       zone(r.id, room.name, f, r.rect, up + r.z, 330, room.rule, room.allows);
       names.add(r.id);
@@ -352,7 +353,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
       const s = mission.spots.find((x) => x.id === id)!;
       if (!s.blends.includes(p.outfit)) s.blends.push(p.outfit);
     }
-    mission.people.push({ id: p.id, name: p.name, role: p.role, outfit: p.outfit, route, armed: p.armed, knows: p.knows, carries: p.carries, ...(p.guards && { guards: p.guards }) });
+    mission.people.push({ id: p.id, name: p.name, role: p.role, outfit: p.outfit, look: p.look, route, armed: p.armed, knows: p.knows, carries: p.carries, ...(p.guards && { guards: p.guards }) });
   }
 
   const carried = new Set([...plan.hero.start_with, ...plan.people.flatMap((p) => p.carries)]);

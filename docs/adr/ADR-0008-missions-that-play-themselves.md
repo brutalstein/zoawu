@@ -1,0 +1,32 @@
+# ADR-0008: Missions that play themselves
+
+- **Status**: Accepted
+- **Date**: 2026-12-23
+- **Owner**: Lead Engineer (`zoawu`)
+
+## Context
+
+One prompt has to become a whole Unreal game that can be won. A model that writes game code or coordinates gives a different fault each time, and nobody sees it until a person plays.
+
+## Decision
+
+- **The mind writes only a plan** (`SitePlanSchema`): land, houses, people, stories. `buildSite` measures it out into a place and a mission, and `checkMission` says what does not hang together.
+- **One plugin plays every mission.** `ZoawuPlay` reads `Content/Zoawu/Play/<id>.json`. It knows guards, disguises, traps, bodies and ways out, and nothing about any one game.
+- **What is used is data.** The books in `templates/unreal-play` (`goods`, `looks`, `moves`, `people`, `sounds`) name ready assets, the best first. What is not on the computer has something else stand in for it, or is left out and reported.
+- **People are put together from one wardrobe.** `dressPeople` gives each a face, hair and clothes by role and outfit: staff alike, guests all different, the hero with one face in every outfit.
+- **The daemon goes the way step by step** (`plan`, `place`, `packs`, `plugin`, `world`, `test`), keeps what each step took, and goes on from any of them. A place that did not change is not built again.
+- **A mission counts as made when it was won.** A self-player sends the same input as a person and plays the mission once with the pistol and once by each of its stories.
+
+## Consequences
+
+- A fault shows up as a sentence, such as `full-steam: could not dead:idris`, with pictures of the way there.
+- Third-party packs stay in the store on the user's computer and are linked into the game. None is in this repository.
+- The self-player proves that a mission can be won. It does not judge how it looks or whether it is fun.
+
+## Alternatives weighed
+
+| Alternative | Why not |
+|---|---|
+| Blueprints or C++ written for each game | Every game would bring its own faults, and none of the work would carry over |
+| Coordinates from the model | Things end up inside each other; measuring is what code is good at |
+| Calling the functions of the game in tests | It would pass where a person gets stuck at a door |

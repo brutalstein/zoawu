@@ -8,7 +8,13 @@ type Thing = SitePlan["things"][number];
 const room = (id: string, name: string, use: RoomUse, area: number, rule: Rule = "public", allows: string[] = [], key = "", storey = 0): Building["rooms"][number] => ({ id, name, use, area, storey, rule, allows, key });
 const ground = (id: string, name: string, use: GroundUse, side: SitePlan["grounds"][number]["side"], rule: Rule = "public", allows: string[] = []): SitePlan["grounds"][number] => ({ id, name, use, side, rule, allows });
 const stop = (where: string, act: SiteAct, seconds = 40, says = ""): Person["round"][number] => ({ in: where, act, seconds, says });
-const person = (id: string, name: string, role: Person["role"], outfit: string, round: Person["round"], more: Partial<Person> = {}): Person => ({ id, name, role, outfit, look: "", round, armed: role === "guard", knows: [], carries: [], guards: "", ...more });
+const LOOKS: Record<string, string> = {
+  idris: "man, 58, Arab, tan, broad, short slick hair, short beard", omar: "man, 38, tall, strong, Black, shaved military hair", keller: "man, 44, tall, European, white, short neat hair", ines: "woman, 34, Mediterranean, tan, hair tied back",
+  "guard-1": "man, 31, South Asian, short hair", "guard-2": "man, 40, Filipino, stout", "guard-3": "man, 27, Maldivian, stubble", "guard-4": "man, 36, Black, athletic",
+  sana: "woman, 26, Maldivian, bun", milo: "man, 29, Mediterranean, curly hair", aida: "woman, 33, Black, short", bruno: "man, 51, Indonesian, heavy", noor: "woman, 30, Southeast Asian, hair tied back", yusuf: "man, 47, Indian, stubble",
+  clara: "woman, 45, European, white, shoulder bob", edwin: "man, 52, European, thin hair", mei: "woman, 28, Japanese, long straight hair", rafa: "man, 34, Latin, lean", greta: "woman, 61, European, white, short bob, grey hair", samir: "man, 41, Pakistani", lucy: "woman, 24, tall, African, slim", tom: "man, 37, Black", hana: "woman, 31, Korean, shoulder hair",
+};
+const person = (id: string, name: string, role: Person["role"], outfit: string, round: Person["round"], more: Partial<Person> = {}): Person => ({ id, name, role, outfit, look: LOOKS[id] ?? "", round, armed: role === "guard", knows: [], carries: [], guards: "", ...more });
 const thing = (id: string, name: string, kind: Thing["kind"], where: string, more: Partial<Thing> = {}): Thing => ({ id, name, kind, in: where, by: "", needs: "", does: "", illegal: false, silenced: false, count: 1, says: "", ...more });
 
 const CREW = ["waiter", "housekeeping", "engineer", "chef", "guard", "bodyguard"];
@@ -44,7 +50,7 @@ export const atoll = (): SitePlan => ({
     { id: "housekeeping", name: "Housekeeping", look: "sand tunic", colour: "#b8a58a" }, { id: "engineer", name: "Engineer", look: "blue overalls", colour: "#35506e" },
     { id: "guard", name: "Resort Guard", look: "navy polo, radio", colour: "#1f2a38" }, { id: "bodyguard", name: "Bodyguard", look: "black suit", colour: "#15171a" }, { id: "vale", name: "Idris Vale", look: "ivory shirt, linen trousers", colour: "#ece6d8" },
   ],
-  hero: { name: "Agent Ryan", outfit: "linen", start: "arrival-dock", start_with: ["silenced-pistol", "wire", "coin"] },
+  hero: { name: "Agent Ryan", outfit: "linen", look: "man, 36, European, tall, lean, short neat hair", start: "arrival-dock", start_with: ["silenced-pistol", "wire", "coin"] },
   people: [
     person("idris", "Idris Vale", "target", "vale", [
       stop("salon", "sit", 50, "Nobody signs anything before sunset. Nobody."), stop("private-bar", "drink", 45, "The same again. And do not measure it."), stop("study", "type", 60), stop("treatment", "rest", 70),

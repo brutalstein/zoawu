@@ -1,0 +1,64 @@
+import { SitePlanSchema, type Project, type SitePlan } from "@zoawu/contracts";
+import { buildSite, checkMission, checkSite, type Goods, type SiteLook } from "@zoawu/core";
+import { playBook } from "@zoawu/engine-adapters";
+import type { LocalRuntimeServices } from "../runtime/executor.js";
+import { askJson, type MindChoice } from "../runtime/minds.js";
+
+const RULES = `You are the lead mission designer of a studio whose missions stand beside the best sandboxes of assassination there are: one place, one target or a few, and a dozen ways to get there. You write the plan of one mission. It is measured out, built in Unreal Engine 5 and played afterwards exactly as you wrote it. You give no coordinates.
+
+The place
+- Somewhere that would be there without the mission: people arrive, work, eat, sleep and get rid of rubbish there. Seven to ten buildings on the land and in the water, six to ten grounds between them. The target's own house is the largest, with two storeys. One building is for guests, one for staff, one keeps the place running.
+- Every building has a side the guests see and one the staff use. Rooms have the size they have in life. Rooms on storey 1 need rooms on storey 0 below them.
+- Rules climb the nearer the player comes: public, private, hostile. Everything private or hostile allows at least one outfit, and somebody wears it.
+- Use what is typical for the place in the brief: villas on stilts, docks, a spa, a beach bar.
+
+The people
+- Twenty to forty. One target unless the brief says more. Guards 6 to 10, staff 6 to 10, guests 8 to 16. Each has a full name that fits where they come from, and a look: sex, age, origin, face, hair, build. Nobody under 18, no real people.
+- A target has a round of five to seven stops through at least three buildings or grounds, so that each story can catch them somewhere else. At one stop or more they are alone. What they say shows who they are.
+- One guard guards the target and has an empty round. All others have a round of two to four stops.
+- A few people say something. Short, spoken English, as people talk at work: funny, tired, worried. Never an explanation of the mission.
+
+The ways to do it
+- Four to six stories, each a different idea with a different outfit, item and place: a poisoned drink, a machine that fails, a meal, an accident at the water. Each step follows from the one before it, and the player hears or reads why.
+- A story has the form: find an item (has:x), wear an outfit (wears:x), use a trap (used:x), and at last dead:target. The step that uses the trap sends the target there: who, in and act name a stop that is on their round, with the act that the trap waits for.
+- Each trap has "by": the act of the target in that room or ground that sets it off, "needs": the item, and "does". Each needed item lies somewhere the player can come to without that same story.
+- Outfits lie as things of kind outfit (does: the id of the outfit) or are taken from people.
+- Two or more ways out. One needs nothing.
+- A container in six rooms or more. Keys for one or two rooms, carried by a guard or lying in a room of the staff. Three or more clues with something worth reading.
+- The player starts with a silenced pistol, a fibre wire and coins. These are things as well: put them on the ground where the player starts. Kinds: pistol, wire, coin.
+- Goals: dead:target, one or two optional ones, and left as the last.
+
+Form
+- ids are short and speaking: a-z, 0-9 and -. No two things, rooms, grounds, buildings or people share one. An id that is named anywhere exists.
+- English everywhere. Plain, exact words.`;
+
+const REPAIRS = 3;
+
+/** What keeps a plan from being built and played, in words that whoever wrote it can work with. */
+export function planProblems(plan: SitePlan): string[] {
+  const wrong = checkSite(plan);
+  if (wrong.length) return wrong;
+  try {
+    const look = (playBook("looks") as Record<string, SiteLook>)[plan.land.look]!;
+    return checkMission(buildSite(plan, "draft", look, playBook("goods") as Goods).mission).map((p) => `${p.where}: ${p.say}`);
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
+}
+
+/** The plan of a mission from a brief, or a change of the one there is. What does not hang together goes back to whoever wrote it. */
+export async function writePlan(
+  services: LocalRuntimeServices,
+  mind: MindChoice,
+  input: { project: Project; ask: string; plan?: SitePlan | undefined; signal?: AbortSignal | undefined },
+): Promise<SitePlan> {
+  const question = `${RULES}\n\nThe brief: ${input.ask}`;
+  const ask = (more: string) => askJson(services, mind, { project: input.project, schema: SitePlanSchema, signal: input.signal, prompt: `${question}\n\n${more}` });
+  let plan = await ask(input.plan ? `The mission as it is now:\n${JSON.stringify(input.plan)}\n\nAnswer with the whole plan. Leave everything as it is that the brief does not ask about.` : "Write the whole plan.");
+  for (let i = 0; ; i++) {
+    const wrong = planProblems(plan);
+    if (!wrong.length) return plan;
+    if (i === REPAIRS) throw new Error(`The plan does not hang together:\n${wrong.slice(0, 5).join("\n")}`);
+    plan = await ask(`Your plan:\n${JSON.stringify(plan)}\n\nIt cannot be built, because:\n${wrong.map((w) => `- ${w}`).join("\n")}\n\nAnswer with the whole plan, with these put right and everything else as it is.`);
+  }
+}

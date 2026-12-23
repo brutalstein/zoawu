@@ -24,6 +24,8 @@ private:
 	bool Walk(const FVector& To, float Near, struct FZwWill& Will);
 	/** One picture's worth of work on making a fact true. */
 	void Pursue(const FString& Fact, struct FZwWill& Will);
+	/** Nobody does what is forbidden while somebody looks: a player waits for the moment. */
+	bool IsWatched() const;
 	void GoAndUse(class AZwThing* Thing, struct FZwWill& Will);
 	void BringDown(class AZwPerson* Who, struct FZwWill& Will);
 	bool Turn(const FVector& At, struct FZwWill& Will) const;
@@ -37,6 +39,6 @@ private:
 	TArray<FVector> Way;
 	FVector Goal = FVector::ZeroVector, Stuck = FVector::ZeroVector;
 	int32 At = 0, Shots = 0;
-	float Since = 0, StuckFor = 0, PictureIn = 6, Alive = 0, On = 0;
+	float Since = 0, StuckFor = 0, Waited = 0, PictureIn = 6, Alive = 0, On = 0;
 	bool bEnded = false, bSurveyed = false;
 };

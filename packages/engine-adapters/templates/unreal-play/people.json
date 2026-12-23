@@ -1,0 +1,53 @@
+{
+ "collection": "/MetaHumanCrowdContent/CrowdCollection.CrowdCollection",
+ "actor": "/MetaHumanCrowd/BP_CrowdActor.BP_CrowdActor_C",
+ "packs": ["MetaHumanCrowdContent"],
+ "heads": [
+  { "item": "AverageFemale_Head01", "body": "AverageFemale_Head01", "sex": "woman", "about": "average latin mediterranean arab turkish tan" },
+  { "item": "AverageFemale_Head02", "body": "AverageFemale_Head01", "sex": "woman", "about": "average southeast asian filipino indonesian maldivian light" },
+  { "item": "AverageMale_Head01", "body": "AverageMale_Head01", "sex": "man", "about": "average south asian indian maldivian sri lankan pakistani dark" },
+  { "item": "AverageMale_Head02", "body": "AverageMale_Head01", "sex": "man", "about": "average black african caribbean dark" },
+  { "item": "HeavysetFemale_Head01", "body": "HeavysetFemale_Head01", "sex": "woman", "about": "heavy broad full european white pale" },
+  { "item": "HeavysetFemale_Head02", "body": "HeavysetFemale_Head01", "sex": "woman", "about": "heavy broad full east asian chinese korean japanese pale" },
+  { "item": "HeavysetMale_Head01", "body": "HeavysetMale_Head01", "sex": "man", "about": "heavy broad stout east asian chinese korean japanese light" },
+  { "item": "HeavysetMale_Head02", "body": "HeavysetMale_Head01", "sex": "man", "about": "heavy broad stout pacific southeast asian indonesian filipino tan" },
+  { "item": "ShortFemale_Head01", "body": "ShortFemale_Head01", "sex": "woman", "about": "short small black caribbean brown" },
+  { "item": "ShortFemale_Head02", "body": "ShortFemale_Head01", "sex": "woman", "about": "short small south asian indian maldivian sri lankan pakistani brown" },
+  { "item": "ShortMale_Head01", "body": "ShortMale_Head01", "sex": "man", "about": "short lean latin mediterranean arab turkish european white tan" },
+  { "item": "ShortMale_Head02", "body": "ShortMale_Head01", "sex": "man", "about": "short lean east asian chinese korean japanese light" },
+  { "item": "TallFemale_Head01", "body": "TallFemale_Head01", "sex": "woman", "about": "tall slim black african dark" },
+  { "item": "TallFemale_Head02", "body": "TallFemale_Head01", "sex": "woman", "about": "tall slim black african dark young" },
+  { "item": "TallMale_Head01", "body": "TallMale_Head01", "sex": "man", "about": "tall strong athletic black american light" },
+  { "item": "TallMale_Head02", "body": "TallMale_Head01", "sex": "man", "about": "tall strong athletic european white east asian light" }
+ ],
+ "hair": [
+  { "item": "Hair_S_CoilBuzzCut", "sex": "man", "about": "short buzz shaved military balding thin" },
+  { "item": "Hair_S_SweptUp", "sex": "man", "about": "short swept neat slick curly" },
+  { "item": "Hair_M_SideSweptFringe", "sex": "man", "about": "medium parted fringe long" },
+  { "item": "Hair_S_Pixie", "sex": "woman", "about": "short pixie" },
+  { "item": "Hair_S_UpdoBuns", "sex": "woman", "about": "bun tied neat up back" },
+  { "item": "Hair_M_BobBangs", "sex": "woman", "about": "bob straight shoulder long" }
+ ],
+ "beards": [],
+ "brows": { "woman": "Eyebrows_M_Natural", "man": "Eyebrows_M_FlatThick" },
+ "tops": [
+  { "item": "OA_TshirtLngSlv", "about": "shirt blouse polo suit uniform whites tunic overalls jacket long" },
+  { "item": "OA_TshirtTkPushCufSlv", "about": "shirt tucked waiter linen rolled resort" },
+  { "item": "OA_Sweater", "about": "sweater jumper knit wool" },
+  { "item": "OA_Hoodie", "about": "hoodie sport street" }
+ ],
+ "bottoms": [
+  { "item": "OA_Jeans_slm", "about": "trousers suit slim uniform tunic whites linen" },
+  { "item": "OA_Cargopants", "about": "overalls cargo guard security work engineer navy" },
+  { "item": "OA_Jeans", "about": "jeans denim" },
+  { "item": "OA_Shorts", "about": "shorts resort beach swim sport" },
+  { "item": "OA_Yogaful", "about": "leggings yoga sport gym", "sex": "woman" }
+ ],
+ "shoes": [
+  { "item": "OA_Oxfords", "about": "suit shirt formal waiter black" },
+  { "item": "OA_Loafers", "about": "linen resort loafers tunic" },
+  { "item": "OA_Boots", "about": "boots overalls guard security work polo" },
+  { "item": "OA_CasualSneakers", "about": "sneakers jeans shorts sport whites" },
+  { "item": "OA_Runningshoes", "about": "running gym yoga sport" }
+ ]
+}

@@ -4,6 +4,8 @@ import type { Hole } from "./room.js";
 
 type P2 = [number, number];
 type P3 = [number, number, number];
+/** The hole for a door. Its frame takes 12 of it, and somebody who carries a tray has to get through. */
+const DOOR = 114;
 interface Opening { at: number; wide: number; high: number; sill?: number; kind: "door" | "gap" | "window" | "glass" }
 interface Roof { kind: "thatch" | "flat"; at: P2; size: P2; base: number; over?: number; pitch?: number; courses?: number }
 /** The drawing that `workers/unreal/house.py` builds: cm from the middle of the house, the ground floor at 0, +y is the front. */
@@ -123,7 +125,7 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
         if (hall) {
           const y = front ? hy1 : hy0;
           if (shown) hole(inner, inward, mid, Math.min(260, wide - 90), "gap", 270);
-          else leaf(hole(inner, inward, room.use === "bathroom" ? mid : x + Math.min(wide / 2, 120), 96, "door", 215), y, 96);
+          else leaf(hole(inner, inward, room.use === "bathroom" ? mid : x + Math.min(wide / 2, 125), DOOR, "door", 215), y, DOOR);
         }
         // Out to the deck: open for all where all may be, a door for a private room, and only glass where a key is asked for.
         const deck = s === 0 || front, wall = front ? y1 : y0;
@@ -132,7 +134,7 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
           hole(outer, outside, mid, gap, "gap", 265);
           for (const t of [-1, 1]) if (wide / 2 - gap / 2 > 150) hole(outer, outside, mid + t * (gap / 2 + (wide / 2 - gap / 2) / 2), wide / 2 - gap / 2 - 60, "glass", 265);
         } else if (deck && !room.key && !BLIND.has(room.use) && room.use !== "bathroom" && (front || room.use === "kitchen" || room.use === "staff")) {
-          leaf(hole(outer, outside, end - 90, 96, "door", 215), wall, 96);
+          leaf(hole(outer, outside, end - 95, DOOR, "door", 215), wall, DOOR);
           if (wide > 330) hole(outer, outside, x + (wide - 150) / 2, Math.min(420, wide - 230), front ? "glass" : "window", front ? 235 : 130, front ? 0 : 100);
         } else hole(outer, outside, mid, front ? Math.min(420, wide - 90) : BLIND.has(room.use) || room.use === "bathroom" ? 90 : Math.min(220, wide - 90), "window", BLIND.has(room.use) || room.use === "bathroom" ? 50 : 140, BLIND.has(room.use) || room.use === "bathroom" ? 190 : 90);
         rooms.push({ id: room.id, use: room.use, z, rect, holes });

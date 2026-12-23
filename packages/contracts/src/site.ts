@@ -100,7 +100,7 @@ export const SitePlanSchema = z.object({
   buildings: z.array(SiteBuildingSchema).min(1).max(12),
   grounds: z.array(SiteGroundSchema).max(12),
   outfits: z.array(z.object({ id: Id, name: Name, look: z.string().trim().max(400), colour: HexColorSchema })).min(1).max(20),
-  hero: z.object({ name: Name, outfit: Id, start: Id.describe("the ground where the player begins"), start_with: z.array(Id).max(8) }),
+  hero: z.object({ name: Name, outfit: Id, look: z.string().trim().max(300).default("").describe("as for people"), start: Id.describe("the ground where the player begins"), start_with: z.array(Id).max(8) }),
   people: z.array(SitePersonSchema).min(1).max(80),
   things: z.array(SiteThingSchema).max(120),
   stories: z.array(z.object({

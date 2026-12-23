@@ -1,4 +1,5 @@
 import { ITEM_KINDS, type Mission, type MissionProblem } from "@zoawu/contracts";
+import type { Dress } from "../cast/dress.js";
 import { OrchestratorError } from "../orchestration/orchestrator.js";
 
 type Vector = readonly [number, number, number];
@@ -78,14 +79,15 @@ export interface Staging {
   bodies: Partial<Record<string, string>>;
   /** The hero in an outfit. */
   hero: Partial<Record<string, string>>;
+  /** Who is put together from the parts of a wardrobe, by person; `hero <outfit>` for the hero. */
+  dress?: Record<string, Dress>;
   moves: {
     ways: Record<string, { idle: string; walk: string[]; jog: string[] }>;
     acts: Record<string, { clip: string; loop?: boolean; upper?: boolean }>;
   };
-  sounds: Record<string, string>;
+  sounds: ReturnType<typeof chooseSounds>;
   /** Recording of a line, by its words. */
   voices?: Record<string, string>;
-  pistol?: string | undefined;
   calm?: string | undefined;
   tense?: string | undefined;
 }
@@ -107,6 +109,44 @@ export function chooseMoves(book: MoveBook, has: (asset: string) => boolean): St
   };
 }
 
+/** One part of a sound: any of these recordings, `after` some seconds, not heard further than `far` centimetres away. */
+export interface SoundLayer {
+  /** `{1-8}` in a name stands for each of these numbers. */
+  of: string[];
+  volume?: number;
+  pitch?: number;
+  after?: number;
+  far?: number;
+}
+
+/** What there is to hear, and what is held in the hand while it is heard. */
+export interface SoundBook {
+  sounds: Record<string, SoundLayer[]>;
+  /** How it sounds to walk on something, by words in the name of its material; the first that fits counts. */
+  ground: Array<{ on: string[]; as: string }>;
+  /** What is heard all the time, by the kind of place. */
+  around: Record<string, Array<{ of: string[]; volume: number; inside: number }>>;
+  guns: string[];
+}
+
+const each = (name: string): string[] => {
+  const span = /\{(\d+)-(\d+)\}/.exec(name);
+  return span ? Array.from({ length: Number(span[2]) - Number(span[1]) + 1 }, (_, i) => name.replace(span[0], String(Number(span[1]) + i))) : [name];
+};
+
+/** The sounds of a book that are here. What is not here stays silent. */
+export function chooseSounds(book: SoundBook, place: string, has: (asset: string) => boolean) {
+  const there = <T extends { of: string[] }>(layers: T[]) => layers.map((l) => ({ ...l, of: l.of.flatMap(each).filter(has) })).filter((l) => l.of.length);
+  return {
+    named: Object.fromEntries(Object.entries(book.sounds).map(([name, layers]) => [name, there(layers)] as const).filter(([, layers]) => layers.length)),
+    ground: book.ground,
+    around: there(book.around[place] ?? []),
+    gun: book.guns.find(has),
+  };
+}
+
+const dressed = (dress: Dress | undefined) =>
+  dress && { Collection: dress.collection, Actor: dress.actor, Pieces: dress.pieces.map((p) => ({ Slot: p.slot, Item: p.item, Dyes: Object.fromEntries(Object.entries(p.dyes ?? {}).map(([k, hex]) => [k, colour(hex)])), Numbers: p.numbers ?? {} })) };
 const vector = ([x, y, z]: Vector) => ({ X: x, Y: y, Z: z });
 const colour = (hex: string) => {
   const part = (at: number) => {
@@ -123,17 +163,17 @@ export function stageMission(mission: Mission, staging: Staging) {
   const bodyOf = (id: string, outfit: string) => staging.bodies[id] ?? staging.bodies[outfit] ?? "";
   return {
     Title: mission.title,
-    Place: mission.place,
+    Place: mission.title,
     Briefing: mission.briefing,
     Hero: { Id: mission.hero.person, Name: mission.hero.name, Outfit: mission.hero.outfit, Body: staging.hero[mission.hero.outfit] ?? "" },
     Start: vector(mission.start.at),
     StartYaw: mission.start.yaw,
     StartWith: mission.start_with,
-    Outfits: mission.outfits.map((o) => ({ Id: o.id, Name: o.name, Colour: colour(o.colour), HeroBody: staging.hero[o.id] ?? "" })),
+    Outfits: mission.outfits.map((o) => ({ Id: o.id, Name: o.name, Colour: colour(o.colour), HeroBody: staging.hero[o.id] ?? "", HeroDress: dressed(staging.dress?.[`hero ${o.id}`]) })),
     Zones: mission.zones.map((z) => ({ Id: z.id, Name: z.name, At: vector(z.at), Size: vector(z.size), Yaw: z.yaw, Rule: z.rule, Allows: z.allows })),
     Spots: mission.spots.map((s) => ({ Id: s.id, At: vector(s.at), Yaw: s.yaw, Act: s.act, Blends: s.blends })),
     People: mission.people.map((p) => ({
-      Id: p.id, Name: p.name, Role: p.role, Outfit: p.outfit, Body: bodyOf(p.id, p.outfit), Armed: p.armed, Knows: p.knows, Carries: p.carries,
+      Id: p.id, Name: p.name, Role: p.role, Outfit: p.outfit, Body: bodyOf(p.id, p.outfit), Dress: dressed(staging.dress?.[p.id]), Armed: p.armed, Knows: p.knows, Carries: p.carries,
       ...(p.guards && { Guards: p.guards }),
       Route: p.route.map((s) => ({ Spot: s.spot, Seconds: s.seconds, Says: s.says, Voice: staging.voices?.[s.says] ?? "" })),
     })),
@@ -147,8 +187,10 @@ export function stageMission(mission: Mission, staging: Staging) {
       Ways: Object.fromEntries(Object.entries(staging.moves.ways).map(([name, w]) => [name, { Idle: w.idle, Walk: w.walk, Jog: w.jog }])),
       Acts: Object.fromEntries(Object.entries(staging.moves.acts).map(([name, a]) => [name, { Clip: a.clip, Loop: a.loop ?? false, Upper: a.upper ?? false }])),
     },
-    Sounds: staging.sounds,
-    Pistol: staging.pistol ?? "",
+    Sounds: Object.fromEntries(Object.entries(staging.sounds.named).map(([name, layers]) => [name, { Layers: layers.map((l) => ({ Of: l.of, Volume: l.volume ?? 1, Pitch: l.pitch ?? 1, After: l.after ?? 0, Far: l.far ?? 2000 })) }])),
+    Ground: staging.sounds.ground.map((g) => ({ On: g.on, As: g.as })),
+    Around: staging.sounds.around.map((a) => ({ Of: a.of, Volume: a.volume, Inside: a.inside })),
+    Pistol: staging.sounds.gun ?? "",
     Calm: staging.calm ?? "",
     Tense: staging.tense ?? "",
   };

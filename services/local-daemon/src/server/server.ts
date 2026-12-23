@@ -28,6 +28,8 @@ import { draftWithMind } from "../plan/draft.js";
 import { drawWorld } from "../world/draw.js";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { Films } from "../film/film.js";
+import { Plays } from "../play/play.js";
+import { writePlan } from "../play/writer.js";
 import { freeFolder, pickFolder } from "../runtime/folders.js";
 import { BodyTooLarge, briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
 import { Library } from "../library/library.js";
@@ -40,6 +42,7 @@ import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
 import { castRoute } from "../routes/cast.js";
 import { crowdRoute } from "../routes/crowd.js";
 import { filmRoute } from "../routes/film.js";
+import { playRoute } from "../routes/play.js";
 import { drawingKey } from "../routes/rooms.js";
 import { worldRoute } from "../routes/world.js";
 import { writeScene } from "../film/scene.js";
@@ -731,7 +734,8 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const models = new Models(engine);
   const films = new Films(engine, stage, options.homeDir, recordings, cast, world);
   const drawn = (kind: "world" | "cast" | "film") => ({ easel, draw: (projectId: string, id: string, ask: string, mind: MindChoice) => sketch(kind, projectId, id, ask, mind) });
-  const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast))];
+  const plays = new Plays(engine, world, path.join(options.homeDir, "warehouse"), (projectId, { ask, mind }, plan, signal) => writePlan(services, mind, { project: engine.getProject(projectId), ask, plan, signal }));
+  const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast)), playRoute(plays, inBackground)];
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

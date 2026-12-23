@@ -54,7 +54,7 @@ class Groups {
       const x = s * (w / 2 + nw / 2 + 8);
       this.add(g, "nightstand", x, nd / 2 + 4);
       const lamp = this.add(g, "table-lamp", x, nd / 2 + 4, 0, nh);
-      if (lamp) g.lamps.push({ x, y: nd / 2 + 4, z: nh + lamp[2] * 0.7, lumens: 380, kelvin: 2700 });
+      if (lamp) g.lamps.push({ x, y: nd / 2 + 4, z: nh + lamp[2] * 0.7, lumens: 380, kelvin: 3100 });
       g.tops.push({ x: x + 9, y: nd / 2 + 15, z: nh });
     }
     g.spots.push({ act: "stand", x: 0, y: d + 45, yaw: -90 });
@@ -93,7 +93,7 @@ class Groups {
     this.add(g, "desk", 0, y + d / 2);
     this.add(g, "laptop", 0, y + 26, 180, h);
     const lamp = this.add(g, "table-lamp", -w / 2 + 28, y + d - 30, 0, h);
-    if (lamp) g.lamps.push({ x: -w / 2 + 28, y: y + d - 30, z: h + lamp[2] * 0.7, lumens: 380, kelvin: 2700 });
+    if (lamp) g.lamps.push({ x: -w / 2 + 28, y: y + d - 30, z: h + lamp[2] * 0.7, lumens: 380, kelvin: 3100 });
     this.add(g, "books", w / 2 - 34, y + d - 32, -20, h);
     g.tops.push({ x: w / 2 - 40, y: y + 24, z: h }, { x: w / 4, y: y + d - 24, z: h });
     this.seat(g, "type", 0, y - cd / 2 - 4, cd - 30);
@@ -121,10 +121,11 @@ class Groups {
   single(role: string, act?: SiteAct, on?: string): Group {
     const g = this.start(), size = this.size(role);
     this.add(g, role, 0, size[1] / 2);
-    if (on) this.add(g, on, 0, size[1] / 2, 0, size[2]);
+    const top = on ? this.add(g, on, 0, size[1] / 2, 0, size[2]) : undefined;
+    if (top && on === "table-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] + top[2] * 0.7, lumens: 380, kelvin: 3100 });
     if (act) g.spots.push({ act, x: 0, y: size[1] + 38, yaw: -90 });
     if (size[2] < 120) g.tops.push({ x: size[0] * 0.28, y: size[1] / 2, z: size[2] });
-    if (role === "floor-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] * 0.86, lumens: 620, kelvin: 2700 });
+    if (role === "floor-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] * 0.86, lumens: 620, kelvin: 3100 });
     return g;
   }
 }
@@ -135,10 +136,13 @@ const one = (role: string, act?: SiteAct, on?: string): Need => ({ where: "wall"
 const seats: Need = { where: "wall", make: (g, r) => g.lounge(r.x1 - r.x0), less: (g) => g.lounge(0) };
 /** Seats that stand free in a room that is large enough for more than one circle. */
 const island: Need = { where: "middle", make: (g) => g.lounge(2000), less: (g) => g.lounge(0), times: (a) => Math.floor(a / 42) };
-const extras = [one("plant"), one("floor-lamp")];
+/** What comes again and again along a way, one for so many square metres. */
+const along = (role: string, metres: number, on?: string): Need => ({ ...one(role, undefined, on), times: (a) => Math.round(a / metres) });
+const extras = [along("plant", 22), one("floor-lamp"), one("basket")];
 
 /** What a room of each use holds, the most needed first. What finds no room is left out. */
-const HOLDS: Record<RoomUse, Need[]> = {
+const HOLDS: Record<RoomUse | "hall", Need[]> = {
+  hall: [along("sideboard", 14, "table-lamp"), along("plant", 24), along("bench", 30), along("sideboard", 30, "vase"), along("basket", 30)],
   lobby: [{ where: "wall", make: (g) => g.desk() }, island, seats, one("sideboard", "phone", "table-lamp"), one("plant"), ...extras, one("shelf")],
   living: [seats, island, one("tv-stand", "stand", "tv"), one("sideboard", "phone", "vase"), ...extras, one("shelf")],
   dining: [{ where: "middle", make: (g) => g.dining(6), times: (a) => Math.max(1, Math.floor(a / 32)) }, one("sideboard", "stand", "vase"), ...extras],
@@ -160,7 +164,7 @@ const WALK = 75; // a way that is left free before what stands at a wall
 const YAWS = { s: 0, e: 90, n: 180, w: -90 } as const;
 
 /** Furnishes a room so that nothing stands in something else, in a door or before one. */
-export function furnish(use: RoomUse, room: Rect, holes: Hole[], goods: Goods, words: string): Furnished {
+export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods: Goods, words: string): Furnished {
   const out: Furnished = { puts: [], spots: [], tops: [], lamps: [], free: [] };
   const groups = new Groups(goods, words);
   const taken: Rect[] = [], tall: Rect[] = [];

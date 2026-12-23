@@ -4,6 +4,7 @@
 #include "ZwGame.generated.h"
 
 class AZwHero;
+class UZwEar;
 class AZwMind;
 class AZwPerson;
 class AZwThing;
@@ -50,7 +51,7 @@ public:
 	AZwPerson* PersonOf(const AActor* Actor) const;
 	AZwThing* Thing(FName Id) const;
 	FString NameOf(FName Id) const;
-	UStaticMesh* PistolMesh() const;
+	USkeletalMesh* PistolMesh() const;
 	const TArray<AZwPerson*> Fallen() const;
 	AZwPerson* NearestUp(const FVector& At, float Within) const;
 	bool AnybodyNear(const FVector& At, float Within) const;
@@ -88,6 +89,7 @@ public:
 
 	UPROPERTY() TObjectPtr<AZwHero> Hero;
 	UPROPERTY() TObjectPtr<UZwClips> Clips;
+	UPROPERTY() TObjectPtr<UZwEar> Ear;
 	UPROPERTY() TArray<TObjectPtr<AZwPerson>> People;
 	UPROPERTY() TArray<TObjectPtr<AZwThing>> Things;
 	TSharedPtr<FZwMission> Mission;

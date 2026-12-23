@@ -136,6 +136,8 @@ void AZwThing::Tick(float DeltaSeconds)
 	}
 	else if ((OpenFor -= DeltaSeconds) < 0 && !Game->AnybodyNear(GetActorLocation() + GetActorForwardVector() * Spec.Size.X / 2, 150)) bOpen = false;
 	Swing = FMath::FInterpTo(Swing, bOpen ? 95 * Side : 0, DeltaSeconds, 5);
+	// A leaf that somebody opened never holds up who comes from the other side.
+	Shape->SetCollisionResponseToChannel(ECC_Pawn, bOpen || FMath::Abs(Swing) > 1 ? ECR_Ignore : ECR_Block);
 	const FRotator Turn(0, Swing, 0);
 	Shape->SetRelativeRotation(Turn);
 	if (Spec.Mesh.IsEmpty()) Shape->SetRelativeLocation(Turn.RotateVector(FVector(Spec.Size.X / 2, 0, 0)) + FVector(0, 0, Spec.Size.Z / 2));

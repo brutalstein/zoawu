@@ -1,4 +1,4 @@
-import type { AssetRevision, CastRecipe, CastView, CreateCrowd, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
+import type { AssetRevision, CastRecipe, CastView, CreateCrowd, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, SitePlan, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
 import type { Picture, Vector } from "./eyeline";
 
@@ -417,7 +417,7 @@ export const studioApi = {
     ),
 };
 
-const roomRoute = (room: "cast" | "world" | "film") => (projectId: string, id = "", action = "") =>
+const roomRoute = (room: "cast" | "world" | "film" | "play") => (projectId: string, id = "", action = "") =>
   `/v1/projects/${encodeURIComponent(projectId)}/${room}${id ? `/${encodeURIComponent(id)}` : ""}${action ? `/${action}` : ""}`;
 const castRoute = roomRoute("cast");
 
@@ -444,6 +444,28 @@ export const storyApi = {
   hush: (projectId: string) => request<StoryAnswer>(storyRoute(projectId, "/tell"), { method: "DELETE" }),
   /** `ids` as `world/alley` and `cast/guard`. */
   make: (projectId: string, mind: Drawer, ids: readonly string[]) => request<StoryAnswer>(storyRoute(projectId, "/make"), { method: "POST", body: JSON.stringify({ ...mind, ids }) }),
+};
+
+/** The way from words to a mission that was won. */
+export type PlayStep = "plan" | "place" | "packs" | "plugin" | "world" | "test";
+export interface PlayState {
+  now: PlayStep | null;
+  went: Array<{ step: PlayStep; seconds: number; said: string }>;
+  problem: string | null;
+  wish?: { ask: string; mind: Drawer };
+  /** What the self-player saw, the newest last. */
+  pictures: string[];
+}
+const playRoute = roomRoute("play");
+export const playApi = {
+  list: (projectId: string) => request<Array<{ id: string; title: string }>>(playRoute(projectId)),
+  read: (projectId: string, id: string) => request<{ plan: SitePlan }>(playRoute(projectId, id)),
+  state: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "state")),
+  picture: (projectId: string, id: string, name: string) => fileOf(playRoute(projectId, id, `file/${name}`), name),
+  /** From words to the end, or on from a step. */
+  make: (projectId: string, id: string, how: (Drawer & { ask: string }) | { from: PlayStep }) => request<PlayState>(playRoute(projectId, id, "make"), { method: "POST", body: JSON.stringify(how) }),
+  stop: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "stop"), { method: "POST" }),
+  start: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "start"), { method: "POST" }),
 };
 
 export interface Thing {

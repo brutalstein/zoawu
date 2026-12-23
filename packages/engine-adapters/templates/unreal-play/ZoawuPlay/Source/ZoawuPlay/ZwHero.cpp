@@ -152,6 +152,10 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 		const FRotator View(0, GetControlRotation().Yaw, 0);
 		const FVector2D Move = Will.Move.GetClampedToMaxSize(1);
 		AddMovementInput(View.RotateVector(FVector(Move.X, Move.Y, 0)), Move.Size());
+		// Nobody can close a jetty by standing on it.
+		Blocked = GetVelocity().Size2D() < 40 ? Blocked + DeltaSeconds : 0;
+		if (Blocked > 0.6f) { PassBy(); Blocked = 0; }
+		else PassedBy();
 	}
 	if (bRuns && GetVelocity().Size2D() > 300 && (StepIn -= DeltaSeconds) <= 0)
 	{

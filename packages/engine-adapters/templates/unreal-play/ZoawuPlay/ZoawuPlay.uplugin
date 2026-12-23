@@ -7,5 +7,5 @@
   "Category": "Zoawu",
   "CanContainContent": false,
   "Modules": [{ "Name": "ZoawuPlay", "Type": "Runtime", "LoadingPhase": "Default" }],
-  "Plugins": [{ "Name": "EnhancedInput", "Enabled": true }]
+  "Plugins": [{ "Name": "EnhancedInput", "Enabled": true }, { "Name": "MetaHumanCharacter", "Enabled": true }]
 }

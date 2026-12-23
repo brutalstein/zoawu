@@ -47,4 +47,7 @@ private:
 	bool bThere = false, bSent = false;
 	float LookIn = 0, Left = 0, Since = 0, Lost = 0, Patience = 0;
 	FVector Interest = FVector::ZeroVector, LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector;
+	/** Where it last got on, and since when: whoever stands in the way must not hold a whole house up. */
+	FVector Mark = FVector::ZeroVector;
+	double MarkedAt = 0;
 };

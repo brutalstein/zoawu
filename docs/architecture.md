@@ -22,10 +22,10 @@ A layer uses only the layers above it in this table.
 |---|---|---|---|---|
 | `plan` | brief, layout, production bible | reading and drafting | in `game` | `tests/plan` |
 | `script`, `sound` | subtitles, languages, synthesis, score | in `film` | in `game` | `tests/plan`, `tests/film` |
-| `cast` | crowds | people of the game | `cast` | `tests/cast` |
+| `cast` | crowds, who wears what | people of the game | `cast` | `tests/cast` |
 | `world` | land, `site` (plan to place and mission) | places | `world` | `tests/world` |
 | `film` | camera, direction | scenes, stories, recordings | `film` | `tests/film` |
-| `play` | weapons, missions | | | `tests/play` |
+| `play` | weapons, missions, moves, sounds | missions written, made and played | `play` | `tests/play` |
 | `library` | | scans and own models | `create` | `tests/providers` |
 
 What serves every department has its own folders: `storage` and `orchestration` in the core, `server` and `runtime` in the daemon, `app` and `shared` in the Studio, `tests/platform` and `tests/engines`. `season` in the Studio holds the seasonal scenery.

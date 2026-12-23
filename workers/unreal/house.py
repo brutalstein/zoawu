@@ -342,13 +342,13 @@ def leaf(folder, home):
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         return
     form = Form()
-    form.box((42, 0, 105), (42, 2.2, 104.5))
+    form.box((51, 0, 105), (51, 2.2, 104.5))
     for s in (-1, 1):
         for z in (55, 155):  # two raised panels on each side
-            form.box((42, s * 2.4, z), (29, 0.5, 38), 0.0, 0.4)
-        form.box((76, s * 3.2, 102), (2.2, 1.0, 9), 0.0, 0.4)
-        form.box((71, s * 6.4, 105), (6.5, 0.9, 0.9), 0.0, 0.4)
-        form.box((76, s * 4.8, 105), (0.9, 2.0, 0.9), 0.0, 0.3)
+            form.box((51, s * 2.4, z), (38, 0.5, 38), 0.0, 0.4)
+        form.box((94, s * 3.2, 102), (2.2, 1.0, 9), 0.0, 0.4)
+        form.box((89, s * 6.4, 105), (6.5, 0.9, 0.9), 0.0, 0.4)
+        form.box((94, s * 4.8, 105), (0.9, 2.0, 0.9), 0.0, 0.3)
     mesh = as_mesh(form, path, True)
     wood = look(folder, "frame", {"surface": "oak_veneer_01", "tile": 160, "tone": [0.8, 0.66, 0.54]}) or look(folder, "frame")
     if wood:

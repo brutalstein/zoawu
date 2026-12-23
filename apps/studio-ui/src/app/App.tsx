@@ -1,5 +1,5 @@
 import type { AssetRevision, ForgeKit, Toolset } from "@zoawu/contracts";
-import { Cube, FilmSlate, GameController, Mountains, PencilSimple, Plus, SquaresFour, Toolbox, Trash, TreeStructure, UserFocus } from "@phosphor-icons/react";
+import { Cube, FilmSlate, GameController, Mountains, PencilSimple, Play as PlaySign, Plus, SquaresFour, Toolbox, Trash, TreeStructure, UserFocus } from "@phosphor-icons/react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   formatMicros,
@@ -20,6 +20,7 @@ import { Game } from "../game/Game";
 import { Library } from "../create/Library";
 import { askName, complain, menu, More, settled, tell, Voices } from "../shared/Menu";
 import { Pipeline } from "./Pages";
+import { Play } from "../play/Play";
 import { latestRevisions, useThumb } from "../shared/parts";
 import { SeasonPicker, useSeason, Weather } from "../season/Season";
 import { Start } from "./Start";
@@ -34,15 +35,16 @@ const VIEWS = [
   ["world", "World", Mountains],
   ["cast", "Cast", UserFocus],
   ["film", "Film", FilmSlate],
+  ["play", "Play", PlaySign],
   ["create", "Create", Cube],
   ["library", "Library", SquaresFour],
   ["pipeline", "Pipeline", TreeStructure],
   ["tools", "Tools", Toolbox],
 ] as const;
-const ROOMS = 7;
+const ROOMS = 8;
 type ViewId = (typeof VIEWS)[number][0] | "new";
 /** Rooms with a picture whose light and colours are judged: nothing falls over it. */
-const PICTURES: readonly ViewId[] = ["world", "cast", "film", "create"];
+const PICTURES: readonly ViewId[] = ["world", "cast", "film", "play", "create"];
 
 /** `#/create/crate_01` keeps the view and the open prop across reloads. */
 function readHash(): { view: ViewId; assetId: string | undefined } {
@@ -286,6 +288,8 @@ export function App() {
             <Cast key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : route.view === "film" ? (
             <Film key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
+          ) : route.view === "play" ? (
+            <Play key={ready.id} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : route.view === "create" ? (
             <Create
               key={ready.id}

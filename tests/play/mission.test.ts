@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkMission, chooseMoves, stageMission, type MoveBook } from "@zoawu/core";
+import { checkMission, chooseMoves, chooseSounds, stageMission, type MoveBook, type SoundBook } from "@zoawu/core";
 import { yard } from "../support/yard.js";
 
 const book = JSON.parse(readFileSync("packages/engine-adapters/templates/unreal-play/moves.json", "utf8")) as MoveBook;
-const nothing = { bodies: {}, hero: {}, moves: { ways: {}, acts: {} }, sounds: {} };
+const heard = JSON.parse(readFileSync("packages/engine-adapters/templates/unreal-play/sounds.json", "utf8")) as SoundBook;
+const nothing = { bodies: {}, hero: {}, moves: { ways: {}, acts: {} }, sounds: chooseSounds(heard, "sea", () => false) };
 
 describe("a mission", () => {
   it("that hangs together has no problems", () => expect(checkMission(yard())).toEqual([]));
@@ -49,13 +50,29 @@ describe("a mission", () => {
     const header = readFileSync("packages/engine-adapters/templates/unreal-play/ZoawuPlay/Source/ZoawuPlay/ZwMission.h", "utf8");
     const known = new Map([...header.matchAll(/struct (FZw\w+)\s*\{([\s\S]*?)\n\};/g)].map(([, name, body]) => [name!, new Set([...body!.matchAll(/UPROPERTY\(\) [\w<>, ]+? (\w+)(?: =.*)?;/g)].map((m) => m[1]!))]));
     const same = (struct: string, value: object) => expect([struct, Object.keys(value).filter((k) => !known.get(struct)!.has(k))]).toEqual([struct, []]);
-    const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true) });
+    const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true), sounds: chooseSounds(heard, "sea", () => true) });
     same("FZwMission", staged);
     same("FZwPersonSpec", staged.Hero);
     for (const [struct, list] of [["FZwOutfit", staged.Outfits], ["FZwZone", staged.Zones], ["FZwSpot", staged.Spots], ["FZwPersonSpec", staged.People], ["FZwThingSpec", staged.Things], ["FZwStory", staged.Stories], ["FZwGoal", staged.Goals]] as const) for (const each of list) same(struct, each);
     for (const person of staged.People) for (const stop of person.Route) same("FZwStop", stop);
     for (const way of Object.values(staged.Moves.Ways)) same("FZwWays", way);
     for (const act of Object.values(staged.Moves.Acts)) same("FZwAct", act);
+    for (const sound of Object.values(staged.Sounds)) for (const layer of sound.Layers) same("FZwTake", layer);
+    for (const ground of staged.Ground) same("FZwGround", ground);
+    for (const air of staged.Around) same("FZwAir", air);
+  });
+});
+
+describe("the sounds of a game", () => {
+  it("are those that are here, each recording by its own name", () => {
+    const own = chooseSounds(heard, "sea", (asset) => !asset.endsWith("Walk_3") && !asset.includes("PistolHandGun"));
+    expect(own.named.step_sand![0]!.of).toHaveLength(7);
+    expect(own.gun).toBe("/Game/Weapons/Pistol/Meshes/SKM_Pistol");
+    expect(chooseSounds(heard, "sea", () => false)).toMatchObject({ named: {}, around: [], gun: undefined });
+  });
+  it("cover every ground, walked and run on", () => {
+    for (const { as } of heard.ground) expect(Object.keys(heard.sounds)).toEqual(expect.arrayContaining([`step_${as}`, `run_${as}`]));
+    expect(heard.ground.at(-1)!.on).toEqual([""]);
   });
 });
 

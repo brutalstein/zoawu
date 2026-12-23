@@ -1,5 +1,6 @@
 #include "ZwGame.h"
 #include "ZwAnim.h"
+#include "ZwEar.h"
 #include "ZwHero.h"
 #include "ZwHud.h"
 #include "ZwMind.h"
@@ -9,7 +10,8 @@
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/StaticMesh.h"
+#include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -25,11 +27,13 @@ AZwGame::AZwGame()
 	PrimaryActorTick.bCanEverTick = true;
 	DefaultPawnClass = AZwHero::StaticClass();
 	HUDClass = AZwHud::StaticClass();
+	Ear = CreateDefaultSubobject<UZwEar>(TEXT("Ear"));
 }
 
 void AZwGame::InitGame(const FString& MapName, const FString& Options, FString& Problem)
 {
 	Super::InitGame(MapName, Options, Problem);
+	if (GEngine) GEngine->Exec(GetWorld(), TEXT("DisableAllScreenMessages")); // hints of the engine for its makers
 	FString Name = MapName;
 	Name.RemoveFromStart(GetWorld()->StreamingLevelsPrefix);
 	const FString File = FPaths::ProjectContentDir() / TEXT("Zoawu/Play") / Name + TEXT(".json");
@@ -52,7 +56,11 @@ APawn* AZwGame::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActo
 	How.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	Hero = GetWorld()->SpawnActor<AZwHero>(AZwHero::StaticClass(), Mission->Start + FVector(0, 0, 95), FRotator(0, Mission->StartYaw, 0), How);
 	FZwPersonSpec Who = Mission->Hero;
-	if (const FZwOutfit* Look = OutfitOf(Who.Outfit); Look && !Look->HeroBody.IsEmpty()) Who.Body = Look->HeroBody;
+	if (const FZwOutfit* Look = OutfitOf(Who.Outfit))
+	{
+		if (!Look->HeroBody.IsEmpty()) Who.Body = Look->HeroBody;
+		Who.Dress = Look->HeroDress;
+	}
 	for (const FName Item : Mission->StartWith) Who.Carries.Add(Item);
 	Hero->Become(this, Who);
 	NewPlayer->SetControlRotation(FRotator(-8, Mission->StartYaw, 0));
@@ -89,6 +97,7 @@ void AZwGame::StartPlay()
 		Mind->Possess(Who);
 		Mind->Begin(this);
 	}
+	Ear->Begin(Mission);
 	if (Mission->Calm.Len()) if (USoundBase* Calm = LoadObject<USoundBase>(nullptr, *Mission->Calm)) UGameplayStatics::PlaySound2D(this, Calm, 0.6f);
 	if (FParse::Param(FCommandLine::Get(), TEXT("ZwTest"))) GetWorld()->SpawnActor<AZwTester>()->Begin(this);
 	Tell(Mission->Briefing);
@@ -98,7 +107,7 @@ void AZwGame::StartPlay()
 
 const FZwOutfit* AZwGame::OutfitOf(FName Id) const { return Mission->Outfits.FindByPredicate([Id](const FZwOutfit& Each) { return Each.Id == Id; }); }
 const FZwSpot* AZwGame::Spot(FName Id) const { return Mission->Spots.FindByPredicate([Id](const FZwSpot& Each) { return Each.Id == Id; }); }
-UStaticMesh* AZwGame::PistolMesh() const { return Mission->Pistol.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Mission->Pistol); }
+USkeletalMesh* AZwGame::PistolMesh() const { return Mission->Pistol.IsEmpty() ? nullptr : LoadObject<USkeletalMesh>(nullptr, *Mission->Pistol); }
 
 const FZwZone* AZwGame::ZoneAt(const FVector& Point) const
 {
@@ -250,8 +259,7 @@ void AZwGame::Noise(const FVector& At, float Radius, FName What, AZwPerson* By)
 
 void AZwGame::Sound(FName Name, const FVector& At)
 {
-	const FString* Path = Mission ? Mission->Sounds.Find(Name) : nullptr;
-	if (USoundBase* Found = Path ? LoadObject<USoundBase>(nullptr, **Path) : nullptr) UGameplayStatics::PlaySoundAtLocation(this, Found, At);
+	Ear->Play(Name, At);
 }
 
 void AZwGame::WasHurt(AZwPerson* Who, AZwPerson* By)
@@ -330,7 +338,7 @@ void AZwGame::Dress(FName Outfit, AZwPerson* From)
 	if (!Look) return;
 	Hero->Draw(false);
 	Hero->Outfit = Outfit;
-	Hero->Wear(Look->HeroBody.IsEmpty() ? Hero->Spec.Body : Look->HeroBody, Look->Colour);
+	Hero->Wear(Look->HeroBody.IsEmpty() ? Hero->Spec.Body : Look->HeroBody, Look->HeroDress.Pieces.Num() ? Look->HeroDress : Hero->Spec.Dress, Look->Colour);
 	Sound(TEXT("clothes"), Hero->GetActorLocation());
 	Tell(FString::Printf(TEXT("You are now dressed as: %s"), *Look->Name));
 	Fact(TEXT("wears"), Outfit);

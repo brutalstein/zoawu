@@ -340,8 +340,12 @@ class World:
         look = {
             "auto_exposure_method": "AEM_HISTOGRAM",
             "auto_exposure_min_brightness": -4.0,
-            "auto_exposure_max_brightness": 16.0,
-            "auto_exposure_bias": light.get("exposure_bias", data["exposure"] - 2.2 * (1 - day)),
+            "auto_exposure_max_brightness": 11.4,  # beyond this white sand would turn a noon sky to dusk
+            "auto_exposure_bias": light.get("exposure_bias", data["exposure"] - 0.3 - 2.2 * (1 - day)),
+            # An eye sees the sky and the shade under a tree at once. One exposure for the whole picture does not.
+            "local_exposure_highlight_contrast_scale": 0.6,
+            "local_exposure_shadow_contrast_scale": 0.8,
+            "local_exposure_detail_strength": 1.1,
             "auto_exposure_speed_up": 20.0,
             "auto_exposure_speed_down": 20.0,
             "white_temp": data["warmth"],
@@ -729,8 +733,9 @@ class Desk(desk.Desk):
         self.picked, self.hands, self.turned = None, 0, {}
         self.hand, self.finger, self.asked = None, 0, None
         self.looked, self.filled, self.looking_for = None, {}, 0
-        self.changed = False
+        self.unsaved = False
         self.playing, self.before_play = False, None
+        self.played, self.ways = False, None  # a mission is played here, and where people can walk
         self.new = set()  # what came since the place was opened, and has not found its place yet
 
     def work(self):
@@ -749,10 +754,35 @@ class Desk(desk.Desk):
                 self.levels.editor_request_end_play()
             see(eye)
 
+    def lay_ways(self):
+        """A generator: where a mission is played in this place, people have to find their way in it."""
+        land = next((p for p in self.recipe["pieces"] if p["what"] == "land"), None)
+        half = [land["size"][0] / 2 + 6000, land["size"][1] / 2 + 6000] if land else [10_000, 10_000]
+        middle = land["at"] if land else [0, 0, 0]
+        if self.ways:
+            self.world.stage.destroy_actor(self.ways)
+        ground = self.ways = self.world.put("NavMeshBoundsVolume", "ways")
+        ground.set_actor_location(unreal.Vector(middle[0], middle[1], middle[2] + 600), False, True)
+        ground.set_actor_scale3d(unreal.Vector(half[0] / 100, half[1] / 100, 12))
+        world, ways = self.view.get_editor_world(), unreal.NavigationSystemV1
+        ways.get_navigation_system(world).on_navigation_bounds_updated(ground)
+        yield from wait(10)
+        while ways.is_navigation_being_built_or_locked(world):  # it is locked for a while after a level was opened
+            yield
+        unreal.SystemLibrary.execute_console_command(world, "RebuildNavigation")
+        yield from wait(10)
+        while ways.is_navigation_being_built_or_locked(world):
+            yield
+
     def let_somebody_walk(self):
         unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/Game/ThirdPerson", "/Game/Characters", "/Game/Input"])
         unreal.get_default_object(unreal.LevelEditorPlaySettings).set_editor_property("game_gets_mouse_control", True)  # keys go to the game from the start
         settings = self.view.get_editor_world().get_world_settings()
+        self.played = os.path.exists(os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir()), "Zoawu", "Play", self.name + ".json"))
+        mission = unreal.load_class(None, "/Script/ZoawuPlay.ZwGame") if self.played else None
+        if mission:
+            settings.set_editor_property("default_game_mode", mission)
+            return
         player = unreal.EditorAssetLibrary.load_blueprint_class(PLAYER) if unreal.EditorAssetLibrary.does_asset_exist(PLAYER) else None
         if player and not settings.get_editor_property("default_game_mode"):
             settings.set_editor_property("default_game_mode", player)
@@ -776,7 +806,7 @@ class Desk(desk.Desk):
             self.say(self.card.get("status", "ready"), playing=self.playing)
         if not self.playing:
             self.watch_hands()
-        if self.changed and time.time() - self.quiet > 20:
+        if self.unsaved and time.time() - self.quiet > 20:
             self.keep()
 
     def build(self, recipe):
@@ -795,7 +825,7 @@ class Desk(desk.Desk):
                 shown = time.time()
                 if self.stirred() and os.stat(self.recipe_path).st_mtime_ns != self.seen.get(self.recipe_path):
                     return  # something newer is wanted already
-        self.changed = True
+        self.unsaved = True
         if first:
             self.look(recipe.get("view") or {"at": [-600, -600, 260], "to": [0, 0, 120]})
         self.turned = {}
@@ -806,7 +836,12 @@ class Desk(desk.Desk):
             place = name in self.world.actors and self.world.step_aside(name)
             if place:
                 moved[name] = place
-        self.say("ready", owed=sorted(self.world.owed), clashes=self.world.clashes(), built=[count, count], **self.by_hand(moved, []))
+        ways = self.played and not self.world.owed
+        if ways:
+            self.say("working", "ways")
+            yield from self.lay_ways()
+            self.log.append(f"ways laid: {time.time() - started:.2f} s")
+        self.say("ready", ways=ways, owed=sorted(self.world.owed), clashes=self.world.clashes(), built=[count, count], **self.by_hand(moved, []))
 
     def look(self, view):
         at, to = unreal.Vector(*view["at"]), unreal.Vector(*view["to"])
@@ -943,7 +978,7 @@ class Desk(desk.Desk):
         self.world.held.update(dict.fromkeys(moved, time.time()))
         self.hands += 1
         self.quiet = time.time()
-        self.changed = True
+        self.unsaved = True
         return {"hands": {"number": self.hands, "moved": {**self.card.get("hands", {}).get("moved", {}), **moved} if self.fresh() else moved, "gone": gone}}
 
     def fresh(self):
@@ -953,6 +988,6 @@ class Desk(desk.Desk):
         return now - before < 2
 
     def keep(self):
-        if self.changed:
+        if self.unsaved:
             self.levels.save_current_level()
-            self.changed = False
+            self.unsaved = False

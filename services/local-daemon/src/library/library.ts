@@ -144,6 +144,8 @@ function needs(world: WorldRecipe): Array<{ kind: ScanKind; id: string }> {
   for (const piece of world.pieces) {
     if (piece.what === "scan" && !isOwn(piece.scan)) found.set(piece.scan.split("#")[0]!, "models");
     if (piece.what === "shape" && piece.surface) found.set(piece.surface, "textures");
+    if (piece.what === "land") for (const surface of Object.values(piece.layers ?? {})) found.set(surface, "textures");
+    if (piece.what === "house") for (const { surface } of Object.values(piece.of ?? {})) found.set(surface, "textures");
   }
   return [...found].map(([id, kind]) => ({ id, kind }));
 }

@@ -44,6 +44,6 @@ private:
 	void Strike();
 	void Toss();
 
-	float FindIn = 0, StepIn = 0, Kick = 0;
+	float FindIn = 0, StepIn = 0, Kick = 0, Blocked = 0;
 	double Busy = -1;
 };

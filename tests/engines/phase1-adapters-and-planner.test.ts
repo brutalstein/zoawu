@@ -109,6 +109,7 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
       "Source/SignalBelow/Door.cpp(42,10): error C2065: 'MissingVar': undeclared identifier",
     );
     expect(cppErrs[0]).toContain("Door.cpp:42:10");
+    expect(parseUnrealCppErrors("Door.cpp(1,2): error C2011: t\uffc3\uffbcr\uffc3\uffbc yeniden")[0]).toContain("türü yeniden");
     const bpErrs = parseUnrealBlueprintErrors(
       "LogBlueprint: Error: [Compiler BP_Door] Missing pin\nCompiling Completed with 1 errors and 2 warnings",
     );
