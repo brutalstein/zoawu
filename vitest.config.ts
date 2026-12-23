@@ -5,6 +5,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@zoawu/contracts": path.resolve(__dirname, "packages/contracts/src/index.ts"),
+      "@zoawu/core/studio": path.resolve(__dirname, "packages/core/src/studio.ts"),
       "@zoawu/core": path.resolve(__dirname, "packages/core/src/index.ts"),
       "@zoawu/provider-sdk": path.resolve(__dirname, "packages/provider-sdk/src/index.ts"),
       "@zoawu/providers": path.resolve(__dirname, "packages/providers/src/index.ts"),

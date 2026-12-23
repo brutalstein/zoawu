@@ -1,5 +1,5 @@
 import type { AssetRevision } from "@zoawu/contracts";
-import { ArrowCounterClockwise, Cube, MapPin, Trash, User, type Icon } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Cube, FilmSlate, MapPin, Trash, User, type Icon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { castApi, trashApi, worldApi, type CastList, type OwnModel, type Removed, type WorldList } from "./api";
 import { modelActs, personActs, placeActs, propActs } from "./acts";
@@ -14,7 +14,7 @@ interface Shelves {
   models: OwnModel[];
   removed: Removed[];
 }
-const KINDS: Record<Removed["what"], [icon: Icon, name: string]> = { place: [MapPin, "Place"], person: [User, "Person"], model: [Cube, "Model"], prop: [Cube, "Prop"] };
+const KINDS: Record<Removed["what"], [icon: Icon, name: string]> = { place: [MapPin, "Place"], person: [User, "Person"], scene: [FilmSlate, "Scene"], model: [Cube, "Model"], prop: [Cube, "Prop"] };
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 /** Everything this game has, and what was taken out of it. */
