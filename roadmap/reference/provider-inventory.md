@@ -84,3 +84,14 @@ Distribution: SteamPipe, itch.io butler, GitHub Releases, Epic, GOG, Microsoft S
 Registry counts distinguish unique vendor, runtime, model family, actual versioned model ID, engine and capability. A single provider supporting 100 model IDs is not 100 tested providers. P0 targets: one official LLM API, one official local-agent integration, one local LLM runtime, one local ComfyUI runner, one licensed asset library, one 3D API, one local 3D candidate, Unreal + Blender. P1 add video and audio, Godot, another paid alternative per high-demand category. P2 add Unity and broad marketplace/gateway. P3 expand to 100–350 candidates only if maintained with current metadata, licenses and tests. Adapter SDK allows community additions without changing core.
 
 Each candidate becomes documented only after official API/CLI docs and terms; sandbox_pass after real test evidence; production_pass after conformance and reliability checks. Record disabled and manual-only adapters. Update dates and versioned pricing; avoid unverified integration claims.
+
+## Worlds and cities, tried on 2026-12-23
+
+| Source | Verdict | Why |
+|---|---|---|
+| World Labs Atlas API | In use for pictures of places (`worldlabs.atlas_byok`) | One text gave a photographic room in about 30 s and eight views of it that agree with each other in under two minutes. Such a picture is what a place is built towards and measured against. |
+| Atlas splats and meshes | Not for playable places | A draft splat took 51 s. Its mesh melts close up (chairs, sofa), has the light baked in and nothing in it can be opened or used. World Labs itself names large open spaces, sky and foliage as weak. A refined splat costs 5 USD and was not tried. |
+| World Labs Marble (World API) | Ruled out | Closes on 2027-01-08. No new accounts, no more credits; an Atlas key is refused there. |
+| Epic City Sample with PCG | For city games, not for this computer yet | Epic recommends 64 GB of memory. It is a complete project, so the Fab tool in the editor cannot install it into a game. The engine's own PCG plugins are there without it. |
+
+Pictures from Atlas never go into a game: on the low plans the service keeps the rights, and the API does not say which plan a key belongs to.

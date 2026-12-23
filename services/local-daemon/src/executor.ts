@@ -40,6 +40,7 @@ import {
   ForgeProvider,
   loadForgeKits,
   LocalLlmProvider,
+  AtlasByokProvider,
   MeshyByokProvider,
   mindProviders,
 } from "@zoawu/providers";
@@ -100,6 +101,7 @@ function createProviders(
   providers.register(propProvider);
   providers.register(localLlm);
   providers.register(new MeshyByokProvider({ vault: engine.vault }));
+  providers.register(new AtlasByokProvider({ vault: engine.vault }));
   for (const mind of mindProviders()) providers.register(mind);
   return providers;
 }

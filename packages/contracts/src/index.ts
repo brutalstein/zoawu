@@ -7,6 +7,7 @@ import { CastDeskSchema, CastRecipeSchema } from "./cast.js";
 import { CreateCrowdSchema, CrowdInputSchema, CrowdStockSchema } from "./crowd.js";
 import { WorldDeskSchema, WorldRecipeSchema } from "./world.js";
 import { MissionSchema } from "./mission.js";
+import { SitePlanSchema } from "./site.js";
 import { StorySchema } from "./story.js";
 import { FilmDeskSchema, FilmRecipeSchema, SceneScoreSchema } from "./film.js";
 import { GamePlanSchema, PlanIdeaSchema } from "./plan.js";
@@ -37,6 +38,7 @@ export * from "./world.js";
 export * from "./film.js";
 export * from "./story.js";
 export * from "./mission.js";
+export * from "./site.js";
 export * from "./task.js";
 export * from "./provider.js";
 export * from "./tools.js";
@@ -72,6 +74,7 @@ export const CONTRACT_REGISTRY = {
   WorldRecipe: WorldRecipeSchema,
   Story: StorySchema,
   Mission: MissionSchema,
+  SitePlan: SitePlanSchema,
   FilmRecipe: FilmRecipeSchema,
   FilmDesk: FilmDeskSchema,
   SceneScore: SceneScoreSchema,

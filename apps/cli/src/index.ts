@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import os from "node:os";
 import path from "node:path";
-import { SIGNAL_BELOW, writeFileAtomicSync, ZoawuEngine } from "@zoawu/core";
+import { MemorySecretVault, SIGNAL_BELOW, WindowsDpapiVault, writeFileAtomicSync, ZoawuEngine, type SecretVault } from "@zoawu/core";
 import { runSystemDoctor } from "@zoawu/engine-adapters";
 import {
   createLocalServices,
@@ -45,11 +45,22 @@ function parseFlags(argv: string[]): { positional: string[]; flags: Record<strin
   return { positional, flags };
 }
 
+/** Keys stay on this computer, and only this user of it can read them. Elsewhere they are kept until the program ends. */
+const openVault = (homeDir: string): SecretVault => (process.platform === "win32" ? new WindowsDpapiVault(path.join(homeDir, "vault")) : new MemorySecretVault());
+const keyName = (provider: string) => `provider:${provider}:api_key`;
+
+async function readStdin(): Promise<string> {
+  let text = "";
+  for await (const part of process.stdin) text += part;
+  return text.trim();
+}
+
 function openEngine(homeDir: string, offlineMode: boolean): ZoawuEngine {
   return new ZoawuEngine({
     dbPath: path.join(homeDir, "state", "zoawu.db"),
     artifactsDir: path.join(homeDir, "artifacts"),
     offlineMode,
+    vault: openVault(homeDir),
   });
 }
 
@@ -71,6 +82,8 @@ export async function runCli(argv: string[], services = createLocalServices): Pr
         "  zoawu project create --name <name> --root <dir> [--engine unity|unreal] [--budget-micros <n>]",
         "  zoawu project adopt  --name <name> --root <dir> [--engine unity|unreal]",
         "  zoawu project list   [--json]",
+        "  zoawu key set <provider>    (reads the key from stdin, never from the command line)",
+        "  zoawu key list | zoawu key remove <provider>",
         "  zoawu task create    --project <id> --capability <cap> --key <idempotencyKey> [--asset <id>] [--kit <forge kit>] [--depends-on <taskId>]",
         "  zoawu task list      --project <id> [--json]",
         "  zoawu task cancel    --task <id>",
@@ -83,6 +96,18 @@ export async function runCli(argv: string[], services = createLocalServices): Pr
       ].join("\n"),
       stderr: "",
     };
+  }
+
+  if (cmd === "key") {
+    const vault = openVault(homeDir);
+    const provider = positional[2] ?? "";
+    if (sub === "list") return { exitCode: 0, stdout: vault.listKeys().join("\n"), stderr: "" };
+    if ((sub !== "set" && sub !== "remove") || !/^[a-z0-9-]{1,40}$/.test(provider)) return { exitCode: 1, stdout: "", stderr: "zoawu key set|remove <provider>, or zoawu key list" };
+    if (sub === "remove") return { exitCode: 0, stdout: vault.delete(keyName(provider)) ? `Removed the key of ${provider}.` : `There was no key of ${provider}.`, stderr: "" };
+    const key = await readStdin();
+    if (!key) return { exitCode: 1, stdout: "", stderr: "No key came in on stdin." };
+    vault.set(keyName(provider), key);
+    return { exitCode: 0, stdout: `The key of ${provider} is kept in ${vault.backendName}.`, stderr: "" };
   }
 
   if (cmd === "doctor") {

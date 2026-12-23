@@ -79,26 +79,33 @@ def scan_mesh(folder, name):
     return mesh
 
 
+def surface_map(folder, slug, kind):
+    """One picture of a scanned surface, or nothing while it is on its way."""
+    place = f"{SURFACE}/{slug}"
+    asset = kept(f"{place}/T_{slug}_{kind}")
+    if asset:
+        return asset
+    file = os.path.join(folder, slug, f"T_{slug}_{kind}.jpg")
+    if not os.path.exists(file):
+        return None
+    take_in([file], place)
+    asset = unreal.load_asset(f"{place}/T_{slug}_{kind}")
+    asset.set_editor_property("srgb", kind == "diff")
+    if kind != "diff":
+        asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP if kind == "nor_dx" else unreal.TextureCompressionSettings.TC_MASKS)
+    unreal.EditorAssetLibrary.save_loaded_asset(asset)
+    return asset
+
+
 def scan_surface(folder, slug, tile):
     """A scanned surface, laid over things in true size, whatever their form."""
     place, name = f"{SURFACE}/{slug}", f"{MASTER}_{slug}_{round(tile)}"
     made = kept(f"{place}/{name}")
     if made:
         return made
-    maps = {}
-    for kind in ("diff", "nor_dx", "arm"):
-        asset = kept(f"{place}/T_{slug}_{kind}")
-        if not asset:
-            file = os.path.join(folder, slug, f"T_{slug}_{kind}.jpg")
-            if not os.path.exists(file):
-                return None
-            take_in([file], place)
-            asset = unreal.load_asset(f"{place}/T_{slug}_{kind}")
-            asset.set_editor_property("srgb", kind == "diff")
-            if kind != "diff":
-                asset.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP if kind == "nor_dx" else unreal.TextureCompressionSettings.TC_MASKS)
-            unreal.EditorAssetLibrary.save_loaded_asset(asset)
-        maps[kind] = asset
+    maps = {kind: surface_map(folder, slug, kind) for kind in ("diff", "nor_dx", "arm")}
+    if not all(maps.values()):
+        return None
     made = tools().create_asset(name, place, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     library = unreal.MaterialEditingLibrary
     library.set_material_instance_parent(made, master())
