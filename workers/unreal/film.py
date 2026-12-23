@@ -174,33 +174,45 @@ class Desk(desk.Desk):
         self.shown = self.started = self.filled = None
         self.told, self.time, self.free = 0.0, 0.0, False
         self.stands = {}  # who -> where they begin
+        self.cameras = {}
         self.drawn = {}  # shot -> what its picture shows
 
     def work(self):
         self.say("working", "stage")
         os.makedirs(self.shelf, exist_ok=True)
-        recipe, before = self.read(), None
+        recipe = self.read()
+        self.before = None
         try:
-            before = yield from self.enter(recipe["place"])
+            yield from self.enter(recipe["place"])
             self.lines = Lines(os.path.dirname(self.recipe_path))
             self.reel = Reel(self.name.replace("-", "_"))
             yield from self.turns()
         finally:
-            if self.reel:
-                self.reel.leave()
-            for player in self.players.values():
+            try:
+                if self.reel:
+                    self.reel.leave()
+            finally:
+                self.leave_place()
+
+    def leave_place(self):
+        for player in self.players.values():
+            try:
+                player.making.keep()
+            finally:
                 player.person.leave()
-            if before:
-                see(before)
+        self.players.clear()
+        self.world = None
+        if self.before:
+            see(self.before)
+            self.before = None
 
     def enter(self, place):
         t = time.time()
-        before = yield from enter(place)
+        self.before = yield from enter(place)
         self.world, self.placed = World(os.path.join(self.folder, "Scans")), place
         self.ground = Ground(self.world)
         yield from self.build(place)
         self.log.append(f"place: {time.time() - t:.2f} s")
-        return before
 
     def build(self, place):
         with open(os.path.join(self.folder, "world", f"{place}.json"), encoding="utf-8") as f:
@@ -222,6 +234,8 @@ class Desk(desk.Desk):
             return
         self.desk = self.news(self.asks) or self.desk
         sheet = self.desk and self.desk.get("sheet")
+        if self.desk and self.desk.get("revision", self.revision) != self.revision:
+            return
         if sheet and self.laid != (self.recipe, sheet, self.takes(sheet)):
             yield from self.lay(self.recipe, sheet)
             return
@@ -274,9 +288,7 @@ class Desk(desk.Desk):
         started = time.time()
         if recipe["place"] != self.placed:
             self.reel.clear(1.0)
-            for player in self.players.values():  # they belong to the level that goes
-                player.person.leave()
-            self.players = {}
+            self.leave_place()
             yield from self.enter(recipe["place"])
         self.reel.clear(1.0)
         yield from self.gather([p["who"] for p in recipe["people"]])
@@ -327,8 +339,11 @@ class Desk(desk.Desk):
             if not torn:
                 self.log.append(f"joined: {turn + 1}")
                 return
+            if turn + 1 == self.TRIES:
+                break
             for who in torn:
-                bound[who].remove()
+                for binding in reversed(bound.pop(who)):
+                    binding.remove()
                 bound[who] = self.reel.person(*parts[who])
             yield from self.reel.show()
         wrong += [{"who": who, "says": f"The neck of {who} is {far:.0f} cm off. Open the scene again."} for who, far in torn.items()]
@@ -354,7 +369,7 @@ class Desk(desk.Desk):
         def put(who, wished, what):
             found = self.ground.stand(wished, taken)
             if not found:
-                wrong.append({"who": who, "says": f"There is no room for {who} {what}."})
+                wrong.append({"who": who, "feasible": False, "says": f"There is no room for {who} {what}."})
                 return tuple(wished)
             if found[1]:
                 wrong.append({"who": who, "says": f"Something is in the way {what}, so {who} is {found[1]} cm beside it."})
@@ -370,7 +385,7 @@ class Desk(desk.Desk):
                 to = put(who, beat["walk"], "where they walk to")
                 blocked = self.ground.way(at[who], to)
                 if blocked:
-                    wrong.append({"who": who, "beat": beat["id"], "says": f"{who} walks through {blocked}. Send them another way, in two moments."})
+                    wrong.append({"who": who, "beat": beat["id"], "feasible": False, "says": f"{who} walks through {blocked}. Send them another way, in two moments."})
                 at[who] = to
                 beat = {**beat, "walk": to}
             beats.append(beat)
@@ -439,21 +454,29 @@ class Desk(desk.Desk):
         shots = {s["id"]: s for s in film["shots"]}
         partner = {b["id"]: (b["who"], b.get("to")) for b in film["beats"]}
         frames, told = Frames(self.ground), {}
+        self.cameras.clear()
         self.reel.through_the_camera(False)
         lasting, seen = [s for s in sheet["shots"] if s["length"] > 0], []
         for laid in lasting:
             yield from self.reel.at(laid["at"] + min(0.4, laid["length"] / 2))
             seen.append((shots[laid["id"]], {who: p.now(walks[who].now(laid["at"])[0]) for who, p in self.players.items()}))
         for laid, (shot, bodies), grade in zip(lasting, seen, self.grades(seen)):
+            name = shot["id"]
+            if self.reel.frame(laid["at"]) == self.reel.frame(laid["at"] + laid["length"]):
+                told[name] = {"feasible": False, "problems": ["This shot is shorter than one frame."]}
+                continue
             of = shot["of"]
             pair = partner[shot["beat"]]
             other = next((who for who in pair if who and who != of), None) if of in pair else None
             begins = {who: walk.now(laid["at"])[0] for who, walk in walks.items()}
             far = lambda who, t, begins=begins: tuple(a - b for a, b in zip(walks[who].now(t)[0], begins[who]))
             made = frames.shot(shot, bodies, other, [{who: far(who, laid["at"] + laid["length"] * k / 6) for who in walks} for k in range(1, 7)])
+            if not made.get("feasible", True):
+                told[name] = made
+                continue
             made["eyes"], made["grade"] = bodies[of]["eyes"] if of in bodies else None, grade
-            self.reel.shot(shot["id"], laid["at"], laid["length"], made, (lambda t, of=of, far=far: far(of, t)) if made["follows"] else None)
-            told[shot["id"]] = {"at": [round(n, 1) for n in made["at"]], "to": [round(n, 1) for n in made["aim"]], "lens": round(made["lens"]), "aperture": made["aperture"], "problems": made["problems"]}
+            self.cameras[name] = self.reel.shot(name, laid["at"], laid["length"], made, (lambda t, of=of, far=far: far(of, t)) if made["follows"] else None)
+            told[name] = {"at": [round(n, 1) for n in made["at"]], "to": [round(n, 1) for n in made["aim"]], "lens": round(made["lens"]), "aperture": made["aperture"], "problems": made["problems"]}
             yield
         return told
 
@@ -465,8 +488,11 @@ class Desk(desk.Desk):
         beats = {b["id"]: b for b in recipe["beats"]}
         named = {s["id"]: s for s in recipe["shots"]}
         lasting = [s for s in sheet["shots"] if s["length"] > 0]
-        for laid, camera in zip(lasting, self.reel.cameras):
+        for laid in lasting:
             name = laid["id"]
+            if name not in self.cameras:
+                continue
+            camera = self.cameras[name]
             shows = json.dumps([self.card["cameras"].get(name), named[name], beats[named[name]["beat"]], self.card["people"], recipe["place"]])
             if self.drawn.get(name) == shows:
                 continue
@@ -533,40 +559,51 @@ class Desk(desk.Desk):
             if eye != self.card.get("view"):
                 facts["view"] = eye
         if facts:
-            self.say(self.card.get("status") or "ready", **facts)
+            self.say(self.card.get("status") or "ready", self.card.get("part"), **facts)
 
     def shoot(self, number):
         """The scene as a film: picture after picture, each at its exact time, with the voices."""
-        recipe, sheet, _ = self.laid
+        _, sheet, _ = self.laid
+        shots = [s for s in sheet["shots"] if s["length"] > 0]
+        if not shots or any(s["id"] not in self.cameras for s in shots):
+            raise ValueError("Every shot needs a camera and at least one frame before this scene can be filmed.")
+        if any(not issue.get("feasible", True) for issue in self.card.get("wrong", [])):
+            raise ValueError("Somebody cannot stand or walk where the scene puts them. Fix their placement before filming.")
         self.reel.pause()
         folder, rate = os.path.join(self.out, "film"), 30
         shutil.rmtree(folder, ignore_errors=True)
         os.makedirs(folder)
         count, started = int(sheet["length"] * rate), time.time()
-        lasting = [(s["at"], s["at"] + s["length"], camera) for s, camera in zip([s for s in sheet["shots"] if s["length"] > 0], self.reel.cameras)]
+        lasting = [(s["at"], s["at"] + s["length"], self.cameras[s["id"]]) for s in shots]
         self.reel.through_the_camera(False)
+        keep = False
+        def stopped():
+            asked = self.news(self.asks) if self.wanted() else {}
+            if asked:
+                self.desk = asked
+            return not self.wanted() or self.changed(self.recipe_path) or (self.desk or {}).get("make") != number
+
         try:
             before = None
             for i in range(count):
-                asked = self.news(self.asks) if os.path.exists(self.asks) else {}
-                if asked is not None:
-                    self.desk = asked or self.desk
-                    if (asked or {}).get("make") != number:
-                        self.log.append(f"film: stopped at {i} of {count}")
-                        self.say("ready", film=None)
-                        return
+                if stopped():
+                    self.log.append(f"film: stopped at {i} of {count}")
+                    return
                 camera = next((c for a, b, c in lasting if a <= i / rate < b), None) or lasting[-1][2]
                 yield from self.reel.at(i / rate)
                 yield from self.photograph(camera, os.path.join(folder, f"{i:04}.png"), (1920, 1080), 2 if camera is before else 24, 0.0)
                 before = camera
                 self.say("working", "film", film=[i + 1, count])
             voices = [(os.path.join(self.lines.folder, b["voice"]), b["at"] + LEAD) for b in sheet["beats"] if b.get("voice")]
-            whole = splice(folder, rate, count, voices, os.path.join(self.out, "film.mp4"))
+            whole = yield from splice(folder, rate, count, voices, os.path.join(self.out, "film.mp4"), stopped)
+            keep = whole is False
             self.log.append(f"film: {count} pictures in {time.time() - started:.0f} s" + ("" if whole else ". ffmpeg is not installed, so they stay pictures"))
         finally:
             self.levels.eject_pilot_level_actor()
             self.reel.through_the_camera(not self.free)
-        self.say("ready", film=None)
+            if not keep:
+                shutil.rmtree(folder)
+            self.say("ready", film=None)
 
     def keep(self):
         for player in self.players.values():

@@ -8,6 +8,8 @@ import json
 import os
 import time
 
+from desk import write_json
+
 
 class Making:
     PARTS = ["body", "face", "head", "skin", "eyes", "makeup", "wear", "clothes", "textures", "rig"]
@@ -62,7 +64,7 @@ class Making:
             late.insert(0, "textures")
         for part in late:
             if part not in self.coming:
-                self.send(part, recipe[part])
+                self.send(part, recipe[part] if part in recipe else {"size": "RES2K"})
         return late
 
     def send(self, part, data):
@@ -97,6 +99,5 @@ class Making:
         """The person goes to disk."""
         if self.unsaved:
             self.person.save()
-            with open(self.file, "w", encoding="utf-8") as f:
-                json.dump({part: self.done[part] for part in self.PARTS if part in self.done}, f)
+            write_json(self.file, {part: self.done[part] for part in self.PARTS if part in self.done})
             self.unsaved = False

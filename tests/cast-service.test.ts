@@ -191,6 +191,12 @@ describe("the cast, from the panel to the editor", () => {
     expect((await call("GET", "")).json.people.map((p: any) => p.id)).toEqual(["agent", "night-guard", "twin"]);
   });
 
+  it("makes a person with the longest allowed id readable", async () => {
+    const id = "a".repeat(41);
+    expect((await call("POST", "", { id })).status).toBe(201);
+    expect((await call("GET", `/${id}`)).status).toBe(200);
+  });
+
   it("records a line on this computer and serves it", async () => {
     expect((await call("GET", "")).json.voice).toEqual({ name: "Test voice", license: "non_commercial" });
     await call("POST", "/agent/record");

@@ -74,8 +74,8 @@ What the person wants: ${input.ask}
 
 Answer with the whole scene.${film.beats.length ? " Leave everything as it is, word for word, that the person did not ask about, and keep the ids." : ""}`,
   });
-  // The person may have worked on meanwhile: name, place and what they locked are taken as they are by now.
-  return sceneOf(input.film(), answer, new Set(cast), mind);
+  input.signal?.throwIfAborted();
+  return sceneOf(film, answer, new Set(cast), mind);
 }
 
 export function sceneOf(film: FilmRecipe, answer: Answer, cast: ReadonlySet<string>, mind: MindChoice): { say: string; recipe: FilmRecipe; unknown: string[] } {
@@ -84,9 +84,10 @@ export function sceneOf(film: FilmRecipe, answer: Answer, cast: ReadonlySet<stri
   const share = (n: number) => Math.min(1, Math.max(0, n));
   const people = answer.people.filter((p, i, all) => known(p.who) && all.findIndex((o) => o.who === p.who) === i);
   const here = new Map(people.map((p) => [p.who, p.floor]));
+  const present = (who: string) => here.has(who) || void unknown.add(who);
   const names = new Set<string>();
   const beats = answer.beats
-    .filter((b) => here.has(b.who) && (b.says.trim() || b.meaning.trim() || b.walks))
+    .filter((b) => present(b.who) && (b.says.trim() || b.meaning.trim() || b.walks))
     .map((b) => {
       const name = b.id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34) || "moment";
       let id = name;
@@ -95,7 +96,7 @@ export function sceneOf(film: FilmRecipe, answer: Answer, cast: ReadonlySet<stri
       return {
         id,
         who: b.who,
-        ...(here.has(b.to) && b.to !== b.who && { to: b.to }),
+        ...(b.to && b.to !== b.who && present(b.to) && { to: b.to }),
         ...(b.says.trim() && { says: b.says.trim().slice(0, 400) }),
         feeling: b.feeling,
         meaning: b.meaning.trim().slice(0, 400),

@@ -95,7 +95,7 @@ export type CastPiece = z.infer<typeof CastPieceSchema>;
 export const CastRecipeSchema = z
   .looseObject({
     /** Name of the person's asset in the engine. */
-    name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,40}$/),
+    name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,45}$/),
     body: z.record(z.string().regex(/^[a-z][a-z_/]{0,63}$/), z.number().min(-10).max(400)).optional(),
     face: z
       .looseObject({

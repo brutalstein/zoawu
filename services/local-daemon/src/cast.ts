@@ -44,11 +44,11 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
   /** A new person: somebody of the cast under a new name, or the starter that comes with Zoawu. */
   create(projectId: string, id: string, from?: string): { id: string } {
     const root = this.root(projectId);
-    const file = this.recipeFile(root, id);
+    const file = this.newRecipeFile(root, id);
     if (existsSync(file)) throw new OrchestratorError("CAST_EXISTS", `There is already somebody called ${id}.`);
     const recipe = this.parsed(readFileSync(from ? this.recipeFile(root, from) : path.join(WORKERS, "unreal", "starter.json")));
     recipe.name = `Cast_${id.replaceAll("-", "_")}`;
-    this.write(file, recipe);
+    this.write(file, this.recipe.parse(recipe));
     return { id };
   }
 
@@ -94,6 +94,13 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
 
   ask(projectId: string, id: string, ask: { view?: CastView | undefined; make?: string | undefined; stop?: string | undefined }): CastDesk {
     return this.lay(projectId, id, (desk) => {
+      if (ask.make || ask.view) {
+        const { recipe } = this.read(projectId, id);
+        if (ask.make && !recipe.shots.some((shot) => shot.name === ask.make)) throw new OrchestratorError("CAST_SHOT_NOT_FOUND", `There is no shot named ${ask.make}.`);
+        if (ask.view && (!Object.hasOwn(recipe.looks, ask.view.look) || (ask.view.motion && !Object.hasOwn(recipe.motions ?? {}, ask.view.motion)))) {
+          throw new OrchestratorError("CAST_VIEW_UNKNOWN", "The view refers to a light or a motion that no longer exists.");
+        }
+      }
       const make = { ...desk.make };
       if (ask.make) make[ask.make] = (desk.make[ask.make] ?? Date.now()) + 1; // never a number that was used before
       if (ask.stop) delete make[ask.stop];
@@ -152,7 +159,7 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
     this.recipeBytes(root, id);
     const key = this.recipeFile(root, id);
     return this.recordings.begin(key, this.voice(), () => key, () => {
-      if (this.isOpen(root, id)) this.ask(projectId, id, {}); // the editor looks again, and finds the new recording
+      if (this.isOpen(root, id) && this.desk(root, id)) this.ask(projectId, id, {}); // the editor looks again, and finds the new recording
     });
   }
 

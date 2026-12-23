@@ -59,11 +59,14 @@ export class Recordings {
 
 /** How long a recording is, in seconds. A file that is no recording has none. */
 export function wavSeconds(bytes: Buffer): number {
-  if (bytes.length < 44 || bytes.toString("latin1", 0, 4) !== "RIFF") return 0;
+  if (bytes.length < 44 || bytes.toString("latin1", 0, 4) !== "RIFF" || bytes.toString("latin1", 8, 12) !== "WAVE") return 0;
   let rate = 0;
   for (let at = 12; at + 8 <= bytes.length; ) {
     const [name, size] = [bytes.toString("latin1", at, at + 4), bytes.readUInt32LE(at + 4)];
-    if (name === "fmt ") rate = bytes.readUInt32LE(at + 16);
+    if (name === "fmt ") {
+      if (size < 16 || at + 8 + size > bytes.length) return 0;
+      rate = bytes.readUInt32LE(at + 16);
+    }
     if (name === "data") return rate > 0 ? Math.min(size, bytes.length - at - 8) / rate : 0;
     at += 8 + size + (size % 2);
   }

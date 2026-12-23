@@ -1,4 +1,4 @@
-import { WorldRecipeSchema, type Project, type WorldPiece, type WorldRecipe } from "@zoawu/contracts";
+import { ScanIdSchema, WorldRecipeSchema, type Project, type WorldPiece, type WorldRecipe } from "@zoawu/contracts";
 import type { ScanCard } from "@zoawu/providers";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "./executor.js";
@@ -108,6 +108,7 @@ export async function drawWorld(
     let laid = { pieces: 0, sky: false };
     // The person may have worked on meanwhile: the answer goes onto the place as it is by now.
     const lay = (answer: Partial<Answer>, whole: boolean) => {
+      input.signal?.throwIfAborted();
       const pieces = (answer.pieces ?? []).slice(laid.pieces);
       const now = input.world();
       const v = now.view ?? { at: [0, 0, 0], to: [0, 0, 0] };
@@ -134,7 +135,8 @@ export async function drawWorld(
         const answer = part as Partial<Answer>;
         if ((answer.pieces?.length ?? 0) <= laid.pieces) return;
         // The piece that is being written may still lack fields.
-        const pieces = answer.pieces!.filter((p) => PieceSchema.safeParse(p).success);
+        const incomplete = answer.pieces!.findIndex((p) => !PieceSchema.safeParse(p).success);
+        const pieces = incomplete < 0 ? answer.pieces! : answer.pieces!.slice(0, incomplete);
         const sky = AnswerSchema.shape.sky.safeParse(answer.sky);
         if (pieces.length > laid.pieces) lay({ ...(answer.name && { name: answer.name }), ...(sky.success && { sky: sky.data }), pieces }, false);
       },
@@ -197,7 +199,7 @@ function pieceOf(p: Answered, id: string, i: number, /** How many things each na
   switch (p.kind) {
     case "scan": {
       const [name = "", part = "0"] = p.scan.split("#");
-      if (!(Number(part) < (things.get(name) ?? 0))) return void unknown.add(p.scan || id);
+      if (!ScanIdSchema.safeParse(p.scan).success || !(Number(part) < (things.get(name) ?? 0))) return void unknown.add(p.scan || id);
       // How large somebody made it stays, as long as it is the same thing.
       const size = old?.what === "scan" && old.scan === p.scan && old.size !== undefined ? { size: old.size } : {};
       return { ...base, ...loose, ...size, what: "scan", scan: p.scan };
