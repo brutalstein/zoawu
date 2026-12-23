@@ -21,6 +21,8 @@ MAPS = [f"{part}_{kind}" for part in ("face", "body") for kind in ("albedo", "no
 
 
 class Person:
+    WHOLE = 0.1  # cm between the neck of body and face that count as one
+
     def __init__(self, name, shelf):
         self.maker = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
         path = f"{HOME}/{name}"
@@ -85,6 +87,16 @@ class Person:
         world = unreal.RelativeTransformSpace.RTS_WORLD
         body, face = (self.part(name).get_socket_transform("neck_01", world).translation for name in ("Body", "Face"))
         return (body - face).length()
+
+    def mend(self):
+        """The face hangs on the body by a graph of its own, that runs after its clip. Where one clip follows another, the
+        timeline can leave that graph without the body, and the face then stands still beside the neck until the next clip.
+        A fresh graph finds the body again. True when it was needed: whole a tick later."""
+        if not self.rigged or self.torn() < self.WHOLE:
+            return False
+        for off in (True, False):
+            self.part("Face").set_editor_property("disable_post_process_blueprint", off)
+        return True
 
     def landmarks(self):
         return [(v.x, v.y, v.z) for v in self.maker.get_face_landmarks(self.asset)]

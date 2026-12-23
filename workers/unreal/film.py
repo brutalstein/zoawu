@@ -15,8 +15,10 @@ import wave
 
 import unreal
 
+import critic
 import desk
 import fab
+import framing
 import meter
 from acting import BLEND, LEAD, Walk, rows
 from desk import find, wait
@@ -159,8 +161,6 @@ class Player:
 
 
 class Desk(desk.Desk):
-    TRIES, WHOLE = 16, 0.1  # to join head and body, and cm that count as one
-
     def __init__(self, room):
         super().__init__(room)
         self.folder = os.path.dirname(os.path.dirname(self.recipe_path))
@@ -175,6 +175,8 @@ class Desk(desk.Desk):
         self.told, self.time, self.free = 0.0, 0.0, False
         self.stands = {}  # who -> where they begin
         self.cameras = {}
+        self.walks, self.made = {}, {}  # who -> their way; shot -> its camera
+        self.seen, self.found = {}, {}  # shot -> what was judged, and the faults
         self.drawn = {}  # shot -> what its picture shows
 
     def work(self):
@@ -300,7 +302,7 @@ class Desk(desk.Desk):
         voices = {b["id"]: os.path.join(self.lines.folder, b["voice"]) for b in sheet["beats"] if b.get("voice")}
         spoken = {beat: seconds_of(path) for beat, path in voices.items() if os.path.exists(path)}
         stands = {p["who"]: p["at"] for p in film["people"]}
-        walks = {who: Walk(film, sheet, who, stands) for who in self.players}
+        walks = self.walks = {who: Walk(film, sheet, who, stands) for who in self.players}
         self.reel.clear(max(sheet["length"], 1.0))
         parts = {}
         for who, row in rows(film, sheet, spoken).items():
@@ -321,31 +323,15 @@ class Desk(desk.Desk):
         self.say("ready", length=sheet["length"], cameras=cameras, wrong=wrong, people=self.known())
 
     def join(self, parts, length, wrong):
-        """Everybody onto the timeline, head and body as one.
-
-        Whether the engine works out a body before the face that hangs on it is settled when they are bound, and falls either
-        way: half of the time the neck comes off, and then stays off. So the neck is measured, and who is torn is bound again.
-        """
-        bound = {who: self.reel.person(*part) for who, part in parts.items()}
+        """Everybody onto the timeline. Whose head does not stay on the neck is told."""
+        for part in parts.values():
+            self.reel.person(*part)
         yield from self.reel.show()
+        self.reel.people = [self.players[who].person for who in parts if self.players[who].moves()]
         torn = {}
-        for turn in range(self.TRIES):
-            torn = {who: 0.0 for who in parts if self.players[who].moves()}
-            for share in (0.2, 0.5, 0.8):
-                yield from self.reel.at(length * share)
-                yield
-                torn = {who: max(far, self.players[who].person.torn()) for who, far in torn.items()}
-            torn = {who: far for who, far in torn.items() if far > self.WHOLE}
-            if not torn:
-                self.log.append(f"joined: {turn + 1}")
-                return
-            if turn + 1 == self.TRIES:
-                break
-            for who in torn:
-                for binding in reversed(bound.pop(who)):
-                    binding.remove()
-                bound[who] = self.reel.person(*parts[who])
-            yield from self.reel.show()
+        for share in (0.2, 0.5, 0.8):
+            yield from self.reel.at(length * share)
+            torn.update({who: p.person.torn() for who, p in self.players.items() if p.person in self.reel.people and p.person.torn() > p.person.WHOLE})
         wrong += [{"who": who, "says": f"The neck of {who} is {far:.0f} cm off. Open the scene again."} for who, far in torn.items()]
 
     def gather(self, wanted):
@@ -455,6 +441,7 @@ class Desk(desk.Desk):
         partner = {b["id"]: (b["who"], b.get("to")) for b in film["beats"]}
         frames, told = Frames(self.ground), {}
         self.cameras.clear()
+        self.made.clear()
         self.reel.through_the_camera(False)
         lasting, seen = [s for s in sheet["shots"] if s["length"] > 0], []
         for laid in lasting:
@@ -476,9 +463,39 @@ class Desk(desk.Desk):
                 continue
             made["eyes"], made["grade"] = bodies[of]["eyes"] if of in bodies else None, grade
             self.cameras[name] = self.reel.shot(name, laid["at"], laid["length"], made, (lambda t, of=of, far=far: far(of, t)) if made["follows"] else None)
+            self.made[name] = made
             told[name] = {"at": [round(n, 1) for n in made["at"]], "to": [round(n, 1) for n in made["aim"]], "lens": round(made["lens"]), "aperture": made["aperture"], "problems": made["problems"]}
             yield
         return told
+
+    def facts(self, name, shot, moment, sheet):
+        """Who is where in the picture of this shot, for whoever judges it."""
+        made = self.made[name]
+        bodies = {who: p.now(self.walks[who].now(moment)[0]) for who, p in self.players.items()}
+        beat = next((b for b in sheet["beats"] if b.get("voice") and b["at"] + LEAD <= moment < b["at"] + b["length"]), None)
+        speaker = next((b["who"] for b in self.recipe["beats"] if beat and b["id"] == beat["id"]), None)
+        angle = framing.bearing(bodies[shot["of"]]["eyes"], made["at"]) if shot["of"] in bodies else None
+        return {"people": critic.boxes(made["at"], made["aim"], made["lens"], bodies), "speaker": speaker, "lens": made["lens"], "angle": angle}
+
+    def judge(self, name, shot, facts, genres, order):
+        """The picture itself is looked at: what the solver planned and what the light made of it are two things."""
+        self.seen[name] = (shot, facts)
+        before = order.index(name) - 1
+        with open(os.path.join(self.out, "shots", f"{name}.png"), "rb") as f:
+            try:
+                found = critic.critique(f.read(), shot, facts, self.seen.get(order[before]) if before >= 0 else None, genres=genres)
+            except ValueError as problem:
+                self.log.append(f"{name} was not judged: {problem}")
+                return
+        self.found[name] = found
+        self.find_fault(name)
+
+    def find_fault(self, name):
+        """What the picture showed stands next to what the solver said, also when the scene was laid anew and this shot is the same."""
+        card = self.card["cameras"][name]
+        problems = said(card) + self.found.get(name, [])
+        if problems != card["problems"]:
+            self.say(self.card["status"], cameras={**self.card["cameras"], name: {**card, "problems": problems}})
 
     def draw(self):
         """The list of shots gets a picture of the next one that has none. Whoever wants something else comes first."""
@@ -493,17 +510,21 @@ class Desk(desk.Desk):
             if name not in self.cameras:
                 continue
             camera = self.cameras[name]
-            shows = json.dumps([self.card["cameras"].get(name), named[name], beats[named[name]["beat"]], self.card["people"], recipe["place"]])
+            card = self.card["cameras"][name]
+            shows = json.dumps([{**card, "problems": said(card)}, named[name], beats[named[name]["beat"]], self.card["people"], recipe["place"]])
             if self.drawn.get(name) == shows:
+                self.find_fault(name)
                 continue
             self.say("ready", "pictures")
-            back = self.time
-            yield from self.reel.at(laid["at"] + min(0.4, laid["length"] / 2))
+            back, moment = self.time, laid["at"] + min(0.4, laid["length"] / 2)
+            yield from self.reel.at(moment)
+            facts = self.facts(name, named[name], moment, sheet)
             os.makedirs(os.path.join(self.out, "shots"), exist_ok=True)
             self.reel.through_the_camera(False)
             try:
                 if not (yield from self.photograph(camera, os.path.join(self.out, "shots", f"{name}.png"), STILL, 8, 0.0, self.stirred)):
                     return
+                self.judge(name, named[name], facts, recipe["genres"], [s["id"] for s in lasting])
                 self.drawn[name] = shows
             finally:
                 self.levels.eject_pilot_level_actor()
@@ -545,6 +566,7 @@ class Desk(desk.Desk):
 
     def tell(self):
         """Where the scene is, and where somebody stands who looks around in it."""
+        self.reel.mend()
         playing, now = self.reel.playing(), self.reel.now()
         if playing:
             self.awake = time.time()
@@ -597,7 +619,7 @@ class Desk(desk.Desk):
             voices = [(os.path.join(self.lines.folder, b["voice"]), b["at"] + LEAD) for b in sheet["beats"] if b.get("voice")]
             whole = yield from splice(folder, rate, count, voices, os.path.join(self.out, "film.mp4"), stopped)
             keep = whole is False
-            self.log.append(f"film: {count} pictures in {time.time() - started:.0f} s" + ("" if whole else ". ffmpeg is not installed, so they stay pictures"))
+            self.log.append(f"film: {count} pictures in {time.time() - started:.0f} s" + ("" if whole is not False else ". ffmpeg is not installed, so they stay pictures"))
         finally:
             self.levels.eject_pilot_level_actor()
             self.reel.through_the_camera(not self.free)
@@ -608,6 +630,11 @@ class Desk(desk.Desk):
     def keep(self):
         for player in self.players.values():
             player.making.keep()
+
+
+def said(card):
+    """The problems that the camera's solver told in words."""
+    return [p for p in card["problems"] if isinstance(p, str)]
 
 
 def seconds_of(path):
