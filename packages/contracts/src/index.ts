@@ -7,7 +7,7 @@ import { CastDeskSchema, CastRecipeSchema } from "./cast.js";
 import { CreateCrowdSchema, CrowdInputSchema, CrowdStockSchema } from "./crowd.js";
 import { WorldDeskSchema, WorldRecipeSchema } from "./world.js";
 import { StorySchema } from "./story.js";
-import { FilmDeskSchema, FilmRecipeSchema } from "./film.js";
+import { FilmDeskSchema, FilmRecipeSchema, SceneScoreSchema } from "./film.js";
 import { GamePlanSchema, PlanIdeaSchema } from "./plan.js";
 import {
   ApprovalSchema,
@@ -71,6 +71,7 @@ export const CONTRACT_REGISTRY = {
   Story: StorySchema,
   FilmRecipe: FilmRecipeSchema,
   FilmDesk: FilmDeskSchema,
+  SceneScore: SceneScoreSchema,
   WorldDesk: WorldDeskSchema,
 } as const;
 

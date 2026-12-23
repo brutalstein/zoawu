@@ -1,4 +1,4 @@
-import type { PlanIdea } from "@zoawu/contracts";
+import type { FootSurface, PlanIdea, SceneSound } from "@zoawu/contracts";
 
 /**
  * Every sound of a game, worked out from formulas: no samples, no model, no network, so the result
@@ -10,6 +10,7 @@ type Wave = Float32Array;
 
 /** The background sound repeats after this long, without a seam. */
 const LOOP_S = 12;
+export const SCENE_LOOP_S = LOOP_S;
 const TAU = Math.PI * 2;
 
 function random(seed: number): () => number {
@@ -220,6 +221,39 @@ export function synthesizeSounds(ambience: Ambience): Map<string, Uint8Array> {
 }
 
 export const ambienceFile = (ambience: Ambience): Uint8Array => encodeWav(background(ambience));
+
+const FOOT: Record<FootSurface, readonly [number, number, number]> = {
+  hard: [900, 2200, 0.25], wood: [550, 1100, 0.3], gravel: [2100, 3900, 1.2],
+  grass: [480, 2400, 0.8], metal: [1600, 4400, 0.32],
+};
+
+/** One mono WAV for a score. Beds loop every SCENE_LOOP_S, with the same phase through an edit. */
+export function sceneSound(sound: SceneSound): Uint8Array {
+  if (sound === "water" || sound === "machines" || sound === "wind") {
+    return encodeWav(scaleTo(background(sound), 0.13, "rms"));
+  }
+  const beds = {
+    room: () => mix(noiseLoop(110, "low", 180), hum(60, [0.035, 0.015])),
+    air: () => shape(noiseLoop(111, "band", 400), swell(2, 0.5)),
+    rain: () => drips(noiseLoop(112, "band", 2200), 87, 113, 0.28),
+    tension: () => mix(shape(hum(55, [0.7, 0.25, 0.15]), swell(5, 0.4)), hum(58.25, [0.45, 0.1])),
+  };
+  if (sound === "room" || sound === "air" || sound === "rain" || sound === "tension") {
+    return encodeWav(scaleTo(beds[sound](), 0.13, "rms"));
+  }
+  if (sound === "cloth" || sound === "breath") {
+    const cloth = sound === "cloth";
+    const rustle = noise(cloth ? 0.36 : 0.25, cloth ? 114 : 115, "band", cloth ? (t) => 1300 - t * 1800 : 870);
+    return encodeWav(scaleTo(soften(rustle, cloth ? 0.045 : 0.09, 0.13), 0.42, "peak"));
+  }
+  const [, surface, variant] = sound.split("-") as ["step", FootSurface, "a" | "b"];
+  const [heel, scuff, grit] = FOOT[surface];
+  const seed = variant === "a" ? 116 : 117;
+  const hit = shape(noise(0.22, seed, "low", heel), (t) => Math.exp(-39 * t));
+  mix(hit, shape(noise(0.1, seed + 1, "band", scuff), (t) => Math.exp(-29 * t)), 0.015, grit);
+  mix(hit, tone(0.14, surface === "metal" ? 215 : 106, 73, 25), 0, 0.28);
+  return encodeWav(scaleTo(soften(hit, 0.004, 0.025), 0.58, "peak"));
+}
 
 /** 48 kHz, mono, 16-bit PCM. */
 function encodeWav(wave: Wave): Uint8Array {
