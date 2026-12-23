@@ -1,5 +1,5 @@
 import { FilmRecipeSchema, type FilmRecipe } from "@zoawu/contracts";
-import { cutSheet, directionOf, filmProblems, planShots } from "@zoawu/core";
+import { cutSheet, directionOf, filmProblems, otherTake, planShots, reframe } from "@zoawu/core";
 import { describe, expect, it } from "vitest";
 
 /** Two people at a table. The second moment is long, the last one is what the scene is about. */
@@ -53,6 +53,30 @@ describe("the director", () => {
     const again = planShots({ ...film, shots: [...film.shots.slice(0, -1), mine] });
     expect(again.filter((s) => s.beat === "knows")).toEqual([mine]);
     expect(new Set(again.map((s) => s.id)).size).toBe(again.length);
+  });
+
+  it("shows a moment another way each time it is asked, and never as the shots beside it", () => {
+    let film = planned(talk());
+    const { id } = film.shots[1]!;
+    const seen = new Set<string>();
+    for (let n = 0; n < 5; n++) {
+      const take = otherTake(film, id);
+      expect(take).toMatchObject({ id, beat: film.shots[1]!.beat, locked: true });
+      expect(take.why).not.toBe("");
+      film = FilmRecipeSchema.parse({ ...film, shots: film.shots.map((s) => (s.id === id ? take : s)) });
+      expect(filmProblems(film, cutSheet(film)).filter((p) => p.says.startsWith("Jumps"))).toEqual([]);
+      seen.add(`${take.of} ${take.size}`);
+    }
+    expect(seen.size).toBeGreaterThan(2);
+  });
+
+  it("takes a nearer picture with a longer lens, and forgets where a hand had put the camera", () => {
+    const film = planned(talk());
+    const shot = { ...film.shots.find((s) => s.size === "medium")!, eye: { at: [0, 0, 0] as [number, number, number], to: [1, 0, 0] as [number, number, number] } };
+    const near = reframe(film, shot, { size: "close" });
+    expect(near.lens).toBeGreaterThan(shot.lens);
+    expect(near.eye).toBeUndefined();
+    expect(near.over).toBeUndefined();
   });
 
   it("makes plans that its own editor lets pass, for every kind of game", () => {

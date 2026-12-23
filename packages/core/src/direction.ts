@@ -90,6 +90,20 @@ const SIZES = ["wide", "full", "medium", "close", "detail"] as const;
 /** A closer picture is taken with a longer lens: a wide one near a face bends it. */
 const LENS: Record<FilmShot["size"], number> = { wide: 0.6, full: 0.8, medium: 1, close: 1.6, detail: 2 };
 
+const meaningOf = (beat: FilmBeat) => beat.meaning || (beat.says ? `What ${beat.who} says.` : `What ${beat.who} does.`);
+
+/** How a picture of this size is taken in this kind of scene. */
+function camera(film: Pick<FilmRecipe, "genres" | "gentle">, size: FilmShot["size"]): Pick<FilmShot, "height" | "move" | "lens" | "focus"> {
+  const d = directionOf(film.genres);
+  const face = size === "close" || size === "detail";
+  return {
+    height: Math.abs(d.height) < 0.25 || face ? "eye" : d.height < 0 ? "low" : "high",
+    move: film.gentle || d.still > 0.5 ? "hold" : "drift",
+    lens: Math.round(d.lens * LENS[size]),
+    focus: !face && (size === "wide" || d.deep > 0.5) ? "deep" : "subject",
+  };
+}
+
 /**
  * The shots of a scene. What a person chose (`locked`) stays, and the rest is planned around it.
  * Every shot says why it is there; one without a reason is not made.
@@ -113,16 +127,7 @@ export function planShots(film: FilmRecipe, sheet: CutSheet = cutSheet({ ...film
     while (names.has(`${beat.id.slice(0, 36)}-${n}`)) n++;
     const id = `${beat.id.slice(0, 36)}-${n}`;
     names.add(id);
-    const face = wish.size === "close" || wish.size === "detail";
-    const shot: FilmShot = {
-      id,
-      beat: beat.id,
-      height: Math.abs(d.height) < 0.25 || face ? "eye" : d.height < 0 ? "low" : "high",
-      move: film.gentle || d.still > 0.5 ? "hold" : "drift",
-      lens: Math.round(d.lens * LENS[wish.size]),
-      focus: !face && (wish.size === "wide" || d.deep > 0.5) ? "deep" : "subject",
-      ...wish,
-    };
+    const shot: FilmShot = { id, beat: beat.id, ...camera(film, wish.size), ...wish };
     made.push(shot);
     now = { shot, seen: 0 };
   };
@@ -135,7 +140,7 @@ export function planShots(film: FilmRecipe, sheet: CutSheet = cutSheet({ ...film
       now = { shot: own.at(-1)!, seen: seconds - (own.at(-1)!.after ?? 0) };
       continue;
     }
-    const means = beat.meaning || (beat.says ? `What ${beat.who} says.` : `What ${beat.who} does.`);
+    const means = meaningOf(beat);
     const size = beat === peak && peak.tension >= d.near + 0.2 ? "detail" : beat.tension >= d.near ? "close" : "medium";
     const over = crowd && beat.to && size === "medium" ? { over: beat.to } : {};
     const first = i === 0;
@@ -174,6 +179,38 @@ export function planShots(film: FilmRecipe, sheet: CutSheet = cutSheet({ ...film
   }
   const order = new Map(film.beats.map((b, i) => [b.id, i]));
   return [...kept, ...made].sort((a, b) => order.get(a.beat)! - order.get(b.beat)! || (a.after ?? 0) - (b.after ?? 0));
+}
+
+type Framing = Pick<FilmShot, "of" | "size" | "over">;
+const alike = (a: Framing, b: Framing) => a.of === b.of && a.size === b.size && a.over === b.over;
+
+/** The same shot of somebody else, or from nearer or farther. A person chose it, so it stays. */
+export function reframe(film: FilmRecipe, shot: FilmShot, wish: Partial<Framing> & { why?: string }): FilmShot {
+  const { eye: _eye, over: _over, ...rest } = shot;
+  const { of, size, over } = { of: shot.of, size: shot.size, over: shot.over, ...wish };
+  const walks = size === "full" && !film.gentle && film.beats.some((b) => b.id === shot.beat && b.who === of && b.walk);
+  // Past a shoulder only one who talks to somebody is seen, from as near as that shoulder is.
+  const past = over && over !== of && of !== "all" && size === "medium" ? { over } : {};
+  return { ...rest, ...camera(film, size), of, size, ...past, ...(walks && { move: "follow" as const }), why: wish.why ?? shot.why, locked: true };
+}
+
+/** Another way to show the same moment. Asked again and again it goes through all of them, and none repeats the picture before or after it. */
+export function otherTake(film: FilmRecipe, id: string): FilmShot {
+  const at = film.shots.findIndex((s) => s.id === id);
+  const shot = film.shots[at]!;
+  const beat = film.beats.find((b) => b.id === shot.beat)!;
+  const why = meaningOf(beat);
+  const ways: Array<Framing & { why: string }> = [
+    { of: beat.who, size: "medium", over: beat.to, why },
+    { of: beat.who, size: "close", over: undefined, why },
+    ...(beat.to ? [{ of: beat.to, size: "close" as const, over: undefined, why: `How ${beat.to} takes it.` }] : []),
+    { of: beat.who, size: "full", over: undefined, why },
+    { of: "all", size: "wide", over: undefined, why: "Where we are, and who is here." },
+  ];
+  const now = ways.findIndex((way) => alike(way, shot));
+  const beside = [film.shots[at - 1], film.shots[at + 1]].filter((s) => s !== undefined);
+  const next = [...ways.slice(now + 1), ...ways.slice(0, Math.max(0, now))].find((way) => !beside.some((s) => alike(way, s)));
+  return next ? reframe(film, shot, next) : shot;
 }
 
 // ---------------------------------------------------------------- what is wrong

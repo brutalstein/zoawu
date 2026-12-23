@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { FilmDeskSchema, FilmRecipeSchema, type CastRecipe, type CutSheet, type FilmBeat, type FilmDesk, type FilmRecipe } from "@zoawu/contracts";
 import { cutSheet, filmProblems, OrchestratorError, planShots, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
 import type { Cast } from "./cast.js";
@@ -46,8 +47,20 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     return {
       stage: Boolean(this.projectFile(root)),
       scenes: this.ids(root).map((id) => {
-        const { name, place, story, people } = this.parsed(this.recipeBytes(root, id));
-        return { id, name, place, ...(story && { story }), people: people.map((p) => p.who), open: this.isOpen(root, id), film: this.filmed(root, id) };
+        const recipe = this.parsed(this.recipeBytes(root, id));
+        const { name, place, story, people, shots } = recipe;
+        const takes = this.takes(root, id, recipe);
+        const file = shots.map((s) => stillOf(s.id)).find((still) => takes[still]);
+        return {
+          id,
+          name,
+          place,
+          ...(story && { story }),
+          people: people.map((p) => p.who),
+          open: this.isOpen(root, id),
+          film: this.filmed(root, id),
+          picture: file ? { file, made: takes[file]! } : null,
+        };
       }),
       voice: voice && { name: voice.name, license: voice.license },
     };
@@ -132,6 +145,10 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
       sheet,
       notes: filmProblems(recipe, sheet),
       filmed: this.filmed(root, id),
+      /** When the scene was last changed: a film from before that shows how it was. */
+      changed: statSync(this.recipeFile(root, id)).mtimeMs,
+      takes: this.takes(root, id, recipe),
+      unspoken: this.unspoken(projectId, id, recipe),
     };
   }
 
@@ -193,8 +210,33 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     return existsSync(file) ? statSync(file).mtimeMs : null;
   }
 
+  /** What exists on disk of each shot and line, with a time that changes when it is made again. */
+  private takes(root: SafePathBroker, id: string, { shots, beats }: FilmRecipe): Record<string, number> {
+    const files = [...shots.map((shot) => stillOf(shot.id)), ...beats.flatMap((beat) => (beat.says ? [voiceOf(id, beat)] : []))];
+    return Object.fromEntries(files.map((file) => [file, root.resolveRelative(this.place(id, file))] as const).flatMap(([file, full]) => (existsSync(full) ? [[file, statSync(full).mtimeMs]] : [])));
+  }
+
+  /** The moments whose words nobody has recorded yet as they are now. */
+  private unspoken(projectId: string, id: string, recipe: FilmRecipe): string[] {
+    const root = this.root(projectId);
+    const cast = new Set(this.cast.ids(root)); // somebody who left the game has no voice to ask for
+    const lines = this.speeches(projectId, id, { ...recipe, beats: recipe.beats.filter((b) => cast.has(b.who)) });
+    return Object.entries(lines).flatMap(([beat, { speech }]) => {
+      const recording = root.resolveRelative(`film/voice/${speech.file}`);
+      return existsSync(recording) && isDeepStrictEqual(slipOf(recording), { says: speech.says, voice: speech.voice }) ? [] : [beat];
+    });
+  }
+
   /** The list that the voice program works through, next to the recordings. */
   private lines(projectId: string, id: string, recipe: FilmRecipe): string {
+    const file = this.root(projectId).resolveRelative(`film/voice/${id}.lines.json`);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileAtomicSync(file, `${JSON.stringify({ motions: this.speeches(projectId, id, recipe) }, null, 1)}\n`);
+    return file;
+  }
+
+  /** Every line, with the voice of whoever says it. */
+  private speeches(projectId: string, id: string, recipe: FilmRecipe) {
     const root = this.root(projectId);
     const { story } = readStory(root);
     const voices = new Map<string, Voice>();
@@ -202,21 +244,27 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
       if (!voices.has(who)) voices.set(who, soundsLike(this.cast.read(projectId, who).recipe, who, story?.people.find((p) => p.id === who)));
       return voices.get(who)!;
     };
-    const motions = Object.fromEntries(
+    return Object.fromEntries(
       recipe.beats.flatMap((beat) => {
         if (!beat.says) return [];
         const speaks = voice(beat.who);
         return [[beat.id, { speech: { file: path.posix.basename(voiceOf(id, beat)), says: beat.says, voice: { ...speaks, instruction: `${speaks.instruction} ${tone(beat)}`.trim() } } }]];
       }),
     );
-    const file = root.resolveRelative(`film/voice/${id}.lines.json`);
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileAtomicSync(file, `${JSON.stringify({ motions }, null, 1)}\n`);
-    return file;
   }
 }
 
+const stillOf = (shot: string) => `shots/${shot}.png`;
 const voiceOf = (scene: string, beat: Pick<FilmBeat, "id">) => `voice/${scene}-${beat.id}.wav`;
+
+/** What a recording was made from, as `workers/voice/say.py` wrote it down. */
+function slipOf(recording: string): unknown {
+  try {
+    return JSON.parse(readFileSync(`${recording}.json`, "utf8"));
+  } catch {
+    return null; // not there yet, or being written at this moment
+  }
+}
 
 /** A shot of a moment that is gone, or of somebody who left, goes with them. */
 function withoutLost(recipe: unknown): unknown {
