@@ -222,7 +222,7 @@ class Desk(desk.Desk):
         self.world.sky(recipe["sky"])
         self.place = recipe
         shown = time.time()
-        for n, name in enumerate(self.world.build(recipe)):
+        for n, name in self.world.build(recipe):
             if time.time() - shown > 0.1:
                 self.say("working", "place", built=[n + 1, len(recipe["pieces"])])
                 yield

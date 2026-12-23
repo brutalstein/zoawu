@@ -8,6 +8,8 @@ A piece is measured in cm, its place is where its middle stands on the ground: a
 on the floor when it is made bigger or changed for another.
 """
 
+import hashlib
+import inspect
 import math
 import os
 import time
@@ -15,14 +17,18 @@ import time
 import unreal
 
 import desk
+import house
+import nature
 from desk import apply, console, kept, wait
 
 HOME = "/Game/Zoawu/Worlds"
 SCANS = "/Game/Zoawu/Scans"
 SURFACE = "/Game/Zoawu/Surfaces"
+FITTED = "M_Fitted_1"
 MASTER = "M_Surface_1"  # another number when the material below is changed: projects keep what they were made with
 PLAYER = "/Game/ThirdPerson/Blueprints/BP_ThirdPersonGameMode"  # who walks here, when the game has nobody of its own
 MARK = "zoawu"  # the tag of everything here that the recipe made; whatever else is in the level is left alone
+LAID = ("land", "sea", "grow")  # what is made in its place, and not stood there
 SHAPES = {"box": "Cube", "ball": "Sphere", "pillar": "Cylinder", "cone": "Cone", "sheet": "Plane"}
 FUNCTIONS = "/Engine/Functions/Engine_MaterialFunctions01/Texturing"
 # What belongs to the editor and not to the picture.
@@ -97,9 +103,12 @@ def surface_map(folder, slug, kind):
     return asset
 
 
-def scan_surface(folder, slug, tile):
-    """A scanned surface, laid over things in true size, whatever their form."""
-    place, name = f"{SURFACE}/{slug}", f"{MASTER}_{slug}_{round(tile)}"
+def scan_surface(folder, slug, tile, tone=None, fitted=False):
+    """A scanned surface, laid over things in true size, whatever their form. `tone`: its colour times this.
+    `fitted`: it follows the metres in the first UV of the mesh, and so turns with the thing."""
+    place, name = f"{SURFACE}/{slug}", f"{FITTED if fitted else MASTER}_{slug}_{round(tile)}"
+    if tone:
+        name += "_" + hashlib.sha1(repr([round(c, 3) for c in tone]).encode()).hexdigest()[:6]
     made = kept(f"{place}/{name}")
     if made:
         return made
@@ -108,16 +117,19 @@ def scan_surface(folder, slug, tile):
         return None
     made = tools().create_asset(name, place, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     library = unreal.MaterialEditingLibrary
-    library.set_material_instance_parent(made, master())
+    library.set_material_instance_parent(made, master(fitted))
     for kind, asset in maps.items():
         library.set_material_instance_texture_parameter_value(made, kind, asset)
     library.set_material_instance_scalar_parameter_value(made, "tile", tile)
+    if tone:
+        library.set_material_instance_vector_parameter_value(made, "tint", unreal.LinearColor(*tone, 1))
     unreal.EditorAssetLibrary.save_loaded_asset(made)
     return made
 
 
-def master():
+def master(fitted=False):
     """One material for all scanned surfaces: laid on from three sides in world size, and it gets wet."""
+    MASTER = FITTED if fitted else globals()["MASTER"]
     path = f"{SURFACE}/{MASTER}"
     made = kept(path)
     if made:
@@ -142,7 +154,16 @@ def master():
     sizes3 = node("AppendVector", -1050, 0)
     wire(sizes, "", sizes3, "A"), wire(size, "", sizes3, "B")
 
+    metres = node("TextureCoordinate", -1400, 200)
+    counted = node("Divide", -1200, 200)
+    hundred = node("Multiply", -1300, 260, const_b=100.0)
+    wire(metres, "", hundred, "A"), wire(hundred, "", counted, "A"), wire(size, "", counted, "B")
+
     def laid(kind, y, function, sort, stand_in):
+        if fitted:
+            picture = node("TextureSampleParameter2D", -750, y, parameter_name=kind, texture=unreal.load_asset(stand_in), sampler_type=getattr(unreal.MaterialSamplerType, sort))
+            wire(counted, "", picture, "UVs")
+            return picture
         picture = node("TextureObjectParameter", -1050, y, parameter_name=kind, texture=unreal.load_asset(stand_in), sampler_type=getattr(unreal.MaterialSamplerType, sort))
         call = node("MaterialFunctionCall", -750, y)
         call.set_material_function(unreal.load_asset(f"{FUNCTIONS}/{function}"))
@@ -153,9 +174,10 @@ def master():
     colour = laid("diff", 0, "WorldAlignedTexture", "SAMPLERTYPE_COLOR", "/Engine/EngineMaterials/DefaultDiffuse")
     bumps = laid("nor_dx", 300, "WorldAlignedNormal", "SAMPLERTYPE_NORMAL", "/Engine/EngineMaterials/DefaultNormal")
     rest = laid("arm", 600, "WorldAlignedTexture", "SAMPLERTYPE_MASKS", "/Engine/EngineMaterials/DefaultDiffuse_TC_Masks")
+    out = "RGB" if fitted else "XYZ Texture"
     split = [node("ComponentMask", -450, 600 + 80 * i, r=i == 0, g=i == 1, b=i == 2, a=False) for i in range(3)]
     for part in split:
-        wire(rest, "XYZ Texture", part, "")
+        wire(rest, out, part, "")
 
     # Wet stone is darker and shines: water fills the pores, most on what faces the sky.
     wet = node("CollectionParameter", -900, 950, collection=weather(), parameter_name="wet")
@@ -172,15 +194,15 @@ def master():
     wire(water, "", dark, "Alpha")
     tint = node("VectorParameter", -450, -200, parameter_name="tint", default_value=unreal.LinearColor(1, 1, 1, 1))
     toned = node("Multiply", -300, -50)
-    wire(colour, "XYZ Texture", toned, "A"), wire(tint, "", toned, "B")
+    wire(colour, out, toned, "A"), wire(tint, "", toned, "B")
     base = node("Multiply", -100, 0)
     wire(toned, "", base, "A"), wire(dark, "", base, "B")
     slick = node("Multiply", -300, 700, const_b=0.22)
     wire(split[1], "", slick, "A")
     rough = node("LinearInterpolate", -100, 650)
     wire(split[1], "", rough, "A"), wire(slick, "", rough, "B"), wire(water, "", rough, "Alpha")
-    for source, out, into in ((base, "", P.MP_BASE_COLOR), (bumps, "XYZ Texture", P.MP_NORMAL), (split[0], "", P.MP_AMBIENT_OCCLUSION), (rough, "", P.MP_ROUGHNESS), (split[2], "", P.MP_METALLIC)):
-        if not library.connect_material_property(source, out, into):
+    for source, pin, into in ((base, "", P.MP_BASE_COLOR), (bumps, out, P.MP_NORMAL), (split[0], "", P.MP_AMBIENT_OCCLUSION), (rough, "", P.MP_ROUGHNESS), (split[2], "", P.MP_METALLIC)):
+        if not library.connect_material_property(source, pin, into):
             raise RuntimeError(f"{MASTER}: {into} cannot be wired")
     library.recompile_material(made)
     unreal.EditorAssetLibrary.save_loaded_asset(made)
@@ -247,8 +269,10 @@ class World:
         for actor in self.stage.get_all_level_actors():
             if MARK in [str(t) for t in actor.tags]:
                 self.stage.destroy_actor(actor)
+        nature.clear_growth(self.level(), HOME)
         self.air = {}
         self.actors, self.done, self.owed = {}, {}, set()
+        self.parts, self.grown, self.wanted = {}, {}, {}  # more actors of a piece, what it planted, and the whole recipe
         self.held = {}  # what a hand moved, and when: the recipe is a moment behind the hand
 
     def put(self, kind, name):
@@ -343,21 +367,22 @@ class World:
     # ---- the pieces
 
     def place(self, piece):
-        """Makes a piece, or brings the one that stands there in line. Says whether it is all there."""
+        """A generator: makes a piece, or brings the one that stands there in line."""
         name, what = piece["id"], piece["what"]
         before = self.done.get(name)
         if before == piece:
             return
-        make = {k: v for k, v in piece.items() if k not in ("at", "turn", "size", "name")}
-        if before and make != {k: v for k, v in before.items() if k not in ("at", "turn", "size", "name")}:
+        moves = ("name",) if what in LAID else ("at", "turn", "size", "name")
+        if before and {k: v for k, v in piece.items() if k not in moves} != {k: v for k, v in before.items() if k not in moves}:
             self.drop(name)
         actor = self.actors.get(name)
         whole = True
         if not actor:
-            actor, whole = getattr(self, "make_" + what)(piece)
+            made = getattr(self, "make_" + what)(piece)
+            actor, whole = (yield from made) if inspect.isgenerator(made) else made
             self.actors[name] = actor
             actor.set_actor_label(name)
-        if time.time() - self.held.get(name, 0) > 1:
+        if what not in LAID and time.time() - self.held.get(name, 0) > 1:
             self.stand(actor, piece)
         self.owed.discard(name)
         if whole:
@@ -370,8 +395,11 @@ class World:
         actor = self.actors.pop(name, None)
         self.done.pop(name, None)
         self.owed.discard(name)
-        if actor and unreal.SystemLibrary.is_valid(actor):
-            self.stage.destroy_actor(actor)
+        for each in [*self.parts.pop(name, []), actor]:
+            if each and unreal.SystemLibrary.is_valid(each):
+                self.stage.destroy_actor(each)
+        for sort in self.grown.pop(name, []):
+            unreal.InstancedFoliageActor.remove_all_instances(self.level(), sort)
 
     def stand(self, actor, piece):
         """At its place: the middle of its underside, for a thing that has one."""
@@ -464,18 +492,59 @@ class World:
         apply(lamp, {**facts, **piece.get("set", {})})
         return actor, True
 
+    def make_land(self, piece):
+        mesh = yield from nature.land_mesh(piece, f"{HOME}/Land/L")
+        look = nature.ground_look(self.folder, piece)
+        actor = self.put("StaticMeshActor", piece["id"])
+        actor.set_actor_location(unreal.Vector(*piece["at"]), False, True)
+        actor.static_mesh_component.set_static_mesh(mesh)
+        actor.static_mesh_component.set_material(0, look or plain())
+        nature.wet_ground(actor)
+        return actor, bool(look)
+
+    def make_sea(self, piece):
+        zone, sea = nature.sea_actors(self.put, piece)
+        self.parts[piece["id"]] = [zone]
+        return sea, True
+
+    def make_grow(self, piece):
+        mark = self.put("TargetPoint", piece["id"])
+        ground = self.wanted.get(piece["on"])
+        planted = yield from nature.grow(self, HOME, piece, nature.Land(ground), self.folder) if ground else None
+        self.grown[piece["id"]] = planted or []
+        return mark, bool(planted)
+
+    def make_house(self, piece):
+        """A mesh for each thing it is made of, all held by one that has none and is moved in their place."""
+        root = self.thing({**piece, "solid": False}, None)
+        house.leaf(self.folder, HOME)
+        parts, whole = self.parts.setdefault(piece["id"], []), True
+        for stuff, mesh in (yield from house.meshes(piece, HOME)).items():
+            look = house.look(self.folder, stuff, (piece.get("of") or {}).get(stuff))
+            part = self.thing({"id": f"{piece['id']} {stuff}", "solid": stuff != "water"}, mesh)
+            part.static_mesh_component.set_material(0, look or plain())
+            part.attach_to_actor(root, "", unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE, False)
+            parts.append(part)
+            whole = whole and bool(look)
+        return root, whole
+
     def make_start(self, piece):
         return self.put("PlayerStart", piece["id"]), True
 
     def build(self, recipe):
-        """The recipe, step by step, the nearest things to the middle first. What is not there yet is owed."""
-        wanted = {p["id"]: p for p in recipe["pieces"]}
+        """The recipe, step by step: gives the number and the name of what is being made. What is not there yet is owed."""
+        old, self.wanted = self.wanted, {p["id"]: p for p in recipe["pieces"]}
+        wanted = self.wanted
+        for name, piece in wanted.items():
+            if piece["what"] == "grow" and old.get(piece["on"]) != wanted.get(piece["on"]):
+                self.drop(name)  # what grows stands on the ground as it is now
         for name in [n for n in self.actors if n not in wanted]:
             self.drop(name)
-        for piece in recipe["pieces"]:
+        for n, piece in enumerate(recipe["pieces"]):
             if self.done.get(piece["id"]) != piece:
-                self.place(piece)
-                yield piece["id"]
+                for _ in self.place(piece):
+                    yield n, piece["id"]
+                yield n, piece["id"]
 
     def boxes(self):
         """Every solid thing that is there: its name, its middle and half its size."""
@@ -719,7 +788,7 @@ class Desk(desk.Desk):
             self.new |= {p["id"] for p in recipe["pieces"]} - {p["id"] for p in self.recipe["pieces"]}
         self.recipe = recipe
         shown = time.time()
-        for n, name in enumerate(self.world.build(recipe)):
+        for n, name in self.world.build(recipe):
             if time.time() - shown > 0.05:
                 self.say("working", name, built=[n + 1, count], owed=sorted(self.world.owed))
                 yield

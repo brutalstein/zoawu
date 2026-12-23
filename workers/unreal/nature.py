@@ -121,12 +121,41 @@ GROUND = "/Game/Zoawu/Ground"
 LAYERS = {"sand": "coast_sand_01", "soil": "forest_leaves_03", "rock": "coast_land_rocks_01"}  # when the recipe names none
 
 
+def ground_look(folder, piece):
+    """The ground of a land in its own colour, or nothing while its pictures are on their way."""
+    import world
+    from desk import kept
+
+    layers = {**LAYERS, **(piece.get("layers") or {})}
+    parent = ground_material(folder, layers, piece["at"][2])
+    if not parent:
+        return None
+    tone = piece.get("tone", [0.8, 0.76, 0.68])
+    name = f"{parent.get_name()}_" + hashlib.sha1(repr((tone, piece["at"][2])).encode()).hexdigest()[:6]
+    made = kept(f"{GROUND}/{name}")
+    if not made:
+        made = world.tools().create_asset(name, GROUND, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        library = unreal.MaterialEditingLibrary
+        library.set_material_instance_parent(made, parent)
+        library.set_material_instance_vector_parameter_value(made, "tone", unreal.LinearColor(*tone, 1))
+        library.set_material_instance_scalar_parameter_value(made, "sea", piece["at"][2])
+        unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
+def wet_ground(actor):
+    """Tells the water that this is its bed: depth, foam and waves follow from it."""
+    system = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    root = system.k2_gather_subobject_data_for_instance(actor)[0]
+    system.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=root, new_class=unreal.WaterTerrainComponent, blueprint_context=None))
+
+
 def ground_material(folder, layers, sea):
     """Sand that is wet at the edge, soil where things grow, rock where it is steep."""
     import world
     from desk import kept
 
-    name = "M_Land_2_" + "_".join(layers[k] for k in ("sand", "soil", "rock"))
+    name = "M_Land_5_" + "_".join(layers[k] for k in ("sand", "soil", "rock"))
     made = kept(f"{GROUND}/{name}")
     if made:
         return made
@@ -182,10 +211,12 @@ def ground_material(folder, layers, sea):
     share = code(-1100, 100, """
 float h = P.z - Sea;
 float ragged = (Far.g - 0.35) * 160;
-float soil = smoothstep(150, 235, h + ragged);
+// Where people walk and build, the sand lies open.
+float trodden = smoothstep(0.3, 0.75, C.r + (Far.g - 0.35) * 0.8);
+float soil = smoothstep(150, 235, h + ragged) * (1 - trodden);
 float rock = smoothstep(0.80, 0.62, N.z);
 float wet = 1 - smoothstep(6, 42, h + ragged * 0.12);
-return float3(soil, rock, wet);""", 3, P=(where, ""), Sea=(level, ""), N=(slope, ""), Far=(samples["soil", "diff", "far"], "RGB"))
+return float3(soil, rock, wet);""", 3, P=(where, ""), Sea=(level, ""), N=(slope, ""), C=(node("VertexColor", -1400, -200), ""), Far=(samples["soil", "diff", "far"], "RGB"))
     inputs = {}
     for layer in ("sand", "soil", "rock"):
         inputs[layer] = (samples[layer, "diff", "near"], "RGB")
@@ -195,6 +226,9 @@ float3 a = sand * lerp(0.85, 1.15, saturate(dot(sandF, 0.6)));
 // The grain comes from the scan, the colour from the place: ground coral is nearly white, lava is black.
 a = Tone * lerp(1, a / 0.27, 0.6);
 float3 b = soil * lerp(0.7, 1.35, saturate(dot(soilF, 0.8)));
+// Sand shows between the leaves, and moss in the shade.
+b = lerp(b * 1.5, Tone * 0.7, smoothstep(0.22, 0.5, soilF.g) * 0.6);
+b = lerp(b, dot(b, 0.33) * float3(0.75, 1.0, 0.42), 0.4);
 float3 c = rock * lerp(0.8, 1.2, saturate(dot(rockF, 0.6)));
 float3 all = lerp(lerp(a, b, S.x), c, S.y);
 return saturate(all * lerp(1.0, 0.62, S.z * (1 - S.y)));""", 3, S=(share, ""), Tone=(node("VectorParameter", -900, -200, parameter_name="tone", default_value=unreal.LinearColor(0.62, 0.55, 0.44, 1)), "RGB"), **inputs)
@@ -210,6 +244,22 @@ return saturate(all * lerp(1.0, 0.62, S.z * (1 - S.y)));""", 3, S=(share, ""), T
     return made
 
 
+def trodden(x, y, ways, pads):
+    """1 on a path or a place that was made level, 0 in the wild."""
+    most = 0.0
+    for (ax, ay, bx, by), half in ways:
+        if min(ax, bx) - 400 < x < max(ax, bx) + 400 and min(ay, by) - 400 < y < max(ay, by) + 400:
+            dx, dy = bx - ax, by - ay
+            t = min(1.0, max(0.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1)))
+            most = max(most, 1 - smooth(half * 0.6, half + 90, math.hypot(x - ax - dx * t, y - ay - dy * t)))
+    for pad in pads:
+        (px, py), (w, d), turn = pad["at"], pad["size"], math.radians(-pad.get("yaw", 0))
+        dx, dy = x - px, y - py
+        dx, dy = dx * math.cos(turn) - dy * math.sin(turn), dx * math.sin(turn) + dy * math.cos(turn)
+        most = max(most, 1 - smooth(60, 420, math.hypot(max(0, abs(dx) - w / 2), max(0, abs(dy) - d / 2))))
+    return most
+
+
 def land_mesh(piece, path):
     """A generator: the island as a mesh. Fine where people walk, and it goes under the sea at its rim."""
     path += "_" + hashlib.sha1(json.dumps({k: v for k, v in piece.items() if k not in ("id", "at", "layers", "tone")}, sort_keys=True).encode()).hexdigest()[:8]
@@ -223,13 +273,15 @@ def land_mesh(piece, path):
     steps = [t / cells * 2 - 1 for t in range(cells + 1)]
     along = [0.62 * t + 0.38 * t ** 3 for t in steps]
     V, V2 = unreal.Vector, unreal.Vector2D
-    points, uvs = [], []
+    points, uvs, colours = [], [], []
+    ways = [((*w["a"], *w["b"]), w["wide"] / 2) for w in piece.get("paths", [])]
     for j, v in enumerate(along):
         y = land.y + v * d / 2
         for u in along:
             x = land.x + u * w / 2
             points.append(V(x - land.x, y - land.y, land.height(x, y) - land.z))
             uvs.append(V2(u, v))
+            colours.append(unreal.LinearColor(trodden(x, y, ways, land.flat), 0, 0, 1))
         if j % 12 == 0:
             yield
     faces, n, I = [], cells + 1, unreal.IntVector
@@ -240,7 +292,7 @@ def land_mesh(piece, path):
         if j % 24 == 0:
             yield
     buffers = unreal.GeometryScriptSimpleMeshBuffers()
-    buffers.vertices, buffers.uv0, buffers.triangles = points, uvs, faces
+    buffers.vertices, buffers.uv0, buffers.triangles, buffers.vertex_colors = points, uvs, faces, colours
     yield
     mesh = unreal.DynamicMesh()
     unreal.GeometryScript_MeshEdits.append_buffers_to_mesh(mesh, buffers, 0)
@@ -281,6 +333,33 @@ def sea_actors(put, piece):
     return zone, sea
 
 
+def tuned(material, facts, home):
+    """A child of a material that somebody else made, with some of its numbers changed."""
+    import world
+
+    folder, name = f"{home}/Growth", f"{material.get_name()}_" + hashlib.sha1(json.dumps([material.get_path_name(), facts], sort_keys=True).encode()).hexdigest()[:8]
+    if unreal.EditorAssetLibrary.does_asset_exist(f"{folder}/{name}"):
+        return unreal.load_asset(f"{folder}/{name}")
+    library = unreal.MaterialEditingLibrary
+    made = world.tools().create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    library.set_material_instance_parent(made, material)
+    for key, value in facts.items():
+        if isinstance(value, list):
+            library.set_material_instance_vector_parameter_value(made, key, unreal.LinearColor(*value, 1))
+        else:
+            library.set_material_instance_scalar_parameter_value(made, key, value)
+    unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
+def clear_growth(level, home):
+    """Takes away what was planted here before."""
+    for path in unreal.EditorAssetLibrary.list_assets(f"{home}/Growth", recursive=False) if unreal.EditorAssetLibrary.does_directory_exist(f"{home}/Growth") else []:
+        sort = unreal.load_asset(path)
+        if isinstance(sort, unreal.FoliageType):
+            unreal.InstancedFoliageActor.remove_all_instances(level, sort)
+
+
 def grow(world, home, piece, on, folder):
     """A generator: plants the ground of `on` with what the piece names. All of one kind is one thing to the engine."""
     import world as places
@@ -312,7 +391,7 @@ def grow(world, home, piece, on, folder):
         mesh = unreal.load_asset(kind["asset"]) if "asset" in kind else places.scan_mesh(folder, kind["scan"])
         if not mesh:
             return None
-        path = f"{home}/Growth/{piece['id']}_{index}"
+        path = f"{home}/Growth/G_" + hashlib.sha1(json.dumps([piece["id"], index, kind], sort_keys=True).encode()).hexdigest()[:10]
         sort = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else places.tools().create_asset(path.rsplit("/", 1)[1], path.rsplit("/", 1)[0], unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory())
         unreal.InstancedFoliageActor.remove_all_instances(level, sort)
         sort.set_editor_property("mesh", mesh)
@@ -325,6 +404,9 @@ def grow(world, home, piece, on, folder):
         if kind.get("skins"):  # another material for one of its parts, by the number of the part
             own = [m.get_editor_property("material_interface") for m in mesh.get_editor_property("static_materials")]
             sort.set_editor_property("override_materials", [unreal.load_asset(kind["skins"][str(i)]) if str(i) in kind["skins"] else m for i, m in enumerate(own)])
+        if kind.get("tune"):  # the same material with other numbers
+            own = [m.get_editor_property("material_interface") for m in mesh.get_editor_property("static_materials")]
+            sort.set_editor_property("override_materials", [tuned(m, kind["tune"][str(i)], home) if str(i) in kind["tune"] else m for i, m in enumerate(own)])
         body = sort.get_editor_property("body_instance")
         if kind.get("solid"):
             body.set_editor_property("collision_profile_name", "BlockAll")
@@ -333,4 +415,4 @@ def grow(world, home, piece, on, folder):
         unreal.InstancedFoliageActor.add_instances(level, sort, spots)
         made.append(sort)
         yield
-    return made, sum(map(len, sets))
+    return made

@@ -38,6 +38,7 @@ export const SiteBuildingSchema = z.object({
   stands: z.enum(["inland", "beach", "water"]),
   side: z.enum(SITE_SIDES).describe("the side of the land that it stands on"),
   roof: z.enum(["thatch", "flat"]),
+  row: z.number().int().min(1).max(9).describe("in the water: how many of the same stand along its jetty. Nobody plays in the others. Else 1"),
   rooms: z.array(SiteRoomSchema).min(1).max(16),
 });
 export type SiteBuilding = z.infer<typeof SiteBuildingSchema>;

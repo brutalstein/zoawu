@@ -11,8 +11,8 @@ import math
 
 EDGE = 0.7
 THICK = {"inner": 12, "outer": 24}
-MADE_OF = {"wall": "white_plaster_rough_01", "floor": "wood_floor_deck", "frame": "dark_wooden_planks", "roof": "thatch_roof_angled", "ceiling": "bamboo_wall", "stone": "white_sandstone_blocks_02", "tiles": "interior_tiles"}  # when the recipe names nothing
-TILE = {"wall": 260, "floor": 220, "frame": 180, "roof": 260, "ceiling": 240, "stone": 240, "tiles": 120}
+MADE_OF = {"wall": "plastered_wall", "floor": "oak_wood_planks", "frame": "oak_veneer_01", "roof": "thatch_roof_angled", "ceiling": "bamboo_wall", "stone": "white_sandstone_blocks_02", "tiles": "interior_tiles", "deck": "weathered_brown_planks"}  # when the recipe names nothing
+TILE = {"wall": 260, "floor": 220, "frame": 180, "roof": 260, "ceiling": 240, "stone": 240, "tiles": 120, "deck": 200}
 
 
 # ---------------------------------------------------------------- the forms: no engine in here
@@ -105,6 +105,18 @@ def wall(forms, line, high, outer_high=None):
             t = (start + end) / 2
             form.box((ax + cos * t, ay + sin * t, (low + up) / 2), ((end - start) / 2, deep / 2, (up - low) / 2), yaw, edge)
 
+    if line.get("tops"):
+        # Under a slope the wall ends where the slope is: [how far along, how high] from one end to the other.
+        ox, oy = -sin * thick / 2, cos * thick / 2
+        at = lambda t, z, side: (ax + cos * t + ox * side, ay + sin * t + oy * side, z)
+        for (t0, z0), (t1, z1) in zip(line["tops"], line["tops"][1:]):
+            stuff.quad(at(t0, base, -1), at(t1, base, -1), at(t1, z1, -1), at(t0, z0, -1))
+            stuff.quad(at(t1, base, 1), at(t0, base, 1), at(t0, z0, 1), at(t1, z1, 1))
+            stuff.quad(at(t0, z0, -1), at(t1, z1, -1), at(t1, z1, 1), at(t0, z0, 1))
+        for (t, z), way in ((line["tops"][0], 1), (line["tops"][-1], -1)):
+            stuff.quad(*[at(t, base, 1), at(t, base, -1), at(t, z, -1), at(t, z, 1)][::way])
+        return
+
     at = 0.0
     for gap in sorted(line.get("open", []), key=lambda g: g["at"]):
         left, right = gap["at"] - gap["wide"] / 2, gap["at"] + gap["wide"] / 2
@@ -186,7 +198,7 @@ def hipped(forms, x, y, w, d, base, over, pitch, courses=9, stuff="roof"):
 
 def draw(piece):
     """The whole house as forms, by what they are made of."""
-    forms = {k: Form() for k in ("wall", "floor", "frame", "roof", "ceiling", "stone", "glass", "tiles", "water")}
+    forms = {k: Form() for k in ("wall", "floor", "frame", "roof", "ceiling", "stone", "glass", "tiles", "water", "deck")}
     high = piece.get("high", 320)
     for each in piece.get("floors", []):
         (x, y), (w, d) = each["at"], each["size"]
@@ -215,11 +227,11 @@ def draw(piece):
         rise, run, wide = flight["drop"] / count, flight.get("run", 32), flight.get("wide", 160)
         for i in range(count):
             out, top = run * (i + 0.5), z - rise * (i + 1)
-            forms[flight.get("of", "floor")].box((x + math.cos(yaw) * out, y + math.sin(yaw) * out, top - 5), (run / 2 + 1.5, wide / 2, 5), yaw, 1.0)
+            forms[flight.get("of", "deck")].box((x + math.cos(yaw) * out, y + math.sin(yaw) * out, top - 5), (run / 2 + 1.5, wide / 2, 5), yaw, 1.0)
         for s in (-1, 1):
             ox, oy = -math.sin(yaw) * s * (wide / 2 - 6), math.cos(yaw) * s * (wide / 2 - 6)
             far = run * count
-            beam(forms["frame"], (x + ox, y + oy, z - 16), (x + ox + math.cos(yaw) * far, y + oy + math.sin(yaw) * far, z - flight["drop"] - 10), 7, 20)
+            beam(forms["stone" if flight.get("of") == "stone" else "frame"], (x + ox, y + oy, z - 16), (x + ox + math.cos(yaw) * far, y + oy + math.sin(yaw) * far, z - flight["drop"] - 10), 7, 20)
     for roof in [r for r in (piece.get("roof"), *piece.get("roofs", [])) if r]:
         (x, y), (w, d) = roof["at"], roof["size"]
         base, over = roof.get("base", high), roof.get("over", 110)
@@ -269,26 +281,121 @@ def glass():
     return made
 
 
+def pool():
+    """Water that lies still: clear, a little blue, with small ripples."""
+    import world
+    from desk import kept
+
+    made = kept(f"{world.SURFACE}/M_Pool_1")
+    if made:
+        return made
+    library, P = unreal.MaterialEditingLibrary, unreal.MaterialProperty
+    made = world.tools().create_asset("M_Pool_1", world.SURFACE, unreal.Material, unreal.MaterialFactoryNew())
+    made.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    made.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE_PER_PIXEL_LIGHTING)
+
+    def node(kind, y, **facts):
+        new = library.create_material_expression(made, getattr(unreal, "MaterialExpression" + kind), -500, y)
+        for name, value in facts.items():
+            new.set_editor_property(name, value)
+        return new
+
+    for value, into, y in ((0.02, P.MP_ROUGHNESS, 150), (0.255, P.MP_SPECULAR, 250)):
+        library.connect_material_property(node("Constant", y, r=value), "", into)
+    library.connect_material_property(node("Constant3Vector", 0, constant=unreal.LinearColor(0.02, 0.22, 0.27, 1)), "", P.MP_BASE_COLOR)
+    library.connect_material_property(node("Fresnel", 400, exponent=4.0, base_reflect_fraction=0.22), "", P.MP_OPACITY)
+    waves = node("Custom", 550, output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, code="""
+float2 g = 0;
+for (int i = 0; i < 6; i++) {
+  float a = i * 2.4 + 0.7, k = 6.2832 / (38 + 23 * i);
+  float2 d = float2(cos(a), sin(a));
+  g += d * cos(dot(P.xy, d) * k + T * (1.1 + 0.35 * i) + sin(dot(P.yx, d) * k * 0.6)) * 0.022;
+}
+return normalize(float3(g, 1));""")
+    pins = []
+    for name in ("P", "T"):
+        pin = unreal.CustomInput()
+        pin.set_editor_property("input_name", name)
+        pins.append(pin)
+    waves.set_editor_property("inputs", pins)
+    library.connect_material_expressions(node("WorldPosition", 650), "", waves, "P")
+    library.connect_material_expressions(node("Time", 750), "", waves, "T")
+    library.connect_material_property(waves, "", P.MP_NORMAL)
+    library.recompile_material(made)
+    unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
+def look(folder, stuff, made_of=None):
+    """What a part of a house looks like, or nothing while its pictures are on their way."""
+    import world
+
+    if stuff in ("glass", "water"):
+        return glass() if stuff == "glass" else pool()
+    made_of = made_of or {"surface": MADE_OF[stuff]}
+    return world.scan_surface(folder, made_of["surface"], made_of.get("tile", TILE[stuff]), made_of.get("tone"), fitted=True)
+
+
+def leaf(folder, home):
+    """A door that hangs at 0 and lies along x: `LEAF` in packages/core/src/world/site/index.ts."""
+    path = f"{home}/Houses/Leaf"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return
+    form = Form()
+    form.box((42, 0, 105), (42, 2.2, 104.5))
+    for s in (-1, 1):
+        for z in (55, 155):  # two raised panels on each side
+            form.box((42, s * 2.4, z), (29, 0.5, 38), 0.0, 0.4)
+        form.box((76, s * 3.2, 102), (2.2, 1.0, 9), 0.0, 0.4)
+        form.box((71, s * 6.4, 105), (6.5, 0.9, 0.9), 0.0, 0.4)
+        form.box((76, s * 4.8, 105), (0.9, 2.0, 0.9), 0.0, 0.3)
+    mesh = as_mesh(form, path, True)
+    wood = look(folder, "frame", {"surface": "oak_veneer_01", "tile": 160, "tone": [0.8, 0.66, 0.54]}) or look(folder, "frame")
+    if wood:
+        mesh.set_material(0, wood)
+        unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+
+
+def metres(form):
+    """Where each point lies on its face, in metres. Every face has points of its own, so each is laid out flat."""
+    found = [(0.0, 0.0)] * len(form.points)
+    for face in form.faces:
+        a, b, c = (form.points[i] for i in face)
+        u, v = [q - p for p, q in zip(a, b)], [q - p for p, q in zip(a, c)]
+        n = [abs(u[1] * v[2] - u[2] * v[1]), abs(u[2] * v[0] - u[0] * v[2]), abs(u[0] * v[1] - u[1] * v[0])]
+        across, up = ((0, 1) if n[2] >= max(n[0], n[1]) else (1, 2) if n[0] > n[1] else (0, 2))
+        for i in face:
+            p = form.points[i]
+            found[i] = (p[across] / 100, -p[up] / 100)
+    return found
+
+
+def as_mesh(form, path, nanite):
+    buffers = unreal.GeometryScriptSimpleMeshBuffers()
+    buffers.vertices = [unreal.Vector(*p) for p in form.points]
+    buffers.uv0 = [unreal.Vector2D(*uv) for uv in metres(form)]
+    buffers.triangles = [unreal.IntVector(a, c, b) for a, b, c in form.faces]  # the engine goes round the other way
+    mesh = unreal.DynamicMesh()
+    unreal.GeometryScript_MeshEdits.append_buffers_to_mesh(mesh, buffers, 0)
+    unreal.GeometryScript_Normals.set_per_face_normals(mesh)
+    options = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
+    for name, value in {"enable_recompute_normals": False, "enable_recompute_tangents": True, "enable_nanite": nanite, "enable_collision": True, "collision_mode": unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE}.items():
+        options.set_editor_property(name, value)
+    made = unreal.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(mesh, path, options)
+    made = made[0] if isinstance(made, tuple) else made
+    if not made:
+        raise RuntimeError(f"no mesh at {path}")
+    unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
 def meshes(piece, home):
-    """The meshes of a house by what they are made of. The same drawing is made once."""
-    drawing = {k: v for k, v in piece.items() if k not in ("id", "at", "turn", "what", "of", "name")}
+    """A generator: the meshes of a house by what they are made of. The same drawing is made once."""
+    drawing = piece["drawing"]
     key = hashlib.sha1(json.dumps(drawing, sort_keys=True).encode()).hexdigest()[:10]
     found = {}
-    for stuff, form in draw(piece).items():
-        path = f"{home}/Houses/H_{key}_{stuff}"
-        if not unreal.EditorAssetLibrary.does_asset_exist(path):
-            buffers = unreal.GeometryScriptSimpleMeshBuffers()
-            buffers.vertices = [unreal.Vector(*p) for p in form.points]
-            buffers.uv0 = [unreal.Vector2D(p[0] / 100, p[1] / 100 + p[2] / 100) for p in form.points]
-            buffers.triangles = [unreal.IntVector(a, c, b) for a, b, c in form.faces]  # the engine goes round the other way
-            mesh = unreal.DynamicMesh()
-            unreal.GeometryScript_MeshEdits.append_buffers_to_mesh(mesh, buffers, 0)
-            unreal.GeometryScript_Normals.set_per_face_normals(mesh)
-            options = unreal.GeometryScriptCreateNewStaticMeshAssetOptions()
-            for name, value in {"enable_recompute_normals": False, "enable_recompute_tangents": True, "enable_nanite": stuff != "glass", "enable_collision": True, "collision_mode": unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE}.items():
-                options.set_editor_property(name, value)
-            made = unreal.GeometryScript_NewAssetUtils.create_new_static_mesh_asset_from_mesh(mesh, path, options)
-            made = made[0] if isinstance(made, tuple) else made
-            unreal.EditorAssetLibrary.save_loaded_asset(made)
-        found[stuff] = unreal.load_asset(path)
+    for stuff, form in draw(drawing).items():
+        path = f"{home}/Houses/H2_{key}_{stuff}"
+        found[stuff] = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else as_mesh(form, path, stuff not in ("glass", "water"))
+        yield
     return found

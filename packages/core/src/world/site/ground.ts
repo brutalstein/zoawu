@@ -43,7 +43,7 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
   };
   /** A roof of straw on posts. */
   const pavilion = (half: [number, number], high: number) => {
-    drawing.floors.push({ at: [0, 0], size: [half[0] * 2, half[1] * 2], top: 0, thick: 16 }, { at: [0, 0], size: [half[0] * 2 - 30, half[1] * 2 - 30], top: -16, thick: 60, of: "stone" });
+    drawing.floors.push({ at: [0, 0], size: [half[0] * 2, half[1] * 2], top: 0, thick: 16, of: "deck" }, { at: [0, 0], size: [half[0] * 2 - 30, half[1] * 2 - 30], top: -16, thick: 60, of: "stone" });
     for (const x of [-1, 0, 1]) for (const y of [-1, 1]) drawing.posts.push({ at: [x * (half[0] - 30), y * (half[1] - 30)], from: 0, to: high, wide: 22 });
     for (const y of [-1, 1]) drawing.beams.push({ a: [-half[0] + 20, y * (half[1] - 30), high - 12], b: [half[0] - 20, y * (half[1] - 30), high - 12], wide: 16, tall: 24 });
     drawing.steps.push({ at: [0, half[1], 0], yaw: 90, drop: 34, run: 36, wide: half[0] * 1.4 }, { at: [0, -half[1], 0], yaw: -90, drop: 34, run: 36, wide: half[0] * 1.4 });
@@ -133,7 +133,7 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
   if (use === "dock") {
     // Runs out from the beach, over the water, to where a boat can lie.
     const from = -d / 2, to = d / 2;
-    drawing.floors.push({ at: [0, 0], size: [240, d], top: 0, thick: 12 }, { at: [0, to - 260], size: [640, 520], top: 0, thick: 12 });
+    drawing.floors.push({ at: [0, 0], size: [240, d], top: 0, thick: 12, of: "deck" }, { at: [0, to - 260], size: [640, 520], top: 0, thick: 12, of: "deck" });
     for (let y = from + 40; y <= to; y += 400) for (const x of [-105, 105]) drawing.posts.push({ at: [x, y], from: -700, to: y % 800 < 400 ? 95 : -12, wide: 20 });
     for (const x of [-300, 300]) for (const y of [to - 500, to - 30]) drawing.posts.push({ at: [x, y], from: -700, to: 95, wide: 24 });
     out.boat = { x: 470, y: to - 280 };

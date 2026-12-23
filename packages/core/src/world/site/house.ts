@@ -10,7 +10,7 @@ interface Roof { kind: "thatch" | "flat"; at: P2; size: P2; base: number; over?:
 export interface HouseDrawing {
   high: number;
   floors: Array<{ at: P2; size: P2; top?: number; thick?: number; of?: string }>;
-  walls: Array<{ a: P2; b: P2; outer?: boolean; thick?: number; low?: number; high?: number; of?: string; bare?: boolean; open?: Opening[] }>;
+  walls: Array<{ a: P2; b: P2; outer?: boolean; thick?: number; low?: number; high?: number; of?: string; bare?: boolean; tops?: P2[]; open?: Opening[] }>;
   posts: Array<{ at: P2; from: number; to: number; wide?: number; of?: string }>;
   beams: Array<{ a: P3; b: P3; wide?: number; tall?: number }>;
   rails: Array<{ a: P2; b: P2; low?: number }>;
@@ -60,6 +60,13 @@ const stretch = (row: Cell[], long: number): Cell[] => {
   return row.map((c) => (c.room ? { ...c, wide: (c.wide / loose) * (long - fixed) } : c));
 };
 
+/** How high a hipped roof is over a point: `hipped` in house.py lays it the same way. */
+function under(roof: Roof, x: number, y: number): number {
+  const tilt = Math.tan(((roof.pitch ?? 34) * Math.PI) / 180), dx = roof.size[0] / 2 - Math.abs(x - roof.at[0]), dy = roof.size[1] / 2 - Math.abs(y - roof.at[1]);
+  const [end, side] = roof.size[1] > roof.size[0] ? [dy, dx] : [dx, dy];
+  return roof.base + Math.min(side * tilt, ((end + (roof.over ?? 110) * 0.2) * tilt) / 0.8);
+}
+
 /** Measures out a house: rooms along a hall, light on every outer wall, a deck all round and more than one way in. */
 export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands">): HouseLayout {
   const two = building.rooms.some((r) => r.storey > 0) && building.rooms.some((r) => r.storey === 0), storeys = two ? 2 : 1;
@@ -76,7 +83,7 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
   const rooms: HouseRoom[] = [], doors: HouseDoor[] = [];
   const reach: Rect = { x0: x0 - SIDE, y0: y0 - SIDE, x1: x1 + SIDE, y1: y1 + DECK };
 
-  const slab = (r: Rect, top: number, thick = 18, of = "floor") => {
+  const slab = (r: Rect, top: number, thick = 18, of = "deck") => {
     if (r.x1 - r.x0 > 1 && r.y1 - r.y0 > 1) drawing.floors.push({ at: [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2], size: [r.x1 - r.x0, r.y1 - r.y0], top, thick, of });
   };
 
@@ -155,7 +162,7 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
     line([x0, y1], [x1, y1], north, true);
 
     const whole: Rect = { x0: x0 - 12, y0: y0 - 12, x1: x1 + 12, y1: y1 + 12 };
-    if (s === 0) slab(whole, 0, 20);
+    if (s === 0) slab(whole, 0, 20, "floor");
     else {
       // Round the hole of the stairs, and smooth white from below.
       const gap: Rect = { x0: x0 + 12, y0: y0 + 12, x1: x0 + 656, y1: y0 + 140 };
@@ -192,13 +199,19 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
     drawing.steps.push({ at: [0, reach.y1, -2], yaw: 90, drop: 46, run: 36, wide: 420 }, { at: [0, reach.y0, -2], yaw: -90, drop: 46, run: 36, wide: 200 });
     if (hall) for (const t of [-1, 1]) drawing.steps.push({ at: [t * reach.x1, hy0 + HALL / 2, -2], yaw: t > 0 ? 0 : 180, drop: 46, run: 36, wide: 200 });
   }
+  const roof: Roof = building.roof === "thatch"
+    ? { kind: "thatch", at: [0, (DECK - SIDE) / 2], size: [long + 2 * SIDE - 40, deep + DECK + SIDE - 40], base: top, over: 110, pitch }
+    : { kind: "flat", at: [0, (DECK - 20) / 2], size: [long, deep + DECK - 20], base: top, over: 110, pitch };
+  drawing.roof = roof;
   if (building.roof === "thatch") {
-    // The straw rises over the deck, so the front wall goes up to it. Rooms that are not open have a ceiling.
-    const rise = Math.round((DECK - 20) * Math.tan((pitch * Math.PI) / 180));
-    drawing.walls.push({ a: [x0, y1], b: [x1, y1], outer: true, bare: true, low: top, high: top + rise });
+    // The straw covers the decks too, so every wall under it goes up to it. Rooms that are not open have a ceiling.
+    for (const w of drawing.walls.filter((w) => w.high === top)) {
+      const wide = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), steps = Math.max(1, Math.ceil(wide / 25));
+      const tops = Array.from({ length: steps + 1 }, (_, i): P2 => [(wide * i) / steps, Math.round((under(roof, w.a[0] + ((w.b[0] - w.a[0]) * i) / steps, w.a[1] + ((w.b[1] - w.a[1]) * i) / steps) - 20) * 10) / 10]);
+      drawing.walls.push({ a: w.a, b: w.b, ...(w.outer && { outer: true }), bare: true, low: top, tops: tops.filter((t, i) => !i || i === steps || Math.abs(tops[i - 1]![1] + tops[i + 1]![1] - 2 * t[1]) > 0.5) });
+    }
     const up = (storeys - 1) * STOREY;
     for (const r of rooms) if (r.z === up && !(OPEN.has(r.use as RoomUse) && r.holes.some((h) => h.side === "n" && h.way && h.to - h.from > 150))) slab({ x0: r.rect.x0 - 12, x1: r.rect.x1 + 12, y0: r.rect.y0 - 12, y1: r.rect.y1 + 12 }, top + 3, 3, "ceiling");
   }
-  drawing.roof = { kind: building.roof, at: [0, (DECK - 20) / 2], size: [long, deep + DECK - 20], base: top, over: building.roof === "thatch" ? 150 : 110, pitch };
   return { drawing, rooms, doors, reach, storeys };
 }

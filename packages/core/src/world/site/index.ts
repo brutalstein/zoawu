@@ -45,6 +45,17 @@ class Frame {
 }
 const round = (n: number) => Math.round(n * 10) / 10;
 
+/** Houses in a row along a jetty: from the first to the way, from one to the next, from the way to their back. */
+const ROW = { first: 700, step: 1900, off: 520 };
+function rowed(b: SitePlan["buildings"][number], r: Rect): Rect {
+  if (b.stands !== "water" || b.row < 2) return r;
+  const wide = ROW.off - r.y0 + r.y1;
+  return { x0: -wide, x1: wide, y0: r.y0 - ROW.first - ROW.step * Math.ceil((b.row - 1) / 2) + ROW.step - r.x1 - 100, y1: r.y1 };
+}
+
+/** Of what stands in the water, over the sea. */
+const DECK_HIGH = 170;
+
 interface Lot { id: string; frame: Frame; reach: Rect; water: boolean }
 const corners = (f: Frame, r: Rect, more = 0): P2[] =>
   ([[r.x0 - more, r.y0 - more], [r.x1 + more, r.y0 - more], [r.x1 + more, r.y1 + more], [r.x0 - more, r.y1 + more]] as P2[]).map(([x, y]) => f.at(x, y).slice(0, 2) as P2);
@@ -110,12 +121,16 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
       const probe = kind === "water" || kind === "edge" ? reach.y0 : reach.y1;
       let r = size * 0.62;
       while (r > 0 && bare.shore((r + probe) * Math.cos(out), (r + probe) * Math.sin(out)) < goal) r -= 100;
-      const frame = new Frame(r * Math.cos(out), r * Math.sin(out), out), mine = corners(frame, reach, 260);
+      const frame = new Frame(r * Math.cos(out), r * Math.sin(out), out);
+      // What stands in the water has a way to dry land, and that takes room too.
+      let back = reach.y0;
+      if (kind === "water" || kind === "edge") while (back > reach.y0 - 14_000 && bare.height(...(frame.at(0, back).slice(0, 2) as P2)) < DECK_HIGH - 22) back -= 100;
+      const whole = { ...reach, y0: back }, mine = corners(frame, whole, 260);
       if (r <= 0 && kind !== "inland") continue;
       if (kind === "water" && corners(frame, reach).some(([x, y]) => bare.shore(x, y) > -350)) continue;
       if ((kind === "beach" || kind === "inland") && corners(frame, reach).some(([x, y]) => bare.shore(x, y) < 700)) continue;
       if (lots.some((lot) => !apart(mine, corners(lot.frame, lot.reach, 260)))) continue;
-      lots.push({ id, frame, reach, water: kind === "water" || kind === "edge" });
+      lots.push({ id, frame, reach: whole, water: kind === "water" || kind === "edge" });
       return frame;
     }
     throw new OrchestratorError("SITE_FULL", `There is no room for ${id} on land of ${plan.land.size} m. Make the land larger, or build less.`);
@@ -125,7 +140,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
   const homes = new Map<string, Frame>();
   // What the sea decides is placed first; what may stand anywhere fills in.
   const order = { water: 0, beach: 1, inland: 2 };
-  for (const { b, layout } of [...houses].sort((p, q) => order[p.b.stands] - order[q.b.stands])) homes.set(b.id, settle(b.id, b.side, layout.reach, b.stands));
+  for (const { b, layout } of [...houses].sort((p, q) => order[p.b.stands] - order[q.b.stands])) homes.set(b.id, settle(b.id, b.side, rowed(b, layout.reach), b.stands));
   for (const g of plan.grounds) {
     const [w, d] = groundSize(g.use);
     homes.set(g.id, settle(g.id, g.side, { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 }, g.use === "dock" ? "edge" : g.use === "yard" || g.use === "garden" ? "inland" : "beach"));
@@ -133,7 +148,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
 
   for (const lot of lots) {
     const { frame: f, reach: r } = lot;
-    if (lot.water) { f.z = 170; continue; }
+    if (lot.water) { f.z = DECK_HIGH; continue; }
     const pts = [...corners(f, r), [f.x, f.y] as P2].map(([x, y]) => bare.height(x, y));
     const high = Math.max(110, pts.reduce((a, b) => a + b, 0) / pts.length), [x, y] = f.at((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
     f.z = round(high);
@@ -183,7 +198,17 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     const f = homes.get(b.id)!, up = b.stands === "water" ? 0 : FLOOR;
     drawn(b.id, f, layout.drawing, up);
     houseRooms(b, layout, f, up);
-    if (b.stands === "water") jetty(b.id, f, layout.reach.y0);
+    if (b.stands !== "water") continue;
+    const spurs: HouseDrawing["floors"] = [];
+    for (let i = 0; i < b.row - 1; i++) {
+      // The others stand on both sides of the way, and look away from it.
+      const s = i % 2 ? 1 : -1, y = layout.reach.y0 - ROW.first - ROW.step * Math.floor(i / 2), x = s * (ROW.off - layout.reach.y0), [ax, ay] = f.at(x, y);
+      const other = new Frame(ax, ay, f.out - (s * Math.PI) / 2, f.z);
+      drawn(`${b.id} ${i + 2}`, other, { ...layout.drawing, walls: layout.drawing.walls });
+      for (const r of layout.rooms) if (r.use !== "hall") lay(`${b.id} ${i + 2}`, other, furnish(r.use, r.rect, r.holes, goods, `${plan.title} ${r.id} ${i}`), r.z);
+      spurs.push({ at: [s * (105 + (ROW.off - 105) / 2), y], size: [ROW.off - 105 + 12, 190], top: -3, thick: 12, of: "deck" });
+    }
+    jetty(b.id, f, layout.reach.y0, spurs);
   }
 
   function houseRooms(b: SitePlan["buildings"][number], layout: HouseLayout, f: Frame, up: number) {
@@ -218,7 +243,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
   }
 
   /** Planks from the back of a house in the water to where the beach is as high as they are. */
-  function jetty(id: string, f: Frame, back: number) {
+  function jetty(id: string, f: Frame, back: number, spurs: HouseDrawing["floors"]) {
     let end = back;
     while (end > back - 12_000) {
       const [x, y] = f.at(0, end);
@@ -228,7 +253,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     const long = back - end + 60, y = back - long / 2, posts: HouseDrawing["posts"] = [], rails: HouseDrawing["rails"] = [];
     for (let at = back - 60; at > end; at -= 380) for (const x of [-92, 92]) posts.push({ at: [x, at], from: -700, to: -12, wide: 20 });
     for (const x of [-98, 98]) rails.push({ a: [x, back + 4], b: [x, back - long * 0.6] });
-    drawn(`${id} jetty`, f, { high: 300, floors: [{ at: [0, y], size: [210, long], top: -3, thick: 12 }], walls: [], posts, beams: [], rails, steps: [] });
+    drawn(`${id} jetty`, f, { high: 300, floors: [{ at: [0, y], size: [210, long], top: -3, thick: 12, of: "deck" }, ...spurs], walls: [], posts, beams: [], rails, steps: [] });
     ways.push({ out: f.out, end: f.at(0, end - 40).slice(0, 2) as P2 });
     clear.push({ at: f.at(0, y).slice(0, 2) as P2, size: [700, long + 400], yaw: round(f.yaw) });
   }
@@ -245,7 +270,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
       let end = -d / 2;
       while (end > -d / 2 - 6000 && land.height(...(f.at(0, end).slice(0, 2) as P2)) < f.z - 22) end -= 50;
       const long = -d / 2 - end + 40;
-      if (long > 60) drawn(`${g.id} jetty`, f, { high: 300, floors: [{ at: [0, -d / 2 - long / 2], size: [240, long], top: 0, thick: 12 }], walls: [], posts: [{ at: [-105, -d / 2 - 20], from: -500, to: -12, wide: 20 }, { at: [105, -d / 2 - 20], from: -500, to: -12, wide: 20 }], beams: [], rails: [], steps: [] });
+      if (long > 60) drawn(`${g.id} jetty`, f, { high: 300, floors: [{ at: [0, -d / 2 - long / 2], size: [240, long], top: 0, thick: 12, of: "deck" }], walls: [], posts: [{ at: [-105, -d / 2 - 20], from: -500, to: -12, wide: 20 }, { at: [105, -d / 2 - 20], from: -500, to: -12, wide: 20 }], beams: [], rails: [], steps: [] });
       ways.push({ out: f.out, end: f.at(0, end - 60).slice(0, 2) as P2 });
       clear.push({ at: f.at(0, -d / 2 - long / 2).slice(0, 2) as P2, size: [700, long + 400], yaw: round(f.yaw) });
     } else ways.push({ out: f.out, end: f.at(0, -d / 2 - 60).slice(0, 2) as P2 });
@@ -282,11 +307,16 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     return id;
   };
   const freeOf = (h: Here, near?: { x: number; y: number }) => {
-    const left = h.stuff.free.filter((p) => !h.used.has(p));
+    let left = h.stuff.free.filter((p) => !h.used.has(p));
+    if (!left.length) {
+      // A full room: as far as can be from whoever has a place there.
+      const alone = (p: { x: number; y: number }) => Math.min(...mission.spots.map((s) => Math.hypot(s.at[0] - stand(h, p.x, p.y)[0], s.at[1] - stand(h, p.x, p.y)[1])), 1e6);
+      left = [...h.stuff.free].sort((a, b) => alone(b) - alone(a)).slice(0, 1);
+    }
     const best = near ? left.sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y))[0] : left[Math.floor(chance(`${plan.title} ${mission.spots.length} ${mission.things.length}`) * left.length)];
     if (best) {
       // Whoever stands there takes the floor around them too.
-      for (const p of h.stuff.free) if (Math.hypot(p.x - best.x, p.y - best.y) < 90) h.used.add(p);
+      for (const p of h.stuff.free) if (Math.hypot(p.x - best.x, p.y - best.y) < 75) h.used.add(p);
     }
     return best;
   };
@@ -373,6 +403,17 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
   const start = stand(first, from.x, from.y, z), inward = round((first.frame.out * 180) / Math.PI + 180);
   mission.start = { at: start, yaw: inward };
 
+  /** Other land on the horizon, or the sea would have no end. */
+  const isles = (): WorldPiece[] => Array.from({ length: 6 }, (_, i): WorldPiece[] => {
+    const luck = (what: string) => chance(`${plan.title} isle ${i} ${what}`), out = ((i + luck("way") * 0.7) * Math.PI) / 3, far = 95_000 + luck("far") * 70_000, long = 12_000 + luck("size") * 16_000;
+    const at: P3 = [round(far * Math.cos(out)), round(far * Math.sin(out)), 0], id = `isle-${i + 1}`;
+    const palm = look.growth[0]!;
+    return [
+      { id, what: "land", at, size: [round(long), round(long * 0.5)], seed: seed + 10 + i, high: 260, beach: 1600, lagoon: 6000, wild: 0.7, cells: 110, layers: look.layers, tone: look.tone },
+      { id: `${id}-growth`, what: "grow", on: id, at, size: [round(long), round(long * 0.5)], every: 560, seed: seed + 20 + i, bare: 0.12, between: [100, 100_000], kinds: palm.kinds.slice(0, 2) },
+    ];
+  }).flat();
+
   const { hour, clouds, wind } = plan.land, day = Math.sin(((hour - 6) / 12) * Math.PI);
   const eye = first.frame.at(from.x, from.y + 400, first.z + 260), sight = first.frame.at(from.x, from.y - 1500, first.z + 100);
   const recipe: WorldRecipe = {
@@ -381,6 +422,7 @@ export function buildSite(plan: SitePlan, place: string, look: SiteLook, goods: 
     pieces: [
       { id: "land", what: "land", at: shape.at, size: shape.size, seed, high: round(shape.high!), beach: shape.beach, lagoon: shape.lagoon, wild: shape.wild, flat: shape.flat, paths, layers: look.layers, tone: look.tone },
       { id: "sea", what: "sea", at: [0, 0, 0], waves: Math.round(4 + wind) },
+      ...isles(),
       ...look.growth.map((g, i): WorldPiece => ({ ...g, id: `growth-${i + 1}`, what: "grow", on: "land", at: [0, 0, 0], size: [round(size * 1.05), round(size * 0.77)], seed: seed + i, clear })),
       ...pieces,
       { id: "start", what: "start", at: start, turn: [0, inward, 0] },

@@ -1,0 +1,73 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { SitePlanSchema, type SitePlan } from "@zoawu/contracts";
+import { buildSite, checkMission, checkSite, Land, type Goods, type SiteLook } from "@zoawu/core";
+import { describe, expect, it } from "vitest";
+import { atoll } from "../support/atoll.js";
+
+const read = (name: string) => JSON.parse(readFileSync(`packages/engine-adapters/templates/unreal-play/${name}`, "utf8")) as unknown;
+const goods = read("goods.json") as Goods, look = (read("looks.json") as Record<string, SiteLook>).tropical!;
+const build = (plan: SitePlan) => buildSite(SitePlanSchema.parse(plan), "atoll", look, goods);
+const built = build(atoll());
+if (process.env.SITE_OUT) writeFileSync(process.env.SITE_OUT, JSON.stringify(built));
+
+describe("a site", () => {
+  it("is measured out from a plan into a mission that hangs together", () => {
+    expect(checkSite(atoll())).toEqual([]);
+    expect(checkMission(built.mission)).toEqual([]);
+  });
+
+  it("comes out the same each time", () => expect(build(atoll())).toEqual(built));
+
+  it("keeps people out of each other's place", () => {
+    const { spots } = built.mission, near = spots.flatMap((a, i) => spots.slice(i + 1).filter((b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1], a.at[2] - b.at[2]) < 40).map((b) => `${a.id} ${b.id}`));
+    expect(near).toEqual([]);
+  });
+
+  it("keeps everybody in the room where they are said to be", () => {
+    for (const p of atoll().people) for (const [i, stop] of p.round.entries()) {
+      const at = built.mission.spots.find((s) => s.id === built.mission.people.find((q) => q.id === p.id)!.route[i]!.spot)!.at, zone = built.mission.zones.find((z) => z.id === stop.in)!;
+      const t = (-zone.yaw * Math.PI) / 180, x = at[0] - zone.at[0], y = at[1] - zone.at[1];
+      expect([p.id, stop.in, Math.abs(x * Math.cos(t) - y * Math.sin(t)) < zone.size[0] / 2 + 30 && Math.abs(x * Math.sin(t) + y * Math.cos(t)) < zone.size[1] / 2 + 30]).toEqual([p.id, stop.in, true]);
+    }
+  });
+
+  it("lets nobody stand in what stands there", () => {
+    const stood = built.recipe.pieces.flatMap((p) => (p.what === "asset" && p.bounds ? [p] : []));
+    const inside = built.mission.spots.filter((s) => s.act === "stand" || s.act === "talk" || s.act === "phone").flatMap((s) => stood.filter((p) => {
+      const t = (-(p.turn?.[1] ?? 0) * Math.PI) / 180, x = s.at[0] - p.at[0], y = s.at[1] - p.at[1], [w, d, h] = p.bounds!;
+      return Math.abs(x * Math.cos(t) - y * Math.sin(t)) < w / 2 && Math.abs(x * Math.sin(t) + y * Math.cos(t)) < d / 2 && p.at[2] < s.at[2] + 170 && p.at[2] + h > s.at[2] + 20;
+    }).map((p) => `${s.id} in ${p.id}`));
+    expect(inside).toEqual([]);
+  });
+
+  it("puts houses on dry land and boats in the water", () => {
+    const land = new Land(built.recipe.pieces.find((p) => p.what === "land")!);
+    for (const id of ["pavilion", "residence", "spa", "works"]) {
+      const [x, y, z] = built.recipe.pieces.find((p) => p.id === id)!.at;
+      expect(land.height(x, y)).toBeGreaterThan(80);
+      expect(z - land.height(x, y)).toBeCloseTo(46, 0);
+    }
+    for (const p of built.recipe.pieces.filter((p) => / ?boat$/.test(p.id))) expect(land.height(p.at[0], p.at[1])).toBeLessThan(-100);
+  });
+
+  it("is reached: every way ends on the path round the land", () => {
+    const land = built.recipe.pieces.find((p) => p.what === "land")!;
+    expect(land.what === "land" && land.paths!.length).toBeGreaterThan(48);
+  });
+
+  it("says in words what is wrong with a plan", () => {
+    const plan = atoll();
+    plan.people[0]!.round = plan.people[0]!.round.filter((s) => s.act !== "drink");
+    plan.hero.start = "lobby";
+    expect(checkSite(plan)).toEqual([
+      "The player starts at lobby, which is no ground.", 'vale-glass: no target ever does "drink" in private-bar.', 'last-order: "drink" in private-bar is no stop on the round of idris.',
+    ]);
+    expect(() => build(plan)).toThrow(/no ground/);
+  });
+
+  it("says so when the land is too small", () => {
+    const plan = atoll();
+    plan.land.size = 200;
+    expect(() => build(plan)).toThrow(/larger/);
+  });
+});

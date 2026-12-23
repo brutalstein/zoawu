@@ -1,0 +1,261 @@
+{
+ "tropical": {
+  "layers": {
+   "sand": "coast_sand_01",
+   "soil": "forest_leaves_03",
+   "rock": "coast_land_rocks_01"
+  },
+  "tone": [
+   0.8,
+   0.76,
+   0.68
+  ],
+  "of": {
+   "wall": {
+    "surface": "plastered_wall",
+    "tile": 240,
+    "tone": [
+     1.75,
+     1.75,
+     1.7
+    ]
+   },
+   "floor": {
+    "surface": "oak_wood_planks",
+    "tile": 240,
+    "tone": [
+     0.95,
+     0.9,
+     0.84
+    ]
+   },
+   "frame": {
+    "surface": "oak_veneer_01",
+    "tile": 180,
+    "tone": [
+     0.55,
+     0.46,
+     0.38
+    ]
+   },
+   "roof": {
+    "surface": "thatch_roof_angled",
+    "tile": 260,
+    "tone": [
+     1.15,
+     1.08,
+     0.95
+    ]
+   },
+   "ceiling": {
+    "surface": "bamboo_wall",
+    "tile": 240
+   },
+   "stone": {
+    "surface": "white_sandstone_blocks_02",
+    "tile": 240,
+    "tone": [
+     1.2,
+     1.2,
+     1.2
+    ]
+   },
+   "tiles": {
+    "surface": "interior_tiles",
+    "tile": 120,
+    "tone": [
+     0.55,
+     0.95,
+     1.0
+    ]
+   },
+   "deck": {
+    "surface": "weathered_brown_planks",
+    "tile": 200,
+    "tone": [
+     1.6,
+     1.55,
+     1.45
+    ]
+   }
+  },
+  "growth": [
+   {
+    "every": 520,
+    "bare": 0.2,
+    "between": [
+     120,
+     100000
+    ],
+    "kinds": [
+     {
+      "asset": "/Game/DZ_Assets/DZ_Trees/Meshes/Coconut_Tree/SM_Coconut_Tree_1",
+      "share": 6,
+      "size": [
+       0.45,
+       0.85
+      ],
+      "solid": true,
+      "lean": 9,
+      "sink": 12,
+      "tune": {
+       "2": {
+        "Base Color Tint": [
+         1.25,
+         1.35,
+         0.9
+        ],
+        "SSS Power": 1.6
+       },
+       "0": {
+        "Base Color Tint": [
+         1.1,
+         1.15,
+         0.9
+        ]
+       }
+      }
+     },
+     {
+      "asset": "/Game/PN_Pandanus/Meshes/pandanus/big/bigplant_04",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ]
+     },
+     {
+      "asset": "/Game/PN_Pandanus/Meshes/pandanus/big/bigplant_07",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ]
+     },
+     {
+      "asset": "/Game/PN_Banana/Meshes/plants/banana_01_05",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ]
+     },
+     {
+      "asset": "/Game/PN_Banana/Meshes/plants/banana_02_03",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ]
+     }
+    ]
+   },
+   {
+    "every": 185,
+    "bare": 0.36,
+    "between": [
+     165,
+     100000
+    ],
+    "kinds": [
+     {
+      "asset": "/Game/PN_Pandanus/Meshes/pandanus/small/groundPlant_01",
+      "share": 3,
+      "far": 12000
+     },
+     {
+      "asset": "/Game/PN_Pandanus/Meshes/pandanus/small/groundPlant_03",
+      "share": 2,
+      "far": 12000
+     },
+     {
+      "asset": "/Game/PN_tropicalGroundPlants/Meshes/tropicalPlant_03_02",
+      "share": 1,
+      "far": 12000
+     },
+     {
+      "asset": "/Game/PN_tropicalGroundPlants/Meshes/tropicalPlant_04_04",
+      "share": 2,
+      "far": 12000
+     },
+     {
+      "asset": "/Game/PN_tropicalGroundPlants/Meshes/tropicalPlant_05_04",
+      "share": 3,
+      "far": 12000
+     },
+     {
+      "asset": "/Game/TropicalGardenLounge/Vegetation/StaticMeshes/SM_BambooGrass",
+      "share": 1,
+      "far": 12000
+     }
+    ]
+   },
+   {
+    "every": 90,
+    "bare": 0.45,
+    "between": [
+     175,
+     100000
+    ],
+    "kinds": [
+     {
+      "asset": "/Game/TropicalGardenLounge/Vegetation/StaticMeshes/SM_BeachGrass",
+      "share": 3,
+      "size": [
+       0.08,
+       0.14
+      ],
+      "far": 5000
+     },
+     {
+      "asset": "/Game/TropicalGardenLounge/Vegetation/StaticMeshes/SM_GrassClumps",
+      "share": 2,
+      "size": [
+       0.05,
+       0.08
+      ],
+      "far": 5000
+     }
+    ]
+   },
+   {
+    "every": 1500,
+    "bare": 0.45,
+    "between": [
+     40,
+     170
+    ],
+    "kinds": [
+     {
+      "asset": "/Game/DriftWoodPack/Meshes/Driftwood10/DriftWood_10_LowPoly",
+      "share": 1,
+      "size": [
+       0.7,
+       1.1
+      ],
+      "far": 20000
+     },
+     {
+      "asset": "/Game/DriftWoodPack/Meshes/Driftwood12/DriftWood_12_LowPoly",
+      "share": 1,
+      "size": [
+       0.7,
+       1.1
+      ],
+      "far": 20000
+     },
+     {
+      "asset": "/Game/CoastalLimestoneRocks/Meshes/SM_CoastalRock_03",
+      "share": 1,
+      "size": [
+       0.4,
+       0.9
+      ],
+      "far": 20000,
+      "solid": true
+     }
+    ]
+   }
+  ]
+ }
+}

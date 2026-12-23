@@ -73,6 +73,8 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     high: z.number().min(0).max(100_000).optional(),
     beach: Length.optional(),
     lagoon: Length.optional(),
+    /** How fine its mesh is, along each side. */
+    cells: z.number().int().min(32).max(800).optional(),
     deep: Length.optional(),
     wild: Share.optional(),
     flat: z.array(z.object({ at: z.tuple([Length, Length]), size: Flat, high: Length, yaw: Degrees.optional(), soft: Length.optional() })).max(200).optional(),
@@ -94,7 +96,9 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     clear: z.array(z.object({ at: z.tuple([Length, Length]), size: Flat, yaw: Degrees.optional() })).max(800).optional(),
     kinds: z.array(z.object({
       asset: GameAsset, share: z.number().min(0).max(1000).optional(), size: z.tuple([Times, Times]).optional(), far: Length.optional(),
-      solid: z.boolean().optional(), skins: z.record(z.string().regex(/^\d{1,2}$/), GameAsset).optional(), lean: z.number().min(0).max(45).optional(), sink: Length.optional(),
+      solid: z.boolean().optional(), skins: z.record(z.string().regex(/^\d{1,2}$/), GameAsset).optional(),
+      /** Numbers and colours of its own materials, by the number of the part. */
+      tune: z.record(z.string().regex(/^\d{1,2}$/), z.record(z.string().max(80), z.union([z.number(), z.tuple([z.number(), z.number(), z.number()])]))).optional(), lean: z.number().min(0).max(45).optional(), sink: Length.optional(),
     })).min(1).max(40),
   }),
   /** A building from its drawing: see `HouseDrawing` in `packages/core/src/world/site/house.ts`. */
