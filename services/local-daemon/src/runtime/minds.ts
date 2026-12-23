@@ -64,7 +64,7 @@ export async function askJson<S extends z.ZodType>(
     idempotencyKey: `read:${Date.now()}`,
     capability: "gdd_draft",
     accessMode,
-    params: { model: mind.model, schema: z.toJSONSchema(schema, { target: "draft-7" }), prompt },
+    params: { model: mind.model, schema: raw ? loose(z.toJSONSchema(schema, { target: "draft-7" })) : z.toJSONSchema(schema, { target: "draft-7" }), prompt },
     signal,
     quick,
     ...(heard && {
@@ -87,6 +87,33 @@ export async function askJson<S extends z.ZodType>(
   const answer = schema.safeParse(json);
   if (!answer.success) throw unusable(mind, answer.error.issues[0]?.path.join(".") || "wrong shape");
   return answer.data;
+}
+
+const LIMITS: Record<string, (limit: unknown) => string> = {
+  minLength: (n) => `at least ${n} characters`,
+  maxLength: (n) => `at most ${n} characters`,
+  minItems: (n) => `at least ${n}`,
+  maxItems: (n) => `at most ${n}`,
+  minimum: (n) => `from ${n}`,
+  maximum: (n) => `up to ${n}`,
+  pattern: (p) => `written like ${p}`,
+};
+/**
+ * The limits as words. The program of a mind throws a whole answer away for one line that is a letter too long, and has it
+ * written anew. Whoever takes a raw answer looks for that and has only that line put right.
+ */
+export function loose(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(loose);
+  if (!schema || typeof schema !== "object") return schema;
+  const words: string[] = [];
+  const kept = Object.entries(schema).flatMap(([key, value]): Array<[string, unknown]> => {
+    const limit = LIMITS[key];
+    if (limit) return words.push(limit(value)), [];
+    // Under "properties" stand names, not keywords.
+    return [[key, key === "properties" ? Object.fromEntries(Object.entries(value as object).map(([name, of]) => [name, loose(of)])) : key === "enum" || key === "const" ? value : loose(value)]];
+  });
+  const { description, ...rest } = Object.fromEntries(kept) as { description?: string };
+  return words.length || description ? { ...rest, description: [description, ...words].filter(Boolean).join("; ") } : rest;
 }
 
 /** JSON that is still being written, up to the last value that is whole. */

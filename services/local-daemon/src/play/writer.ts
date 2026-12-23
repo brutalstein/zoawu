@@ -92,7 +92,7 @@ function soFar(part: unknown): string {
     const n = Array.isArray(plan[key]) ? plan[key].length : 0;
     return n ? [`${n} ${n === 1 ? one : many}`] : [];
   };
-  const parts = [...count("buildings", "building", "buildings"), ...count("grounds", "ground", "grounds"), ...count("people", "person", "people"), ...count("stories", "story", "stories")];
+  const parts = [...count("buildings", "building", "buildings"), ...count("grounds", "ground", "grounds"), ...count("people", "person", "people"), ...count("things", "thing", "things"), ...count("stories", "story", "stories")];
   return [typeof plan.title === "string" ? plan.title : "", parts.join(", ")].filter(Boolean).join(": ");
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { loose } from "../../services/local-daemon/src/runtime/minds.js";
 import type { Project } from "../../packages/contracts/src/index.js";
 import { changePlan, planProblems, writePlan } from "../../services/local-daemon/src/play/writer.js";
 import type { LocalRuntimeServices } from "../../services/local-daemon/src/runtime/executor.js";
@@ -8,14 +9,14 @@ const project = { project_id: "proj_test", name: "Test", privacy: "hybrid-consen
 
 /** Stands in for a writer: gives one answer after the other and keeps what it was asked. */
 const writer = (answers: unknown[]) => {
-  const asked: string[] = [];
+  const asked: string[] = [], schemas: unknown[] = [];
   const adapter = {
     manifest: {},
-    submit: async ({ params, heard }: { params: { prompt: string }; heard?: (soFar: string) => void }) => (asked.push(params.prompt), heard?.("{"), { providerJobId: "job" }),
+    submit: async ({ params, heard }: { params: { prompt: string; schema: unknown }; heard?: (soFar: string) => void }) => (asked.push(params.prompt), schemas.push(params.schema), heard?.("{"), { providerJobId: "job" }),
     download: async () => ({ bytes: Buffer.from(JSON.stringify({ response: JSON.stringify(answers.shift()) })) }),
   };
   const services = { providers: new Map([["claude.subscription", adapter]]), localLlm: { manifest: { id: "local" } }, tools: { allowed: () => new Set(["claude"]) }, engine: { offlineMode: false, policy: { evaluateProvider: () => undefined } } };
-  return { asked, services: services as unknown as LocalRuntimeServices };
+  return { asked, schemas, services: services as unknown as LocalRuntimeServices };
 };
 
 describe("the writer of missions", () => {
@@ -25,11 +26,12 @@ describe("the writer of missions", () => {
     expect(planProblems(loose).length).toBeGreaterThan(0);
     // Each time only what is different comes back.
     const none = { buildings: [], grounds: [], outfits: [], people: [], things: [], stories: [], goals: [], gone: [] };
-    const { asked, services } = writer([shapeless, { ...none, title: atoll().title, hero: loose.hero }, { ...none, hero: atoll().hero }]), told: string[] = [];
+    const { asked, schemas, services } = writer([shapeless, { ...none, title: atoll().title, hero: loose.hero }, { ...none, hero: atoll().hero }]), told: string[] = [];
     const plan = await writePlan(services, { tool: "claude" }, { project, ask: "An atoll", tell: (said) => told.push(said) });
     expect(plan).toEqual(atoll());
     expect(asked).toHaveLength(3);
     expect(asked[1]).toContain("- title: ");
+    for (const schema of schemas) expect(JSON.stringify(schema)).not.toMatch(/"(m(in|ax)(Length|Items|imum))":/);
     expect(told[0]).toMatch(/^Puts \d+ things? right$/);
   });
 
@@ -40,6 +42,15 @@ describe("the writer of missions", () => {
     expect([people[0]!.name, title]).toEqual(["Somebody Else", "New"]);
     expect(goals).toEqual(plan.goals);
     for (const odd of [null, 7, { people: 3, gone: [null] }]) expect(changePlan(plan, odd)).toEqual(plan);
+  });
+
+  it("tells the limits of an answer in words, so that nothing is thrown away for one of them", () => {
+    const schema = { type: "object", required: ["id"], properties: { id: { type: "string", maxLength: 5, description: "a name" }, pattern: { type: "array", minItems: 2, items: { enum: ["maxLength"] } } } };
+    expect(loose(schema)).toEqual({
+      type: "object",
+      required: ["id"],
+      properties: { id: { type: "string", description: "a name; at most 5 characters" }, pattern: { type: "array", description: "at least 2", items: { enum: ["maxLength"] } } },
+    });
   });
 
   it("gives up after a few rounds and names what is wrong", async () => {
