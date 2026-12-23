@@ -37,10 +37,11 @@ describe("a mission", () => {
   });
 
   it("is staged in the words of the engine", () => {
-    const staged = stageMission(yard(), { ...nothing, bodies: { guard: "/Game/G", viktor: "/Game/V" }, voices: { "Another one. And colder this time.": "/Game/L" } });
+    const staged = stageMission(yard(), { ...nothing, bodies: { guard: "/Game/G", viktor: "/Game/V" }, lines: [{ person: "viktor", says: "Another one. And colder this time.", how: "", file: "yard/v.wav" }, { person: "guard-gate", of: "what", says: "What was that?", how: "" }] });
     expect(staged.Start).toEqual({ X: -1800, Y: 0, Z: 0 });
     expect(staged.People.map((p) => p.Body)).toEqual(["/Game/V", "/Game/G", "/Game/G", "", "", ""]);
-    expect(staged.People[0]!.Route[0]!.Voice).toBe("/Game/L");
+    expect(staged.People[0]!.Route[0]!.Voice).toBe("yard/v.wav");
+    expect(staged.People.flatMap((p) => p.Barks)).toEqual([{ Of: "what", Says: "What was that?", Voice: "" }]);
     expect(staged.Stories[0]!.Steps[1]!.Then).toBe("viktor>bar");
     expect(staged.Outfits[0]!.Colour.R).toBeCloseTo(0.016, 3);
   });
@@ -50,11 +51,14 @@ describe("a mission", () => {
     const header = readFileSync("packages/engine-adapters/templates/unreal-play/ZoawuPlay/Source/ZoawuPlay/ZwMission.h", "utf8");
     const known = new Map([...header.matchAll(/struct (FZw\w+)\s*\{([\s\S]*?)\n\};/g)].map(([, name, body]) => [name!, new Set([...body!.matchAll(/UPROPERTY\(\) [\w<>, ]+? (\w+)(?: =.*)?;/g)].map((m) => m[1]!))]));
     const same = (struct: string, value: object) => expect([struct, Object.keys(value).filter((k) => !known.get(struct)!.has(k))]).toEqual([struct, []]);
-    const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true), sounds: chooseSounds(heard, "sea", () => true) });
+    const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true), sounds: chooseSounds(heard, "sea", () => true), lines: [{ person: "guard-gate", of: "what", says: "What was that?", how: "" }] });
     same("FZwMission", staged);
     same("FZwPersonSpec", staged.Hero);
     for (const [struct, list] of [["FZwOutfit", staged.Outfits], ["FZwZone", staged.Zones], ["FZwSpot", staged.Spots], ["FZwPersonSpec", staged.People], ["FZwThingSpec", staged.Things], ["FZwStory", staged.Stories], ["FZwGoal", staged.Goals]] as const) for (const each of list) same(struct, each);
-    for (const person of staged.People) for (const stop of person.Route) same("FZwStop", stop);
+    for (const person of staged.People) {
+      for (const stop of person.Route) same("FZwStop", stop);
+      for (const bark of person.Barks) same("FZwBark", bark);
+    }
     for (const way of Object.values(staged.Moves.Ways)) same("FZwWays", way);
     for (const act of Object.values(staged.Moves.Acts)) same("FZwAct", act);
     for (const sound of Object.values(staged.Sounds)) for (const layer of sound.Layers) same("FZwTake", layer);

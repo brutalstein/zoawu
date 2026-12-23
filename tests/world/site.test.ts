@@ -31,6 +31,27 @@ describe("a site", () => {
     }
   });
 
+  it("leaves a way past everything in a hall", () => {
+    const halls = built.recipe.pieces.flatMap((p) => (p.what === "asset" && p.bounds && / ?hall/.test(p.id) && p.bounds[2] > 20 ? [p.bounds[1]] : []));
+    expect(halls.length).toBeGreaterThan(10);
+    expect(Math.max(...halls)).toBeLessThan(110);
+    // Pieces that stand across from each other leave 110 between them, or 80 along the hall.
+    const stood = built.recipe.pieces.flatMap((p) => (p.what === "asset" && p.bounds && /hall-(up|down)/.test(p.id) && !/picture|lamp|vase/.test(p.id) && p.bounds[2] > 20 ? [{ id: p.id, at: p.at, turn: p.turn[1], size: p.bounds }] : []));
+    const tight = stood.flatMap((a) => stood.filter((b) => a.id < b.id && Math.abs(a.at[2] - b.at[2]) < 50 && Math.round(Math.abs(a.turn - b.turn)) === 180).filter((b) => {
+      const t = (a.turn * Math.PI) / 180, dx = b.at[0] - a.at[0], dy = b.at[1] - a.at[1], along = Math.abs(dx * Math.cos(t) + dy * Math.sin(t)) - (a.size[0] + b.size[0]) / 2, across = Math.abs(dy * Math.cos(t) - dx * Math.sin(t)) - (a.size[1] + b.size[1]) / 2;
+      return across < 110 && along < 70;
+    }).map((b) => `${a.id} ${b.id}`));
+    expect(tight).toEqual([]);
+  });
+
+  it("has room to turn onto the stairs at both ends", () => {
+    for (const p of built.recipe.pieces) if (p.what === "house" && p.drawing.floors.some((f) => f.top === 360)) {
+      const left = Math.min(...p.drawing.walls.map((w) => w.a[0])), [flight] = p.drawing.steps, bay = p.drawing.walls.find((w) => w.low === 0 && w.a[0] === w.b[0] && w.a[0] > left && w.a[1] < 0)!.a[0];
+      expect(flight!.at[0] - (Math.ceil(flight!.drop / 17) * flight!.run!) - left).toBeGreaterThan(95);
+      expect(bay - flight!.at[0]).toBeGreaterThan(130);
+    }
+  });
+
   it("lets nobody stand in what stands there", () => {
     const stood = built.recipe.pieces.flatMap((p) => (p.what === "asset" && p.bounds ? [p] : []));
     const inside = built.mission.spots.filter((s) => s.act === "stand" || s.act === "talk" || s.act === "phone").flatMap((s) => stood.filter((p) => {

@@ -104,6 +104,7 @@ bool AZwTester::Walk(const FVector& To, float Near, FZwWill& Will)
 	Will.Look.Y = FMath::Clamp((FRotator::NormalizeAxis(View.Pitch) + 8) * -0.05f, -1.f, 1.f);
 	const FVector Local = FRotator(0, -View.Yaw, 0).RotateVector((Next - Here).GetSafeNormal2D());
 	Will.Move = FVector2D(Local.X, Local.Y);
+	Will.bRun = FVector::Dist2D(Here, To) > 1500;
 	return false;
 }
 
@@ -117,12 +118,12 @@ bool AZwTester::Turn(const FVector& To, FZwWill& Will) const
 	return FMath::Abs(Yaw) < 0.6f && FMath::Abs(Pitch) < 0.8f;
 }
 
-bool AZwTester::IsWatched() const
+bool AZwTester::IsWatched(float From) const
 {
-	return Game->People.ContainsByPredicate([this](const AZwPerson* Who)
+	return Game->People.ContainsByPredicate([this, From](const AZwPerson* Who)
 	{
 		const AZwMind* Mind = Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr;
-		return Mind && Mind->Sees(Game->Hero->Chest(), Game->Hero, 3200);
+		return Mind && Mind->Sees(Game->Hero->Chest(), Game->Hero, From);
 	});
 }
 
@@ -131,7 +132,7 @@ void AZwTester::GoAndUse(AZwThing* Thing, FZwWill& Will)
 	AZwHero* Hero = Game->Hero;
 	if (Hero->Near == Thing)
 	{
-		if (Hero->Lacks.IsEmpty()) Will.bUse = !Thing->Spec.Illegal || !IsWatched() || Waited > 120;
+		if (Hero->Lacks.IsEmpty()) Will.bUse = !Thing->Spec.Illegal || !IsWatched(AZwGame::Tampering) || Waited > 120;
 		else Plan.Add(TEXT("has:") + Thing->Spec.Needs.ToString());
 		Waited = Will.bUse ? 0 : Waited + GetWorld()->GetDeltaSeconds();
 		return;
@@ -209,7 +210,9 @@ void AZwTester::Pursue(const FString& Fact, FZwWill& Will)
 	else if (Kind == TEXT("dead"))
 	{
 		AZwPerson* Who = Game->Person(Of);
-		if (!Who || Game->IsTrapSet()) return;  // it is a matter of waiting
+		if (!Who) return;
+		// It is a matter of waiting, and nobody does that beside what they have done.
+		if (Game->IsTrapSet()) { if (Hero->bDrawn) Will.bWeapon = true; else Walk(Game->Mission->Start, 200, Will); return; }
 		const bool bWire = Hero->Has.ContainsByPredicate([&](FName Item) { const AZwThing* Thing = Game->Thing(Item); return Thing && Thing->Spec.Kind == TEXT("wire"); });
 		FZwThingSpec Gun;
 		// Where nobody minds, the pistol is tried.
@@ -218,17 +221,18 @@ void AZwTester::Pursue(const FString& Fact, FZwWill& Will)
 		FHitResult Wall;
 		FCollisionQueryParams Without(FName(TEXT("ZwTest")), false, Hero);
 		Without.AddIgnoredActor(Who);
-		if (FVector::Dist(Who->Chest(), Hero->GetActorLocation()) > 1200 || GetWorld()->LineTraceSingleByChannel(Wall, Hero->Eyes(), Who->Chest(), ECC_Visibility, Without)) { Walk(Who->GetActorLocation(), 200, Will); return; }
+		if (FVector::Dist(Who->Chest(), Hero->GetActorLocation()) > 1200 || GetWorld()->LineTraceSingleByChannel(Wall, Hero->Eyes(), Who->Chest(), ECC_Visibility, Without)) { Walk(Who->GetActorLocation(), 200, Will); Will.bRun = true; return; }
 		// Nobody aims at what lies at their feet: the eye goes round with every turn.
 		if (FVector::Dist2D(Who->Chest(), Hero->GetActorLocation()) < 170) { Turn(Who->Chest(), Will); Will.Move = FVector2D(-1, 0.2f); return; }
 		if (!Hero->bDrawn) { Will.bWeapon = true; return; }
 		// One shot to the head, when nobody else looks, or at last when there is no such moment.
 		Will.bAim = true;
-		const FVector Mark = Who->IsUp() ? Who->Eyes() + Who->GetVelocity() * GetWorld()->GetDeltaSeconds() * 2 : Who->Chest();
-		Turn(Mark, Will);
+		const FVector Mark = Who->IsUp() ? Who->Eyes() : Who->Chest();
+		// The view comes a few frames behind what it follows.
+		Turn(Mark + Who->GetVelocity() * GetWorld()->GetDeltaSeconds() * 6.5f, Will);
 		Waited += GetWorld()->GetDeltaSeconds();
-		const bool bOnMark = FMath::PointDistToLine(Mark, Hero->Eye->GetForwardVector(), Hero->Eye->GetComponentLocation()) < 7;
-		if (bOnMark && (Hero->Health < 100 || Waited > 60 || !IsWatched())) { Will.bFire = true; Waited = 0; }
+		const bool bOnMark = FMath::PointDistToLine(Mark, Hero->Eye->GetForwardVector(), Hero->Eye->GetComponentLocation()) < 9;
+		if (bOnMark && (Game->bGhost || Hero->Health < 100 || Waited > 60 || !IsWatched())) { Will.bFire = true; Waited = 0; }
 		Will.bReload = Hero->Rounds == 0;
 	}
 }
@@ -264,7 +268,7 @@ void AZwTester::Tick(float DeltaSeconds)
 		On = 0;
 	}
 	// Whoever a trap waits for may have an island to cross.
-	if ((On += DeltaSeconds) > (Game->IsTrapSet() ? 900 : 300)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
+	if ((On += DeltaSeconds) > (Game->IsTrapSet() ? 900 : 600)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
 
 	FZwWill Will;
 	StuckFor = FVector::Dist(Stuck, Hero->GetActorLocation()) < 60 ? StuckFor + DeltaSeconds : 0;

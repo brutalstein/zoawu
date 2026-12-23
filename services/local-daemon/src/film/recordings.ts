@@ -8,17 +8,25 @@ import type { VoiceProgram } from "../runtime/tools.js";
 /** Records the lines of a list. Tests put their own in place. */
 export type Recorder = (input: { /** A file with `motions`, as `workers/voice/say.py` reads it. */ recipe: string; voice: VoiceProgram }) => Promise<void>;
 
-export const recordLines: Recorder = ({ recipe, voice }) => {
-  // The Python that comes with Unreal, so nobody has to install one. Its folder has the version in its name.
+/** The Python that comes with Unreal, so nobody has to install one. Its folder has the version in its name. */
+export function python(): string {
   const shelf = path.join(unreal().rootDir, "Engine", "Binaries", "ThirdParty", "Python3");
-  const python = ["", ...readdirSync(shelf)].map((v) => path.join(shelf, v, "Win64", "python.exe")).findLast((p) => existsSync(p));
-  if (!python) throw new OrchestratorError("PYTHON_MISSING", "The Python of Unreal Engine was not found.");
+  const program = ["", ...readdirSync(shelf)].map((v) => path.join(shelf, v, "Win64", "python.exe")).findLast((p) => existsSync(p));
+  if (!program) throw new OrchestratorError("PYTHON_MISSING", "The Python of Unreal Engine was not found.");
+  return program;
+}
+
+/** How the voice workers are told of the program. */
+export const voiceEnv = (voice: VoiceProgram) => ({ ...process.env, ZOAWU_VOICE_CLI: voice.cli, ZOAWU_VOICE_MODEL: voice.model, ZOAWU_VOICE_LICENSE: voice.license, PYTHONIOENCODING: "utf-8" });
+
+export const recordLines: Recorder = ({ recipe, voice }) => {
+  const program = python();
   return new Promise((resolve, reject) => {
     execFile(
-      python,
+      program,
       [path.join(WORKERS, "voice", "say.py"), recipe],
       {
-        env: { ...process.env, ZOAWU_VOICE_CLI: voice.cli, ZOAWU_VOICE_MODEL: voice.model, ZOAWU_VOICE_LICENSE: voice.license, PYTHONIOENCODING: "utf-8" },
+        env: voiceEnv(voice),
         timeout: 600_000,
         windowsHide: true,
       },

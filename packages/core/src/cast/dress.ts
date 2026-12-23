@@ -53,8 +53,15 @@ function colourOf(look: string, part: RegExp): string | undefined {
   return named ? COLOURS[named] : undefined;
 }
 
+/** What is said of the hair, apart from the rest: a long face is no long hair. */
+const HAIR = /hair|curl|shave|bald|crew|crop|buzz|plait|braid|bun\b|bob\b|fringe|topknot|ponytail/;
+const NONE = /\bbald\b|\bshaved? (head|skull|scalp)\b|\bshaven\b|\bhead shaved\b/i;
 const WHOLE = /suit|overall|coverall|tunic|whites|scrubs|uniform/;
 const isDark = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0) < 200;
+
+/** Body and voice of somebody have to agree, so both ask here. */
+export const sexOf = (look: string, id: string): "woman" | "man" =>
+  /\b(wom[ae]n|female|girl|lady|she|her)\b/i.test(look) ? "woman" : /\b(m[ae]n|male|boy|he|his)\b/i.test(look) || chance(`${id} sex`) < 0.5 ? "man" : "woman";
 
 /**
  * Puts everybody together from a wardrobe. Who works in an outfit wears the same as the others in it; who is free wears their own.
@@ -70,10 +77,10 @@ export function dressPeople(people: Someone[], outfits: Array<{ id: string; look
 
   return Object.fromEntries(people.map((who) => {
     const self = who.face ?? who.id;
-    const about = words(who.look), outfit = outfits.find((o) => o.id === who.outfit)!;
-    const sex = /\b(wom[ae]n|female|girl|lady|she|her)\b/i.test(who.look) ? "woman" : /\b(m[ae]n|male|boy|he|his)\b/i.test(who.look) || chance(`${self} sex`) < 0.5 ? "man" : "woman";
+    const clauses = who.look.toLowerCase().split(/[,;.]| with | and /), hairy = words(clauses.filter((c) => HAIR.test(c)).join(" ")), about = words(clauses.filter((c) => !HAIR.test(c)).join(" ")), outfit = outfits.find((o) => o.id === who.outfit)!;
+    const sex = sexOf(who.look, self);
     const fits = <T extends Part>(parts: T[]) => parts.filter((p) => !p.sex || p.sex === sex);
-    const { head, hair } = faces.get(self) ?? { head: best(fits(wardrobe.heads), about, self, true), hair: best(fits(wardrobe.hair), about, self, true) };
+    const { head, hair } = faces.get(self) ?? { head: best(fits(wardrobe.heads), about, self, true), hair: best(fits(wardrobe.hair), hairy, self, true) };
     if (!faces.has(self)) for (const p of [head, hair]) used.set(p.item, (used.get(p.item) ?? 0) + 1);
     faces.set(self, { head, hair });
 
@@ -85,8 +92,8 @@ export function dressPeople(people: Someone[], outfits: Array<{ id: string; look
     const upper = who.free ? from(HOLIDAY, "top") : colourOf(outfit.look, /shirt|blouse|polo|top|tee|sweater|jacket|suit|tunic|overall|whites/) ?? outfit.colour;
     const lower = who.free ? from(LEGS, "legs") : colourOf(outfit.look, /trouser|pant|jean|short|skirt|chino/) ?? (WHOLE.test(outfit.look.toLowerCase()) ? upper : isDark(upper) ? COLOURS.black! : COLOURS.charcoal!);
     const plain = (hex: string) => ({ PrimaryColor: hex, SecondaryColor: hex, TertiaryColor: hex });
-    const grey = /\b(grey|gray|silver|white)[ -]?hair|\b(old|elderly|sixt|sevent)/i.test(who.look) ? 0.75 : 0;
-    const strands = { Melanin: grey ? 0.35 : 0.8 + 0.2 * chance(`${self} hair`), Whiteness: grey };
+    const grey = /\b(grey|gray|greying|silver|white)[ -]?(\w+ )?(hair|curls|crop)|\b(old|elderly|sixt|sevent)/i.test(who.look) ? 0.75 : 0;
+    const strands = { Melanin: grey ? 0.35 : /\bblonde?\b|\bfair hair/i.test(who.look) ? 0.22 : /\b(brown|chestnut|auburn) (\w+ )?hair/i.test(who.look) ? 0.6 : 0.8 + 0.2 * chance(`${self} hair`), Whiteness: grey };
     const beard = sex === "man" && wardrobe.beards.length && score("beard stubble unshaven goatee", about) ? best(wardrobe.beards, about, self) : undefined;
 
     return [who.id, {
@@ -98,7 +105,7 @@ export function dressPeople(people: Someone[], outfits: Array<{ id: string; look
         { slot: "Top Garment", item: top.item, dyes: plain(upper) },
         { slot: "Bottom Garment", item: bottom.item, dyes: plain(lower) },
         { slot: "Shoes", item: shoes.item, dyes: plain(isDark(lower) || !who.free ? "#1d1a18" : "#7a6248") },
-        ...(/\bbald\b/i.test(who.look) ? [] : [{ slot: "Hair", item: hair.item, numbers: strands }]),
+        ...(NONE.test(who.look) ? [] : [{ slot: "Hair", item: hair.item, numbers: strands }]),
         { slot: "Eyebrows", item: wardrobe.brows[sex], numbers: strands },
         ...(beard ? [{ slot: "Beard", item: beard.item, numbers: strands }] : []),
       ],

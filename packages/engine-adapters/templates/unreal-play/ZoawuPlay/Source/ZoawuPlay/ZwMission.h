@@ -78,6 +78,16 @@ struct FZwStop
 	UPROPERTY() FString Voice;
 };
 
+/** What somebody calls out when something happens. */
+USTRUCT()
+struct FZwBark
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Of;
+	UPROPERTY() FString Says;
+	UPROPERTY() FString Voice;
+};
+
 USTRUCT()
 struct FZwPersonSpec
 {
@@ -92,6 +102,7 @@ struct FZwPersonSpec
 	/** Or put together from parts. */
 	UPROPERTY() FZwDress Dress;
 	UPROPERTY() TArray<FZwStop> Route;
+	UPROPERTY() TArray<FZwBark> Barks;
 	UPROPERTY() bool Armed = false;
 	/** Sees through these outfits. */
 	UPROPERTY() TArray<FName> Knows;

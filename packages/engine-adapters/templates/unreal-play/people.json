@@ -21,11 +21,11 @@
   { "item": "TallMale_Head02", "body": "TallMale_Head01", "sex": "man", "about": "tall strong athletic european white east asian light" }
  ],
  "hair": [
-  { "item": "Hair_S_CoilBuzzCut", "sex": "man", "about": "short buzz shaved military balding thin" },
-  { "item": "Hair_S_SweptUp", "sex": "man", "about": "short swept neat slick curly" },
+  { "item": "Hair_S_CoilBuzzCut", "sex": "man", "about": "short buzz crew cropped cut shaved military balding thin" },
+  { "item": "Hair_S_SweptUp", "sex": "man", "about": "short swept neat slick gelled combed curly curls" },
   { "item": "Hair_M_SideSweptFringe", "sex": "man", "about": "medium parted fringe long" },
   { "item": "Hair_S_Pixie", "sex": "woman", "about": "short pixie" },
-  { "item": "Hair_S_UpdoBuns", "sex": "woman", "about": "bun tied neat up back" },
+  { "item": "Hair_S_UpdoBuns", "sex": "woman", "about": "bun tied knotted topknot plait braid neat up back" },
   { "item": "Hair_M_BobBangs", "sex": "woman", "about": "bob straight shoulder long" }
  ],
  "beards": [],

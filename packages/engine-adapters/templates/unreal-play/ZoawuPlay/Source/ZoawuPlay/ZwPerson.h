@@ -39,6 +39,8 @@ public:
 	void PassBy();
 	void PassedBy();
 	void Say(const FString& Text, const FString& Voice = FString());
+	/** What this one calls out at such an event, if anything. */
+	void Bark(FName Of);
 
 	FZwPersonSpec Spec;
 	FName Outfit;

@@ -60,7 +60,10 @@ public:
 	FZwVerdict Judge(const AZwPerson* Eye) const;
 	void Noise(const FVector& At, float Radius, FName What, AZwPerson* By);
 	void Sound(FName Name, const FVector& At);
-	void Crime(AZwPerson* Who, float Seconds);
+	/** From how far away it is seen that somebody busies themselves with what is not theirs. */
+	static constexpr float Tampering = 900;
+	/** `Reach`: from how far away it looks like one. */
+	void Crime(AZwPerson* Who, float Seconds, float Reach = 1e6f);
 	void Seen(AZwMind* By, FName Why);
 	void Seen(AZwPerson* By, FName Why);
 	void CallGuards(const FVector& At);
@@ -112,7 +115,7 @@ private:
 	UPROPERTY() TObjectPtr<AZwPerson> InHand;
 	TArray<TWeakObjectPtr<AZwThing>> Armed;
 	TSet<FString> Facts;
-	double GuiltyUntil = -1;
+	double GuiltyUntil = -1, TampersUntil = -1;
 	float Hunted = 0, FollowIn = 0;
 	int32 Falling = 0, Killed = 0, Innocent = 0, Bodies = 0, Spotted = 0;
 };

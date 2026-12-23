@@ -6,6 +6,7 @@ import type { WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, type RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { Plays, readTrial, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
+import type { Speaker } from "../../services/local-daemon/src/play/voices.js";
 import type { World } from "../../services/local-daemon/src/world/world.js";
 import { atoll } from "../support/atoll.js";
 
@@ -78,6 +79,16 @@ describe("a mission on its way from a plan to a game", () => {
   let asked: Array<string | undefined>;
   let status: Record<string, unknown>;
   let errors: string[];
+  let speaks: boolean;
+  /** Says everything in the list but what somebody shouts for help. */
+  const speak: Speaker = async ({ list, done }) => {
+    for (const { file, says } of (JSON.parse(readFileSync(list, "utf8")) as { lines: Array<{ file: string; says: string }> }).lines) {
+      if (file.endsWith("-help.wav")) continue;
+      writeFileSync(path.join(path.dirname(list), file), "RIFF");
+      writeFileSync(path.join(path.dirname(list), `${file}.json`), JSON.stringify({ says }));
+      done();
+    }
+  };
   const plays = (player?: Player, write: Writer = async () => atoll()) => {
     const world = {
       list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
@@ -91,7 +102,7 @@ describe("a mission on its way from a plan to a game", () => {
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
-    return new Plays(engine, world, store, write, player ?? winner, () => adapter);
+    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, player ?? winner, () => adapter);
   };
   const stock = () => {
     packsOf(playBook("goods"), playBook("looks")).forEach(pack);
@@ -104,7 +115,7 @@ describe("a mission on its way from a plan to a game", () => {
   beforeEach(() => {
     engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: false });
     projectId = engine.adoptProject({ name: "Play test", root_path: root, engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
-    [recipes, asked, errors] = [new Map(), [], []];
+    [recipes, asked, errors, speaks] = [new Map(), [], [], false];
     status = { status: "ready", problem: null, failed: {}, ways: true, owed: [], built: [7, 7] };
   });
   afterEach(() => engine.close());
@@ -115,11 +126,24 @@ describe("a mission on its way from a plan to a game", () => {
     const mission = all.lay(projectId, "atoll", atoll());
     const state = await all.make(projectId, "atoll");
     expect(state.problem).toBeNull();
-    expect(state.went.map((w) => w.step)).toEqual(["place", "packs", "plugin", "world", "test"]);
+    expect(state.went.map((w) => w.step)).toEqual(["place", "voices", "packs", "plugin", "world", "test"]);
     expect(asked).toEqual([undefined, ...mission.stories.map((s) => s.id)]);
     expect(JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")).People).toHaveLength(mission.people.length);
     expect(JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")).Moves.Ways).toHaveProperty("unarmed");
     expect(all.list(projectId)).toMatchObject([{ id: "atoll", title: "Still Water", now: null, problem: null }]);
+  });
+
+  it("gives everybody the recordings that are there, and the words alone where one is missing", async () => {
+    stock();
+    speaks = true;
+    const all = plays();
+    const mission = all.lay(projectId, "atoll", atoll());
+    const said = (await all.make(projectId, "atoll", "voices")).went[0]!.said;
+    expect(said).toMatch(new RegExp(`^${mission.people.length} voices, \\d+ of \\d+ lines$`));
+    const people = JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")).People as Array<{ Id: string; Barks: Array<{ Of: string; Says: string; Voice: string }> }>;
+    const barks = people.flatMap((p) => p.Barks.map((b) => ({ ...b, id: p.Id })));
+    expect(barks.length).toBeGreaterThan(0);
+    for (const b of barks) expect([b.Says.length > 0, b.Voice]).toEqual([true, b.Of === "help" ? "" : `atoll/${b.id}-${b.Of}.wav`]);
   });
 
   it("begins with a wish, and changes the plan that is there with the next one", async () => {
@@ -129,7 +153,7 @@ describe("a mission on its way from a plan to a game", () => {
     expect((await all.make(projectId, "atoll", "plan")).problem).toMatch(/Say first/);
     const state = await all.make(projectId, "atoll", "plan", { ask: "Low Tide", mind: { tool: "claude" } });
     expect(state).toMatchObject({ problem: null, wish: { ask: "Low Tide" } });
-    expect(state.went.map((w) => w.step)).toEqual(["plan", "place", "packs", "plugin", "world", "test"]);
+    expect(state.went.map((w) => w.step)).toEqual(["plan", "place", "voices", "packs", "plugin", "world", "test"]);
     await all.make(projectId, "atoll", "plan");
     expect(heard).toEqual([undefined, "Low Tide"]);
   });
@@ -145,7 +169,7 @@ describe("a mission on its way from a plan to a game", () => {
     status = { ...status, failed: { rock: "no such scan" } };
     const state = await all.make(projectId, "atoll", "plugin");
     expect(state.problem).toBe("rock did not come: no such scan");
-    expect(state.went.map((w) => w.step)).toEqual(["place", "packs", "plugin"]);
+    expect(state.went.map((w) => w.step)).toEqual(["place", "voices", "packs", "plugin"]);
   });
 
   it("does not build a place again that did not change, unless asked for just that", async () => {

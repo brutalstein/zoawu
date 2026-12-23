@@ -9,13 +9,15 @@ import { bringPacks, bringPlay, bringPlugins, hasAsset, packsOf, playBook, RealU
 import { z } from "zod";
 import type { MindChoice } from "../runtime/minds.js";
 import { unreal } from "../runtime/room.js";
+import type { VoiceProgram } from "../runtime/tools.js";
 import type { World } from "../world/world.js";
+import { recordVoices, spokenLines, type Speaker } from "./voices.js";
 
 /** What is kept of a mission in `play/<id>.json`: what was thought of, and what was measured out of it. */
 const PlayFileSchema = z.object({ plan: SitePlanSchema, mission: MissionSchema });
 
 /** The way from a brief to a game that is known to work. Whoever has a plan already begins with the place. */
-export const PLAY_STEPS = ["plan", "place", "packs", "plugin", "world", "test"] as const;
+export const PLAY_STEPS = ["plan", "place", "voices", "packs", "plugin", "world", "test"] as const;
 export type PlayStep = (typeof PLAY_STEPS)[number];
 interface Went {
   step: PlayStep;
@@ -27,11 +29,13 @@ export interface Wish {
   mind: MindChoice;
 }
 /** Writes a plan, or changes the one there is. */
-export type Writer = (projectId: string, wish: Wish, plan: SitePlan | undefined, signal: AbortSignal) => Promise<SitePlan>;
+export type Writer = (projectId: string, wish: Wish, plan: SitePlan | undefined, signal: AbortSignal, tell: (said: string) => void) => Promise<SitePlan>;
 export interface PlayState {
   now: PlayStep | null;
   went: Went[];
   problem: string | null;
+  /** How far the step is that is being done. */
+  doing?: string | undefined;
   /** What was asked for, and of whom. */
   wish?: Wish | undefined;
   /** Which recipe the place was last built from. */
@@ -78,6 +82,7 @@ export function readTrial(log: string, seconds: number): Trial {
 /** The missions of a game: each is played in the place of the same name. */
 export class Plays {
   private readonly running = new Map<string, AbortController>();
+  private readonly doing = new Map<string, string>();
 
   constructor(
     private readonly engine: ZoawuEngine,
@@ -85,6 +90,7 @@ export class Plays {
     /** The packs of this computer lie here: an Unreal project of their own. */
     private readonly store: string,
     private readonly write: Writer,
+    private readonly voices: { program: () => { voice: VoiceProgram; ear: VoiceProgram | null } | null; speak: Speaker },
     private readonly play: Player = playUnreal,
     private readonly adapter = () => new RealUnrealEngineAdapter(),
     private readonly launch = openUnreal,
@@ -117,7 +123,9 @@ export class Plays {
     const file = this.stateFile(this.root(projectId), id);
     const state = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as PlayState) : { now: null, went: [], problem: null };
     // Nobody works on it any more when the daemon was closed in the middle.
-    return state.now && !this.running.has(this.key(projectId, id)) ? { ...state, now: null, problem: state.problem ?? "It was stopped before it was done." } : state;
+    const key = this.key(projectId, id), doing = this.doing.get(key);
+    if (state.now && !this.running.has(key)) return { ...state, now: null, problem: state.problem ?? "It was stopped before it was done." };
+    return doing ? { ...state, doing } : state;
   }
 
   /** What the self-player saw on its last ways, the newest last: `<way>/<picture>`. */
@@ -173,6 +181,7 @@ export class Plays {
     try {
       for (const step of PLAY_STEPS.slice(first)) {
         state.now = step;
+        this.doing.delete(key);
         keep();
         const began = Date.now();
         const recipe = step === "world" ? createHash("sha256").update(JSON.stringify(this.world.read(projectId, id).recipe)).digest("hex") : "";
@@ -187,6 +196,7 @@ export class Plays {
       state.problem = end.signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
     } finally {
       this.running.delete(key);
+      this.doing.delete(key);
       state.now = null;
       keep();
     }
@@ -198,7 +208,7 @@ export class Plays {
       const { wish } = this.state(projectId, id);
       if (!wish) throw new OrchestratorError("PLAY_NO_WISH", "Say first what the mission should be.");
       const old = existsSync(this.fileOf(this.root(projectId), id)) ? this.read(projectId, id).plan : undefined;
-      const plan = await this.write(projectId, wish, old, signal);
+      const plan = await this.write(projectId, wish, old, signal, (said) => this.doing.set(this.key(projectId, id), said));
       signal.throwIfAborted();
       this.lay(projectId, id, plan);
       return `${plan.title}: ${plan.buildings.length} buildings, ${plan.people.length} people, ${plan.stories.length} stories`;
@@ -206,6 +216,11 @@ export class Plays {
     place: async (projectId, id) => {
       const { people, things } = this.lay(projectId, id, this.read(projectId, id).plan);
       return `${people.length} people, ${things.length} things`;
+    },
+    voices: async (projectId, id, signal) => {
+      const program = this.voices.program();
+      if (!program) return "no voice program on this computer, so only words are shown";
+      return recordVoices(this.root(projectId), id, this.read(projectId, id).mission, this.voices.speak, { ...program, signal, tell: (said) => this.doing.set(this.key(projectId, id), said) });
     },
     packs: async (projectId, id) => {
       const root = this.root(projectId), adapter = this.adapter();
@@ -274,7 +289,7 @@ export class Plays {
     const sounds = chooseSounds(playBook("sounds") as SoundBook, "sea", (asset) => hasAsset(root)(asset));
     const target = root.resolveRelative(`Content/Zoawu/Play/${id}.json`);
     mkdirSync(path.dirname(target), { recursive: true });
-    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds })));
+    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds, lines: spokenLines(root, id, mission) })));
     return `${people ? "dressed people" : "people without clothes (their pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
   }
 

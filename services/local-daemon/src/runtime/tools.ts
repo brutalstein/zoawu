@@ -15,9 +15,13 @@ export interface VoiceProgram {
 }
 
 /** The voice program, if somebody has put one on this computer: `<home>/tools/voice/voice.json`. */
-export function voiceProgram(homeDir: string): VoiceProgram | null {
-  const folder = path.join(homeDir, "tools", "voice");
-  const file = path.join(folder, "voice.json");
+export const voiceProgram = (homeDir: string) => program(homeDir, "voice");
+/** The one that listens to recordings and writes down what it hears: `<home>/tools/ear/ear.json`. */
+export const earProgram = (homeDir: string) => program(homeDir, "ear");
+
+function program(homeDir: string, kind: "voice" | "ear"): VoiceProgram | null {
+  const folder = path.join(homeDir, "tools", kind);
+  const file = path.join(folder, `${kind}.json`);
   if (!existsSync(file)) return null;
   const { name, cli, model, license } = JSON.parse(readFileSync(file, "utf8")) as Partial<VoiceProgram>;
   if (!name || !cli || !model) return null;

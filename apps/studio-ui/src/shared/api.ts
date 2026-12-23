@@ -447,18 +447,20 @@ export const storyApi = {
 };
 
 /** The way from words to a mission that was won. */
-export type PlayStep = "plan" | "place" | "packs" | "plugin" | "world" | "test";
+export type PlayStep = "plan" | "place" | "voices" | "packs" | "plugin" | "world" | "test";
 export interface PlayState {
   now: PlayStep | null;
   went: Array<{ step: PlayStep; seconds: number; said: string }>;
   problem: string | null;
+  /** How far the step is that is being done. */
+  doing?: string;
   wish?: { ask: string; mind: Drawer };
   /** What the self-player saw, the newest last. */
   pictures: string[];
 }
 const playRoute = roomRoute("play");
 export const playApi = {
-  list: (projectId: string) => request<Array<{ id: string; title: string }>>(playRoute(projectId)),
+  list: (projectId: string) => request<Array<{ id: string; title: string; now: PlayStep | null }>>(playRoute(projectId)),
   read: (projectId: string, id: string) => request<{ plan: SitePlan }>(playRoute(projectId, id)),
   state: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "state")),
   picture: (projectId: string, id: string, name: string) => fileOf(playRoute(projectId, id, `file/${name}`), name),

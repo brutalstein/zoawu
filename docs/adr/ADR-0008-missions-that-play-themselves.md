@@ -14,7 +14,8 @@ One prompt has to become a whole Unreal game that can be won. A model that write
 - **One plugin plays every mission.** `ZoawuPlay` reads `Content/Zoawu/Play/<id>.json`. It knows guards, disguises, traps, bodies and ways out, and nothing about any one game.
 - **What is used is data.** The books in `templates/unreal-play` (`goods`, `looks`, `moves`, `people`, `sounds`) name ready assets, the best first. What is not on the computer has something else stand in for it, or is left out and reported.
 - **People are put together from one wardrobe.** `dressPeople` gives each a face, hair and clothes by role and outfit: staff alike, guests all different, the hero with one face in every outfit.
-- **The daemon goes the way step by step** (`plan`, `place`, `packs`, `plugin`, `world`, `test`), keeps what each step took, and goes on from any of them. A place that did not change is not built again.
+- **Everybody has a voice of their own.** It is made once from how they look (`core/src/cast/voices.ts`), and they say their lines and the calls of `barks.json` with it. A second program writes down what it hears; what cannot be understood is spoken again, and a line that never comes out right is only shown. The recordings are `.wav` files next to the mission, which the plugin reads while the game runs, so a changed line needs no build. Recording has a step to itself, because the game and the voices want the same graphics card.
+- **The daemon goes the way step by step** (`plan`, `place`, `voices`, `packs`, `plugin`, `world`, `test`), keeps what each step took, and goes on from any of them. A place that did not change is not built again.
 - **A mission counts as made when it was won.** A self-player sends the same input as a person and plays the mission once with the pistol and once by each of its stories.
 
 ## Consequences

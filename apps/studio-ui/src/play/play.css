@@ -6,17 +6,11 @@
   height: 100%;
   object-fit: cover;
 }
-.play .stage-title h1 {
-  font-size: clamp(2rem, 1.2rem + 3cqi, 3.4rem);
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-  text-shadow: 0 1px 18px rgb(0 0 0 / 0.5);
-}
-.play-start {
+.play-wait {
   position: absolute;
   top: 50%;
   left: 50%;
-  z-index: 2;
+  color: var(--muted);
   transform: translate(calc(var(--shift) - 50%), -50%);
 }
 .play-reel {
@@ -49,11 +43,11 @@
 .play-steps {
   display: grid;
   gap: 22px;
-  padding: 4px;
+  padding: 16px 16px 28px;
 }
 .play-steps header {
   display: grid;
-  gap: 6px;
+  gap: 10px;
   line-height: 1.5;
 }
 .play-steps :is(ol, ul) {
@@ -62,7 +56,7 @@
   padding: 0;
   list-style: none;
 }
-.play-steps ol > li {
+.play-steps > ol > li {
   display: grid;
   grid-template-columns: 18px 1fr auto auto;
   gap: 10px;
@@ -71,7 +65,7 @@
   border-radius: var(--r-in);
   transition: background 0.4s var(--spring);
 }
-.play-steps ol > li > svg {
+.play-steps > ol > li > svg {
   margin-top: 2px;
 }
 .play-steps li strong {
@@ -104,7 +98,19 @@
 .play-steps [data-is="later"] {
   opacity: 0.62;
 }
-.play-steps ol .btn.icon {
+.play-steps .capsule {
+  justify-content: space-between;
+}
+.play-steps .capsule select {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+.play-steps header .big {
+  margin-top: 4px;
+}
+.play-steps > ol .btn.icon {
   margin: -5px 0;
 }
 .play-steps h2 {
@@ -115,6 +121,13 @@
   padding: 8px 10px;
   border-radius: var(--r-in);
   background: var(--fill);
+}
+.play-steps .play-ways ol {
+  gap: 6px;
+  margin-top: 4px;
+  padding-left: 18px;
+  color: var(--muted);
+  list-style: decimal;
 }
 .play-steps .spin {
   animation: play-spin 1s linear infinite;

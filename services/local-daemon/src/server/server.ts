@@ -29,6 +29,7 @@ import { drawWorld } from "../world/draw.js";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { Films } from "../film/film.js";
 import { Plays } from "../play/play.js";
+import { speakLines } from "../play/voices.js";
 import { writePlan } from "../play/writer.js";
 import { freeFolder, pickFolder } from "../runtime/folders.js";
 import { BodyTooLarge, briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
@@ -39,6 +40,7 @@ import { readBrief } from "../plan/read.js";
 import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
+import { earProgram, voiceProgram } from "../runtime/tools.js";
 import { castRoute } from "../routes/cast.js";
 import { crowdRoute } from "../routes/crowd.js";
 import { filmRoute } from "../routes/film.js";
@@ -734,7 +736,13 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const models = new Models(engine);
   const films = new Films(engine, stage, options.homeDir, recordings, cast, world);
   const drawn = (kind: "world" | "cast" | "film") => ({ easel, draw: (projectId: string, id: string, ask: string, mind: MindChoice) => sketch(kind, projectId, id, ask, mind) });
-  const plays = new Plays(engine, world, path.join(options.homeDir, "warehouse"), (projectId, { ask, mind }, plan, signal) => writePlan(services, mind, { project: engine.getProject(projectId), ask, plan, signal }));
+  const plays = new Plays(engine, world, path.join(options.homeDir, "warehouse"), (projectId, { ask, mind }, plan, signal, tell) => writePlan(services, mind, { project: engine.getProject(projectId), ask, plan, signal, tell }), {
+    program: () => {
+      const voice = voiceProgram(options.homeDir);
+      return voice && { voice, ear: earProgram(options.homeDir) };
+    },
+    speak: speakLines,
+  });
   const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast)), playRoute(plays, inBackground)];
 
   await new Promise<void>((resolve, reject) => {

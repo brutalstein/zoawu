@@ -414,6 +414,11 @@ void AZwPerson::PassedBy()
 	}
 }
 
+void AZwPerson::Bark(FName Of)
+{
+	if (const FZwBark* Found = Spec.Barks.FindByPredicate([Of](const FZwBark& Each) { return Each.Of == Of; })) Say(Found->Says, Found->Voice);
+}
+
 void AZwPerson::Say(const FString& Text, const FString& Voice)
 {
 	if (!Text.IsEmpty() && IsUp()) Game->Heard(this, Text, Voice);

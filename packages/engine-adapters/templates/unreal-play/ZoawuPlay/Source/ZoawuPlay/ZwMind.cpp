@@ -138,7 +138,7 @@ void AZwMind::Sure()
 	if (Why == TEXT("private"))
 	{
 		Patience = 9;
-		Me->Say(bGuard ? TEXT("This area is closed. You need to leave.") : TEXT("Excuse me, you can't be in here."), TEXT("bark_leave"));
+		Me->Bark(bGuard ? TEXT("leave") : TEXT("leave_staff"));
 		Turn(EZwMood::Warn);
 		return;
 	}
@@ -153,13 +153,13 @@ void AZwMind::Alarm(const FVector& At)
 	const bool bFights = Me->Spec.Role == TEXT("guard") && Me->Spec.Armed;
 	if (bFights && Mood != EZwMood::Fight)
 	{
-		Me->Say(TEXT("Contact! Over here!"), TEXT("bark_contact"));
+		Me->Bark(TEXT("contact"));
 		Turn(EZwMood::Fight);
 		Lost = 0;
 	}
 	else if (!bFights && Mood != EZwMood::Flee)
 	{
-		if (FMath::FRand() < 0.4f) Me->Say(TEXT("Oh God. Somebody help!"), TEXT("bark_help"));
+		if (FMath::FRand() < 0.4f) Me->Bark(TEXT("help"));
 		Turn(EZwMood::Flee);
 	}
 }
@@ -172,13 +172,13 @@ void AZwMind::HearNoise(const FVector& At, FName What, AZwPerson* By)
 	if (What == TEXT("shot"))
 	{
 		if (By && By->Spec.Role == TEXT("guard") && !Game->IsHunted()) return;
-		if (bGuard) { Me->Say(TEXT("Shots fired!"), TEXT("bark_shots")); Turn(EZwMood::Search); }
+		if (bGuard) { Me->Bark(TEXT("shots")); Turn(EZwMood::Search); }
 		else Turn(EZwMood::Flee);
 		return;
 	}
 	if (Mood == EZwMood::Routine)
 	{
-		if (FMath::FRand() < 0.5f) Me->Say(TEXT("What was that?"), TEXT("bark_what"));
+		if (FMath::FRand() < 0.5f) Me->Bark(TEXT("what"));
 		Turn(EZwMood::Wonder);
 	}
 }
@@ -258,7 +258,7 @@ void AZwMind::Live(float DeltaSeconds)
 	case EZwMood::Wonder:
 		if (Since < 0.8f) { Face(Interest, DeltaSeconds); return; }
 		if (!bThere) { if (Go(Interest, 170, 90)) { bThere = true; Left = 5; Me->Do(TEXT("search")); } return; }
-		if ((Left -= DeltaSeconds) <= 0) { Me->Say(TEXT("Must have been nothing."), TEXT("bark_nothing")); Turn(EZwMood::Routine); }
+		if ((Left -= DeltaSeconds) <= 0) { Me->Bark(TEXT("nothing")); Turn(EZwMood::Routine); }
 		return;
 	case EZwMood::Search:
 		if (!bThere)
@@ -286,13 +286,13 @@ void AZwMind::Live(float DeltaSeconds)
 	case EZwMood::Warn:
 	{
 		const FZwVerdict Verdict = Game->Judge(Me);
-		if (Verdict.Rate <= 0) { Me->Say(TEXT("Thank you. Have a good day."), TEXT("bark_thanks")); Notice = 0; Turn(EZwMood::Routine); return; }
+		if (Verdict.Rate <= 0) { Me->Bark(TEXT("thanks")); Notice = 0; Turn(EZwMood::Routine); return; }
 		if (Lost > 4) { Turn(EZwMood::Search); return; }
 		if (Verdict.Why != TEXT("private")) { Why = Verdict.Why; Game->Seen(Me, Why); Alarm(LastSeen); return; }
 		if (Go(Hero->GetActorLocation(), 230, 170)) Face(Hero->GetActorLocation(), DeltaSeconds);
 		const float Before = Patience;
 		Patience -= DeltaSeconds;
-		if (Before > 4 && Patience <= 4) Me->Say(TEXT("Last warning. Out. Now."), TEXT("bark_last"));
+		if (Before > 4 && Patience <= 4) Me->Bark(TEXT("last"));
 		if (Patience <= 0) { Game->Seen(Me, TEXT("private")); Alarm(LastSeen); if (Mood == EZwMood::Flee) Game->CallGuards(LastSeen); }
 		return;
 	}

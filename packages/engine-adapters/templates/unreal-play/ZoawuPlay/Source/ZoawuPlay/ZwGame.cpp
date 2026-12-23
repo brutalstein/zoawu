@@ -172,7 +172,7 @@ FZwVerdict AZwGame::Judge(const AZwPerson* Eye) const
 	const FName Wears = Hero->Outfit;
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (InHand) return { TEXT("body"), 3 };
-	if (Now < GuiltyUntil) return { TEXT("crime"), 2.5f };
+	if (Now < GuiltyUntil || (Now < TampersUntil && FVector::Dist(Eye->GetActorLocation(), Hero->GetActorLocation()) < Tampering)) return { TEXT("crime"), 2.5f };
 	const bool bHidesWeapon = !Hero->bDrawn;
 	const FZwZone* Zone = ZoneAt(Hero->GetActorLocation());
 	const FZwPersonSpec* Fellow = Mission->People.FindByPredicate([Wears](const FZwPersonSpec& Each) { return Each.Outfit == Wears && Each.Armed; });
@@ -190,16 +190,17 @@ FZwVerdict AZwGame::Judge(const AZwPerson* Eye) const
 	return {};
 }
 
-void AZwGame::Crime(AZwPerson* Who, float Seconds)
+void AZwGame::Crime(AZwPerson* Who, float Seconds, float Reach)
 {
-	if (Who == Hero) GuiltyUntil = FMath::Max(GuiltyUntil, GetWorld()->GetTimeSeconds() + Seconds);
+	double& Until = Reach > Tampering ? GuiltyUntil : TampersUntil;
+	if (Who == Hero) Until = FMath::Max(Until, GetWorld()->GetTimeSeconds() + Seconds);
 }
 
 void AZwGame::Seen(AZwMind* By, FName Why) { Seen(Cast<AZwPerson>(By->GetPawn()), Why); }
 
 void AZwGame::Seen(AZwPerson* By, FName Why)
 {
-	if (!Burnt.Contains(Hero->Outfit)) { ++Spotted; Tell(TEXT("Your disguise is compromised")); Sound(TEXT("spotted"), Hero->GetActorLocation()); }
+	if (!Burnt.Contains(Hero->Outfit)) { ++Spotted; UE_LOG(LogTemp, Display, TEXT("ZoawuPlay %s sees through the hero: %s"), By ? *By->Spec.Id.ToString() : TEXT("somebody"), *Why.ToString()); Tell(TEXT("Your disguise is compromised")); Sound(TEXT("spotted"), Hero->GetActorLocation()); }
 	Burnt.Add(Hero->Outfit);
 	Hunted = 40;
 	CallGuards(Hero->GetActorLocation());
@@ -219,9 +220,9 @@ void AZwGame::CallGuards(const FVector& At)
 
 void AZwGame::BodyFound(AZwPerson* Body, AZwPerson* By)
 {
-	if (Body->bByAccident) { By->Say(TEXT("There's been an accident! Get a doctor!"), TEXT("bark_accident")); return; }
+	if (Body->bByAccident) { By->Bark(TEXT("accident")); return; }
 	++Bodies;
-	By->Say(TEXT("There's a body here!"), TEXT("bark_body"));
+	By->Bark(TEXT("body"));
 	if (Body->bStripped) Burnt.Add(Body->Outfit);
 	CallGuards(Body->GetActorLocation());
 	Tell(TEXT("A body was found"));
@@ -231,7 +232,9 @@ void AZwGame::Revive(AZwPerson* Body)
 {
 	Body->WakeUp();
 	if (AZwMind* Mind = Cast<AZwMind>(Body->GetController())) Mind->CameBack();
-	if (Body->bStripped) Burnt.Add(Body->Outfit);
+	if (!Body->bStripped) return;
+	Burnt.Add(Body->Outfit);
+	UE_LOG(LogTemp, Display, TEXT("ZoawuPlay %s tells who took %s"), *Body->Spec.Id.ToString(), *Body->Outfit.ToString());
 }
 
 FVector AZwGame::Refuge(const AZwPerson* From) const
@@ -350,7 +353,7 @@ void AZwGame::Heard(AZwPerson* Who, const FString& Text, const FString& Voice)
 	if (FVector::Dist(Who->GetActorLocation(), Hero->GetActorLocation()) > 1500) return;
 	Lines.Add({ Who->Spec.Name, Text, GetWorld()->GetTimeSeconds() + 1.6 + Text.Len() * 0.055 });
 	if (Lines.Num() > 3) Lines.RemoveAt(0);
-	Sound(FName(*Voice), Who->Eyes());
+	Ear->Speak(Voice, Who);
 }
 
 void AZwGame::Tell(const FString& Text)

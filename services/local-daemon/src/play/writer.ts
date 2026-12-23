@@ -30,12 +30,16 @@ The ways to do it
 
 Form
 - ids are short and speaking: a-z, 0-9 and -. No two things, rooms, grounds, buildings or people share one. An id that is named anywhere exists.
+- The briefing is read while the first steps are taken: at most 300 characters.
 - English everywhere. Plain, exact words.`;
 
 const REPAIRS = 3;
 
 /** What keeps a plan from being built and played, in words that whoever wrote it can work with. */
-export function planProblems(plan: SitePlan): string[] {
+export function planProblems(answer: unknown): string[] {
+  const read = SitePlanSchema.safeParse(answer);
+  if (!read.success) return read.error.issues.slice(0, 30).map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+  const plan = read.data;
   const wrong = checkSite(plan);
   if (wrong.length) return wrong;
   try {
@@ -46,19 +50,31 @@ export function planProblems(plan: SitePlan): string[] {
   }
 }
 
+/** What there is of a plan while it is written. */
+function soFar(part: unknown): string {
+  const plan = (part ?? {}) as Record<string, unknown>;
+  const count = (key: string, one: string, many: string) => {
+    const n = Array.isArray(plan[key]) ? plan[key].length : 0;
+    return n ? [`${n} ${n === 1 ? one : many}`] : [];
+  };
+  const parts = [...count("buildings", "building", "buildings"), ...count("grounds", "ground", "grounds"), ...count("people", "person", "people"), ...count("stories", "story", "stories")];
+  return [typeof plan.title === "string" ? plan.title : "", parts.join(", ")].filter(Boolean).join(": ");
+}
+
 /** The plan of a mission from a brief, or a change of the one there is. What does not hang together goes back to whoever wrote it. */
 export async function writePlan(
   services: LocalRuntimeServices,
   mind: MindChoice,
-  input: { project: Project; ask: string; plan?: SitePlan | undefined; signal?: AbortSignal | undefined },
+  input: { project: Project; ask: string; plan?: SitePlan | undefined; signal?: AbortSignal | undefined; tell?: ((said: string) => void) | undefined },
 ): Promise<SitePlan> {
   const question = `${RULES}\n\nThe brief: ${input.ask}`;
-  const ask = (more: string) => askJson(services, mind, { project: input.project, schema: SitePlanSchema, signal: input.signal, prompt: `${question}\n\n${more}` });
+  const ask = (more: string) => askJson(services, mind, { project: input.project, schema: SitePlanSchema, raw: true, signal: input.signal, heard: input.tell && ((part) => input.tell!(soFar(part))), prompt: `${question}\n\n${more}` });
   let plan = await ask(input.plan ? `The mission as it is now:\n${JSON.stringify(input.plan)}\n\nAnswer with the whole plan. Leave everything as it is that the brief does not ask about.` : "Write the whole plan.");
   for (let i = 0; ; i++) {
     const wrong = planProblems(plan);
-    if (!wrong.length) return plan;
+    if (!wrong.length) return SitePlanSchema.parse(plan);
     if (i === REPAIRS) throw new Error(`The plan does not hang together:\n${wrong.slice(0, 5).join("\n")}`);
+    input.tell?.(`Puts ${wrong.length} ${wrong.length === 1 ? "thing" : "things"} right`);
     plan = await ask(`Your plan:\n${JSON.stringify(plan)}\n\nIt cannot be built, because:\n${wrong.map((w) => `- ${w}`).join("\n")}\n\nAnswer with the whole plan, with these put right and everything else as it is.`);
   }
 }

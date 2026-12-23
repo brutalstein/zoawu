@@ -1,5 +1,6 @@
 import { ITEM_KINDS, type Mission, type MissionProblem } from "@zoawu/contracts";
 import type { Dress } from "../cast/dress.js";
+import type { SpokenLine } from "../cast/voices.js";
 import { OrchestratorError } from "../orchestration/orchestrator.js";
 
 type Vector = readonly [number, number, number];
@@ -86,8 +87,8 @@ export interface Staging {
     acts: Record<string, { clip: string; loop?: boolean; upper?: boolean }>;
   };
   sounds: ReturnType<typeof chooseSounds>;
-  /** Recording of a line, by its words. */
-  voices?: Record<string, string>;
+  /** What people say, and the recording where there is one: a file next to the mission. */
+  lines?: Array<SpokenLine & { file?: string }>;
   calm?: string | undefined;
   tense?: string | undefined;
 }
@@ -160,6 +161,7 @@ const colour = (hex: string) => {
 export function stageMission(mission: Mission, staging: Staging) {
   const [problem] = checkMission(mission);
   if (problem) throw new OrchestratorError("MISSION_BROKEN", `${problem.where}: ${problem.say}`);
+  const spoken = (person: string, says: string) => staging.lines?.find((l) => l.person === person && !l.of && l.says === says)?.file ?? "";
   const bodyOf = (id: string, outfit: string) => staging.bodies[id] ?? staging.bodies[outfit] ?? "";
   return {
     Title: mission.title,
@@ -175,7 +177,8 @@ export function stageMission(mission: Mission, staging: Staging) {
     People: mission.people.map((p) => ({
       Id: p.id, Name: p.name, Role: p.role, Outfit: p.outfit, Body: bodyOf(p.id, p.outfit), Dress: dressed(staging.dress?.[p.id]), Armed: p.armed, Knows: p.knows, Carries: p.carries,
       ...(p.guards && { Guards: p.guards }),
-      Route: p.route.map((s) => ({ Spot: s.spot, Seconds: s.seconds, Says: s.says, Voice: staging.voices?.[s.says] ?? "" })),
+      Route: p.route.map((s) => ({ Spot: s.spot, Seconds: s.seconds, Says: s.says, Voice: spoken(p.id, s.says) })),
+      Barks: (staging.lines ?? []).filter((l) => l.person === p.id && l.of).map((l) => ({ Of: l.of, Says: l.says, Voice: l.file ?? "" })),
     })),
     Things: mission.things.map((t) => ({
       Id: t.id, Name: t.name, Kind: t.kind, At: vector(t.at), Yaw: t.yaw, Mesh: t.mesh ?? "", Scale: t.scale, Does: t.does, Illegal: t.illegal, Count: t.count, Silenced: t.silenced, Says: t.says,

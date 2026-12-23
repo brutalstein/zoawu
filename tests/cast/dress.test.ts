@@ -29,6 +29,14 @@ describe("who wears what", () => {
     expect(slot(c, "Hair")).toBeUndefined();
   });
 
+  it("tells a long face from long hair", () => {
+    const { a, b, c } = dressPeople([who("a", "guest", "Male, 44, long flat face, shaved head"), who("b", "guest", "Male, long jaw, blond crew cut"), who("c", "guest", "Female, sharp face, blonde plait")], outfits, wardrobe) as Record<"a" | "b" | "c", ReturnType<typeof dressPeople>[string]>;
+    expect(slot(a, "Hair")).toBeUndefined();
+    expect(slot(b, "Hair").item).toMatch(/Buzz/);
+    expect(slot(b, "Hair").numbers!.Melanin).toBeLessThan(0.4);
+    expect(slot(c, "Hair").item).toMatch(/Updo/);
+  });
+
   it("makes a crowd of different people, and the same one again", () => {
     const many = Array.from({ length: 24 }, (_, i) => who(`guest-${i}`, "guest", "", true));
     const crowd = dressPeople(many, outfits, wardrobe);

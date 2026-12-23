@@ -142,7 +142,7 @@ const extras = [along("plant", 22), one("floor-lamp"), one("basket")];
 
 /** What a room of each use holds, the most needed first. What finds no room is left out. */
 const HOLDS: Record<RoomUse | "hall", Need[]> = {
-  hall: [along("sideboard", 14, "table-lamp"), along("plant", 24), along("bench", 30), along("sideboard", 30, "vase"), along("basket", 30)],
+  hall: [along("sideboard", 14, "table-lamp"), along("bench", 30), along("sideboard", 30, "vase"), along("basket", 30)],
   lobby: [{ where: "wall", make: (g) => g.desk() }, island, seats, one("sideboard", "phone", "table-lamp"), one("plant"), ...extras, one("shelf")],
   living: [seats, island, one("tv-stand", "stand", "tv"), one("sideboard", "phone", "vase"), ...extras, one("shelf")],
   dining: [{ where: "middle", make: (g) => g.dining(6), times: (a) => Math.max(1, Math.floor(a / 32)) }, one("sideboard", "stand", "vase"), ...extras],
@@ -200,8 +200,10 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
         if (side) {
           const along = side === "s" || side === "n" ? [box.x0, box.x1] : [box.y0, box.y1];
           if (g.tall > 95 && holes.some((h) => h.side === side && !h.way && along[0]! < h.to && along[1]! > h.from)) return;
-          const walk = boxOf({ ...g.rect, y0: g.rect.y1, y1: g.rect.y1 + WALK }, x, y, yaw);
+          const ahead = { ...g.rect, y0: g.rect.y1, y1: g.rect.y1 + (use === "hall" ? 120 : WALK) }, walk = boxOf(ahead, x, y, yaw);
           if (taken.some((t) => over(walk, t))) return;
+          // In a hall everybody has to get past, also where the next piece stands across from this one.
+          if (use === "hall" && (!inside(walk) || taken.some((t) => over(boxOf({ ...ahead, x0: g.rect.x0 - 80, x1: g.rect.x1 + 80 }, x, y, yaw), t)))) return;
         }
         found.push({ worth, x, y, yaw, box });
       };

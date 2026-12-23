@@ -8,7 +8,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundAttenuation.h"
-#include "Sound/SoundWave.h"
+#include "Audio.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "TimerManager.h"
 
 UZwEar::UZwEar() { PrimaryComponentTick.bCanEverTick = true; }
@@ -66,7 +69,21 @@ void UZwEar::Play(FName Name, const FVector& At)
 			GetWorld()->GetTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Take, At, Volume, Pitch, Far = Layer.Far] { UGameplayStatics::PlaySoundAtLocation(this, Take, At, Volume, Pitch, 0, Reach(Far)); }), Layer.After, false);
 		}
 	}
-	else if (const FString Path = Name.ToString(); Path.StartsWith(TEXT("/"))) if (USoundBase* Take = Load(Path)) UGameplayStatics::PlaySoundAtLocation(this, Take, At, 1, 1, 0, Reach(2200));
+}
+
+void UZwEar::Speak(const FString& File, AZwPerson* Who)
+{
+	TArray<uint8> Bytes;
+	FWaveModInfo Info;
+	if (File.IsEmpty() || File.Contains(TEXT("..")) || !FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / TEXT("Zoawu/Play") / File)) || !Info.ReadWaveInfo(Bytes.GetData(), Bytes.Num()) || *Info.pBitsPerSample != 16) return;
+	if (UAudioComponent* Before = Mouths.FindRef(Who)) Before->Stop();
+	USoundWaveProcedural* Words = NewObject<USoundWaveProcedural>(this);
+	Words->SetSampleRate(*Info.pSamplesPerSec);
+	Words->NumChannels = *Info.pChannels;
+	Words->Duration = static_cast<float>(Info.SampleDataSize) / FMath::Max(1u, *Info.pAvgBytesPerSec);
+	Words->SoundGroup = SOUNDGROUP_Voice;
+	Words->QueueAudio(Info.SampleDataStart, Info.SampleDataSize);
+	Mouths.Add(Who, UGameplayStatics::SpawnSoundAttached(Words, Who->GetRootComponent(), NAME_None, FVector(0, 0, 68), EAttachLocation::KeepRelativeOffset, true, 1, 1, 0, Reach(2200)));
 }
 
 void UZwEar::Step(const AZwPerson* Who, bool bRuns)

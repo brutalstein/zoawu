@@ -32,7 +32,7 @@ export interface HouseLayout {
 }
 
 export const STOREY = 360, HIGH = 330;
-const HALL = 240, FRONT = 620, BACK = 480, DECK = 400, SIDE = 170, BAY = 780, INNER = 12, OUTER = 24;
+const HALL = 240, FRONT = 620, BACK = 480, DECK = 400, SIDE = 170, BAY = 880, FLIGHT = 716, INNER = 12, OUTER = 24;
 /** These want the view, and stand open to it when anybody may come in. */
 const VIEW = new Set<RoomUse>(["lobby", "living", "dining", "bar", "bedroom", "office", "library", "spa", "gym"]);
 const OPEN = new Set<RoomUse>(["lobby", "living", "dining", "bar"]);
@@ -104,11 +104,9 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
         if (i) line([x, low], [x, high], []);
         if (!cell.room) {
           (front ? hallFront : hallBack).push({ at: mid - x0, wide: wide - 80, high: 270, kind: "gap" });
-          // The stairs lie along the outer wall and arrive at the right end of the bay.
-          if (s === 0) {
-            const top = x + 40 + 616;
-            drawing.steps.push({ at: [top, y0 + 78, STOREY], yaw: 180, drop: STOREY, run: 28, wide: 120 });
-          } else drawing.rails.push({ a: [x + 14, y0 + 144], b: [x + 656, y0 + 144], low: z });
+          // The stairs lie along the outer wall and arrive at the right end of the bay. A person turns onto them at both ends, so there is room for that.
+          if (s === 0) drawing.steps.push({ at: [x + FLIGHT, y0 + 78, STOREY], yaw: 180, drop: STOREY, run: 28, wide: 120 });
+          else drawing.rails.push({ a: [x + 14, y0 + 144], b: [x + FLIGHT, y0 + 144], low: z });
           (front ? north : south).push({ at: mid - x0, wide: 160, high: 130, sill: s ? 100 : 190, kind: "window" });
           x = end;
           return;
@@ -167,7 +165,7 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
     if (s === 0) slab(whole, 0, 20, "floor");
     else {
       // Round the hole of the stairs, and smooth white from below.
-      const gap: Rect = { x0: x0 + 12, y0: y0 + 12, x1: x0 + 656, y1: y0 + 140 };
+      const gap: Rect = { x0: x0 + 12, y0: y0 + 12, x1: x0 + FLIGHT, y1: y0 + 140 };
       for (const [top, thick, of] of [[z, 14, "floor"], [z - 14, 16, "wall"]] as const) {
         slab({ ...whole, y0: gap.y1 }, top, thick, of);
         slab({ ...whole, y1: gap.y1, x0: gap.x1 }, top, thick, of);

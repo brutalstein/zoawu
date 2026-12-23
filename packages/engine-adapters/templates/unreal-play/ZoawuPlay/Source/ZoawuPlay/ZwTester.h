@@ -25,7 +25,7 @@ private:
 	/** One picture's worth of work on making a fact true. */
 	void Pursue(const FString& Fact, struct FZwWill& Will);
 	/** Nobody does what is forbidden while somebody looks: a player waits for the moment. */
-	bool IsWatched() const;
+	bool IsWatched(float From = 3200) const;
 	void GoAndUse(class AZwThing* Thing, struct FZwWill& Will);
 	void BringDown(class AZwPerson* Who, struct FZwWill& Will);
 	bool Turn(const FVector& At, struct FZwWill& Will) const;

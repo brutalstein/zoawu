@@ -22,10 +22,11 @@ const LISTEN_MS = 2500;
  * One question, one answer in the shape asked for. An online tool is only asked when the person has
  * turned it on, and never for a project that is to stay on this computer.
  */
+/** `raw`: the answer comes back as it was given, for whoever checks it and has it put right. */
 export async function askJson<S extends z.ZodType>(
   services: LocalRuntimeServices,
   mind: MindChoice,
-  { project, prompt, schema, heard, signal, quick }: { project?: Project; prompt: string; schema: S; /** What there is of the answer, while it is written. Not checked against the schema. */ heard?: ((part: unknown) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean },
+  { project, prompt, schema, heard, signal, quick, raw }: { project?: Project; prompt: string; schema: S; /** What there is of the answer, while it is written. Not checked against the schema. */ heard?: ((part: unknown) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean; raw?: boolean },
 ): Promise<z.infer<S>> {
   const local = mind.tool === "ollama";
   const adapter = services.providers.get(local ? services.localLlm.manifest.id : mindProviderId(mind.tool));
@@ -82,6 +83,7 @@ export async function askJson<S extends z.ZodType>(
   } catch {
     throw unusable(mind, "incomplete answer");
   }
+  if (raw) return json as z.infer<S>;
   const answer = schema.safeParse(json);
   if (!answer.success) throw unusable(mind, answer.error.issues[0]?.path.join(".") || "wrong shape");
   return answer.data;

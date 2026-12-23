@@ -76,7 +76,7 @@ void AZwThing::Use(AZwPerson* Who)
 		return;
 	}
 	bUnlocked = true;
-	if (Spec.Illegal) Game->Crime(Who, 2);
+	if (Spec.Illegal) Game->Crime(Who, 2, AZwGame::Tampering);
 	Game->Fact(TEXT("used"), Spec.Id);
 	if (IsItem())
 	{

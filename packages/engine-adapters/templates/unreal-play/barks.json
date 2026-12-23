@@ -1,0 +1,21 @@
+{
+  "manner": {
+    "target": "Unhurried and self-assured, used to being listened to, dry.",
+    "guard": "Low and casual, to a colleague on a long shift, a little bored.",
+    "staff": "Friendly and natural, at work, half to a colleague and half to oneself.",
+    "guest": "Relaxed, on holiday, chatting with a friend."
+  },
+  "barks": {
+    "leave": { "who": ["guard"], "how": "Firm but polite, to a stranger close by.", "says": ["This area is closed. You need to leave.", "Sorry, you can't be in here. Back the way you came, please.", "Hey. Staff only past this point."] },
+    "leave_staff": { "who": ["staff", "guest", "target"], "how": "Surprised and polite.", "says": ["Excuse me, you can't be in here.", "Oh, sorry, I don't think you should be in here."] },
+    "last": { "who": ["guard"], "how": "Hard, a last warning.", "says": ["Last warning. Out. Now.", "I won't ask you again. Move."] },
+    "thanks": { "who": ["guard", "staff"], "how": "Relieved, friendly.", "says": ["Thank you. Have a good day.", "Appreciate it. Enjoy your stay."] },
+    "contact": { "who": ["guard"], "how": "Shouting in alarm, breathless.", "says": ["Contact! Over here!", "Over there! Get down!", "I have eyes on! Shoot!"] },
+    "shots": { "who": ["guard"], "how": "Shouting in alarm.", "says": ["Shots fired!", "Gunfire! Everybody move!"] },
+    "what": { "who": ["guard", "staff", "guest"], "how": "Quiet and puzzled, to oneself.", "says": ["What was that?", "Hello? Is somebody there?", "Did you hear that?"] },
+    "nothing": { "who": ["guard", "staff"], "how": "Muttering, a little annoyed with oneself.", "says": ["Must have been nothing.", "Just the wind again."] },
+    "help": { "who": ["staff", "guest", "target"], "how": "Terrified, crying out.", "says": ["Oh God. Somebody help!", "Help! Security! Please!"] },
+    "body": { "who": ["guard", "staff", "guest"], "how": "Shocked, calling out loudly.", "says": ["There's a body here!", "Oh no. Somebody is down! Over here!"] },
+    "accident": { "who": ["guard", "staff", "guest"], "how": "Shocked, calling for help.", "says": ["There's been an accident! Get a doctor!", "Call a doctor! Quickly, please!"] }
+  }
+}
