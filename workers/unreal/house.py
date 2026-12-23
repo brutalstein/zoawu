@@ -10,6 +10,7 @@ import json
 import math
 
 EDGE = 0.7
+STEPS, SLOPE = "_steps", "slope"
 THICK = {"inner": 12, "outer": 24}
 MADE_OF = {"wall": "plastered_wall", "floor": "oak_wood_planks", "frame": "oak_veneer_01", "roof": "thatch_roof_angled", "ceiling": "bamboo_wall", "stone": "white_sandstone_blocks_02", "tiles": "interior_tiles", "deck": "weathered_brown_planks"}  # when the recipe names nothing
 TILE = {"wall": 260, "floor": 220, "frame": 180, "roof": 260, "ceiling": 240, "stone": 240, "tiles": 120, "deck": 200}
@@ -198,7 +199,7 @@ def hipped(forms, x, y, w, d, base, over, pitch, courses=9, stuff="roof"):
 
 def draw(piece):
     """The whole house as forms, by what they are made of."""
-    forms = {k: Form() for k in ("wall", "floor", "frame", "roof", "ceiling", "stone", "glass", "tiles", "water", "deck")}
+    forms = {k: Form() for k in ("wall", "floor", "frame", "roof", "ceiling", "stone", "glass", "tiles", "water", "deck", *(k + STEPS for k in ("floor", "frame", "stone", "tiles", "deck")), SLOPE)}
     high = piece.get("high", 320)
     for each in piece.get("floors", []):
         (x, y), (w, d) = each["at"], each["size"]
@@ -222,16 +223,19 @@ def draw(piece):
         for k in range(3):
             beam(forms["frame"], (ax, ay, z + 25 + 24 * k), (bx, by, z + 25 + 24 * k), 1.4, 1.4)
     for flight in piece.get("steps", []):
+        # Feet stand on the steps, and the body goes up the slope over their edges: a body that is wider than a step hangs on each of them.
+        steps = forms[flight.get("of", "deck") + STEPS]
         (x, y, z), yaw = flight["at"], math.radians(flight.get("yaw", 0))
         count = max(1, math.ceil(flight["drop"] / 17))
         rise, run, wide = flight["drop"] / count, flight.get("run", 32), flight.get("wide", 160)
         for i in range(count):
             out, top = run * (i + 0.5), z - rise * (i + 1)
-            forms[flight.get("of", "deck")].box((x + math.cos(yaw) * out, y + math.sin(yaw) * out, top - 5), (run / 2 + 1.5, wide / 2, 5), yaw, 1.0)
+            steps.box((x + math.cos(yaw) * out, y + math.sin(yaw) * out, top - 5), (run / 2 + 1.5, wide / 2, 5), yaw, 1.0)
+        far, under = run * count, 3 * math.hypot(run, rise) / run
+        beam(forms[SLOPE], (x, y, z - under), (x + math.cos(yaw) * far, y + math.sin(yaw) * far, z - flight["drop"] - under), wide, 6)
         for s in (-1, 1):
             ox, oy = -math.sin(yaw) * s * (wide / 2 - 6), math.cos(yaw) * s * (wide / 2 - 6)
-            far = run * count
-            beam(forms["stone" if flight.get("of") == "stone" else "frame"], (x + ox, y + oy, z - 16), (x + ox + math.cos(yaw) * far, y + oy + math.sin(yaw) * far, z - flight["drop"] - 10), 7, 20)
+            beam(forms[("stone" if flight.get("of") == "stone" else "frame") + STEPS], (x + ox, y + oy, z - 16), (x + ox + math.cos(yaw) * far, y + oy + math.sin(yaw) * far, z - flight["drop"] - 10), 7, 20)
     for roof in [r for r in (piece.get("roof"), *piece.get("roofs", [])) if r]:
         (x, y), (w, d) = roof["at"], roof["size"]
         base, over = roof.get("base", high), roof.get("over", 110)
@@ -332,6 +336,7 @@ def look(folder, stuff, made_of=None):
 
     if stuff in ("glass", "water"):
         return glass() if stuff == "glass" else pool()
+    stuff = stuff.removesuffix(STEPS)
     made_of = made_of or {"surface": MADE_OF[stuff]}
     return world.scan_surface(folder, made_of["surface"], made_of.get("tile", TILE[stuff]), made_of.get("tone"), fitted=True)
 
@@ -395,7 +400,7 @@ def meshes(piece, home):
     key = hashlib.sha1(json.dumps(drawing, sort_keys=True).encode()).hexdigest()[:10]
     found = {}
     for stuff, form in draw(drawing).items():
-        path = f"{home}/Houses/H2_{key}_{stuff}"
-        found[stuff] = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else as_mesh(form, path, stuff not in ("glass", "water"))
+        path = f"{home}/Houses/H3_{key}_{stuff}"
+        found[stuff] = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else as_mesh(form, path, stuff not in ("glass", "water", SLOPE))
         yield
     return found

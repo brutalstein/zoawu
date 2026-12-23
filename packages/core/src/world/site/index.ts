@@ -102,24 +102,34 @@ export function checkSite(plan: SitePlan): string[] {
 const THING_ROLES: Partial<Record<MissionThing["kind"], string>> = { key: "phone", poison: "vase", tool: "basket", clue: "books", outfit: "basket", container: "wardrobe" };
 const SMALL: Partial<Record<MissionThing["kind"], number>> = { poison: 0.45, tool: 0.6 };
 
-/** Clothes that a story has the player put on are good for what it sends them to do in them, whatever the plan says of the room. */
-function letIn(plan: SitePlan): SitePlan {
-  const more = new Map<string, Set<string>>();
+/**
+ * Clothes that a story has the player put on are good for what it sends them to do in them, whatever the plan says:
+ * they may be worn where that is, the target does not see through them, and of the others only every third who would.
+ */
+function wearable(plan: SitePlan): SitePlan {
+  const more = new Map<string, Set<string>>(), all = new Set<string>();
   for (const { steps } of plan.stories) {
     let worn = "";
     for (const { when } of steps) {
       const [what, id = ""] = when.split(":"), thing = plan.things.find((t) => t.id === id);
-      if (what === "wears") worn = id;
+      if (what === "wears") all.add((worn = id));
       else if (worn && thing) more.set(thing.in, (more.get(thing.in) ?? new Set()).add(worn));
     }
   }
+  const people = plan.people.map((p) => ({ ...p, knows: p.role === "target" ? p.knows.filter((o) => !all.has(o)) : p.knows }));
+  // Who stays close to somebody looks closest, then other guards.
+  const keen = (p: SitePlan["people"][number]) => (p.guards ? 0 : p.role === "guard" ? 1 : 2);
+  for (const outfit of all) {
+    const knowing = people.filter((p) => p.knows.includes(outfit)).sort((a, b) => keen(a) - keen(b));
+    for (const p of knowing.slice(Math.ceil(knowing.length / 3))) p.knows = p.knows.filter((o) => o !== outfit);
+  }
   const open = <T extends { id: string; allows: string[] }>(at: T): T => ({ ...at, allows: [...new Set([...at.allows, ...(more.get(at.id) ?? [])])] });
-  return { ...plan, buildings: plan.buildings.map((b) => ({ ...b, rooms: b.rooms.map(open) })), grounds: plan.grounds.map(open) };
+  return { ...plan, people, buildings: plan.buildings.map((b) => ({ ...b, rooms: b.rooms.map(open) })), grounds: plan.grounds.map(open) };
 }
 
 /** Measures a plan out: the place with everything in it, and the mission that is played there. */
 export function buildSite(written: SitePlan, place: string, look: SiteLook, goods: Goods): { recipe: WorldRecipe; mission: Mission } {
-  const wrong = checkSite(written), plan = letIn(written);
+  const wrong = checkSite(written), plan = wearable(written);
   if (wrong.length) throw new OrchestratorError("SITE_BROKEN", wrong.join("\n"));
 
   const seed = 1 + Math.floor(chance(plan.title) * 1e6);

@@ -546,9 +546,18 @@ class World:
         house.leaf(self.folder, HOME)
         parts, whole = self.parts.setdefault(piece["id"], []), True
         for stuff, mesh in (yield from house.meshes(piece, HOME)).items():
-            look = house.look(self.folder, stuff, (piece.get("of") or {}).get(stuff))
             part = self.thing({"id": f"{piece['id']} {stuff}", "solid": stuff != "water"}, mesh)
-            part.static_mesh_component.set_material(0, look or plain())
+            body, slope = part.static_mesh_component, stuff == house.SLOPE
+            if slope:
+                # Only bodies know of it: no eye, no shot and no foot.
+                body.set_visibility(False)
+                body.set_collision_object_type(unreal.CollisionChannel.ECC_VEHICLE)
+                body.set_collision_response_to_all_channels(unreal.CollisionResponseType.ECR_IGNORE)
+            if slope or stuff.endswith(house.STEPS):
+                for who in (unreal.CollisionChannel.ECC_PAWN, unreal.CollisionChannel.ECC_VEHICLE):
+                    body.set_collision_response_to_channel(who, unreal.CollisionResponseType.ECR_BLOCK if slope else unreal.CollisionResponseType.ECR_IGNORE)
+            look = slope or house.look(self.folder, stuff, (piece.get("of") or {}).get(stuff.removesuffix(house.STEPS)))
+            body.set_material(0, plain() if slope or not look else look)
             part.attach_to_actor(root, "", unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE, unreal.AttachmentRule.KEEP_RELATIVE, False)
             parts.append(part)
             whole = whole and bool(look)

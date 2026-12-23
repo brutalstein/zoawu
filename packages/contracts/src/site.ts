@@ -66,7 +66,7 @@ export const SitePersonSchema = z.object({
   look: z.string().trim().max(300).describe("sex, age, origin, face, hair, build"),
   round: z.array(Stop).max(12).describe("where they go and what they do there, over and over"),
   armed: z.boolean(),
-  knows: z.array(Id).max(20).describe("outfits whose wearers they know by face"),
+  knows: z.array(Id).max(20).describe("outfits whose wearers they know by face, so that the player cannot fool them: a few people for each outfit, the target none"),
   carries: z.array(Id).max(6).describe("items"),
   guards: OrNone.describe("the person they never leave, or empty"),
 });

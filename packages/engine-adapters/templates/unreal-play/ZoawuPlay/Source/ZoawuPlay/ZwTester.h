@@ -36,7 +36,11 @@ private:
 	/** One picture's worth of work on making a fact true. */
 	void Pursue(const FString& Fact, struct FZwWill& Will);
 	/** Nobody does what is forbidden while somebody looks: a player waits for the moment. */
-	bool IsWatched(float From = 3200) const;
+	/** Somebody who knows these clothes stands on this way, not far ahead. */
+	bool IsBarred(const TArray<FVector>& Path, int32 From = 1) const;
+	/** It leads through a door that the hero has no key for. */
+	bool IsLocked(const TArray<FVector>& Path) const;
+	bool IsWatched(float From = 3200, const class AZwPerson* Victim = nullptr) const;
 	/** Gets out of sight of whoever grows suspicious, and waits there until they have calmed down. */
 	bool Evade(float DeltaSeconds, struct FZwWill& Will);
 	void GoAndUse(class AZwThing* Thing, struct FZwWill& Will);
@@ -50,9 +54,9 @@ private:
 	/** What has to become true, the last one first. */
 	TArray<FString> Plan;
 	TArray<FVector> Way;
-	FVector Goal = FVector::ZeroVector, Stuck = FVector::ZeroVector, Refuge = FVector::ZeroVector;
+	FVector Goal = FVector::ZeroVector, Stuck = FVector::ZeroVector, Refuge = FVector::ZeroVector, Wanted = FVector::ZeroVector;
 	int32 At = 0, Shots = 0;
-	float Since = 0, StuckFor = 0, Waited = 0, PictureIn = 6, Alive = 0, On = 0, Hiding = 0, Aside = 0, Fast = 1;
+	float Since = 0, StuckFor = 0, Waited = 0, Halted = 0, PictureIn = 6, Alive = 0, On = 0, Hiding = 0, Aside = 0, Fast = 1;
 	FVector2D AsideTo = FVector2D::ZeroVector;
 	/** Milliseconds of every frame, and all together of the game, of drawing and of the graphics card. */
 	TArray<float> Frames;

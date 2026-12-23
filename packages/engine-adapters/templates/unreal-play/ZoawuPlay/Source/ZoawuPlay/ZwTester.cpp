@@ -333,12 +333,44 @@ bool AZwTester::Turn(const FVector& To, FZwWill& Will) const
 	return FMath::Abs(Yaw) < 0.6f && FMath::Abs(Pitch) < 0.8f;
 }
 
-bool AZwTester::IsWatched(float From) const
+bool AZwTester::IsWatched(float From, const AZwPerson* Victim) const
 {
-	return Game->People.ContainsByPredicate([this, From](const AZwPerson* Who)
+	const AZwPerson* Where = Victim ? Victim : Game->Hero;
+	return Game->People.ContainsByPredicate([&](const AZwPerson* Who)
 	{
-		const AZwMind* Mind = Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr;
-		return Mind && Mind->Sees(Game->Hero->Chest(), Game->Hero, From);
+		const AZwMind* Mind = Who->IsUp() && Who != Victim ? Cast<AZwMind>(Who->GetController()) : nullptr;
+		return Mind && Mind->Sees(Where->Chest(), Where, From);
+	});
+}
+
+bool AZwTester::IsBarred(const TArray<FVector>& Path, int32 From) const
+{
+	const AZwHero* Hero = Game->Hero;
+	if (Game->bGhost || Hero->Outfit == Game->Mission->Hero.Outfit) return false;
+	return Game->People.ContainsByPredicate([&](const AZwPerson* Who)
+	{
+		if (!Who->IsUp() || !Who->Spec.Knows.Contains(Hero->Outfit)) return false;
+		const FVector There = Who->GetActorLocation();
+		FVector Here = Hero->GetActorLocation();
+		float Far = 0;
+		for (int32 i = From; i < Path.Num() && Far < 3000; ++i)
+		{
+			const FVector Next = FMath::ClosestPointOnSegment(There, Here, Path[i]);
+			if (FMath::Abs(Next.Z - There.Z) < 200 && FVector::Dist2D(Next, There) < 700) return true;
+			Far += FVector::Dist(Here, Path[i]);
+			Here = Path[i];
+		}
+		return false;
+	});
+}
+
+bool AZwTester::IsLocked(const TArray<FVector>& Path) const
+{
+	return Game->Things.ContainsByPredicate([&](const AZwThing* Door)
+	{
+		if (Door->Spec.Kind != TEXT("door") || Door->bOpen || Door->Spec.Needs.IsNone() || Game->Hero->Has.Contains(Door->Spec.Needs)) return false;
+		for (int32 i = 1; i < Path.Num(); ++i) if (FMath::PointDistToSegment(Door->Middle(), Path[i - 1], Path[i]) < 130) return true;
+		return false;
 	});
 }
 
@@ -371,19 +403,24 @@ bool AZwTester::Evade(float DeltaSeconds, FZwWill& Will)
 				Without.AddIgnoredActor(Hero);
 				return FVector::Dist(Who->GetActorLocation(), Spot.At) < Far * 0.8 || !GetWorld()->LineTraceTestByChannel(Who->Eyes(), Spot.At + FVector(0, 0, 110), ECC_Visibility, Without);
 			});
-			if (bOpen || !WayTo(Spot.At).Num()) continue;
+			if (bOpen) continue;
+			const TArray<FVector> Path = WayTo(Spot.At);
+			if (!Path.Num() || IsLocked(Path)) continue;
 			Best = Far;
 			Refuge = Spot.At;
 		}
 		if (Best == MAX_dbl) return false;
 		++Evaded;
 		Hiding = 60;
+		Wanted = Goal;
 		Note(FString::Printf(TEXT("gets out of sight of %s: %s"), *Against[0]->Spec.Id.ToString(), *Game->Judge(Against[0]).Why.ToString()));
 	}
 	Hiding -= DeltaSeconds;
 	if (Hero->bDrawn) Will.bWeapon = true;
 	if (!Walk(Refuge, 100, Will)) { Will.bRun = true; return true; }
 	if (!bCalm && Hiding > 0 && !Against.Num()) return true;
+	// Nor does anybody walk straight back into the one they went away from.
+	if (Hiding > 0 && !Against.Num() && IsBarred(WayTo(Wanted))) return true;
 	Hiding = 0;
 	// Nobody goes back in clothes that everybody looks for.
 	const FName Own = Game->Mission->Hero.Outfit;
@@ -401,7 +438,15 @@ void AZwTester::GoAndUse(AZwThing* Thing, FZwWill& Will)
 		Waited = Will.bUse ? 0 : Waited + GetWorld()->GetDeltaSeconds();
 		return;
 	}
-	if (Walk(Thing->Middle(), 70, Will)) Turn(Thing->Middle(), Will);
+	if (Walk(Thing->Middle(), 70, Will)) { Turn(Thing->Middle(), Will); return; }
+	// Whoever would see through these clothes is let pass first.
+	if (Halted < 180 && IsBarred(Way, At))
+	{
+		Halted += GetWorld()->GetDeltaSeconds();
+		StuckFor = 0;
+		Will.Move = FVector2D::ZeroVector;
+		Will.bRun = false;
+	}
 }
 
 void AZwTester::BringDown(AZwPerson* Who, FZwWill& Will)
@@ -409,6 +454,13 @@ void AZwTester::BringDown(AZwPerson* Who, FZwWill& Will)
 	AZwHero* Hero = Game->Hero;
 	const FVector Here = Hero->GetActorLocation(), There = Who->GetActorLocation();
 	const float Far = FVector::Dist(Here, There);
+	// Not before the eyes of others: a careful person goes after them, and waits for a moment alone.
+	if (!Game->bGhost && Waited < 240 && IsWatched(2500, Who))
+	{
+		Waited += GetWorld()->GetDeltaSeconds();
+		Walk(There, 600, Will);
+		return;
+	}
 	const bool bFace = FVector::DotProduct(Who->GetActorForwardVector(), (There - Here).GetSafeNormal2D()) < 0.3f;
 	if (Hero->Beside == Who && (!bFace || Far < 90)) { Will.bFire = true; return; }
 	Walk(Far > 400 ? There : There - Who->GetActorForwardVector() * 90, 30, Will);
@@ -538,9 +590,11 @@ void AZwTester::Tick(float DeltaSeconds)
 		Plan.Pop();
 		On = 0;
 		Evaded = 0;
+		Waited = 0;
+		Halted = 0;
 	}
 	// Whoever a trap waits for may have an island to cross.
-	if ((On += DeltaSeconds) > (Game->IsTrapSet() ? 2400 : 600)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
+	if ((On += Hiding > 0 ? 0 : DeltaSeconds) > (Game->IsTrapSet() ? 2400 : 600)) { Stop(TEXT("could not ") + (Plan.Num() ? Plan.Last() : FString())); return; }
 
 	FZwWill Will;
 	bWaits = false;
@@ -554,7 +608,11 @@ void AZwTester::Tick(float DeltaSeconds)
 	}
 	if (StuckFor > 6 && !Will.Move.IsNearlyZero())
 	{
-		Note(FString::Printf(TEXT("stuck at %s"), *Hero->GetActorLocation().ToCompactString()));
+		const FVector Here = Hero->GetActorLocation(), Next = At < Way.Num() ? Way[At] : Goal;
+		FHitResult Hit;
+		FCollisionQueryParams Without(FName(TEXT("ZwStuck")), false, Hero);
+		const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Here, Here + (Next - Here).GetSafeNormal2D() * 40, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(33, 80), Without);
+		Note(FString::Printf(TEXT("stuck at %s before %s on the way to %s"), *Here.ToCompactString(), bHit ? *GetNameSafe(Hit.GetActor()) : TEXT("nothing"), *Next.ToCompactString()));
 		StuckFor = 0;
 		Way.Reset();
 		Aside = 0.7f;

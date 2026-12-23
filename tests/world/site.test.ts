@@ -27,6 +27,19 @@ describe("a site", () => {
     expect(allowed()).toContain(outfit);
   });
 
+  it("keeps the clothes that a story hands out worth wearing", () => {
+    const plan = atoll(), outfit = plan.outfits.find((o) => o.id !== plan.hero.outfit)!.id;
+    for (const p of plan.people) p.knows = [outfit];
+    const knowing = () => build(plan).mission.people.filter((p) => p.knows.includes(outfit));
+    plan.stories = [];
+    expect(knowing()).toHaveLength(plan.people.length);
+    plan.stories = [{ id: "st-new", name: "New", steps: [{ say: "Go on.", who: "", in: "", act: "", when: `wears:${outfit}` }] }];
+    expect(knowing()).toHaveLength(Math.ceil((plan.people.length - plan.people.filter((p) => p.role === "target").length) / 3));
+    expect(knowing().map((p) => p.role)).not.toContain("target");
+    // Whoever walks beside the target still looks closely.
+    expect(knowing().map((p) => p.id)).toContain(plan.people.find((p) => p.guards)!.id);
+  });
+
   it("has room for every hiding place before the rest of the furniture", () => {
     const plan = atoll(), house = plan.buildings.find((b) => b.rooms.some((r) => r.use === "staff"))!, room = house.rooms.find((r) => r.use === "staff")!;
     const chest = { name: "Chest", kind: "container" as const, in: room.id, by: "" as const, needs: "", does: "", illegal: false, silenced: false, count: 1, says: "" };
