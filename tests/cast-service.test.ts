@@ -223,10 +223,9 @@ describe("the cast, from the panel to the editor", () => {
     writeFileSync(leaving(), "");
     expect((await call("POST", "/agent/close")).json.status).toBe("closing");
     expect((await call("POST", "/agent/desk", { stop: "x" })).status).toBeGreaterThanOrEqual(400); // would call the old one back
-    // It is there again at once when the editor had not looked up yet.
-    expect(["opening", "ready"]).toContain((await call("POST", "/agent/open")).json.status);
-    expect((await until((s) => s.status === "ready")).problem).toBeNull();
+    expect((await call("POST", "/agent/open")).json.status).toBe("opening");
     rmSync(leaving());
+    expect((await until((s) => s.status === "ready")).problem).toBeNull();
 
     await call("POST", "", { id: "twin", from: "agent" });
     await call("POST", "/twin/open");

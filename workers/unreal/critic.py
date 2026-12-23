@@ -221,6 +221,44 @@ def _separation(image, head, people, who):
     return max(differences, default=None)
 
 
+def boxes(at, aim, lens, bodies):
+    """What `critique` wants to know of people: `bodies` is who -> {feet, eyes, turn}, as the camera at `at` that looks at `aim` has them."""
+    far = math.dist(at, aim) or 1.0
+    ahead = tuple((b - a) / far for a, b in zip(at, aim))
+    level = math.hypot(ahead[0], ahead[1]) or 1e-6
+    right = (-ahead[1] / level, ahead[0] / level, 0.0)
+    up = (-ahead[2] * right[1], ahead[2] * right[0], level)
+
+    def spot(point):
+        gone = [p - a for p, a in zip(point, at)]
+        deep = sum(g * k for g, k in zip(gone, ahead))
+        x, y = (sum(g * k for g, k in zip(gone, way)) for way in (right, up))
+        return (0.5 + x * lens / SENSOR[0] / deep, 0.5 - y * lens / SENSOR[1] / deep, deep) if deep > 1 else None
+
+    def box(middle, wide, above, below):
+        found = [spot(tuple(m + r * w for m, r in zip(middle, right))[:2] + (middle[2] + z,)) for w in (-wide, wide) for z in (above, -below)]
+        return None if None in found else (min(p[0] for p in found), min(p[1] for p in found), max(p[0] for p in found), max(p[1] for p in found))
+
+    made = {}
+    for who, body in bodies.items():
+        eyes, turn = body["eyes"], math.radians(body["turn"])
+        middle = spot(eyes)
+        if not middle:
+            continue
+        looks = (math.cos(turn), math.sin(turn))
+        skull = (eyes[0] - 8 * looks[0], eyes[1] - 8 * looks[1], eyes[2])
+        made[who] = {
+            "eyes": box(eyes, 5.5, 2.5, 2.5),
+            "head": box(skull, 9, 12, 12),
+            "body": box(skull, 24, 12, eyes[2] - body["feet"][2]),
+            "distance": middle[2],
+            "look": looks[0] * right[0] + looks[1] * right[1],
+            "face_visible": looks[0] * ahead[0] + looks[1] * ahead[1] < 0.2,
+        }
+        made[who] = {name: value for name, value in made[who].items() if value is not None}
+    return made
+
+
 def critique(png, shot, camera, previous=None, *, genres=None, intent=()):
     """Return JSON-ready findings for one rendered shot. ValueError means the capture could not be read."""
     findings = []
@@ -376,6 +414,12 @@ def _check():
                 row.extend(min(255, p + light) for p in color)
             rows.append(row)
         return picture(rows, width, 3, (0, 1, 2, 3, 4))
+
+    ada = {"feet": (200.0, 0.0, 0.0), "eyes": (200.0, 0.0, 160.0), "turn": 180}
+    seen = boxes((0.0, 0.0, 160.0), (200.0, 0.0, 160.0), 50, {"ada": ada, "bo": {**ada, "eyes": (200.0, 60.0, 160.0), "turn": 90}, "cy": {**ada, "eyes": (-50.0, 0.0, 160.0)}})
+    assert set(seen) == {"ada", "bo"} and seen["ada"]["face_visible"] and abs(seen["ada"]["look"]) < 1e-6
+    assert abs(sum(seen["ada"]["head"][::2]) / 2 - 0.5) < 1e-6 and seen["ada"]["head"][1] < 0.5 < seen["ada"]["head"][3] < seen["ada"]["body"][3]
+    assert seen["bo"]["head"][0] > seen["ada"]["head"][2] and seen["bo"]["look"] > 0.9  # Unreal: +y is to the right of +x
 
     who = "speaker"
     shot = {"size": "close", "of": who, "why": "Read the reaction."}

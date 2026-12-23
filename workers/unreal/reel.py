@@ -23,6 +23,7 @@ class Reel:
         self.sheet = kept(f"{HOME}/{name}") or maker.create_asset(name, HOME, unreal.LevelSequence, unreal.LevelSequenceFactoryNew())
         self.sheet.set_display_rate(unreal.FrameRate(self.RATE, 1))
         self.cameras, self.length, self.open = [], 0.0, False
+        self.people = []  # whose heads are watched
 
     def frame(self, seconds):
         return round(seconds * self.RATE)
@@ -35,7 +36,7 @@ class Reel:
             self.sheet.remove_track(track)
         for camera in self.cameras:
             self.stage.destroy_actor(camera)
-        self.cameras, self.length = [], length
+        self.cameras, self.people, self.length = [], [], length
         self.sheet.set_playback_start(0)
         self.sheet.set_playback_end(self.frame(length))
 
@@ -159,6 +160,12 @@ class Reel:
             self.player.set_global_position(place)
             self.player.force_update()
             yield
+        if self.mend():
+            yield
+
+    def mend(self):
+        """Every head onto its neck."""
+        return any([person.mend() for person in self.people])
 
     def now(self):
         place = self.player.get_global_position().frame

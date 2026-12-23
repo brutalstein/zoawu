@@ -25,7 +25,7 @@ import world  # noqa: E402
 
 
 class Person:
-    known = True
+    known, WHOLE = True, 1
 
     def __init__(self, name, _):
         self.name, self.left = name, False
@@ -46,6 +46,10 @@ class Person:
 
     def torn(self):
         return 0
+
+    def mend(self):
+        assert not self.left
+        return False
 
     def hair_moves(self, on):
         self.hair_moving = on
@@ -272,7 +276,7 @@ def joining(root):
         frames = 60
         assert join() is True and film_file.read_bytes() == b"new"
         # A voice that began before the film is heard from its middle, and a later one waits.
-        early, late = [part for part in graphs[-4].split(";") if "atrim=start" in part][:2]
+        early, late = [part for part in max(graphs, key=len).split(";") if "atrim=start" in part][:2]
         assert "start=0.25" in early and "adelay=0S" in early and "start=0.0" in late and "adelay=24000S" in late
     assert not list(root.glob(".splice-*"))
 

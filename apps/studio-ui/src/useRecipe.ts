@@ -57,7 +57,8 @@ interface Room {
 }
 interface Source<R, S extends Room> {
   read(): Promise<{ recipe: R; revision: string }>;
-  save(revision: string, recipe: R): Promise<{ revision: string }>;
+  /** Answers with the recipe as it was laid down, when more followed from the change. */
+  save(revision: string, recipe: R): Promise<{ revision: string; recipe?: R }>;
   state(): Promise<S>;
   /** Hears every answer of the editor before it is shown. */
   heard?(next: S, before: S | undefined): void;
@@ -103,15 +104,20 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
     return next;
   }, [box, show]);
 
+  /** Looks again soon, when the next look is far off. */
+  const wake = useRef<() => void>(undefined);
   const save = useRef<ReturnType<typeof latest<R>>>(undefined);
   save.current ??= latest(async () => {
     for (let tries = 0; ; tries++) {
       const { revision } = box;
       const next = box.recipe!; // what came in the meantime is in it
       try {
-        box.revision = (await now.current.source.save(revision, next)).revision;
-        box.disk = next;
+        const laid = await now.current.source.save(revision, next);
+        box.revision = laid.revision;
+        box.disk = laid.recipe ?? next;
+        if (laid.recipe && !same(laid.recipe, box.recipe)) show(join(next, box.recipe!, laid.recipe));
         box.asked = Date.now();
+        wake.current?.();
         return;
       } catch (error) {
         const joined = await load().catch(() => undefined);
@@ -160,7 +166,15 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
+    let far = false;
+    wake.current = () => {
+      if (!far) return;
+      far = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => void tick(), 90);
+    };
     const tick = async () => {
+      far = false;
       let wait = 1000;
       try {
         if (!box.recipe) await load();
@@ -173,7 +187,9 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
         complain(error);
         wait = 4000;
       }
-      if (!stopped) timer = setTimeout(() => void tick(), wait);
+      if (stopped) return;
+      timer = setTimeout(() => void tick(), wait);
+      far = wait > 90;
     };
     void tick();
     return () => {
@@ -189,6 +205,7 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
       const next = await work();
       if (next) hear(next);
       box.asked = Date.now();
+      wake.current?.();
     } catch (error) {
       complain(error);
     }

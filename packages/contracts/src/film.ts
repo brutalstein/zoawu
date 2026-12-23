@@ -126,6 +126,43 @@ export const CutSheetSchema = z.object({
 });
 export type CutSheet = z.infer<typeof CutSheetSchema>;
 
+export const FootSurfaceSchema = z.enum(["hard", "wood", "gravel", "grass", "metal"]);
+export type FootSurface = z.infer<typeof FootSurfaceSchema>;
+export const SceneSoundSchema = z.union([
+  z.enum(["room", "air", "rain", "wind", "water", "machines", "cloth", "breath", "tension"]),
+  z.templateLiteral(["step-", FootSurfaceSchema, "-", z.enum(["a", "b"])]),
+]);
+export type SceneSound = z.infer<typeof SceneSoundSchema>;
+
+const Seconds = z.number().min(0);
+const MixCue = z.object({
+  /** Film time, source time, and duration, in seconds. */
+  at: Seconds,
+  from: Seconds,
+  length: z.number().positive(),
+  fadeIn: Seconds,
+  fadeOut: Seconds,
+  gainDb: z.number().min(-60).max(0),
+  /** -1 left, 0 centre, 1 right. */
+  pan: z.number().min(-1).max(1),
+});
+export const SoundCueSchema = z.union([
+  MixCue.extend({ lane: z.literal("voice"), sound: z.string().regex(/^voice\/[a-z0-9][a-z0-9_-]{0,82}\.wav$/) }),
+  MixCue.extend({
+    lane: z.enum(["ambience", "steps", "movement", "breath", "tension", "transition"]),
+    sound: SceneSoundSchema,
+    loop: z.literal(true).optional(),
+  }),
+]);
+export type SoundCue = z.infer<typeof SoundCueSchema>;
+
+export const SceneScoreSchema = z.object({
+  /** Approximate room span in metres. Zero is open air. */
+  room: z.number().min(0).max(100),
+  cues: z.array(SoundCueSchema),
+});
+export type SceneScore = z.infer<typeof SceneScoreSchema>;
+
 /** What the Studio asks of the open scene. */
 export const FilmDeskSchema = z.object({
   sheet: CutSheetSchema.nullable(),

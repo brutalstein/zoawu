@@ -258,6 +258,27 @@ describe("the scenes of a game", () => {
     expect((await call("POST", "/film/meeting/desk", { make: true })).json.error.code).toBe("FILM_EMPTY");
   });
 
+  it("knows which lines still have to be recorded, and which pictures there are", async () => {
+    await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
+    let { recipe, revision } = await scene();
+    await save(revision, { ...recipe, ...SCENE });
+    expect((await call("GET", "/film/meeting/state")).json.unspoken).toEqual(["ask"]);
+    await call("POST", "/film/meeting/record", {});
+    const { takes } = await until((s) => !s.recording && s.unspoken.length === 0);
+    expect(Object.keys(takes)).toEqual(["voice/meeting_ask.wav"]);
+
+    ({ recipe, revision } = await scene());
+    await save(revision, { ...recipe, beats: recipe.beats.map((b) => ({ ...b, ...(b.says && { says: "Did anybody see you?" }) })) });
+    expect((await call("GET", "/film/meeting/state")).json.unspoken).toEqual(["ask"]);
+
+    expect((await call("GET", "/film")).json.scenes[0].picture).toBeNull();
+    const still = `shots/${recipe.shots[0]!.id}.png`;
+    mkdirSync(path.join(root, "Saved", "Film", "meeting", "shots"), { recursive: true });
+    writeFileSync(path.join(root, "Saved", "Film", "meeting", still), "");
+    expect((await call("GET", "/film")).json.scenes[0].picture.file).toBe(still);
+    expect((await call("GET", "/film/meeting/state")).json.takes[still]).toBeGreaterThan(0);
+  });
+
   it("cuts to the real length of the voices, and tells the open editor", async () => {
     await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
     const { recipe, revision } = await scene();

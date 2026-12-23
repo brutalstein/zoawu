@@ -1,5 +1,5 @@
 import { ArrowSquareOut, PencilSimple, Trash } from "@phosphor-icons/react";
-import { worldApi } from "./api";
+import { filmApi, worldApi } from "./api";
 import { askName, discard, type Acts } from "./Menu";
 
 /** What can be done with a thing of the game, wherever it is shown. `after` looks again at what there is. */
@@ -22,6 +22,21 @@ export const placeActs = (projectId: string, { id, name }: { id: string; name: s
       }),
   },
   { label: "Remove", icon: Trash, removes: true, do: () => discard(projectId, { what: "place", of: id }, after) },
+];
+
+export const sceneActs = (projectId: string, { id, name }: { id: string; name: string }, { after, open }: Around): Acts => [
+  goTo(name, open),
+  {
+    label: "Rename",
+    icon: PencilSimple,
+    do: () =>
+      askName(`Rename ${name}`, name, async (next) => {
+        const { recipe, revision } = await filmApi.read(projectId, id);
+        await filmApi.save(projectId, id, revision, { ...recipe, name: next });
+        await after();
+      }),
+  },
+  { label: "Remove", icon: Trash, removes: true, do: () => discard(projectId, { what: "scene", of: id }, after) },
 ];
 
 export const personActs = (projectId: string, id: string, { after, open }: Around): Acts => [
