@@ -14,7 +14,14 @@ import type { MusicProgram, VoiceProgram } from "../runtime/tools.js";
 import type { World } from "../world/world.js";
 import { recordVoices, spokenLines, type Speaker } from "./voices.js";
 import { HANDS, lastDeed, PLAIN_QUESTIONS, report, say, settled, type Answer, type Question, type Said, type ToolLine } from "./talk.js";
+import { keepPaper, noted, openPapers, papersFolder, type Paper } from "./papers.js";
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
+
+/** Two wishes that are done in one go. The later one says who does it. */
+const joined = (a: Wish, b: Wish): Wish => {
+  const papers = [...(a.papers ?? []), ...(b.papers ?? [])];
+  return { ask: `${a.ask}\n${b.ask}`, mind: b.mind, ...(papers.length && { papers }) };
+};
 
 /** What is kept of a mission in `play/<id>.json`: what was thought of, and what was measured out of it. */
 const PlayFileSchema = z.object({ plan: SitePlanSchema, mission: MissionSchema });
@@ -37,11 +44,15 @@ interface Went {
 export interface Wish {
   ask: string;
   mind: MindChoice;
+  /** Files that came with it and were not read yet. What they say goes into `ask`. */
+  papers?: string[] | undefined;
 }
 /** Writes a plan, or changes the one there is. */
 export type Writer = (projectId: string, wish: Wish, plan: SitePlan | undefined, signal: AbortSignal, tell: (said: string) => void) => Promise<SitePlan>;
 /** What is still open about a wish. */
 export type Asker = (projectId: string, wish: Wish, signal: AbortSignal) => Promise<Question[]>;
+/** What the files of a wish say about it. */
+export type PaperReader = (projectId: string, wish: Wish, papers: readonly Paper[], signal: AbortSignal) => Promise<string>;
 export interface PlayState {
   now: PlayStep | "ask" | null;
   went: Went[];
@@ -184,6 +195,7 @@ export class Plays {
     private readonly adapter = () => new RealUnrealEngineAdapter(),
     private readonly launch = openUnreal,
     private readonly asker: Asker = () => Promise.resolve(PLAIN_QUESTIONS),
+    private readonly reader: PaperReader = (_projectId, _wish, papers) => Promise.resolve(papers.map((p) => ("text" in p ? p.text : p.name)).join("\n")),
   ) {}
 
   list(projectId: string) {
@@ -291,9 +303,9 @@ export class Plays {
       ? (() => {
           const { plan, mission } = this.read(projectId, id);
           const seen = ["plain", ...mission.stories.map((s) => s.id)].map((way) => `Saved/Play/${id}-${way}`);
-          return { name: plan.title, files: [`play/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, ...seen] };
+          return { name: plan.title, files: [`play/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
         })()
-      : { name: this.state(projectId, id).wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission", files: [`Saved/Play/${id}.json`] };
+      : { name: this.state(projectId, id).wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission", files: [`Saved/Play/${id}.json`, papersFolder(id)] };
     const removed = trash.put(root, { what: "mission", of: id, name }, files);
     this.talks.delete(key);
     this.next.delete(key);
@@ -320,25 +332,29 @@ export class Plays {
     const talk = this.talkOf(projectId, id);
     const run = this.beginRun(key);
     const state: PlayState = { ...before, now: "ask", problem: null, wish, asks: undefined, talk };
-    const card = this.begin(talk, "ask", wish.mind.tool, "asks what is open");
+    let card: ToolLine | undefined;
     let asks: Question[] = [];
     try {
       try {
+        this.keep(root, id, state);
+        wish = await this.readPapers(projectId, id, wish, talk, run.end.signal);
+        state.wish = wish;
+        card = this.begin(talk, "ask", wish.mind.tool, "asks what is open");
         this.keep(root, id, state);
         asks = await this.asker(projectId, wish, run.end.signal);
         run.end.signal.throwIfAborted();
         this.finish(card, true, asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "Everything is said");
       } catch (error) {
-        const stopped = run.end.signal.aborted;
-        this.finish(card, false, stopped ? "Stopped." : error instanceof Error ? error.message : String(error));
-        // The person can still be asked: the questions that always fit cost nothing.
-        if (stopped) state.problem = "Stopped.";
+        const stopped = run.end.signal.aborted, wrong = stopped ? "Stopped." : error instanceof Error ? error.message : String(error);
+        if (card) this.finish(card, false, wrong);
+        // The person can still be asked: the questions that always fit cost nothing. But files that were not read are not passed over.
+        if (stopped || !card) state.problem = wrong;
         else asks = PLAIN_QUESTIONS;
       }
       const queued = this.next.get(key);
       this.next.delete(key);
       if (queued && !run.end.signal.aborted) {
-        wish = { ...queued, ask: `${wish.ask}\n${queued.ask}` };
+        wish = joined(wish, queued);
         state.wish = wish;
       }
       state.asks = asks.length ? asks : undefined;
@@ -381,14 +397,37 @@ export class Plays {
   }
 
   /** Words of the person, as they stand in the chat. */
-  hear(projectId: string, id: string, text: string): void {
-    say(this.talkOf(projectId, id), { at: Date.now(), who: "you", text });
+  hear(projectId: string, id: string, text: string, papers: readonly string[] = []): void {
+    say(this.talkOf(projectId, id), { at: Date.now(), who: "you", text, ...(papers.length && { papers: [...papers] }) });
+  }
+
+  /** Takes in a file that belongs to a wish which is about to be said. */
+  bring(projectId: string, id: string, name: string, bytes: Buffer): string {
+    this.notLeaving(projectId, id);
+    return keepPaper(this.root(projectId), CastIdSchema.parse(id), name, bytes);
+  }
+
+  /** Puts what the files say into the wish. They are read once, by whoever writes the plan. */
+  private async readPapers(projectId: string, id: string, wish: Wish, talk: Said[], signal: AbortSignal): Promise<Wish> {
+    const { papers, ...rest } = wish;
+    if (!papers?.length) return wish;
+    const card = this.begin(talk, "papers", wish.mind.tool, "reads what you attached");
+    try {
+      report(card, papers.join(", "));
+      const notes = await this.reader(projectId, wish, openPapers(this.root(projectId), id, papers), signal);
+      signal.throwIfAborted();
+      this.finish(card, true, `${papers.length} ${papers.length === 1 ? "file" : "files"} read`);
+      return { ...rest, ask: noted(wish.ask, notes) };
+    } catch (error) {
+      this.finish(card, false, signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error));
+      throw error;
+    }
   }
 
   /** Asked for while something is being made: it comes after that. */
   later(projectId: string, id: string, wish: Wish): void {
     const key = this.key(projectId, id), before = this.next.get(key);
-    this.next.set(key, before ? { ...wish, ask: `${before.ask}\n${wish.ask}` } : wish);
+    this.next.set(key, before ? joined(before, wish) : wish);
   }
 
   /** Goes the whole way from the plan to a mission that was played to its end, or from the step that is asked for, and then does what was asked for meanwhile. */
@@ -431,6 +470,11 @@ export class Plays {
     const keep = () => this.keep(root, id, state);
     let card: ToolLine | undefined;
     try {
+      if (from === "plan" && state.wish?.papers?.length) {
+        state.now = "plan";
+        keep();
+        state.wish = await this.readPapers(projectId, id, state.wish, state.talk!, end.signal);
+      }
       for (const step of PLAY_STEPS.slice(first).filter((s) => s === from || s !== ASKED)) {
         state.now = step;
         this.doing.delete(key);

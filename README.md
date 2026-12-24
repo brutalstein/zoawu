@@ -51,7 +51,7 @@ Zoawu is a local game studio. It writes a mission from a description, lays out t
 
 ![The Play room of the Studio](docs/images/studio-play.webp)
 
-*Play: a chat asks what the description leaves open and shows each tool while it works, beside the steps and what the self-player sees. Only the questions and the plan use a language model.*
+*Play: a chat asks what the description leaves open and shows each tool while it works, beside the steps and what the self-player sees. Only the questions, the plan and the files that you attach use a language model. Pictures, PDF, Word and text can go along with the first words; they are read once, by the model that you picked.*
 
 ![The Create room of the Studio](docs/images/studio-create.webp)
 

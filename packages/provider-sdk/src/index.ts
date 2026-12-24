@@ -36,6 +36,8 @@ export interface ProviderSubmitRequest {
   capability: string;
   accessMode: AccessMode;
   params: Record<string, unknown>;
+  /** JPEG pictures that the question is about. */
+  pictures?: readonly Buffer[] | undefined;
   /** Hears the answer while it is still being written, as far as it is. Not every provider can. */
   heard?: (soFar: string) => void;
   /** Somebody watches it being written: rather soon than thought through to the end. */

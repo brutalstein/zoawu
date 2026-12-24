@@ -172,6 +172,12 @@ export class LocalLlmProvider implements ProviderAdapter {
     }
   }
 
+  private async sees(model: string): Promise<boolean> {
+    const res = await this.fetchFn(`${this.baseUrl}/api/show`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) });
+    const { capabilities } = (res.ok ? await res.json() : {}) as { capabilities?: unknown };
+    return Array.isArray(capabilities) && capabilities.includes("vision");
+  }
+
   /** Installed models and the license each one ships with. Empty when Ollama is not running. */
   async listModels(): Promise<Array<{ name: string; license: "apache_2_0" | "mit" | "unknown" }>> {
     let models: Array<{ name: string }>;
@@ -227,12 +233,14 @@ export class LocalLlmProvider implements ProviderAdapter {
         `Local model '${model}' does not state a verified Apache 2.0 or MIT license.`,
       );
     }
+    if (req.pictures?.length && !(await this.sees(model))) throw new ProviderAdapterError("unsupported_input", `The local model '${model}' cannot see pictures. Take them out, or pick another reader.`);
     const res = await this.fetchFn(`${this.baseUrl}/api/generate`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         model,
         prompt,
+        ...(req.pictures?.length && { images: req.pictures.map((p) => p.toString("base64")) }),
         stream: false,
         think: false,
         keep_alive: 0, // give the GPU memory back, Blender bakes with it next

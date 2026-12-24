@@ -2,15 +2,18 @@ import { CastIdSchema, SafeIdSchema, SitePlanSchema } from "@zoawu/contracts";
 import { OrchestratorError } from "@zoawu/core";
 import { z } from "zod";
 import { AnswersSchema } from "../play/talk.js";
-import { PLAY_STEPS, type Plays, type PlayStep } from "../play/play.js";
-import { briefOf, mindOf, readJsonBody, sendFile, sendJson } from "../server/http.js";
+import { PLAY_STEPS, type Plays, type PlayStep, type Wish } from "../play/play.js";
+import { MAX_PAPER_BYTES, PapersSchema } from "../play/papers.js";
+import { briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "../server/http.js";
 import type { Route } from "./rooms.js";
 
 const ADDRESS = /^\/v1\/projects\/([^/]+)\/play(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/;
 
+const wishOf = (body: Record<string, unknown>): Wish => ({ ask: briefOf({ brief: body.ask }), mind: mindOf(body), ...(body.papers !== undefined && { papers: PapersSchema.parse(body.papers) }) });
+
 /**
  * `/v1/projects/<project>/play`: the missions, and a new one from a plan, or from a brief (`ask`) that is then made to the end.
- * `/v1/projects/<project>/play/<id>`: its plan and mission; `/state`, `/file/<way>/<picture>`, `/ask`, `/make`, `/stop` and `/start` below it.
+ * `/v1/projects/<project>/play/<id>`: its plan and mission; `/state`, `/file/<way>/<picture>`, `/papers` (a file for the next wish), `/ask`, `/make`, `/stop` and `/start` below it.
  */
 export const playRoute = (plays: Plays, inBackground: (projectId: string, work: Promise<unknown>) => void): Route => async (req, res, url) => {
   const [, projectId, id, action = "", file] = ADDRESS.exec(url.pathname) ?? [];
@@ -24,8 +27,8 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
   const make = (id: string, body: Record<string, unknown>, from?: PlayStep) => {
     plays.notLeaving(projectId, id);
     if (body.ask !== undefined) {
-      const wish = { ask: briefOf({ brief: body.ask }), mind: mindOf(body) };
-      plays.hear(projectId, id, wish.ask);
+      const wish = wishOf(body);
+      plays.hear(projectId, id, wish.ask, wish.papers);
       if (plays.busy(projectId, id)) return plays.later(projectId, id, wish);
       return inBackground(projectId, plays.make(projectId, id, "plan", wish));
     }
@@ -62,14 +65,18 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
       return answer(202, plays.state(projectId, id));
     }
     case "POST ask": {
-      const body = await readJsonBody(req), wish = { ask: briefOf({ brief: body.ask }), mind: mindOf(body) };
+      const body = await readJsonBody(req);
       if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
       plays.notLeaving(projectId, id);
-      const before = plays.state(projectId, id), last = before.talk?.at(-1);
-      if (!(before.problem && before.wish?.ask === wish.ask && last?.who === "tool" && last.step === "ask" && last.ok !== true)) plays.hear(projectId, id, wish.ask);
+      // Without words it goes on with the wish that stands already.
+      const wish = body.ask === undefined ? plays.state(projectId, id).wish : wishOf(body);
+      if (!wish) throw new OrchestratorError("PLAY_NO_WISH", "Nothing was asked for yet.");
+      if (body.ask !== undefined) plays.hear(projectId, id, wish.ask, wish.papers);
       inBackground(projectId, plays.ask(projectId, id, wish));
       return answer(202, plays.state(projectId, id));
     }
+    case "POST papers":
+      return answer(201, { name: plays.bring(projectId, id, url.searchParams.get("name") ?? "", await readBytes(req, MAX_PAPER_BYTES)) });
     case "POST start":
       plays.start(projectId, id);
       return answer(202, plays.state(projectId, id));

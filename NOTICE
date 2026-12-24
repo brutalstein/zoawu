@@ -35,6 +35,7 @@ The following open-source projects were audited during Phase -1 (see docs/eviden
 Bundled or Referenced Dependencies
 ==================================
 - three.js (MIT), bundled in the Studio UI.
+- PDF.js, pdfjs-dist (Apache-2.0), bundled in the Studio UI.
 - Phosphor Icons, @phosphor-icons/react (MIT), bundled in the Studio UI.
 - Instrument Sans via Fontsource (SIL Open Font License 1.1), bundled in the Studio UI.
 - Unity glTFast, com.unity.cloud.gltfast (Apache-2.0), referenced from generated Unity projects, not vendored.

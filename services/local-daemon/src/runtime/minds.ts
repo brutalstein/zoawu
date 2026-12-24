@@ -26,7 +26,7 @@ const LISTEN_MS = 2500;
 export async function askJson<S extends z.ZodType>(
   services: LocalRuntimeServices,
   mind: MindChoice,
-  { project, prompt, schema, heard, signal, quick, raw }: { project?: Project; prompt: string; schema: S; /** What there is of the answer, while it is written. Not checked against the schema. */ heard?: ((part: unknown) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean; raw?: boolean },
+  { project, prompt, schema, heard, signal, quick, raw, pictures }: { project?: Project; prompt: string; schema: S; /** What there is of the answer, while it is written. Not checked against the schema. */ heard?: ((part: unknown) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean; raw?: boolean; pictures?: readonly Buffer[] },
 ): Promise<z.infer<S>> {
   const local = mind.tool === "ollama";
   const adapter = services.providers.get(local ? services.localLlm.manifest.id : mindProviderId(mind.tool));
@@ -67,6 +67,7 @@ export async function askJson<S extends z.ZodType>(
     params: { model: mind.model, schema: raw ? loose(z.toJSONSchema(schema, { target: "draft-7" })) : z.toJSONSchema(schema, { target: "draft-7" }), prompt },
     signal,
     quick,
+    pictures,
     ...(heard && {
       heard: (soFar: string) => {
         if (Date.now() - last < LISTEN_MS) return;

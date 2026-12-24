@@ -1,6 +1,7 @@
 import { ArrowUp, Check, CircleNotch, Play as PlayIcon, Stop, Warning } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { PlayState, PlayStep, Said } from "../shared/api";
+import { AttachButton, PaperNames, PaperShelf, usePapers } from "../shared/papers";
 import { Sign, SignPicker } from "../shared/Sign";
 import type { Words } from "../shared/words";
 import { STEPS, time } from "./steps";
@@ -8,7 +9,7 @@ import { STEPS, time } from "./steps";
 type ToolLine = Extract<Said, { who: "tool" }>;
 type Answer = { ask: string; answer: string };
 
-const labelOf = (step: PlayStep | "ask") => (step === "ask" ? "Questions" : STEPS.find(([s]) => s === step)![1]);
+const labelOf = (step: ToolLine["step"]) => (step === "ask" ? "Questions" : step === "papers" ? "Your files" : STEPS.find(([s]) => s === step)![1]);
 const EXAMPLES = [
   ["Private island", "One target on a private island in the Maldives. He leaves at sunset. Many ways to get to him, and nobody may know I was there."],
   ["Diving station", "A smuggler hides behind a diving school on a small reef. Tonight he sells his last secret. I arrive as one of the divers."],
@@ -66,7 +67,8 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
   }, [asking]);
   const fresh = !talk.length && !now;
   const mode = now ? "works" : asks ? "asks" : problem ? "bad" : ready ? "ready" : "rests";
-  const status = { works: now && (now === "ask" ? "Thinks of questions" : `${labelOf(now)} on its way`), asks: "Waits for your answer", bad: "Needs you", ready: "Ready to play", rests: "Tell me what you want" }[mode];
+  const work = talk.findLast((s) => s.who === "tool");
+  const status = { works: now && (work?.step === "papers" && work.ok === undefined ? "Reads your files" : now === "ask" ? "Thinks of questions" : `${labelOf(now)} on its way`), asks: "Waits for your answer", bad: "Needs you", ready: "Ready to play", rests: "Tell me what you want" }[mode];
   const seen = new Map<string, number>();
   const keyOf = (said: Said) => {
     const base = `${said.at}-${said.who}-${said.who === "tool" ? said.step : said.text}`;
@@ -120,6 +122,7 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
             <p key={keyOf(said)} className="chat-said" data-who={said.who}>
               <span className="only-heard">{said.who === "you" ? "You: " : "Zoawu: "}</span>
               {said.text}
+              {said.papers && <PaperNames names={said.papers} />}
             </p>
           ),
         )}
@@ -285,6 +288,7 @@ function Questions({ asks, pending, answer }: { asks: NonNullable<PlayState["ask
 
 function Composer({ words, first, hint, asked }: { words: Words; first: string; hint: string; asked: boolean }) {
   const [text, setText] = useState(first);
+  const papers = usePapers();
   if (!words.mind) {
     return (
       <p className="chat-write hint">
@@ -296,17 +300,22 @@ function Composer({ words, first, hint, asked }: { words: Words; first: string; 
   }
   async function send() {
     const ask = text.trim();
-    if (ask.length < 3 || words.busy || asked) return;
-    if (await words.say(ask)) setText("");
+    if (ask.length < 3 || words.busy || asked || papers.reading) return;
+    if (await words.say(ask, papers.papers)) {
+      setText("");
+      papers.clear();
+    }
   }
   return (
     <form
       className="chat-write"
+      {...(!asked && papers.takes)}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
       }}
     >
+      <PaperShelf from={papers} />
       <textarea
         name="ask"
         rows={1}
@@ -323,9 +332,10 @@ function Composer({ words, first, hint, asked }: { words: Words; first: string; 
         }}
       />
       <div>
+        <AttachButton from={papers} disabled={asked} />
         {words.minds.length > 1 && <SignPicker bare label="Who writes" options={words.minds.map(([id, name]) => ({ id, name }))} value={words.mind[0]} onChange={words.setMind} />}
         <small>Live lines cost no tokens</small>
-        <button type="submit" className="chat-send" aria-label="Send" title="Send" disabled={asked || words.busy || text.trim().length < 3}>
+        <button type="submit" className="chat-send" aria-label="Send" title="Send" disabled={asked || words.busy || papers.reading || text.trim().length < 3}>
           <ArrowUp aria-hidden weight="bold" />
         </button>
       </div>

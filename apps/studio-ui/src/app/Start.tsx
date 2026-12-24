@@ -1,10 +1,11 @@
-import type { GameReading, Toolset } from "@zoawu/contracts";
-import { chooseTools, readGame, titleOf } from "@zoawu/core/studio";
-import { ArrowLeft, FolderOpen } from "@phosphor-icons/react";
+import type { ForgeKit, GameReading, Toolset } from "@zoawu/contracts";
+import { asksForRoom, chooseTools, readGame } from "@zoawu/core/studio";
+import { ArrowLeft, ArrowUp, CircleNotch, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { playApi, storyApi, studioApi, type LocalModel, type ProjectSummary } from "../shared/api";
 import { ReadingFields, ToolsetPicker, type ToolDesk } from "./Tools";
 import { complain } from "../shared/Menu";
+import { AttachButton, handOver, PaperShelf, usePapers } from "../shared/papers";
 import { Sign } from "../shared/Sign";
 
 const EXAMPLES = [
@@ -19,9 +20,16 @@ interface Read {
   folder: string;
 }
 
-/** From one sentence to a project: say what the game is, look at what the Studio made of it, begin. */
-export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: boolean; onCreated: (project: ProjectSummary, room: "game" | "play") => void; onBack: () => void; onRestored: () => unknown }) {
+/** The first words of a brief that gives the game no name. */
+const nameFrom = (brief: string) => {
+  const words = brief.trim().split(/[\n.,;:!?]/)[0]!.split(/\s+/).slice(0, 6).join(" ");
+  return words.length > 40 ? `${words.slice(0, 40).replace(/\s\S*$/, "")}` : words;
+};
+
+/** From one sentence to a game that is being made. Whoever wants to can look over the tools before. */
+export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: ForgeKit[]; first: boolean; onCreated: (project: ProjectSummary, room: "game" | "play") => void; onBack: () => void; onRestored: () => unknown }) {
   const { desk } = props;
+  const papers = usePapers();
   const [brief, setBrief] = useState("");
   const [read, setRead] = useState<Read>();
   const [picks, setPicks] = useState<Toolset["picks"]>({});
@@ -37,8 +45,48 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
   const reader = mind?.state === "ready" && (mind.tool !== "ollama" || model) ? mind.tool : undefined;
   const readerName = tools.find((t) => t.id === reader)?.name;
 
-  async function next(event: FormEvent) {
-    event.preventDefault();
+  const unreal = tools.find((t) => t.id === "unreal")?.state === "ready";
+  // A closed room with valves and terminals is Unity's. Everything else becomes a mission that is talked about while it is made.
+  const straight = Boolean(reader && reader !== "zoawu" && unreal && picks.engine !== "unity" && (papers.papers.length || !asksForRoom(brief, props.kits)));
+  const canGo = brief.trim().length > 2 && !busy && !papers.reading;
+
+  /** Enter: the game is begun, and the talk about it opens. */
+  async function begin() {
+    if (!canGo) return;
+    if (!straight) {
+      if (papers.papers.length) return setError("Files are read by a writer such as Claude, for a game in Unreal Engine. Turn both on in Tools, or take the files out.");
+      return next();
+    }
+    setError(undefined);
+    setBusy("creating");
+    try {
+      const wanted = { ...picks, engine: "unreal" };
+      const { title, folder, reading } = await studioApi.readBrief(brief);
+      const { project } = await studioApi.createProject({
+        name: title === "New game" ? nameFrom(brief) || title : title,
+        root_path: title === "New game" ? undefined : folder,
+        engine: "unreal",
+        brief,
+        toolset: { reading, picks: Object.fromEntries(chooseTools(reading, tools, wanted).map((p) => [p.craft, p.tool])) },
+      });
+      await hand(project);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(undefined);
+    }
+  }
+
+  /** Gives the wish and its files to the room that makes the game, and goes there. */
+  async function hand(project: ProjectSummary) {
+    const existing = await playApi.list(project.project_id).catch(() => []);
+    if (existing.length === 0) {
+      const names = await handOver(project.project_id, "mission", papers.papers);
+      await playApi.ask(project.project_id, "mission", { ask: brief, ...(reader === "ollama" ? { tool: reader, model } : { tool: reader! }), ...(names.length > 0 && { papers: names }) });
+    }
+    props.onCreated(project, "play");
+  }
+
+  async function next() {
     setError(undefined);
     setBusy("reading");
     try {
@@ -69,11 +117,9 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
       const chosenMind = reader === "ollama" ? { tool: reader, model } : { tool: reader! };
       // A game of people and danger is made to the end from this one sentence. For any other, the story is told while the person looks around.
       const plays = able && read.reading.people > 0 && read.reading.combat > 0;
-      if (plays) {
-        const existing = await playApi.list(project.project_id).catch(() => []);
-        if (existing.length === 0) await playApi.ask(project.project_id, "mission", { ask: brief, ...chosenMind }).catch(() => undefined); // that room says what is missing
-      } else if (able) await storyApi.tell(project.project_id, chosenMind).catch(() => undefined);
-      props.onCreated(project, plays ? "play" : "game");
+      if (plays) return await hand(project);
+      if (able) await storyApi.tell(project.project_id, chosenMind).catch(() => undefined);
+      props.onCreated(project, "game");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(undefined);
@@ -82,22 +128,43 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
 
   if (!read) {
     return (
-      <form className="page start" onSubmit={(e) => void next(e)}>
+      <form
+        className="page start"
+        data-goes={busy === "creating" || undefined}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void begin();
+        }}
+      >
         <h1>What do you want to make?</h1>
-        <label className="ask glass">
-          <span className="only-heard">Describe the game</span>
+        <div className="ask glass" {...papers.takes}>
+          <PaperShelf from={papers} />
           <textarea
+            aria-label="Describe the game"
             name="brief"
             required
             autoFocus
             minLength={3}
             maxLength={4000}
-            rows={5}
+            rows={4}
+            readOnly={busy !== undefined}
             value={brief}
             placeholder="Where are we, who are we, what do we do, and what should it feel like?"
             onChange={(e) => setBrief(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void begin();
+            }}
           />
-        </label>
+          <div className="ask-bar">
+            <AttachButton from={papers} disabled={busy !== undefined} />
+            <small>{busy === "creating" ? "Opens your game…" : busy ? `${readerName ?? "Zoawu"} is reading…` : "Pictures, PDF, Word and text can go along. Shift+Enter for a new line"}</small>
+            <button type="submit" className="chat-send" aria-label="Make the game" title="Make the game" disabled={!canGo}>
+              {busy ? <CircleNotch className="spin" aria-hidden /> : <ArrowUp aria-hidden weight="bold" />}
+            </button>
+          </div>
+        </div>
         <div className="start-row">
           <div className="chips">
             {EXAMPLES.map(([label, text]) => (
@@ -112,8 +179,8 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
                 Cancel
               </button>
             )}
-            <button type="submit" className="btn primary" disabled={busy !== undefined || brief.trim().length < 3}>
-              {busy ? `${readerName ?? "Zoawu"} is reading…` : "Continue"}
+            <button type="button" className="btn" disabled={!canGo} onClick={() => void next()}>
+              Look over the tools first
             </button>
           </div>
         </div>

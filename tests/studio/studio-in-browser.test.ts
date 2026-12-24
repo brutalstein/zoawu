@@ -19,6 +19,9 @@ const wanted = process.env.ZOAWU_TEST_BUILT_UI === "1";
 const WISH = "A quiet killer reaches a private island in the Maldives. One target, guards with pistols, many ways to get to him. Third person, realistic.";
 const READING = { title: "Low Tide", kind: "Stealth", view: "third", space: "open", people: 3, realism: 3, speech: 2, film: 1, combat: 3 };
 const OPEN = [{ ask: "When does it take place?", options: ["Midday", "Night"] }, { ask: "Who is the target?", options: ["A broker", "A film star"] }, { ask: "How tense is it?", options: ["Calm", "Tense"] }];
+const NOTES = "Red shutters, evening light.";
+/** A picture of one point. */
+const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const SLOW = 30_000;
 
 /** Chrome or Edge as it stands on this computer: nothing is downloaded for a test. */
@@ -38,7 +41,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
   let engine: ZoawuEngine;
   let daemon: StartedDaemon;
   let page: Page;
-  const faults: string[] = [], prompts: string[] = [];
+  const faults: string[] = [], prompts: string[] = [], seen: number[] = [];
   const room = async (name: string) => {
     await page.goto(`${daemon.url}/#/${name}`);
     await page.locator("main .loading").waitFor({ state: "detached" });
@@ -50,7 +53,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const ready = (id: string, name: string, group: Tool["group"]): Tool => ({ id, name, group, does: "Works.", get: "https://example.com", ...(group === "mind" && { sends: "Your words." }), probe: async () => ({ state: "ready" }) });
     const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("metahuman", "MetaHuman", "people")]);
     services.prepareProject = async (project) => writeFileSync(path.join(engine.getProjectPathBroker(project.project_id).canonicalRoot, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
-    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt) => (prompts.push(prompt), JSON.stringify(prompts.length === 1 ? READING : /Ask up to 4 questions/.test(prompt) ? { questions: OPEN } : atoll()))));
+    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? READING : /Ask up to 4 questions/.test(prompt) ? { questions: OPEN } : atoll()))));
     daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -73,12 +76,23 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.getByRole("switch", { name: "Use Claude", checked: true }).waitFor();
     await room("new");
     await page.getByLabel("Describe the game").fill(WISH);
-    await page.getByRole("button", { name: "Continue" }).click();
-    expect(await page.getByLabel("Name of the game").inputValue()).toBe(READING.title);
-    await page.locator("input[name=root]").fill(path.join(home, "low-tide"));
-    await page.getByRole("button", { name: "Create the game" }).click();
+    // The files go along: a text as it is, a picture made small.
+    await page.locator("input[name=papers]").setInputFiles([
+      { name: "Story bible.md", mimeType: "text/markdown", buffer: Buffer.from("The villa has red shutters.") },
+      { name: "mood.png", mimeType: "image/png", buffer: Buffer.from(PIXEL, "base64") },
+    ]);
+    await page.getByRole("list", { name: "Attached files" }).getByRole("listitem").nth(1).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/new.png` });
+    // The folder of a new game is the owner's own; here it stays in the home of the test.
+    await page.route("**/v1/projects/create", (route) => route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), root_path: path.join(home, "low-tide") }) }));
+    // Enter is all it takes, and Shift with it is a new line.
+    await page.getByLabel("Describe the game").press("Shift+Enter");
+    expect(await page.getByLabel("Describe the game").inputValue()).toBe(`${WISH}\n`);
+    await page.getByLabel("Describe the game").press("Enter");
 
     await page.waitForURL(/#\/play/);
+    await page.locator(".chat-said[data-who=you] .paper-names", { hasText: "story-bible.txt" }).waitFor();
+    await page.locator(".chat-work[data-is=done]", { hasText: "Your files" }).waitFor();
     // It asks once what the wish leaves open: by a press, in other words, or not at all.
     await page.getByRole("button", { name: "Night" }).click();
     await page.getByLabel("Your own answer").fill("A retired judge");
@@ -94,8 +108,19 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.locator(".chat-work[data-is=bad]").waitFor();
     await page.locator(".chat").getByText("The rest is up to you.").waitFor();
     expect(prompts).toHaveLength(3);
+    expect(prompts[0]).toContain("The villa has red shutters.");
+    expect(seen).toEqual([1, 0, 0]);
+    expect(prompts[2]).toContain(NOTES);
     expect(prompts[2]).toContain("- When does it take place? Night\n- Who is the target? A retired judge");
     if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/work.png` });
+  }, SLOW);
+
+  it("shows what it understood and which tools it takes, to whoever wants to look first", async () => {
+    await room("new");
+    await page.getByLabel("Describe the game").fill(WISH);
+    await page.getByRole("button", { name: "Look over the tools first" }).click();
+    expect(await page.getByLabel("Name of the game").inputValue()).toBe(READING.title);
+    await page.getByRole("button", { name: "Create the game" }).waitFor();
   }, SLOW);
 
   it("tells of the mission in every room that would else look empty, and leads back to it", async () => {
@@ -366,7 +391,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
       await tab.route("**/v1/read", (route) => fail(route, "The brief reader is unavailable."));
       await go("new");
       await tab.getByLabel("Describe the game").fill(WISH);
-      await tab.getByRole("button", { name: "Continue" }).click();
+      await tab.getByRole("button", { name: "Look over the tools first" }).click();
       await tab.getByRole("alert").filter({ hasText: "The brief reader is unavailable." }).waitFor();
     }, SLOW);
 

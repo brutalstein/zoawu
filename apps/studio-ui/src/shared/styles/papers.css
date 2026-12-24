@@ -1,0 +1,135 @@
+/* ---------- files that go along with words ---------- */
+.papers {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px 0;
+}
+.papers ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.papers li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 230px;
+  min-height: 44px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 12px;
+  background: var(--fill-2);
+  font-size: 0.86rem;
+}
+.papers li[data-picture] {
+  padding-left: 4px;
+}
+.papers li img {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  object-fit: cover;
+}
+.papers li > svg {
+  flex: none;
+  color: var(--muted);
+}
+.papers li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.papers li button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.papers li button:hover {
+  background: var(--fill-3);
+  color: inherit;
+}
+.papers small {
+  color: var(--muted);
+}
+.papers small.bad {
+  color: var(--bad, #ff8a80);
+}
+.paper-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 0.82rem;
+  opacity: 0.85;
+}
+.paper-names > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.btn.attach {
+  flex: none;
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+}
+[data-over] {
+  box-shadow: 0 0 0 2px var(--accent) !important;
+}
+.ask-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 10px;
+}
+.ask-bar small {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+.start .spin {
+  animation: play-spin 1s linear infinite;
+}
+
+/* ---------- the wish becomes the first word of the talk ---------- */
+html[data-morph] :is(.start .ask, .chat-log > .chat-said[data-who="you"]:first-child) {
+  view-transition-name: wish;
+}
+html[data-morph] :is(main, .chat-log > *) {
+  animation: none;
+}
+::view-transition-group(wish) {
+  animation-duration: 0.6s;
+  animation-timing-function: var(--spring);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.38s;
+}
+/* The words are never stretched while their field changes its shape. */
+::view-transition-old(wish),
+::view-transition-new(wish) {
+  height: 100%;
+  object-fit: none;
+  object-position: top left;
+  overflow: clip;
+}
+@media (prefers-reduced-motion: reduce) {
+  .start .spin {
+    animation: none;
+  }
+}

@@ -19,6 +19,7 @@ import { Create } from "../create/Create";
 import { Film } from "../film/Film";
 import { Game } from "../game/Game";
 import { Library } from "../create/Library";
+import { morph } from "../shared/morph";
 import { askName, complain, menu, More, settled, tell, Voices } from "../shared/Menu";
 import { Pipeline } from "./Pages";
 import { Play } from "../play/Play";
@@ -258,12 +259,18 @@ export function App() {
             <Start
               desk={desk}
               models={models}
+              kits={kits}
               first={projects?.length === 0}
               onBack={() => history.back()}
               onRestored={loadProjects}
               onCreated={(project, room) => {
-                setProjects((list) => [project, ...(list ?? [])]);
-                openProject(project.project_id, room);
+                const open = () => {
+                  setProjects((list) => [project, ...(list ?? [])]);
+                  openProject(project.project_id, room);
+                  setRoute({ view: room, assetId: undefined });
+                };
+                if (room === "play") morph(open, ".chat");
+                else open();
               }}
             />
           ) : !ready || kits.length === 0 ? (

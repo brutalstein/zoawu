@@ -13,10 +13,10 @@ import {
 } from "@zoawu/provider-sdk";
 
 /** Asks one program one question. Tests answer in its place. */
-export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined }) => Promise<string>;
+export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
 
 /** The program runs in an empty folder of its own, so it sees nothing of the computer but the question. */
-export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, quick } = {}) => {
+export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, quick, pictures = [] } = {}) => {
   const call = launch(mind.program, mind.script);
   if (!call) throw new ProviderAdapterError("permanent", `${mind.tool} is not installed on this computer.`);
   if (!(await mind.signedIn(call)).yes) {
@@ -24,8 +24,9 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, qu
   }
   const folder = mkdtempSync(path.join(os.tmpdir(), "zoawu-mind-"));
   try {
-    const ask = { schema: JSON.stringify(schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick };
+    const ask = { schema: JSON.stringify(schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick, pictures: pictures.map((_, i) => path.join(folder, `picture-${i + 1}.jpg`)) };
     writeFileSync(ask.schemaFile, ask.schema);
+    pictures.forEach((bytes, i) => writeFileSync(ask.pictures[i]!, bytes));
     let [rest, soFar] = ["", ""];
     const listen = (printed: string) => {
       const lines = (rest + printed).split("\n");
@@ -34,7 +35,7 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, qu
       if (more) heard!((soFar += more));
     };
     // A whole street takes the best of them several minutes to write down.
-    const { ok, out, err } = await run(call, mind.args(ask), { input: prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: 900_000, signal, ...(heard && mind.adds && { heard: listen }) });
+    const { ok, out, err } = await run(call, mind.args(ask), { input: pictures.length && mind.input ? mind.input(prompt, pictures) : prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: 900_000, signal, ...(heard && mind.adds && { heard: listen }) });
     const answer = ok ? mind.answer(out, existsSync(ask.answerFile) ? readFileSync(ask.answerFile, "utf8") : "") : "";
     if (!ok || !answer) {
       const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no use left for now" : /\b503\b|overloaded/i.test(err + out) ? "its service is busy" : ok ? "it gave no answer" : "it stopped";
@@ -42,7 +43,7 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, qu
     }
     return answer;
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); // a program that was stopped still holds it for a moment
   }
 };
 
@@ -97,7 +98,7 @@ export class MindProvider implements ProviderAdapter {
   }
 
   async submit(req: ProviderSubmitRequest): Promise<ProviderJobHandle> {
-    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, signal: req.signal, quick: req.quick });
+    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, signal: req.signal, quick: req.quick, pictures: req.pictures });
     const providerJobId = `${this.mind.tool}_${randomUUID().slice(0, 8)}`;
     this.answers.set(providerJobId, Buffer.from(JSON.stringify({ response })));
     return { providerJobId, status: "succeeded", actualMicros: 0 };

@@ -11,7 +11,7 @@ import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { recordLines } from "../../services/local-daemon/src/film/recordings.js";
-import { Plays, readTrial, type Asker, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
+import { Plays, readTrial, type Asker, type PaperReader, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
 import { playRoute } from "../../services/local-daemon/src/routes/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 import { speakLines, type Speaker } from "../../services/local-daemon/src/play/voices.js";
@@ -166,7 +166,7 @@ describe("a mission on its way from a plan to a game", () => {
       done();
     }
   };
-  const plays = (player?: Player | null, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter, asker?: Asker) => {
+  const plays = (player?: Player | null, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter, asker?: Asker, reader?: PaperReader) => {
     const world = {
       list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
       create: (_: string, id: string, recipe: WorldRecipe) => recipes.set(id, recipe),
@@ -181,7 +181,7 @@ describe("a mission on its way from a plan to a game", () => {
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }), packageWindowsBuild: async () => ({ passed: !errors.length, outputTail: `Cooking\n${errors.join("\n")}` }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
-    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player === null ? undefined : player ?? winner, () => compiler ?? adapter, undefined, asker);
+    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player === null ? undefined : player ?? winner, () => compiler ?? adapter, undefined, asker, reader);
   };
   const stock = () => {
     packsOf(playBook("goods"), playBook("looks")).forEach(pack);
@@ -746,7 +746,7 @@ describe("a mission on its way from a plan to a game", () => {
     expect(all.state(projectId, "villa").talk?.findLast((s) => s.who === "tool")?.lines).not.toContain("Should not stick");
 
     // playRoute: POST /make { from: "plan" } works on a mission whose plan failed before play/<id>.json existed,
-    // and POST /ask retry after a failed ask does not duplicate the user's message.
+    // and POST /ask without words goes on with the wish that stands, and does not duplicate the user's message.
     const jobs: Promise<unknown>[] = [];
     const failOnce = vi.fn<Asker>().mockImplementationOnce(async (_, __, signal) => {
       await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
@@ -765,12 +765,35 @@ describe("a mission on its way from a plan to a game", () => {
     await call("POST", `/v1/projects/${projectId}/play/cliff/ask`, { ask: "A cliff house", tool: "claude" });
     await call("POST", `/v1/projects/${projectId}/play/cliff/stop`);
     await Promise.all(jobs.splice(0));
-    await call("POST", `/v1/projects/${projectId}/play/cliff/ask`, { ask: "A cliff house", tool: "claude" });
+    await call("POST", `/v1/projects/${projectId}/play/cliff/ask`, {});
     await Promise.all(jobs.splice(0));
     expect(routed.state(projectId, "cliff").talk?.filter((s) => s.who === "you")).toHaveLength(1);
     const makeRes = await call("POST", `/v1/projects/${projectId}/play/cliff/make`, { from: "plan" });
     await Promise.all(jobs.splice(0));
     expect(makeRes.status).toBe(202);
     expect(routed.read(projectId, "cliff").plan.title).toBe("Still Water");
+  });
+
+  it("reads the files of a wish once, and plans from what they say", async () => {
+    stock();
+    const wishes: string[] = [];
+    const read = vi.fn<PaperReader>().mockRejectedValueOnce(new Error("no use left")).mockResolvedValue("The villa is red.");
+    const all = plays(undefined, async (_, wish) => (wishes.push(wish.ask), atoll()), undefined, undefined, async (_, wish) => (wishes.push(wish.ask), []), read);
+    const name = all.bring(projectId, "villa", "Görev Tanımı.pdf", Buffer.from("Red villa."));
+    expect(name).toBe("gorev-tanimi.txt");
+    const wish = { ask: "A villa", mind: { tool: "claude" }, papers: [name] };
+
+    // What was not read is not passed over: nothing is asked and nothing is planned without it.
+    await all.ask(projectId, "villa", wish).catch(() => undefined);
+    expect(all.state(projectId, "villa")).toMatchObject({ problem: "no use left", wish: { papers: [name] } });
+    expect(wishes).toEqual([]);
+
+    await all.ask(projectId, "villa", all.state(projectId, "villa").wish!);
+    const { talk, wish: now } = all.state(projectId, "villa");
+    expect(now?.papers).toBeUndefined();
+    expect(talk?.filter((s) => s.who === "tool" && s.step === "papers")).toHaveLength(2);
+    expect(wishes.length).toBeGreaterThan(0);
+    for (const ask of wishes) expect(ask).toContain("The villa is red.");
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

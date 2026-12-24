@@ -161,6 +161,10 @@ const QUOTED = /["“”«]([^"“”«»]{2,60})["“”»]/u;
 /** The name the brief gives its game, if it gives one. */
 export const titleOf = (brief: string) => (QUOTED.exec(brief)?.[1] ?? TITLE.exec(brief)?.[1])?.trim().slice(0, 60) || undefined;
 
+/** Does the brief ask for what a closed room holds: valves to turn, terminals to start, keycards to collect? */
+export const asksForRoom = (brief: string, kits: ForgeKit[]): boolean =>
+  readClauses(brief, kits, "en").some((clause) => clause.mentions.some(({ forge, word }) => forge.kit !== "security_door" && goalAction(forge.kit, clause, word)));
+
 /**
  * Reads a brief, English or Turkish, into a plan by rules: no model, no network, the same answer
  * every time. It knows the prop kits, colors, counts, places, room sizes and time limits, and says

@@ -375,7 +375,7 @@ export const studioApi = {
   readBrief: (brief: string, mind?: { tool: string; model?: string | undefined }) =>
     request<{ title: string; reading: GameReading; folder: string }>("/v1/read", { method: "POST", body: JSON.stringify({ brief, ...mind }) }),
   pickFolder: () => request<{ folder: string | null }>("/v1/pick-folder", { method: "POST" }),
-  createProject: (input: { name: string; root_path: string; engine: string; brief: string; toolset: Toolset }) =>
+  createProject: (input: { name: string; root_path?: string | undefined; engine: string; brief: string; toolset: Toolset }) =>
     request<{ project: ProjectSummary }>("/v1/projects/create", {
       method: "POST",
       body: JSON.stringify({
@@ -469,15 +469,17 @@ export const storyApi = {
 export type PlayStep = "plan" | "place" | "voices" | "music" | "packs" | "plugin" | "world" | "test" | "pack";
 /** One line of the chat about a mission. */
 export type Said =
-  | { at: number; who: "you" | "zoawu"; text: string }
-  | { at: number; who: "tool"; step: PlayStep | "ask"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
+  | { at: number; who: "you" | "zoawu"; text: string; papers?: string[] }
+  | { at: number; who: "tool"; step: PlayStep | "ask" | "papers"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
+/** Words, who works from them, and the files that came along. */
+export type Wish = Drawer & { ask: string; papers?: string[] };
 export interface PlayState {
   now: PlayStep | "ask" | null;
   went: Array<{ step: PlayStep; seconds: number; said: string }>;
   problem: string | null;
   /** How far the step is that is being done. */
   doing?: string;
-  wish?: { ask: string; mind: Drawer };
+  wish?: { ask: string; mind: Drawer; papers?: string[] };
   /** What the person is asked before it begins. */
   asks?: Array<{ ask: string; options: string[] }>;
   talk?: Said[];
@@ -501,9 +503,14 @@ export const playApi = {
   state: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "state")),
   picture: (projectId: string, id: string, name: string) => fileOf(playRoute(projectId, id, `file/${name}`), name),
   /** From words to the end, or on from a step. */
-  make: (projectId: string, id: string, how: (Drawer & { ask: string }) | { from: PlayStep } | { answers: Array<{ ask: string; answer: string }> }) => request<PlayState>(playRoute(projectId, id, "make"), { method: "POST", body: JSON.stringify(how) }),
+  make: (projectId: string, id: string, how: Wish | { from: PlayStep } | { answers: Array<{ ask: string; answer: string }> }) => request<PlayState>(playRoute(projectId, id, "make"), { method: "POST", body: JSON.stringify(how) }),
   /** Before a new mission: what the wish leaves open comes back as `asks`. */
-  ask: (projectId: string, id: string, wish: Drawer & { ask: string }) => request<PlayState>(playRoute(projectId, id, "ask"), { method: "POST", body: JSON.stringify(wish) }),
+  ask: (projectId: string, id: string, wish: Wish) => request<PlayState>(playRoute(projectId, id, "ask"), { method: "POST", body: JSON.stringify(wish) }),
+  /** The same once more, with the wish that stands. */
+  askAgain: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "ask"), { method: "POST", body: "{}" }),
+  /** A file for the next wish. The answer is its name there. */
+  bring: (projectId: string, id: string, name: string, data: Blob) =>
+    request<{ name: string }>(`${playRoute(projectId, id, "papers")}?name=${encodeURIComponent(name)}`, { method: "POST", body: data, headers: { "content-type": data.type } }),
   stop: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "stop"), { method: "POST" }),
   start: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "start"), { method: "POST" }),
 };

@@ -2,10 +2,10 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { chooseTools, readGame, ZoawuEngine } from "@zoawu/core";
+import { asksForRoom, chooseTools, readGame, ZoawuEngine } from "@zoawu/core";
 import { MINDS, withoutPaidKeys, type Mind, type Tool } from "@zoawu/engine-adapters";
 import { freeFolder, startLocalDaemon } from "@zoawu/local-daemon";
-import { askMind, MindProvider } from "@zoawu/providers";
+import { askMind, loadForgeKits, MindProvider } from "@zoawu/providers";
 import { testServices } from "../support/doubles.js";
 
 const ready = (...ids: string[]) => ids.map((id) => ({ id, state: "ready" as const }));
@@ -45,6 +45,21 @@ describe("tool set", () => {
       realism: 3,
       combat: 3,
     });
+    expect(readGame("Adada bir suikast: hedefe sessizce ulaş.")).toMatchObject({ people: 2, combat: 2 });
+  });
+
+  it("tells a closed room with valves from everything else", () => {
+    const kits = loadForgeKits();
+    expect([ROOM, AGENT, "Bir otelde hedefi bul ve kapıdan kaç."].map((brief) => asksForRoom(brief, kits))).toEqual([true, false, false]);
+  });
+
+  it("hands pictures to each mind in the way that it takes them", () => {
+    const [claude, codex] = ["claude", "codex"].map((tool) => MINDS.find((m) => m.tool === tool)!);
+    const ask = { schema: "{}", schemaFile: "s", answerFile: "a" };
+    expect(claude!.args(ask)).not.toContain("--input-format");
+    expect(claude!.args({ ...ask, pictures: ["p.jpg"] })).toContain("--input-format");
+    expect(JSON.parse(claude!.input!("What is it?", [Buffer.from("x")])).message.content).toMatchObject([{ type: "image", source: { data: "eA==" } }, { text: "What is it?" }]);
+    expect(codex!.args({ ...ask, pictures: ["p.jpg"] })).toContain("--image=p.jpg");
   });
 });
 

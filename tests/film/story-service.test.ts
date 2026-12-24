@@ -44,6 +44,16 @@ describe("what is drawn from words", () => {
     expect(begun).toEqual(["a", "b", "d"]);
   });
 
+  it("stops everything when the service closes, also what waits", async () => {
+    const easel = new Easel();
+    const begun: string[] = [];
+    let stopped = 0;
+    for (const key of ["a", "b", "c"]) easel.begin(key, "claude", (signal) => (begun.push(key), new Promise<void>((_, fail) => signal.addEventListener("abort", () => (stopped++, fail(new Error("stopped")))))));
+    easel.close();
+    await soon();
+    expect([begun, stopped]).toEqual([["a", "b"], 2]);
+  });
+
   it("tells why it did not come", async () => {
     const easel = new Easel();
     easel.begin("a", "claude", () => Promise.reject(new Error("no use left")));

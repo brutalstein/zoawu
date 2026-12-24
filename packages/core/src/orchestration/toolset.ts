@@ -153,8 +153,8 @@ export function readGame(brief: string): GameReading {
   const named = /\b(gta|first light|007|james bond|red dead|rdr|last of us|cyberpunk|uncharted|hitman|metal gear|call of duty|witcher|assassin)/.test(text);
   const real = named || has(text, /realist|gercekc|photoreal|lifelike|cinematic|sinematik|aaa\b|next.?gen/);
   const simple = has(text, /low.?poly|cartoon|pixel|stylized|cizgi film|minimal/);
-  const combat: Level = has(text, /shoot|gun|pistol|rifle|weapon|combat|fight|silah|tabanca|tufek|ates et|dovus|savas/) || named ? 3 : has(text, /stealth|gizli|enemy|enemies|dusman|guard/) ? 2 : 0;
-  const somebody = has(text, /\b(agent|detective|soldier|hero|guard|woman|man|people|person|character|spy|cowboy|knight)|ajan|dedektif|asker|kahraman|kadin|adam|insan|karakter|kovboy|sovalye/);
+  const combat: Level = has(text, /shoot|gun|pistol|rifle|weapon|combat|fight|silah|tabanca|tufek|ates et|dovus|savas/) || named ? 3 : has(text, /stealth|sneak|infiltrat|assassinat|\btarget\b|\bkill|gizli|suikast|hedef|sizma|enemy|enemies|dusman|guard|koruma/) ? 2 : 0;
+  const somebody = has(text, /\b(agent|detective|soldier|hero|guard|woman|man|people|person|character|spy|cowboy|knight|assassin|smuggler|judge|boss)|ajan|suikast|hedef|kacakci|dedektif|asker|kahraman|kadin|adam|insan|karakter|kovboy|sovalye/);
   const film: Level = has(text, /cinematic|sinematik|cutscene|film|movie|acted|oyunculuk/) || named ? 3 : has(text, /intro|ending|scene|sahne/) ? 1 : 0;
   const speech: Level = has(text, /dialog|diyalog|voice|acted|seslendirme|konus|speaks?\b|talks?\b/) || named ? 3 : has(text, /radio|telsiz|says/) ? 1 : film ? 1 : 0;
   const view = has(text, /third.?person|ucuncu sahis|over.the.shoulder|omuz/) || (named && !has(text, /call of duty|cyberpunk/)) ? "third" : has(text, /top.?down|isometric|izometrik|side.?scroll|kusbakisi/) ? "fixed" : "first";

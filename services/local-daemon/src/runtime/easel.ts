@@ -55,6 +55,12 @@ export class Easel {
     this.sketches.delete(key);
   }
 
+  /** The Studio closes: nobody is left to read an answer, and a mind may think for minutes. */
+  close(): void {
+    this.queue.length = 0;
+    for (const key of [...this.sketches.keys()]) this.drop(key);
+  }
+
   private next(): void {
     while (this.busy < HANDS && this.queue.length > 0) {
       this.busy++;

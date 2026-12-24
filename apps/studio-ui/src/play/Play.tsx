@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { playApi, retryLoad, type PlayState, type PlayStep } from "../shared/api";
 import { missionActs } from "../shared/acts";
 import { More } from "../shared/Menu";
+import { handOver } from "../shared/papers";
 import { usePicture } from "../shared/useRecipe";
 import { nameOfTool, useWords, type Mind } from "../shared/words";
 import { Workspace } from "../shared/Workspace";
@@ -102,9 +103,10 @@ export function Play(props: PlayProps) {
   }, [projectId, id, planned, now === "plan"]);
 
   const hasPlan = planned || Boolean(plan) || missions.some((m) => m.id === id && m.people > 0);
-  const words = useWords({ ...props, work: async (ask, mind) => {
+  const words = useWords({ ...props, work: async (ask, mind, papers) => {
     // A new mission is asked about first. A change of one that is there says what it wants.
-    const next = await (hasPlan || now ? playApi.make : playApi.ask)(projectId, id!, { ask, ...mind });
+    const names = await handOver(projectId, id!, papers);
+    const next = await (hasPlan || now ? playApi.make : playApi.ask)(projectId, id!, { ask, ...mind, ...(names.length > 0 && { papers: names }) });
     if (selected.current === id) {
       stateVersion.current++;
       setState((old) => ({ ...next, pictures: old?.pictures ?? [] }));
@@ -157,9 +159,8 @@ export function Play(props: PlayProps) {
       start={() => void act(() => playApi.start(projectId, id), START_COOLDOWN_MS)}
       stop={() => void act(() => playApi.stop(projectId, id))}
       again={() => void act(() => {
-        const { ask, mind } = state.wish ?? {};
         const lastTool = state.talk?.findLast((s) => s.who === "tool");
-        if (!planned && ask && mind && lastTool?.step === "ask" && lastTool.ok !== true) return playApi.ask(projectId, id, { ask, ...mind });
+        if (!planned && state.wish && (lastTool?.step === "ask" || lastTool?.step === "papers") && lastTool.ok !== true) return playApi.askAgain(projectId, id);
         const stuck = STEPS.find(([s]) => !state.went.some((w) => w.step === s) && (s !== "plan" || state.wish))?.[0];
         return playApi.make(projectId, id, { from: stuck ?? "place" });
       })}

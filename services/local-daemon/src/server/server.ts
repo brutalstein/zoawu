@@ -31,6 +31,7 @@ import { Films } from "../film/film.js";
 import { Plays } from "../play/play.js";
 import { speakLines } from "../play/voices.js";
 import { composeMusic } from "../play/music.js";
+import { notePapers } from "../play/papers.js";
 import { openQuestions } from "../play/talk.js";
 import { writePlan } from "../play/writer.js";
 import { freeFolder, pickFolder } from "../runtime/folders.js";
@@ -73,6 +74,7 @@ export interface StartedDaemon {
 
 const MIME_BY_EXT: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
@@ -753,7 +755,8 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       return voice && { voice, ear: earProgram(options.homeDir) };
     },
     speak: speakLines,
-  }, { program: () => musicProgram(options.homeDir), compose: composeMusic }, undefined, undefined, undefined, (projectId, { ask, mind }, signal) => openQuestions(services, mind, { project: engine.getProject(projectId), ask, signal }));
+  }, { program: () => musicProgram(options.homeDir), compose: composeMusic }, undefined, undefined, undefined, (projectId, { ask, mind }, signal) => openQuestions(services, mind, { project: engine.getProject(projectId), ask, signal }),
+    (projectId, { ask, mind }, papers, signal) => notePapers(services, mind, { project: engine.getProject(projectId), ask, papers, signal }));
   const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast)), playRoute(plays, inBackground)];
 
   await new Promise<void>((resolve, reject) => {
@@ -789,6 +792,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     close: async () => {
       try {
         live.close();
+        easel.close();
         await Promise.all([plays.stopAll(), recordings.stopAll()]);
         await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
           server.close((err) => (err ? reject(err) : resolve()));

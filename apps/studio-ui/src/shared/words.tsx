@@ -1,5 +1,6 @@
 import { MagicWand } from "@phosphor-icons/react";
 import { useState, type FormEvent } from "react";
+import type { Paper } from "./papers";
 import { SignPicker } from "./Sign";
 
 /** Who can work from words: `claude`, or `ollama/<model>`, with a name to show. */
@@ -24,7 +25,7 @@ export function useWords(props: {
   picked: string | undefined;
   notify: (message: string) => void;
   /** Hands it over. What comes of it is seen in the room. */
-  work: (ask: string, mind: ReturnType<typeof askOf>) => Promise<unknown>;
+  work: (ask: string, mind: ReturnType<typeof askOf>, papers: readonly Paper[]) => Promise<unknown>;
 }) {
   const { mind, setMind } = useMind(props.minds, props.picked);
   const [busy, setBusy] = useState(false);
@@ -33,11 +34,11 @@ export function useWords(props: {
     mind,
     setMind,
     busy,
-    async say(ask: string): Promise<boolean> {
+    async say(ask: string, papers: readonly Paper[] = []): Promise<boolean> {
       if (!mind) return false;
       setBusy(true);
       try {
-        await props.work(ask, askOf(mind));
+        await props.work(ask, askOf(mind), papers);
         return true;
       } catch (error) {
         props.notify(error instanceof Error ? error.message : String(error));
