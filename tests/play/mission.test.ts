@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkMission, chooseMoves, chooseSounds, stageMission, type MoveBook, type SoundBook } from "@zoawu/core";
+import { checkMission, chooseMoves, chooseSounds, dressPeople, stageMission, type MoveBook, type SoundBook, type Wardrobe } from "@zoawu/core";
 import { yard } from "../support/yard.js";
 
 const book = JSON.parse(readFileSync("packages/engine-adapters/templates/unreal-play/moves.json", "utf8")) as MoveBook;
@@ -62,7 +62,11 @@ describe("a mission", () => {
     const header = readFileSync("packages/engine-adapters/templates/unreal-play/ZoawuPlay/Source/ZoawuPlay/ZwMission.h", "utf8");
     const known = new Map([...header.matchAll(/struct (FZw\w+)\s*\{([\s\S]*?)\n\};/g)].map(([, name, body]) => [name!, new Set([...body!.matchAll(/UPROPERTY\(\) [\w<>, ]+? (\w+)(?: =.*)?;/g)].map((m) => m[1]!))]));
     const same = (struct: string, value: object) => expect([struct, Object.keys(value).filter((k) => !known.get(struct)!.has(k))]).toEqual([struct, []]);
-    const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true), sounds: chooseSounds(heard, "sea", () => true), lines: [{ person: "guard-gate", of: "what", says: "What was that?", how: "" }] });
+    const mission = yard();
+    const wardrobe = JSON.parse(readFileSync("packages/engine-adapters/templates/unreal-play/people.json", "utf8")) as Wardrobe;
+    const cook = { id: "cook", outfit: "cook", look: "", free: false };
+    const dress = dressPeople([cook, { ...cook, id: "hero cook" }], mission.outfits, wardrobe);
+    const staged = stageMission(mission, { ...nothing, dress, moves: chooseMoves(book, () => true), sounds: chooseSounds(heard, "sea", () => true), lines: [{ person: "guard-gate", of: "what", says: "What was that?", how: "" }] });
     same("FZwMission", staged);
     same("FZwPersonSpec", staged.Hero);
     for (const [struct, list] of [["FZwOutfit", staged.Outfits], ["FZwZone", staged.Zones], ["FZwSpot", staged.Spots], ["FZwPersonSpec", staged.People], ["FZwThingSpec", staged.Things], ["FZwStory", staged.Stories], ["FZwGoal", staged.Goals], ["FZwPath", staged.Paths]] as const) for (const each of list) same(struct, each);
@@ -70,6 +74,14 @@ describe("a mission", () => {
       for (const stop of person.Route) same("FZwStop", stop);
       for (const bark of person.Barks) same("FZwBark", bark);
     }
+    const heroCook = staged.Outfits.find((o) => o.Id === "cook")!.HeroDress!;
+    same("FZwDress", heroCook);
+    for (const piece of heroCook.Pieces) same("FZwPiece", piece);
+    for (const piece of heroCook.Worn!) same("FZwWorn", piece);
+    expect(heroCook.Worn).toEqual(staged.People.find((p) => p.Id === "cook")!.Dress!.Worn);
+    expect(heroCook.Worn).toContainEqual(expect.objectContaining({
+      Mesh: "/Engine/BasicShapes/Cylinder.Cylinder", Bone: "head", At: { X: 1, Y: 0, Z: 24 }, Shadow: true,
+    }));
     for (const way of Object.values(staged.Moves.Ways)) same("FZwWays", way);
     for (const act of Object.values(staged.Moves.Acts)) same("FZwAct", act);
     for (const sound of Object.values(staged.Sounds)) for (const layer of sound.Layers) same("FZwTake", layer);

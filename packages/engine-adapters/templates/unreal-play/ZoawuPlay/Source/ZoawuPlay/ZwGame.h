@@ -20,7 +20,7 @@ struct FZwVerdict
 struct FZwLine
 {
 	FString Who, Text;
-	double Until = 0;
+	double Since = 0, Until = 0;
 };
 
 struct FZwEnd

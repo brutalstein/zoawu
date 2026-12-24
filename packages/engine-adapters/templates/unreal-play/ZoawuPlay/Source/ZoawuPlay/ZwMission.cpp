@@ -33,8 +33,8 @@ class FZwModule : public FDefaultModuleImpl
 					if (FPackageName::IsValidLongPackageName(Package) && FPackageName::DoesPackageExist(Package)) Named.Add(*Package);
 				}
 			}
-			// The body and the door that a mission can leave unnamed.
-			for (const TCHAR* Package : { TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"), TEXT("/Engine/BasicShapes/Cube") })
+			// The fallback body and door, and the dye for what is worn.
+			for (const TCHAR* Package : { TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"), TEXT("/Engine/BasicShapes/Cube"), TEXT("/Engine/BasicShapes/BasicShapeMaterial") })
 				if (FPackageName::DoesPackageExist(Package)) Named.Add(Package);
 			for (const FName Package : Named) Rules.Add({ Package, TEXT("ZoawuPlay"), UE::Cook::EPackageCookRule::AddToCook });
 			UE_LOG(LogTemp, Display, TEXT("ZoawuPlay cooks %d assets for %d missions"), Named.Num(), Files.Num());

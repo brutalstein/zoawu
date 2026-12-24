@@ -1,6 +1,18 @@
 import { chance } from "../world/site/goods.js";
 
 interface Part { item: string; about: string; sex?: "woman" | "man" }
+interface WornPiece {
+  mesh: string;
+  bone: string;
+  /** Forward, right and up from the bone in the reference pose, in cm. */
+  at: [number, number, number];
+  /** Width, depth and height relative to the engine shape's size. */
+  scale: [number, number, number];
+  tilt?: number;
+  colour: string;
+  shadow?: boolean;
+}
+
 /** The parts of a MetaHuman collection, described in words so that a person and an outfit can be matched with them. */
 export interface Wardrobe {
   collection: string;
@@ -14,6 +26,8 @@ export interface Wardrobe {
   tops: Part[];
   bottoms: Part[];
   shoes: Part[];
+  uniforms?: Array<{ on: string[]; top: string; bottom: string; shoes: string; worn?: string[] }>;
+  worn?: Record<string, WornPiece[]>;
 }
 
 export interface Dress {
@@ -21,6 +35,7 @@ export interface Dress {
   actor: string;
   /** In this order: what a choice allows depends on those before it. */
   pieces: Array<{ slot: string; item: string; dyes?: Record<string, string>; numbers?: Record<string, number> }>;
+  worn?: WornPiece[];
 }
 
 interface Someone {
@@ -67,15 +82,25 @@ export const sexOf = (look: string, id: string): "woman" | "man" =>
  * Puts everybody together from a wardrobe. Who works in an outfit wears the same as the others in it; who is free wears their own.
  * The same people always come out the same, and faces are used evenly before one comes again.
  */
-export function dressPeople(people: Someone[], outfits: Array<{ id: string; look: string; colour: string }>, wardrobe: Wardrobe): Record<string, Dress> {
+export function dressPeople(people: Someone[], outfits: Array<{ id: string; name?: string; look: string; colour: string }>, wardrobe: Wardrobe, hasCollection = true): Record<string, Dress> {
   const used = new Map<string, number>();
   const best = <T extends Part>(parts: T[], wanted: string[], salt: string, worn = false): T =>
     [...parts].map((part) => ({ part, cost: (worn ? (used.get(part.item) ?? 0) * 1.5 : 0) - score(part.about, wanted) * 2 + chance(`${salt} ${part.item}`) }))
       .sort((a, b) => a.cost - b.cost)[0]!.part;
 
   const faces = new Map<string, { head: Wardrobe["heads"][number]; hair: Part }>();
+  const uniforms = new Map(outfits.map((outfit) => [outfit.id, [outfit.id, outfit.name ?? "", outfit.look]
+    .map((text) => {
+      const names = words(text);
+      return wardrobe.uniforms?.find((uniform) => uniform.on.some((name) => names.includes(name)));
+    }).find((uniform) => uniform !== undefined)] as const));
 
   return Object.fromEntries(people.map((who) => {
+    const uniform = uniforms.get(who.outfit);
+    const worn = uniform?.worn?.flatMap((name) => wardrobe.worn?.[name] ?? []);
+    const clothes = { collection: wardrobe.collection, actor: wardrobe.actor, ...(worn?.length && { worn }) };
+    if (!hasCollection) return [who.id, { ...clothes, pieces: [] } satisfies Dress] as const;
+
     const self = who.face ?? who.id;
     const clauses = who.look.toLowerCase().split(/[,;.]| with | and /), hairy = words(clauses.filter((c) => HAIR.test(c)).join(" ")), about = words(clauses.filter((c) => !HAIR.test(c)).join(" ")), outfit = outfits.find((o) => o.id === who.outfit)!;
     const sex = sexOf(who.look, self);
@@ -85,8 +110,9 @@ export function dressPeople(people: Someone[], outfits: Array<{ id: string; look
     faces.set(self, { head, hair });
 
     const salt = who.free ? who.id : who.outfit, style = words(outfit.look);
-    const wear = (parts: Part[]) => (who.free ? best(fits(parts), style, salt, true) : best(fits(parts), style, salt));
-    const top = wear(wardrobe.tops), bottom = wear(wardrobe.bottoms), shoes = best(fits(wardrobe.shoes), [...style, ...words(bottom.about)], salt);
+    const wear = (parts: Part[], item?: string) => fits(parts).find((p) => p.item === item) ?? best(fits(parts), style, salt, who.free);
+    const top = wear(wardrobe.tops, uniform?.top), bottom = wear(wardrobe.bottoms, uniform?.bottom);
+    const shoes = fits(wardrobe.shoes).find((p) => p.item === uniform?.shoes) ?? best(fits(wardrobe.shoes), [...style, ...words(bottom.about)], salt);
     for (const p of who.free ? [top, bottom] : []) used.set(p.item, (used.get(p.item) ?? 0) + 0.7);
     const from = (list: string[], what: string) => list[Math.floor(chance(`${who.id} ${what}`) * list.length)]!;
     const upper = who.free ? from(HOLIDAY, "top") : colourOf(outfit.look, /shirt|blouse|polo|top|tee|sweater|jacket|suit|tunic|overall|whites/) ?? outfit.colour;
@@ -97,8 +123,7 @@ export function dressPeople(people: Someone[], outfits: Array<{ id: string; look
     const beard = sex === "man" && wardrobe.beards.length && score("beard stubble unshaven goatee", about) ? best(wardrobe.beards, about, self) : undefined;
 
     return [who.id, {
-      collection: wardrobe.collection,
-      actor: wardrobe.actor,
+      ...clothes,
       pieces: [
         { slot: "Body", item: head.body },
         { slot: "Head", item: head.item },
@@ -109,6 +134,6 @@ export function dressPeople(people: Someone[], outfits: Array<{ id: string; look
         { slot: "Eyebrows", item: wardrobe.brows[sex], numbers: strands },
         ...(beard ? [{ slot: "Beard", item: beard.item, numbers: strands }] : []),
       ],
-    } satisfies Dress];
+    } satisfies Dress] as const;
   }));
 }

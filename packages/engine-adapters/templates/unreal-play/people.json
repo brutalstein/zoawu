@@ -31,8 +31,8 @@
  "beards": [],
  "brows": { "woman": "Eyebrows_M_Natural", "man": "Eyebrows_M_Natural" },
  "tops": [
-  { "item": "OA_TshirtLngSlv", "about": "shirt blouse polo suit uniform whites tunic overalls jacket long" },
-  { "item": "OA_TshirtTkPushCufSlv", "about": "shirt tucked waiter linen rolled resort" },
+  { "item": "OA_TshirtLngSlv", "about": "tee t-shirt long sleeves" },
+  { "item": "OA_TshirtTkPushCufSlv", "about": "tee t-shirt tucked pushed cuff rolled sleeves" },
   { "item": "OA_Sweater", "about": "sweater jumper knit wool" },
   { "item": "OA_Hoodie", "about": "hoodie sport street" }
  ],
@@ -49,5 +49,44 @@
   { "item": "OA_Boots", "about": "boots overalls guard security work polo" },
   { "item": "OA_CasualSneakers", "about": "sneakers jeans shorts sport whites" },
   { "item": "OA_Runningshoes", "about": "running gym yoga sport" }
- ]
+ ],
+ "uniforms": [
+  { "on": ["cook", "chef"], "top": "OA_TshirtTkPushCufSlv", "bottom": "OA_Jeans_slm", "shoes": "OA_CasualSneakers", "worn": ["apron", "cook-hat"] },
+  { "on": ["engineer", "engineering", "mechanic", "maintenance", "technician", "overalls", "coveralls"], "top": "OA_TshirtLngSlv", "bottom": "OA_Cargopants", "shoes": "OA_Boots", "worn": ["cap", "hi-vis", "tool-belt"] },
+  { "on": ["therapist", "masseur", "masseuse"], "top": "OA_Sweater", "bottom": "OA_Jeans_slm", "shoes": "OA_Loafers", "worn": ["lanyard"] },
+  { "on": ["guard", "bodyguard", "security"], "top": "OA_TshirtLngSlv", "bottom": "OA_Cargopants", "shoes": "OA_Boots", "worn": ["name-tag"] },
+  { "on": ["waiter", "waitress", "bartender", "server", "housekeeping", "cleaner"], "top": "OA_TshirtTkPushCufSlv", "bottom": "OA_Jeans_slm", "shoes": "OA_Oxfords", "worn": ["name-tag"] },
+  { "on": ["guest", "tourist", "resort", "holiday", "beach"], "top": "OA_TshirtTkPushCufSlv", "bottom": "OA_Shorts", "shoes": "OA_Loafers" }
+ ],
+ "worn": {
+  "apron": [
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "spine_04", "at": [14, 0, -9], "scale": [0.25, 0.015, 0.24], "colour": "#e6dcc4", "shadow": true },
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "pelvis", "at": [15, 0, -9], "scale": [0.34, 0.018, 0.34], "colour": "#e6dcc4", "shadow": true }
+  ],
+  "cook-hat": [
+   { "mesh": "/Engine/BasicShapes/Cylinder.Cylinder", "bone": "head", "at": [1, 0, 17], "scale": [0.20, 0.22, 0.06], "colour": "#e6dcc4" },
+   { "mesh": "/Engine/BasicShapes/Cylinder.Cylinder", "bone": "head", "at": [1, 0, 24], "scale": [0.23, 0.24, 0.12], "colour": "#eeece6", "shadow": true }
+  ],
+  "cap": [
+   { "mesh": "/Engine/BasicShapes/Sphere.Sphere", "bone": "head", "at": [1, 0, 14], "scale": [0.21, 0.23, 0.13], "colour": "#b8683a", "shadow": true },
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "head", "at": [11, 0, 12], "scale": [0.18, 0.12, 0.015], "colour": "#b8683a", "shadow": true }
+  ],
+  "hi-vis": [
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "spine_04", "at": [13, -10, -7], "scale": [0.055, 0.02, 0.26], "colour": "#dfbf35" },
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "spine_04", "at": [13, 10, -7], "scale": [0.055, 0.02, 0.26], "colour": "#dfbf35" },
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "spine_04", "at": [-10, 0, -10], "scale": [0.30, 0.02, 0.055], "colour": "#dfbf35" }
+  ],
+  "tool-belt": [
+   { "mesh": "/Engine/BasicShapes/Cylinder.Cylinder", "bone": "pelvis", "at": [1, 0, 6], "scale": [0.37, 0.29, 0.045], "colour": "#322921" },
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "pelvis", "at": [1, 18, 1], "scale": [0.075, 0.10, 0.13], "colour": "#4a3526", "shadow": true }
+  ],
+  "lanyard": [
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "spine_04", "at": [13, -3, -2], "scale": [0.017, 0.01, 0.18], "tilt": 20, "colour": "#2c5f63" },
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "spine_04", "at": [13, 3, -2], "scale": [0.017, 0.01, 0.18], "tilt": -20, "colour": "#2c5f63" },
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "spine_04", "at": [14, 0, -12], "scale": [0.065, 0.012, 0.08], "colour": "#eeece6" }
+  ],
+  "name-tag": [
+   { "mesh": "/Engine/BasicShapes/Cube.Cube", "bone": "spine_04", "at": [13, -9, 0], "scale": [0.075, 0.012, 0.027], "colour": "#e9e2d0" }
+  ]
+ }
 }

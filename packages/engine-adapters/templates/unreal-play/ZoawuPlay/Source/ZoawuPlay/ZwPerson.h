@@ -89,6 +89,8 @@ protected:
 	FVector Glance = FVector::ZeroVector;
 	float GlanceIn = 0, Interest = 0, ShowIn = -1, Stood = 0;
 	AActor* PutOn(UClass* Class);
+	void PutOnGear(USkeletalMeshComponent* Now, const TArray<FZwWorn>& Worn);
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Gear;
 	void Limp();
 	/** Tells once how a body came to rest: how far over the floor, how much longer its limbs got, how fast it still is. */
 	void Lie(float DeltaSeconds);

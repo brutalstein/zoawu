@@ -601,7 +601,7 @@ export class Plays {
       // A move or a sound that is not here has others that stand in for it.
       bringPacks(root, this.store, packsOf(playBook("moves"), playBook("sounds")));
       const people = playBook("people") as Wardrobe;
-      return this.stage(root, id, mission, bringPlugins(root, this.store, people.packs).length ? undefined : people);
+      return this.stage(root, id, mission, people, bringPlugins(root, this.store, people.packs).length === 0);
     },
     plugin: async (projectId, id, signal) => {
       const root = this.root(projectId), project = readUProject(root.canonicalRoot);
@@ -683,7 +683,7 @@ export class Plays {
   };
 
   /** Lays the mission where the plugin looks for it. */
-  private stage(root: SafePathBroker, id: string, mission: Mission, people: Wardrobe | undefined): string {
+  private stage(root: SafePathBroker, id: string, mission: Mission, people: Wardrobe, hasCollection: boolean): string {
     const { hero } = mission;
     const all = [
       // First, so that the player gets the face that fits best, and the same one in every outfit.
@@ -694,8 +694,8 @@ export class Plays {
     const sounds = chooseSounds(playBook("sounds") as SoundBook, "sea", (asset) => hasAsset(root)(asset));
     const target = root.resolveRelative(`Content/Zoawu/Play/${id}.json`);
     mkdirSync(path.dirname(target), { recursive: true });
-    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds, lines: spokenLines(root, id, mission), music: stagedMusic(root, id, mission, this.music.program()) })));
-    return `${people ? "dressed people" : "people without clothes (their pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
+    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, dress: dressPeople(all, mission.outfits, people, hasCollection), moves, sounds, lines: spokenLines(root, id, mission), music: stagedMusic(root, id, mission, this.music.program()) })));
+    return `${hasCollection ? "dressed people" : "mannequins with gear (the wardrobe pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
   }
 
   notLeaving(projectId: string, id: string) {

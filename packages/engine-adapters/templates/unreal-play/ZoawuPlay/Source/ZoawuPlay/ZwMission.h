@@ -2,7 +2,7 @@
 #include "CoreMinimal.h"
 #include "ZwMission.generated.h"
 
-/** What `packages/core/src/mission.ts` writes. The mission is data: nothing in this plugin knows one game from another. */
+/** What `packages/core/src/play/mission.ts` writes. The mission is data: nothing in this plugin knows one game from another. */
 
 /** One choice from a collection of MetaHuman parts: a body, a head, hair, a shirt. */
 USTRUCT()
@@ -16,6 +16,20 @@ struct FZwPiece
 	UPROPERTY() TMap<FName, float> Numbers;
 };
 
+/** A rigid piece worn on a bone. At is forward, right, up from the bone in the reference pose. */
+USTRUCT()
+struct FZwWorn
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Mesh;
+	UPROPERTY() FName Bone;
+	UPROPERTY() FVector At = FVector::ZeroVector;
+	UPROPERTY() FVector Scale = FVector::OneVector;
+	UPROPERTY() float Tilt = 0;
+	UPROPERTY() FLinearColor Colour = FLinearColor::White;
+	UPROPERTY() bool Shadow = false;
+};
+
 /** Somebody put together from the parts of a collection. What a choice allows depends on those before it. */
 USTRUCT()
 struct FZwDress
@@ -24,6 +38,7 @@ struct FZwDress
 	UPROPERTY() FString Collection;
 	UPROPERTY() FString Actor;
 	UPROPERTY() TArray<FZwPiece> Pieces;
+	UPROPERTY() TArray<FZwWorn> Worn;
 };
 
 USTRUCT()
