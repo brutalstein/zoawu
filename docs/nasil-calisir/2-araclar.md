@@ -57,7 +57,7 @@ flowchart TD
 | **Kurmak** | Eksik aracın yanında *Install* çıkar. Windows'un paket yöneticisi kendi penceresinde açılır, orada onaylarsın |
 | **Kaldırmak** | *Remove* aynı yolla kaldırıcıyı açar. Unreal için Epic Games Launcher, Unity için Unity Hub açılır |
 | **İnternet iznini kapatmak** | Aracın yanındaki anahtarı kapatırsın |
-| **Yer açmak** | Sayfanın altındaki *Room on this computer* bölümünden paket, model, ses ve müzik programı ya da derleme artığı silersin |
+| **Yer açmak** | Sayfanın altındaki *Room on this computer* bölümünden paket, model, ses ve müzik programı, yarım kalmış indirme ya da derleme artığı silersin |
 
 Silmeden önce şu üç şey yazılır: ne kadar yer açılacağı, yeni oyunların bunu kullanıp kullanmadığı, geri nasıl getirileceği.
 
