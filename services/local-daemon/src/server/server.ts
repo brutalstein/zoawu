@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import http, { type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -153,7 +153,7 @@ async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
 const PROP = "prop-";
 
 export async function startLocalDaemon(options: DaemonOptions): Promise<StartedDaemon> {
-  const endpointFile = path.join(options.homeDir, "run", "endpoint.json");
+  const endpointFile = new SafePathBroker(options.homeDir).resolveRelative("run/endpoint.json");
   const open = await alreadyOpen(endpointFile);
   if (open) throw new OrchestratorError("ALREADY_OPEN", `The Studio is open already: ${open}`);
   const token = options.bearerToken ?? randomBytes(32).toString("hex");
@@ -384,13 +384,15 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       }
       if (method === "PUT" && projMatch?.[1]) {
         const body = await readJsonBody(req);
-        const { project_id } = engine.getProject(projMatch[1]);
-        if (body.name !== undefined) engine.rename(project_id, String(body.name).trim());
-        if (body.privacy !== undefined) engine.setPrivacy(project_id, body.privacy as never);
-        if (body.toolset !== undefined) {
-          engine.bible.write(project_id, [{ entry_id: "tools.main", body: { kind: "tools", ...ToolsetSchema.parse(body.toolset) } }]);
-        }
-        sendJson(res, 200, { project: engine.getProject(project_id) });
+        const toolset = body.toolset === undefined ? undefined : ToolsetSchema.parse(body.toolset);
+        const project = engine.zdb.transaction(() => {
+          const { project_id } = engine.getProject(projMatch[1]!);
+          if (body.name !== undefined) engine.rename(project_id, String(body.name).trim());
+          if (body.privacy !== undefined) engine.setPrivacy(project_id, body.privacy as never);
+          if (toolset !== undefined) engine.bible.write(project_id, [{ entry_id: "tools.main", body: { kind: "tools", ...toolset } }]);
+          return engine.getProject(project_id);
+        });
+        sendJson(res, 200, { project });
         return;
       }
 
@@ -757,23 +759,21 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     server.listen(options.port ?? 0, "127.0.0.1", () => resolve());
   });
 
-  for (const { project_id } of engine.listProjects()) inBackground(project_id, departments.resume(project_id));
-
   const addr = server.address() as AddressInfo;
   const boundUrl = `http://127.0.0.1:${addr.port}`;
-  writeFileAtomicSync(
-    endpointFile,
-    JSON.stringify(
-      {
-        url: boundUrl,
-        pid: process.pid,
-        token,
-        started_at: new Date().toISOString(),
-      },
-      null,
-      2,
-    ),
-  );
+  const endpoint = JSON.stringify({ url: boundUrl, pid: process.pid, token, started_at: new Date().toISOString() }, null, 2);
+  try {
+    writeFileAtomicSync(endpointFile, endpoint, { ownerOnly: true });
+  } catch (error) {
+    server.close();
+    live.close();
+    throw error;
+  }
+
+  for (const { project_id } of engine.listProjects()) {
+    inBackground(project_id, Promise.resolve().then(() => trash.list(engine.getProjectPathBroker(project_id))));
+    inBackground(project_id, departments.resume(project_id));
+  }
 
   return {
     url: boundUrl,
@@ -781,11 +781,16 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     token,
     endpointFile,
     close: async () => {
-      live.close();
-      await plays.stopAll();
-      await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      })]);
+      try {
+        live.close();
+        await plays.stopAll();
+        await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
+          server.close((err) => (err ? reject(err) : resolve()));
+        })]);
+        await trash.settled();
+      } finally {
+        if (existsSync(endpointFile) && readFileSync(endpointFile, "utf8") === endpoint) rmSync(endpointFile, { force: true });
+      }
     },
   };
 }

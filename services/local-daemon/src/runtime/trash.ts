@@ -15,6 +15,7 @@ export interface Removed extends Thing {
   id: string;
   at: string;
 }
+type TrashEntry = Removed & { files: readonly string[]; pending?: boolean };
 
 const HOME = ".zoawu-trash";
 const TRIES = 40;
@@ -34,43 +35,64 @@ export class Trash {
     const folder = root.resolveRelative(`${HOME}/${removed.id}`);
     mkdirSync(folder, { recursive: true });
     writeFileAtomicSync(root.resolveRelative(`${HOME}/.gitignore`), "*\n");
-    writeFileAtomicSync(path.join(folder, "thing.json"), JSON.stringify({ ...removed, files }));
-    const [first, ...rest] = files;
+    const entry = { ...removed, files, pending: true };
+    writeFileAtomicSync(root.resolveRelative(`${HOME}/${removed.id}/thing.json`), JSON.stringify(entry));
+    const [first] = files;
     try {
       move(root.resolveRelative(first!), root.resolveRelative(`${HOME}/${removed.id}/files/${first}`));
     } catch (error) {
       rmSync(folder, { recursive: true, force: true });
       throw error;
     }
-    const later = free.then(async () => {
-      for (const file of rest) {
-        for (let tries = 0; tries < TRIES && existsSync(root.resolveRelative(file)); tries++) {
+    this.resume(root, entry, free);
+    return removed;
+  }
+
+  private resume(root: SafePathBroker, entry: TrashEntry, free?: Promise<void>): Promise<void> | undefined {
+    if (!entry.pending) return;
+    const { id } = entry;
+    const running = this.moving.get(id);
+    if (running) return running;
+    const finish = async () => {
+      for (const file of entry.files.slice(1)) {
+        const from = root.resolveRelative(file);
+        const to = root.resolveRelative(`${HOME}/${id}/files/${file}`);
+        for (let tries = 0; !existsSync(to) && existsSync(from); tries++) {
           try {
-            move(root.resolveRelative(file), root.resolveRelative(`${HOME}/${removed.id}/files/${file}`));
-          } catch {
-            await sleep(WAIT_MS); // an editor has it open; what cannot be moved in the end stays where it is
+            move(from, to);
+          } catch (error) {
+            if (tries === TRIES - 1) throw error;
+            await sleep(WAIT_MS);
           }
         }
       }
-    });
-    this.moving.set(removed.id, later.finally(() => this.moving.delete(removed.id)));
-    return removed;
+      writeFileAtomicSync(root.resolveRelative(`${HOME}/${id}/thing.json`), JSON.stringify({ ...entry, pending: false }));
+    };
+    const moving = (free ? free.then(finish) : finish()).finally(() => this.moving.delete(id));
+    this.moving.set(id, moving);
+    void moving.catch(() => {}); // The journal stays pending so the next attempt can finish.
+    return moving;
   }
 
   list(root: SafePathBroker): Removed[] {
     const home = root.resolveRelative(HOME);
     return (existsSync(home) ? readdirSync(home) : [])
       .filter((id) => existsSync(path.join(home, id, "thing.json")))
-      .map((id) => {
-        const { files: _files, ...removed } = this.read(root, id);
-        return removed;
+      .flatMap((id) => {
+        const entry = this.read(root, id);
+        if (!this.started(root, entry)) return [];
+        this.resume(root, entry);
+        const { files: _files, pending: _pending, ...removed } = entry;
+        return [removed];
       })
       .sort((a, b) => b.at.localeCompare(a.at));
   }
 
   async bringBack(root: SafePathBroker, id: string): Promise<Removed> {
-    const { files, ...removed } = this.read(root, id);
-    await this.moving.get(id);
+    const entry = this.read(root, id);
+    if (!this.started(root, entry)) throw new OrchestratorError("NOT_FOUND", "This is not among the removed things any more.");
+    await this.resume(root, entry);
+    const { files, pending: _pending, ...removed } = entry;
     const there = files.filter((file) => existsSync(root.resolveRelative(`${HOME}/${id}/files/${file}`)));
     if (there.some((file) => existsSync(root.resolveRelative(file)))) {
       throw new OrchestratorError("NAME_TAKEN", `There is something new under the name of ${removed.name} now. Remove that first, then bring this back.`);
@@ -83,8 +105,9 @@ export class Trash {
 
   /** For good. */
   async forget(root: SafePathBroker, id: string): Promise<void> {
-    this.read(root, id);
-    await this.moving.get(id);
+    const entry = this.read(root, id);
+    if (!this.started(root, entry)) throw new OrchestratorError("NOT_FOUND", "This is not among the removed things any more.");
+    await this.resume(root, entry);
     rmSync(root.resolveRelative(`${HOME}/${id}`), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 
@@ -94,10 +117,14 @@ export class Trash {
     else await Promise.all(this.moving.values());
   }
 
-  private read(root: SafePathBroker, id: string): Removed & { files: string[] } {
+  private started(root: SafePathBroker, entry: TrashEntry): boolean {
+    return !entry.pending || existsSync(root.resolveRelative(`${HOME}/${entry.id}/files/${entry.files[0]}`));
+  }
+
+  private read(root: SafePathBroker, id: string): TrashEntry {
     const file = /^[a-z0-9]+-[a-f0-9]{6}$/.test(id) ? root.resolveRelative(`${HOME}/${id}/thing.json`) : undefined;
     if (!file || !existsSync(file)) throw new OrchestratorError("NOT_FOUND", "This is not among the removed things any more.");
-    return JSON.parse(readFileSync(file, "utf8")) as Removed & { files: string[] };
+    return { ...JSON.parse(readFileSync(file, "utf8")) as TrashEntry, id };
   }
 }
 

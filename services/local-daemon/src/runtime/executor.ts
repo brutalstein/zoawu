@@ -164,18 +164,18 @@ async function runTask(
       { ...task.payload, forge },
     );
 
-    const reserve = (idempotencyKey: string) =>
-      services.engine.ledger.reserve({
+    const reservation = services.engine.zdb.transaction(() => {
+      services.engine.heartbeat(task.task_id, workerId);
+      return services.engine.ledger.reserve({
         projectId: project.project_id,
         taskId: task.task_id,
-        idempotencyKey,
+        idempotencyKey: `asset:${task.task_id}:${task.attempt}`,
         amountMicros: quote.max_micros,
       });
-    let reservation = reserve(`reserve:${task.idempotency_key}`);
-    // An earlier attempt failed and was refunded in full.
-    if (reservation.state === "RELEASED") {
-      reservation = reserve(`reserve:${task.idempotency_key}:${task.attempt}`);
-    }
+    });
+    const importDir = `Saved/Zoawu/Imports/${reservation.reservation_id}`;
+    let importing = false;
+    let confirmedFree = false;
 
     try {
       const handle = await adapter.submit({
@@ -193,13 +193,14 @@ async function runTask(
         },
       });
 
-      if (handle.status === "unknown") {
-        services.engine.ledger.markReconciling(reservation.reservation_id);
+      if (handle.status === "unknown" || (handle.actualMicros === undefined && reservation.reserved_micros > 0)) {
         throw new OrchestratorError(
           "PROVIDER_RESULT_UNKNOWN",
-          `Provider job '${handle.providerJobId}' returned unknown state; reservation retained for reconciliation.`,
+          `Provider job '${handle.providerJobId}' did not confirm its outcome and cost; reservation retained for reconciliation.`,
         );
       }
+      confirmedFree = reservation.reserved_micros === 0 && handle.actualMicros === 0;
+      const actualMicros = handle.actualMicros ?? 0;
 
       const downloaded = await adapter.download(handle.providerJobId);
       const rawStored = services.engine.artifacts.put(downloaded.bytes);
@@ -208,42 +209,48 @@ async function runTask(
         maxTriangles,
       });
       if (!normalized.inspection.valid) {
-        services.engine.ledger.settle(reservation.reservation_id, handle.actualMicros ?? 0);
-        const failed = services.engine.completeTask({
-          taskId: task.task_id,
-          workerId,
-          result: {
-            mode: normalized.mode,
-            asset_id: assetId,
-            validation: normalized.inspection.report,
-          },
-          evidence: {
-            input_hashes: [rawStored.sha256],
-            output_hashes: [normalized.processedHash],
-            engine_or_provider_version: `${adapter.manifest.id}@${adapter.manifest.adapter_version}`,
-            policy_decision: "allowed",
-            cost_micros: handle.actualMicros ?? 0,
-            passed: false,
-            summary: `GLB validation failed for asset '${assetId}'.`,
-          },
+        return services.engine.zdb.transaction(() => {
+          services.engine.ledger.settle(reservation.reservation_id, actualMicros);
+          const failed = services.engine.completeTask({
+            taskId: task.task_id,
+            workerId,
+            result: {
+              mode: normalized.mode,
+              asset_id: assetId,
+              validation: normalized.inspection.report,
+            },
+            evidence: {
+              input_hashes: [rawStored.sha256],
+              output_hashes: [normalized.processedHash],
+              engine_or_provider_version: `${adapter.manifest.id}@${adapter.manifest.adapter_version}`,
+              policy_decision: "allowed",
+              cost_micros: actualMicros,
+              passed: false,
+              summary: `GLB validation failed for asset '${assetId}'.`,
+            },
+          });
+          return { task: failed.task, evidenceId: failed.evidence.evidence_id };
         });
-        return { task: failed.task, evidenceId: failed.evidence.evidence_id };
       }
 
       // Throws when the task was canceled or taken over while Blender ran, before any project file changes.
       services.engine.heartbeat(task.task_id, workerId);
 
+      importing = true;
       const imported = await services.engineFor(project).importAsset({
         pathBroker,
         sourceBuffer: normalized.outputBuffer,
-        targetRelativePath: `Assets/Imported/${assetId}.glb`,
+        targetRelativePath: `${importDir}/${assetId}.glb`,
         assetId,
         budgetRules: { maxTriangles },
       });
 
+      // Unity scenes load this stable path, so only the committed revision may replace it.
+      const relativePath = `Assets/Imported/${assetId}.glb`;
+      const nativeReference = imported.nativeReference === imported.importedRelativePath ? relativePath : imported.nativeReference;
+      const files = [{ relative: relativePath, bytes: readFileSync(pathBroker.resolveRelative(imported.importedRelativePath)) }];
       const lods = (normalized.lods ?? []).map((lod) => {
-        const target = pathBroker.resolveRelative(`Assets/Imported/${assetId}_LOD${lod.level}.glb`);
-        writeFileAtomicSync(target, lod.buffer);
+        files.push({ relative: `Assets/Imported/${assetId}_LOD${lod.level}.glb`, bytes: lod.buffer });
         return {
           level: lod.level,
           triangle_count: lod.triangleCount,
@@ -252,81 +259,105 @@ async function runTask(
       });
       services.engine.artifacts.put(normalized.outputBuffer);
 
-      const existingRevs = services.engine.listAssetRevisions(project.project_id, assetId);
-      const nextRev = existingRevs.length + 1;
+      return services.engine.zdb.transaction(() => {
+        const existingRevs = services.engine.listAssetRevisions(project.project_id, assetId);
+        const nextRev = existingRevs.length + 1;
 
-      services.engine.registerAsset({
-        schema_version: CONTRACT_SCHEMA_VERSION,
-        project_id: project.project_id,
-        asset_id: assetId,
-        revision: nextRev,
-        semantic_role: semanticRole,
-        source_hash: rawStored.sha256,
-        processed_hash: normalized.processedHash,
-        source_format: "glb",
-        coordinates: { units: "meters", up_axis: "Y", handedness: "right" },
-        local_relative_path: imported.importedRelativePath,
-        native_reference: imported.nativeReference,
-        dependencies: [],
-        preview_hash: normalized.preview
-          ? services.engine.artifacts.put(normalized.preview).sha256
-          : undefined,
-        lods,
-        recipe: forge as Record<string, unknown> | undefined,
-        provenance: {
-          source_uri_or_job: handle.providerJobId,
-          provider_id: adapter.manifest.id,
-          model_id: adapter.manifest.model.id,
-          adapter_version: adapter.manifest.adapter_version,
-          access_mode: "LOCAL",
-          license_classification: adapter.manifest.rights.output_license,
-          commercial_use: adapter.manifest.rights.commercial_use,
-          attribution_required: adapter.manifest.rights.attribution_required,
-        },
-        quality_metrics: {
-          mesh_count: normalized.inspection.meshCount,
-          triangle_count: normalized.inspection.triangleCount,
-          material_count: normalized.inspection.materialCount,
-          has_uvs: normalized.inspection.hasUvs,
-          has_collision: false,
-          bytes: normalized.inspection.bytes,
-          bounds_m: normalized.boundsM,
-        },
-        validation_report: normalized.inspection.report,
-        approved: true,
-        created_at: new Date().toISOString(),
-      });
-
-      services.engine.ledger.settle(reservation.reservation_id, handle.actualMicros ?? 0);
-
-      const completed = services.engine.completeTask({
-        taskId: task.task_id,
-        workerId,
-        bumpProjectRevision: Boolean(task.payload.bump_project_revision),
-        result: {
-          mode: imported.mode,
-          model_mode: normalized.mode,
+        services.engine.registerAsset({
+          schema_version: CONTRACT_SCHEMA_VERSION,
+          project_id: project.project_id,
           asset_id: assetId,
-          asset_revision: nextRev,
-          native_reference: imported.nativeReference,
-          relative_path: imported.importedRelativePath,
-        },
-        evidence: {
-          input_hashes: [rawStored.sha256],
-          output_hashes: [normalized.processedHash],
-          engine_or_provider_version: `${adapter.manifest.id}@${adapter.manifest.adapter_version}|${imported.mode}`,
-          policy_decision: "allowed",
-          cost_micros: handle.actualMicros ?? 0,
-          passed: true,
-          summary: `Generated, validated, and ${imported.mode}-imported '${assetId}' (${normalized.inspection.triangleCount} tris).`,
-        },
+          revision: nextRev,
+          semantic_role: semanticRole,
+          source_hash: rawStored.sha256,
+          processed_hash: normalized.processedHash,
+          source_format: "glb",
+          coordinates: { units: "meters", up_axis: "Y", handedness: "right" },
+          local_relative_path: relativePath,
+          native_reference: nativeReference,
+          dependencies: [],
+          preview_hash: normalized.preview
+            ? services.engine.artifacts.put(normalized.preview).sha256
+            : undefined,
+          lods,
+          recipe: forge as Record<string, unknown> | undefined,
+          provenance: {
+            source_uri_or_job: handle.providerJobId,
+            provider_id: adapter.manifest.id,
+            model_id: adapter.manifest.model.id,
+            adapter_version: adapter.manifest.adapter_version,
+            access_mode: "LOCAL",
+            license_classification: adapter.manifest.rights.output_license,
+            commercial_use: adapter.manifest.rights.commercial_use,
+            attribution_required: adapter.manifest.rights.attribution_required,
+          },
+          quality_metrics: {
+            mesh_count: normalized.inspection.meshCount,
+            triangle_count: normalized.inspection.triangleCount,
+            material_count: normalized.inspection.materialCount,
+            has_uvs: normalized.inspection.hasUvs,
+            has_collision: false,
+            bytes: normalized.inspection.bytes,
+            bounds_m: normalized.boundsM,
+          },
+          validation_report: normalized.inspection.report,
+          approved: true,
+          created_at: new Date().toISOString(),
+        });
+
+        services.engine.ledger.settle(reservation.reservation_id, actualMicros);
+
+        const completed = services.engine.completeTask({
+          taskId: task.task_id,
+          workerId,
+          bumpProjectRevision: Boolean(task.payload.bump_project_revision),
+          result: {
+            mode: imported.mode,
+            model_mode: normalized.mode,
+            asset_id: assetId,
+            asset_revision: nextRev,
+            native_reference: nativeReference,
+            relative_path: relativePath,
+          },
+          evidence: {
+            input_hashes: [rawStored.sha256],
+            output_hashes: [normalized.processedHash],
+            engine_or_provider_version: `${adapter.manifest.id}@${adapter.manifest.adapter_version}|${imported.mode}`,
+            policy_decision: "allowed",
+            cost_micros: actualMicros,
+            passed: true,
+            summary: `Generated, validated, and ${imported.mode}-imported '${assetId}' (${normalized.inspection.triangleCount} tris).`,
+          },
+        });
+        const published: Array<{ target: string; previous?: Buffer }> = [];
+        try {
+          for (const { relative, bytes } of files) {
+            const target = pathBroker.resolveRelative(relative);
+            const previous = existsSync(target) ? readFileSync(target) : undefined;
+            writeFileAtomicSync(target, bytes);
+            published.push({ target, previous });
+          }
+        } catch (error) {
+          for (const { target, previous } of published.reverse()) {
+            if (previous) writeFileAtomicSync(target, previous);
+            else rmSync(target, { force: true });
+          }
+          throw error;
+        }
+        return { task: completed.task, evidenceId: completed.evidence.evidence_id };
       });
-      return { task: completed.task, evidenceId: completed.evidence.evidence_id };
     } catch (err) {
-      if (!(err instanceof OrchestratorError && err.code === "PROVIDER_RESULT_UNKNOWN")) {
-        services.engine.ledger.release(reservation.reservation_id);
-      }
+      if (confirmedFree) services.engine.ledger.release(reservation.reservation_id, { reconciled: true });
+      else services.engine.ledger.markReconciling(reservation.reservation_id);
       return failFrom(services, task, workerId, err);
+    } finally {
+      if (importing) {
+        try {
+          rmSync(pathBroker.resolveRelative(importDir), { recursive: true, force: true });
+        } catch {
+          // Staging stays outside the release source if the engine still holds a file.
+        }
+      }
     }
   }
 

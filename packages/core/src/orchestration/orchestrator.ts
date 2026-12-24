@@ -158,19 +158,23 @@ export class ZoawuEngine {
 
   /** Whether the tools that need the internet may be used for this project at all. */
   setPrivacy(projectId: string, privacy: Project["privacy"]): Project {
-    this.getProject(projectId);
-    this.zdb.db
-      .prepare("UPDATE projects SET privacy = ?, updated_at = ? WHERE project_id = ?")
-      .run(PrivacyProfileSchema.parse(privacy), new Date().toISOString(), projectId);
-    this.appendEvent(projectId, null, "project.privacy", { privacy });
-    return this.getProject(projectId);
+    return this.zdb.transaction(() => {
+      this.getProject(projectId);
+      this.zdb.db
+        .prepare("UPDATE projects SET privacy = ?, updated_at = ? WHERE project_id = ?")
+        .run(PrivacyProfileSchema.parse(privacy), new Date().toISOString(), projectId);
+      this.appendEvent(projectId, null, "project.privacy", { privacy });
+      return this.getProject(projectId);
+    });
   }
 
   rename(projectId: string, name: string): void {
-    this.getProject(projectId);
-    const next = CreateProjectInputSchema.shape.name.parse(name);
-    this.zdb.db.prepare("UPDATE projects SET name = ?, updated_at = ? WHERE project_id = ?").run(next, new Date().toISOString(), projectId);
-    this.appendEvent(projectId, null, "project.renamed", { name: next });
+    this.zdb.transaction(() => {
+      this.getProject(projectId);
+      const next = CreateProjectInputSchema.shape.name.parse(name);
+      this.zdb.db.prepare("UPDATE projects SET name = ?, updated_at = ? WHERE project_id = ?").run(next, new Date().toISOString(), projectId);
+      this.appendEvent(projectId, null, "project.renamed", { name: next });
+    });
   }
 
   getProjectPathBroker(projectId: string): SafePathBroker {
@@ -192,25 +196,29 @@ export class ZoawuEngine {
 
   /** Takes a project off the list, or puts it back. Its folder and its history stay as they are. */
   setProjectRemoved(projectId: string, removed: boolean): void {
-    this.getProject(projectId);
-    this.zdb.db.prepare("UPDATE projects SET removed_at = ? WHERE project_id = ?").run(removed ? new Date().toISOString() : null, projectId);
-    this.appendEvent(projectId, null, removed ? "project.removed" : "project.restored", {});
+    this.zdb.transaction(() => {
+      this.getProject(projectId);
+      this.zdb.db.prepare("UPDATE projects SET removed_at = ? WHERE project_id = ?").run(removed ? new Date().toISOString() : null, projectId);
+      this.appendEvent(projectId, null, removed ? "project.removed" : "project.restored", {});
+    });
   }
 
   /** The same for what was made in it. Its revisions stay, and a new one brings it back. */
   setAssetRemoved(projectId: string, assetId: string, removed: boolean): void {
-    if (this.listAssetRevisions(projectId, assetId).length === 0) throw new OrchestratorError("NOT_FOUND", `There is no ${assetId} in this project.`);
-    if (removed) {
-      const needed = this.listTasks(projectId).some(
-        ({ state, payload }) =>
-          state !== "CANCELED" && !payload.forge && (payload.asset_id === assetId || (Array.isArray(payload.shared_asset_ids) && payload.shared_asset_ids.includes(assetId))),
-      );
-      if (needed) throw new OrchestratorError("ASSET_NEEDED", `The plan of the game needs ${assetId}. Change the plan in Game first.`);
-      this.zdb.db.prepare("INSERT OR REPLACE INTO removed_assets VALUES (?, ?, ?)").run(projectId, assetId, new Date().toISOString());
-    } else {
-      this.zdb.db.prepare("DELETE FROM removed_assets WHERE project_id = ? AND asset_id = ?").run(projectId, assetId);
-    }
-    this.appendEvent(projectId, null, removed ? "asset.removed" : "asset.restored", { asset_id: assetId });
+    this.zdb.transaction(() => {
+      if (this.listAssetRevisions(projectId, assetId).length === 0) throw new OrchestratorError("NOT_FOUND", `There is no ${assetId} in this project.`);
+      if (removed) {
+        const needed = this.listTasks(projectId).some(
+          ({ state, payload }) =>
+            state !== "CANCELED" && !payload.forge && (payload.asset_id === assetId || (Array.isArray(payload.shared_asset_ids) && payload.shared_asset_ids.includes(assetId))),
+        );
+        if (needed) throw new OrchestratorError("ASSET_NEEDED", `The plan of the game needs ${assetId}. Change the plan in Game first.`);
+        this.zdb.db.prepare("INSERT OR REPLACE INTO removed_assets VALUES (?, ?, ?)").run(projectId, assetId, new Date().toISOString());
+      } else {
+        this.zdb.db.prepare("DELETE FROM removed_assets WHERE project_id = ? AND asset_id = ?").run(projectId, assetId);
+      }
+      this.appendEvent(projectId, null, removed ? "asset.removed" : "asset.restored", { asset_id: assetId });
+    });
   }
 
   listRemovedAssets(projectId: string): Array<{ asset_id: string; removed_at: string }> {
@@ -492,7 +500,7 @@ export class ZoawuEngine {
     evidence: Omit<EvidenceRecord, "schema_version" | "evidence_id" | "project_id" | "task_id" | "recorded_at">;
     bumpProjectRevision?: boolean;
   }): { task: Task; project: Project; evidence: EvidenceRecord } {
-    return this.zdb.transaction(() => {
+    const completion = this.zdb.transaction(() => {
       const task = this.getTask(input.taskId);
       if (task.state !== "RUNNING" || task.worker_id !== input.workerId) {
         throw new OrchestratorError(
@@ -507,22 +515,9 @@ export class ZoawuEngine {
       // Compare-and-swap check when task mutates project state
       if (input.bumpProjectRevision) {
         if (project.revision !== task.expected_project_revision) {
-          this.releaseEditorLock(task.project_id, task.task_id);
-          this.zdb.db
-            .prepare(
-              `UPDATE tasks
-               SET state = 'FAILED', worker_id = NULL, lease_expires_at = NULL, error_code = 'CAS_CONFLICT', error_message = ?, updated_at = ?
-               WHERE task_id = ?`,
-            )
-            .run(
-              `CAS mismatch: expected revision ${task.expected_project_revision}, found ${project.revision}.`,
-              nowIso,
-              task.task_id,
-            );
-          throw new OrchestratorError(
-            "CAS_CONFLICT",
-            `CAS conflict on project '${project.project_id}': expected revision ${task.expected_project_revision}, found ${project.revision}.`,
-          );
+          const message = `CAS conflict on project '${project.project_id}': expected revision ${task.expected_project_revision}, found ${project.revision}.`;
+          this.failTask(task.task_id, input.workerId, "CAS_CONFLICT", message);
+          return new OrchestratorError("CAS_CONFLICT", message);
         }
         this.zdb.db
           .prepare("UPDATE projects SET revision = revision + 1, updated_at = ? WHERE project_id = ?")
@@ -583,6 +578,8 @@ export class ZoawuEngine {
         evidence: evidenceRecord,
       };
     });
+    if (completion instanceof OrchestratorError) throw completion;
+    return completion;
   }
 
   failTask(taskId: string, workerId: string | null, code: string, message: string): Task {
@@ -620,6 +617,7 @@ export class ZoawuEngine {
         )
         .run(reason, nowIso, taskId);
       this.releaseEditorLock(task.project_id, taskId);
+      this.ledger.reconcileTaskReservations(task.project_id, taskId);
       this.appendEvent(task.project_id, taskId, "task.canceled", { reason });
       return this.getTask(taskId);
     });
@@ -638,6 +636,7 @@ export class ZoawuEngine {
         )
         .run(nowIso, taskId);
       this.releaseEditorLock(task.project_id, taskId);
+      this.ledger.reconcileTaskReservations(task.project_id, taskId);
       this.appendEvent(task.project_id, taskId, "task.paused", {});
       return this.getTask(taskId);
     });
@@ -734,20 +733,12 @@ export class ZoawuEngine {
 
         this.releaseEditorLock(task.project_id, task.task_id);
 
-        // Mark any open budget reservations for this task as RECONCILING
-        const openReservations = this.zdb.db
-          .prepare(
-            "SELECT reservation_id FROM budget_reservations WHERE task_id = ? AND state = 'RESERVED'",
-          )
-          .all(task.task_id) as Array<{ reservation_id: string }>;
-        for (const r of openReservations) {
-          this.ledger.markReconciling(r.reservation_id);
-        }
+        const reconciling = this.ledger.reconcileTaskReservations(task.project_id, task.task_id);
 
         this.appendEvent(task.project_id, task.task_id, "task.recovered", {
           previous_worker: task.worker_id,
           next_state: nextState,
-          reconciling_reservations: openReservations.length,
+          reconciling_reservations: reconciling,
         });
 
         recovered.push(this.getTask(task.task_id));
@@ -763,9 +754,9 @@ export class ZoawuEngine {
       if (task.state !== "RECOVERING" || task.policy.max_cost_micros > 0) continue;
       this.zdb.transaction(() => {
         const open = this.zdb.db
-          .prepare("SELECT reservation_id FROM budget_reservations WHERE task_id = ? AND state = 'RECONCILING'")
-          .all(task.task_id) as Array<{ reservation_id: string }>;
-        for (const r of open) this.ledger.release(r.reservation_id);
+          .prepare("SELECT reservation_id FROM budget_reservations WHERE project_id = ? AND task_id = ? AND state = 'RECONCILING' AND reserved_micros = 0")
+          .all(projectId, task.task_id) as Array<{ reservation_id: string }>;
+        for (const r of open) this.ledger.release(r.reservation_id, { reconciled: true });
         this.resumeTask(task.task_id);
       });
     }
@@ -845,20 +836,23 @@ export class ZoawuEngine {
   }
 
   exportAuditReport(projectId: string): AuditExportBundle {
-    const project = this.getProject(projectId);
-    const budget = this.ledger.getSummary(projectId);
-    const tasks = this.listTasks(projectId);
-    const assets = this.listAssetRevisions(projectId);
-    const approvals = (
-      this.zdb.db
-        .prepare("SELECT * FROM approvals WHERE project_id = ? ORDER BY created_at ASC, rowid ASC")
-        .all(projectId) as Array<Record<string, unknown>>
-    ).map((r) => this.mapApproval(r));
-    const evidence = (
-      this.zdb.db
-        .prepare("SELECT record_json FROM evidence_records WHERE project_id = ? ORDER BY recorded_at ASC")
-        .all(projectId) as Array<{ record_json: string }>
-    ).map((r) => EvidenceRecordSchema.parse(JSON.parse(r.record_json)));
+    const { project, budget, tasks, assets, approvals, evidence } = this.zdb.transaction(() => {
+      const project = this.getProject(projectId);
+      const budget = this.ledger.getSummary(projectId);
+      const tasks = this.listTasks(projectId);
+      const assets = this.listAssetRevisions(projectId);
+      const approvals = (
+        this.zdb.db
+          .prepare("SELECT * FROM approvals WHERE project_id = ? ORDER BY created_at ASC, rowid ASC")
+          .all(projectId) as Array<Record<string, unknown>>
+      ).map((r) => this.mapApproval(r));
+      const evidence = (
+        this.zdb.db
+          .prepare("SELECT record_json FROM evidence_records WHERE project_id = ? ORDER BY recorded_at ASC")
+          .all(projectId) as Array<{ record_json: string }>
+      ).map((r) => EvidenceRecordSchema.parse(JSON.parse(r.record_json)));
+      return { project, budget, tasks, assets, approvals, evidence };
+    });
 
     const rightsBlockers = studioReleaseBlockers(this.getProjectPathBroker(projectId), this.policy);
     for (const asset of assets) {

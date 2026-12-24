@@ -125,6 +125,17 @@ describe("C03 & C05: Storage, SafePathBroker (A08), DPAPI Vault, Policy (A09), B
     expect(safe).not.toContain("myPrivateToken");
   });
 
+  it.each([NaN, 0.5])("rejects invalid archive entry sizes (%s)", (uncompressedBytes) => {
+    const broker = new SafePathBroker(makeTempDir("zoawu-archive-"));
+    expect(() => broker.validateArchiveEntries([{ entryPath: "item.bin", uncompressedBytes }])).toThrow(SecurityPathError);
+  });
+
+  it.runIf(process.platform === "win32")("uses the on-disk spelling of existing Windows path segments", () => {
+    const broker = new SafePathBroker(makeTempDir("zoawu-canonical-"));
+    mkdirSync(path.join(broker.canonicalRoot, "Assets"));
+    expect(broker.resolveRelative("assets/new.glb")).toBe(path.join(broker.canonicalRoot, "Assets", "new.glb"));
+  });
+
   it("enforces deny-by-default rights, offline isolation, and no silent paid fallback (A09)", () => {
     const policy = new PolicyBroker();
     const localMock = new FakeProvider({ id: "local.ok", accessModes: ["LOCAL"] });
@@ -279,6 +290,9 @@ describe("C03 & C05: Storage, SafePathBroker (A08), DPAPI Vault, Policy (A09), B
         amountMicros: 600_000,
       });
       expect(r1Dup.reservation_id).toBe(r1.reservation_id);
+      for (const [taskId, amountMicros] of [["t2", 600_000], ["t1", 600_001]] as const) {
+        expect.soft(() => ledger.reserve({ projectId: proj.project_id, taskId, idempotencyKey: "k-t1", amountMicros })).toThrow(PolicyViolationError);
+      }
       expect(ledger.getSummary(proj.project_id).available_micros).toBe(400_000);
 
       // Exceeding remaining budget fails

@@ -1,9 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONTRACT_SCHEMA_VERSION } from "@zoawu/contracts";
 import { OrchestratorError, ZoawuEngine } from "@zoawu/core";
+import { ProviderAdapterError, ProviderRegistry } from "@zoawu/provider-sdk";
+import { executeLeasedTask } from "../../services/local-daemon/src/runtime/executor.js";
+import { FakeProvider, testServices } from "../support/doubles.js";
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -20,6 +24,99 @@ afterEach(() => {
 });
 
 describe("C04: Durable Task DAG, CAS Revisions, Editor Locks & Crash Restart Recovery (A05)", () => {
+  it.each(["valid GLB", "invalid GLB", "submit timeout", "over reserve", "missing cost", "download failure", "pause", "cancel", "competing imports"])(
+    "keeps task, asset and budget state consistent after %s",
+    async (caseName) => {
+      const dir = makeTempDir("zoawu-asset-durability-");
+      const engine = new ZoawuEngine({ dbPath: path.join(dir, "state.db"), artifactsDir: path.join(dir, "artifacts") });
+      try {
+        const project = engine.createProject({
+          name: "Asset job", root_path: path.join(dir, "game"), engine: { id: "unreal", version: "5.6" },
+          target: { platform: "windows-x64", resolution: [1920, 1080], fps_goal: 60 },
+          privacy: "local-only", budget: { currency: "USD", max_micros: 100 },
+        });
+        const task = engine.createTask({
+          project_id: project.project_id, expected_project_revision: 1, capability: "asset.generate_and_import",
+          depends_on: [], inputs: [], payload: { ...(caseName === "invalid GLB" && { simulate: "corrupt_download" }) },
+          output_contract: "import.v1", idempotency_key: "asset-job",
+          policy: { cloud_allowed: false, max_cost_micros: 20, max_attempts: 2, requires_editor_lock: false, requires_approval: false },
+        });
+        const services = testServices(engine, dir);
+        const provider = new FakeProvider({ unitCostMicros: 20 });
+        services.providers = new ProviderRegistry(engine.policy);
+        services.providers.register(provider);
+        if (caseName === "valid GLB" || caseName === "invalid GLB") {
+          vi.spyOn(engine, "completeTask").mockImplementationOnce(() => { throw new OrchestratorError("TEST_COMPLETION", "Injected completion failure"); });
+        }
+        if (caseName === "submit timeout") vi.spyOn(provider, "submit").mockRejectedValueOnce(new ProviderAdapterError("timeout_unknown", "No reply"));
+        if (caseName === "over reserve") {
+          const submit = provider.submit.bind(provider);
+          vi.spyOn(provider, "submit").mockImplementationOnce(async (request) => ({ ...await submit(request), actualMicros: 21 }));
+        }
+        if (caseName === "missing cost") {
+          const submit = provider.submit.bind(provider);
+          vi.spyOn(provider, "submit").mockImplementationOnce(async (request) => ({ ...await submit(request), actualMicros: undefined }));
+        }
+        if (caseName === "download failure") vi.spyOn(provider, "download").mockRejectedValueOnce(new Error("Download failed"));
+        const leased = engine.leaseNextReadyTask(project.project_id, "first-worker")!;
+        if (caseName === "competing imports") {
+          engine.createTask({ ...task, task_id: "second-job", idempotency_key: "second-job", payload: { triangle_count: 24 } });
+          const second = engine.leaseNextReadyTask(project.project_id, "second-worker")!;
+          const both = await Promise.all([executeLeasedTask(services, leased, "first-worker"), executeLeasedTask(services, second, "second-worker")]);
+          expect(both.map(({ task }) => task.state)).toEqual(["SUCCEEDED", "SUCCEEDED"]);
+          const revisions = engine.listAssetRevisions(project.project_id);
+          expect(revisions.map(({ revision }) => revision)).toEqual([1, 2]);
+          const current = revisions.at(-1)!;
+          const expectedPath = "Assets/Imported/prop_door_a.glb";
+          expect(current.local_relative_path).toBe(expectedPath);
+          const bytes = readFileSync(engine.getProjectPathBroker(project.project_id).resolveRelative(expectedPath));
+          expect(createHash("sha256").update(bytes).digest("hex")).toBe(current.processed_hash);
+          return;
+        }
+        if (caseName === "pause" || caseName === "cancel") {
+          const submit = provider.submit.bind(provider);
+          const submitted = Promise.withResolvers<void>();
+          const proceed = Promise.withResolvers<void>();
+          const call = vi.spyOn(provider, "submit").mockImplementationOnce(async (request) => {
+            submitted.resolve();
+            await proceed.promise;
+            return submit(request);
+          });
+          const executing = executeLeasedTask(services, leased, "first-worker");
+          await submitted.promise;
+          try {
+            if (caseName === "pause") engine.pauseTask(task.task_id);
+            else engine.cancelTask(task.task_id);
+            expect.soft(engine.zdb.db.prepare("SELECT state FROM budget_reservations WHERE task_id = ?").get(task.task_id)).toMatchObject({ state: "RECONCILING" });
+            if (caseName === "pause") {
+              engine.resumeTask(task.task_id);
+              const retry = engine.leaseNextReadyTask(project.project_id, "second-worker")!;
+              await executeLeasedTask(services, retry, "second-worker");
+              expect.soft(call).toHaveBeenCalledOnce();
+            }
+          } finally {
+            proceed.resolve();
+            await executing;
+          }
+        } else {
+          const result = await executeLeasedTask(services, leased, "first-worker");
+          if (caseName === "valid GLB" || caseName === "invalid GLB") expect.soft(result.task.error_code).toBe("TEST_COMPLETION");
+        }
+        expect.soft(engine.listAssetRevisions(project.project_id)).toEqual([]);
+        const imports = engine.getProjectPathBroker(project.project_id).resolveRelative("Assets/Imported");
+        expect.soft(existsSync(imports) ? readdirSync(imports) : []).toEqual([]);
+        expect.soft(engine.ledger.getSummary(project.project_id)).toMatchObject({ available_micros: 80, reserved_micros: 20, settled_micros: 0 });
+        const summary = engine.ledger.getSummary.bind(engine.ledger);
+        vi.spyOn(engine.ledger, "getSummary").mockImplementationOnce((id) => {
+          expect.soft(engine.zdb.db.isTransaction).toBe(true);
+          return summary(id);
+        });
+        engine.exportAuditReport(project.project_id);
+      } finally {
+        engine.close();
+      }
+    },
+  );
   it("survives simulated process crash/restart, recovers expired leases safely, and holds reconciling reserves", () => {
     const dir = makeTempDir("zoawu-crash-");
     const dbPath = path.join(dir, "zoawu.db");
@@ -91,9 +188,10 @@ describe("C04: Durable Task DAG, CAS Revisions, Editor Locks & Crash Restart Rec
       const budget = engine2.ledger.getSummary(projectId);
       expect(budget.reserved_micros).toBe(100_000);
       expect(budget.available_micros).toBe(400_000);
+      expect.soft(() => engine2.ledger.release(reservationId)).toThrow(/reconcil/i);
 
       // Explicit operator reconciliation releases reserve & resumes task
-      engine2.ledger.release(reservationId);
+      engine2.ledger.release(reservationId, { reconciled: true });
       const resumed = engine2.resumeTask(taskId);
       expect(resumed.state).toBe("READY");
 
@@ -265,6 +363,8 @@ describe("C04: Durable Task DAG, CAS Revisions, Editor Locks & Crash Restart Rec
           },
         }),
       ).toThrow(/CAS conflict/i);
+      expect.soft(engine.getTask(t2.task_id)).toMatchObject({ state: "FAILED", error_code: "CAS_CONFLICT", worker_id: null });
+      expect.soft(engine.zdb.db.prepare("SELECT * FROM editor_locks WHERE project_id = ?").get(proj.project_id)).toBeUndefined();
 
       // Registering door_a rev 2 invalidates t1 and its downstream t3Dependent, but NOT unrelated t2
       const hash = "a".repeat(64);
@@ -310,6 +410,18 @@ describe("C04: Durable Task DAG, CAS Revisions, Editor Locks & Crash Restart Rec
       expect(engine.getTask(t1.task_id).stale).toBe(true);
       expect(engine.getTask(t3Dependent.task_id).stale).toBe(true);
       expect(engine.getTask(t2.task_id).stale).toBe(false);
+
+      engine.zdb.db.exec("CREATE TEMP TRIGGER reject_event BEFORE INSERT ON job_events BEGIN SELECT RAISE(ABORT, 'test event failure'); END");
+      const before = engine.getProject(proj.project_id);
+      for (const mutate of [
+        () => engine.rename(proj.project_id, "Changed"),
+        () => engine.setPrivacy(proj.project_id, "hybrid-consent"),
+        () => engine.setProjectRemoved(proj.project_id, true),
+        () => engine.setAssetRemoved(proj.project_id, "door_a", true),
+      ]) expect.soft(mutate).toThrow(/test event failure/);
+      expect.soft(engine.getProject(proj.project_id)).toEqual(before);
+      expect.soft(engine.listProjects(true)).toEqual([]);
+      expect.soft(engine.listRemovedAssets(proj.project_id)).toEqual([]);
     } finally {
       engine.close();
     }

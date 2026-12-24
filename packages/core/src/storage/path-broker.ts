@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -50,7 +51,7 @@ export class SafePathBroker {
   constructor(projectRoot: string) {
     const resolved = path.resolve(projectRoot);
     mkdirSync(resolved, { recursive: true });
-    this.canonicalRoot = realpathSync(resolved);
+    this.canonicalRoot = realpathSync.native(resolved);
   }
 
   /**
@@ -99,18 +100,19 @@ export class SafePathBroker {
       }
     }
 
-    // Walk segments and reject symlinks/junctions pointing outside canonicalRoot.
+    // Resolve existing components before applying the allowlist, including Windows aliases.
     let current = this.canonicalRoot;
     for (const seg of segments) {
       const candidate = path.join(current, seg);
-      if (lstatSync(candidate, { throwIfNoEntry: false })?.isSymbolicLink()) {
-        if (!existsSync(candidate)) throw new SecurityPathError("SYMLINK_ESCAPE", `Link has no accessible target: ${relativePath}`);
-        const targetReal = realpathSync(candidate);
+      const entry = lstatSync(candidate, { throwIfNoEntry: false });
+      if (entry) {
+        if (entry.isSymbolicLink() && !existsSync(candidate)) throw new SecurityPathError("SYMLINK_ESCAPE", `Link has no accessible target: ${relativePath}`);
+        const targetReal = realpathSync.native(candidate);
         if (!this.isInsideRoot(targetReal)) {
           throw new SecurityPathError("SYMLINK_ESCAPE", `Symlink or junction escapes project root: ${relativePath}`);
         }
         if (path.relative(this.canonicalRoot, targetReal).split(path.sep).some((part) => RESERVED_SEGMENTS.has(part.toLowerCase()))) {
-          throw new SecurityPathError("RESERVED_PATH_DENIED", `Link points to a protected path: ${relativePath}`);
+          throw new SecurityPathError("RESERVED_PATH_DENIED", `Path resolves to a protected path: ${relativePath}`);
         }
         current = targetReal;
         continue;
@@ -150,7 +152,10 @@ export class SafePathBroker {
           `Archive contains forbidden symlink entry: ${entry.entryPath}`,
         );
       }
-      if (entry.uncompressedBytes < 0 || entry.uncompressedBytes > limits.maxSingleFileBytes) {
+      if (!Number.isSafeInteger(entry.uncompressedBytes) || entry.uncompressedBytes < 0) {
+        throw new SecurityPathError("INVALID_ARCHIVE_SIZE", `Archive entry '${entry.entryPath}' must have a non-negative integer size.`);
+      }
+      if (entry.uncompressedBytes > limits.maxSingleFileBytes) {
         throw new SecurityPathError(
           "ARCHIVE_FILE_TOO_LARGE",
           `Archive entry '${entry.entryPath}' exceeds single-file limit (${entry.uncompressedBytes} bytes).`,
@@ -181,11 +186,24 @@ export class SafePathBroker {
  * Atomic file write with Windows EPERM/EACCES/EBUSY rename retry
  * (pattern acknowledged from OhMyGame Apache-2.0 in NOTICE).
  */
-export function writeFileAtomicSync(filePath: string, data: string | Buffer): void {
+export function writeFileAtomicSync(filePath: string, data: string | Buffer, { ownerOnly = false } = {}): void {
   mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tempPath, data);
+  writeFileSync(tempPath, ownerOnly && process.platform === "win32" ? "" : data, { flag: "wx", mode: ownerOnly ? 0o600 : 0o666 });
   try {
+    if (ownerOnly && process.platform === "win32") {
+      const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", [
+        "$ErrorActionPreference = 'Stop'",
+        "$file = $env:ZOAWU_PRIVATE_FILE",
+        "$acl = [System.Security.AccessControl.FileSecurity]::new()",
+        "$owner = [System.IO.File]::GetAccessControl($file).GetOwner([System.Security.Principal.SecurityIdentifier])",
+        "$acl.SetAccessRuleProtection($true, $false)",
+        "$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', 'Allow'))",
+        "[System.IO.File]::SetAccessControl($file, $acl)",
+      ].join("; ")], { env: { ...process.env, ZOAWU_PRIVATE_FILE: tempPath }, windowsHide: true, timeout: 15_000 });
+      writeFileSync(tempPath, data);
+    }
     for (let attempt = 0; ; attempt++) {
       try {
         renameSync(tempPath, filePath);

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -57,6 +58,35 @@ afterAll(async () => {
 
 describe("the doors of the daemon", () => {
   const post = (route: string, body: object) => knock("POST", route, { token: daemon.token, body: JSON.stringify(body) });
+
+  it("keeps the endpoint file private and removes it on shutdown", async () => {
+    const otherHome = path.join(home, "endpoint-test");
+    const other = await startLocalDaemon({ homeDir: otherHome, engine, services: testServices(engine), port: 0 });
+    try {
+      expect(existsSync(other.endpointFile)).toBe(true);
+      if (process.platform === "win32") {
+        const privateToOwner = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", [
+          "$acl = Get-Acl -LiteralPath $env:ZOAWU_TEST_ENDPOINT",
+          "$owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])",
+          "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
+          "$acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and $rules[0].IdentityReference -eq $owner",
+        ].join("; ")], { env: { ...process.env, ZOAWU_TEST_ENDPOINT: other.endpointFile }, encoding: "utf8" });
+        expect.soft(privateToOwner.trim()).toBe("True");
+      } else expect(statSync(other.endpointFile).mode & 0o777).toBe(0o600);
+    } finally {
+      await other.close();
+    }
+    expect(existsSync(other.endpointFile)).toBe(false);
+  });
+
+  it("rejects a project update without applying its valid fields when the toolset is invalid", async () => {
+    const before = engine.getProject(game);
+    const reply = await knock("PUT", `/v1/projects/${game}`, {
+      token: daemon.token, body: JSON.stringify({ name: "Changed", privacy: "hybrid-consent", toolset: {} }),
+    });
+    expect(reply.status).toBe(400);
+    expect(engine.getProject(game)).toEqual(before);
+  });
 
   it("rejects mission requests before accepting work that cannot start", async () => {
     const play = `/v1/projects/${game}/play`;

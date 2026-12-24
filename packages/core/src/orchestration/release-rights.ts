@@ -68,11 +68,18 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
     }
     places.add(id);
     for (const piece of parsed.data.pieces) {
-      if (piece.what === "asset") check(`Place ${parsed.data.name}'s asset ${piece.asset}`, "it with one cleared for commercial use", "unknown");
-      const scan = piece.what === "scan" ? piece.scan.split("#")[0] : piece.what === "shape" ? piece.surface : undefined;
-      if (!scan) continue;
-      const source = read(`Scans/${scan}/source.json`) as { source?: unknown; license?: unknown } | undefined;
-      check(`Place ${parsed.data.name}'s scan ${scan}`, "it with a scan cleared for commercial use", source?.license === "cc0" && source.source === scanPage(scan) ? "cc0" : "unknown");
+      const assets = piece.what === "asset" ? [piece.asset] :
+        piece.what === "grow" ? piece.kinds.flatMap(({ asset, skins }) => [asset, ...Object.values(skins ?? {})]) : [];
+      for (const asset of assets) check(`Place ${parsed.data.name}'s asset ${asset}`, "it with one cleared for commercial use", "unknown");
+      const scans = piece.what === "scan" ? [piece.scan.split("#")[0]] :
+        piece.what === "shape" ? [piece.surface] :
+        piece.what === "land" ? Object.values(piece.layers ?? {}) :
+        piece.what === "house" ? Object.values(piece.of ?? {}).map(({ surface }) => surface) : [];
+      for (const scan of scans) {
+        if (!scan) continue;
+        const source = read(`Scans/${scan}/source.json`) as { source?: unknown; license?: unknown } | undefined;
+        check(`Place ${parsed.data.name}'s scan ${scan}`, "it with a scan cleared for commercial use", source?.license === "cc0" && source.source === scanPage(scan) ? "cc0" : "unknown");
+      }
     }
   }
   const scenes = new Map<string, string>();
@@ -104,6 +111,7 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
   };
   for (const folder of ["cast/voice", "film/voice"]) checkRecordings(folder, (file) => voices.get(file) ?? `Voice recording ${file}`);
   for (const id of files("Content/Zoawu/Play").filter((name) => CastIdSchema.safeParse(name).success)) {
+    checkRecordings(`Content/Zoawu/Play/${id}`, (file) => `Voice recording ${file}`);
     checkRecordings(`Content/Zoawu/Play/${id}/music`, (file) => `Music recording ${file}`);
   }
   // The local film has no record of which takes, clothes or scans went into its frames.
