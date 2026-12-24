@@ -18,6 +18,12 @@ child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
 print(child.pid, flush=True)
 time.sleep(60)
 """
+# A program of a model starts others, which get the same input. Loading numpy waits for the same thing.
+STARTER = """
+import subprocess, sys, time
+time.sleep(0.5)
+print(subprocess.run([sys.executable, '-c', 'print(1)'], capture_output=True, text=True).stdout.strip(), flush=True)
+"""
 PARENT = """
 import subprocess, sys, time
 worker = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE)
@@ -27,6 +33,17 @@ time.sleep(60)
 
 
 class AudioWorkerTest(unittest.TestCase):
+    def test_a_worker_may_start_other_programs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "starter.py"
+            script.write_text(STARTER, encoding="utf-8")
+            with subprocess.Popen([sys.executable, "-B", str(WRAPPER), str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+                try:
+                    process.wait(timeout=8)
+                    self.assertEqual(process.stdout.read().strip(), "1")
+                finally:
+                    process.kill()
+
     def test_stop_and_parent_exit_close_the_process_tree(self):
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder) / "worker.py"

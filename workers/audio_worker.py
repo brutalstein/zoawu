@@ -7,6 +7,10 @@ import signal
 import struct
 import sys
 import threading
+import time
+
+if os.name == "nt":
+    import msvcrt
 
 
 def guard():
@@ -25,8 +29,14 @@ def guard():
 
     def watch():
         try:
-            while os.read(0, 1):
-                pass
+            if os.name == "nt":
+                # Looked at and never read: Windows makes everybody else who asks about a pipe wait while it is being read.
+                pipe = ctypes.c_void_p(msvcrt.get_osfhandle(0))
+                while kernel.PeekNamedPipe(pipe, None, 0, None, None, None):
+                    time.sleep(0.25)
+            else:
+                while os.read(0, 1):
+                    pass
         finally:
             if os.name != "nt":
                 os.killpg(os.getpgrp(), signal.SIGKILL)
