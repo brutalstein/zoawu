@@ -447,7 +447,7 @@ export const storyApi = {
 };
 
 /** The way from words to a mission that was won. */
-export type PlayStep = "plan" | "place" | "voices" | "packs" | "plugin" | "world" | "test";
+export type PlayStep = "plan" | "place" | "voices" | "music" | "packs" | "plugin" | "world" | "test" | "pack";
 export interface PlayState {
   now: PlayStep | null;
   went: Array<{ step: PlayStep; seconds: number; said: string }>;

@@ -2,6 +2,7 @@ export * from "./storage/path-broker.js";
 export * from "./cast/crowd.js";
 export * from "./cast/dress.js";
 export * from "./cast/voices.js";
+export * from "./sound/music.js";
 export * from "./storage/artifact-store.js";
 export * from "./storage/db.js";
 export * from "./storage/vault.js";

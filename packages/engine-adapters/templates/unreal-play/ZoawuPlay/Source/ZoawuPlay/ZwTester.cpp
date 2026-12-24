@@ -11,6 +11,8 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformMisc.h"
+#include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
@@ -23,11 +25,13 @@ AZwTester::AZwTester() { PrimaryActorTick.bCanEverTick = true; }
 void AZwTester::Begin(AZwGame* InGame)
 {
 	Game = InGame;
+	Post = Game->Mission->Start;
 	Game->Hero->bTester = true;
 	Game->bGhost = FParse::Param(FCommandLine::Get(), TEXT("ZwGhost"));
 	bFaces = FParse::Param(FCommandLine::Get(), TEXT("ZwFaces"));
 	bBody = FParse::Param(FCommandLine::Get(), TEXT("ZwBody"));
 	if (bFaces || bBody) Game->bGhost = true;
+	SetTickableWhenPaused(bBody);
 	FParse::Value(FCommandLine::Get(), TEXT("ZwFast="), Fast);
 	GetWorldSettings()->SetTimeDilation(FMath::Clamp(Fast, 1.f, 8.f));
 	TArray<FString> Facts;
@@ -70,9 +74,10 @@ TArray<FVector> AZwTester::WayTo(const FVector& Point) const
 
 void AZwTester::Survey()
 {
-	const auto Reach = [&](const FVector& Point) { return WayTo(Point).Num() > 0; };
+	// Whoever stands somewhere has to get there. What lies on a table and who sits at it are reached from beside.
+	const auto Reach = [&](const FVector& Point, double Near = 170) { const TArray<FVector> Path = WayTo(Point); return Path.Num() && FVector::Dist2D(Path.Last(), Point) <= Near; };
 	int32 Lost = 0;
-	for (const FZwSpot& Spot : Game->Mission->Spots) if (!Reach(Spot.At)) { ++Lost; Note(FString::Printf(TEXT("unreachable spot %s"), *Spot.Id.ToString())); }
+	for (const FZwSpot& Spot : Game->Mission->Spots) if (!Reach(Spot.At, Spot.Seat ? 170 : 115)) { ++Lost; Note(FString::Printf(TEXT("unreachable spot %s"), *Spot.Id.ToString())); }
 	for (const AZwThing* Thing : Game->Things) if (!Thing->IsHidden() && !Reach(Thing->GetActorLocation())) { ++Lost; Note(FString::Printf(TEXT("unreachable thing %s"), *Thing->Spec.Id.ToString())); }
 	Note(FString::Printf(TEXT("people=%d of %d spots=%d things=%d lost=%d"), Game->People.Num(), Game->Mission->People.Num(), Game->Mission->Spots.Num(), Game->Things.Num(), Lost));
 }
@@ -404,8 +409,9 @@ bool AZwTester::Evade(float DeltaSeconds, FZwWill& Will)
 	}
 	if (Hiding <= 0)
 	{
-		// Whoever has had to turn back this often goes through with it.
-		if (!Against.Num() || Evaded >= 8) return false;
+		// Whoever has had to turn back this often goes through with it. Whoever only waits has nothing to go through with.
+		const bool bIdle = Game->IsTrapSet() && Plan.Last().StartsWith(TEXT("dead:"));
+		if (!Against.Num() || (Evaded >= 8 && !bIdle)) return false;
 		double Best = MAX_dbl;
 		for (const FZwSpot& Spot : Game->Mission->Spots)
 		{
@@ -427,7 +433,8 @@ bool AZwTester::Evade(float DeltaSeconds, FZwWill& Will)
 		if (Best == MAX_dbl) return false;
 		++Evaded;
 		Hiding = 60;
-		Wanted = Goal;
+		if (bIdle) Post = Refuge;
+		Wanted = bIdle ? Post : Goal;
 		Note(FString::Printf(TEXT("gets out of sight of %s: %s"), *Against[0]->Spec.Id.ToString(), *Game->Judge(Against[0]).Why.ToString()));
 	}
 	Hiding -= DeltaSeconds;
@@ -567,7 +574,7 @@ void AZwTester::Pursue(const FString& Fact, FZwWill& Will)
 		// It is a matter of waiting, and nobody does that beside what they have done.
 		const FName Own = Game->Mission->Hero.Outfit;
 		if (Game->IsTrapSet() && Game->IsBurnt(Hero->Outfit) && !Game->IsBurnt(Own)) { Plan.Add(TEXT("wears:") + Own.ToString()); return; }
-		if (Game->IsTrapSet()) { if (Hero->bDrawn) Will.bWeapon = true; else bWaits = Walk(Game->Mission->Start, 200, Will); return; }
+		if (Game->IsTrapSet()) { if (Hero->bDrawn) Will.bWeapon = true; else bWaits = Walk(Post, 200, Will); return; }
 		const bool bWire = Hero->Has.ContainsByPredicate([&](FName Item) { const AZwThing* Thing = Game->Thing(Item); return Thing && Thing->Spec.Kind == TEXT("wire"); });
 		FZwThingSpec Gun;
 		// Where nobody minds, the pistol is tried.
@@ -607,6 +614,19 @@ void AZwTester::Tick(float DeltaSeconds)
 	}
 	if (bBody)
 	{
+		// The key that pauses has to end the pause as well.
+		if (!bRested && Alive > 3)
+		{
+			bRested = true;
+			Alive = 3;
+			UGameplayStatics::SetGamePaused(this, true);
+			GetWorld()->GetFirstPlayerController()->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::P, IE_Pressed, 1));
+		}
+		if (UGameplayStatics::IsGamePaused(this))
+		{
+			if (Alive > 5) { UGameplayStatics::SetGamePaused(this, false); Stop(TEXT("the pause did not end")); }
+			return;
+		}
 		Laws.Watch(Game, DeltaSeconds);
 		if (Alive > 6) Show(DeltaSeconds);
 		return;

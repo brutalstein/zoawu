@@ -1,5 +1,8 @@
 #include "ZwEar.h"
+#include "ZwGame.h"
+#include "ZwMind.h"
 #include "ZwPerson.h"
+#include "Async/Async.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -11,10 +14,55 @@
 #include "Audio.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Sound/SoundWaveProcedural.h"
+#include "Sound/SoundGenerator.h"
 #include "TimerManager.h"
 
 UZwEar::UZwEar() { PrimaryComponentTick.bCanEverTick = true; }
+
+namespace
+{
+	const FName MusicNames[] = { TEXT("calm"), TEXT("tense"), TEXT("hunted"), TEXT("won"), TEXT("lost") };
+	constexpr int32 MusicRate = 48000;
+	constexpr float VoiceReach = 2200;
+
+	bool ReadTake(const FString& File, TArray<uint8>& Bytes, FWaveModInfo& Info)
+	{
+		return !File.IsEmpty() && FPaths::IsRelative(File) && !File.Contains(TEXT("..")) && !File.Contains(TEXT(":"))
+			&& FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / TEXT("Zoawu/Play") / File))
+			&& Info.ReadWaveInfo(Bytes.GetData(), Bytes.Num()) && *Info.pBitsPerSample == 16
+			&& *Info.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_PCM && Info.SampleDataSize > 0;
+	}
+
+	// The audio render thread crosses the seam within its own buffer.
+	class FZwScore : public ISoundGenerator
+	{
+	public:
+		FZwScore(TSharedPtr<const TArray<uint8>, ESPMode::ThreadSafe> InPCM, bool bInLoop) : PCM(InPCM), bLoop(bInLoop) {}
+		virtual int32 GetNumChannels() const override { return 2; }
+		virtual bool IsFinished() const override { return bDone; }
+		virtual int32 OnGenerateAudio(float* Out, int32 Count) override
+		{
+			const int16* Samples = reinterpret_cast<const int16*>(PCM->GetData());
+			const int32 End = PCM->Num() / sizeof(int16);
+			for (int32 i = 0; i < Count; ++i)
+			{
+				Out[i] = At < End ? Samples[At++] / 32768.f : 0;
+				if (bLoop && At == End) At = 0;
+			}
+			bDone = At == End;
+			return Count;
+		}
+	private:
+		TSharedPtr<const TArray<uint8>, ESPMode::ThreadSafe> PCM;
+		int32 At = 0;
+		bool bLoop, bDone = false;
+	};
+}
+
+ISoundGeneratorPtr UZwScoreWave::CreateSoundGenerator(const FSoundGeneratorInitParams&)
+{
+	return MakeShared<FZwScore, ESPMode::ThreadSafe>(PCM, bLooping != 0);
+}
 
 USoundBase* UZwEar::Load(const FString& Path)
 {
@@ -75,7 +123,7 @@ void UZwEar::Speak(const FString& File, AZwPerson* Who)
 {
 	TArray<uint8> Bytes;
 	FWaveModInfo Info;
-	if (File.IsEmpty() || File.Contains(TEXT("..")) || !FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / TEXT("Zoawu/Play") / File)) || !Info.ReadWaveInfo(Bytes.GetData(), Bytes.Num()) || *Info.pBitsPerSample != 16) return;
+	if (!ReadTake(File, Bytes, Info)) return;
 	if (UAudioComponent* Before = Mouths.FindRef(Who)) Before->Stop();
 	USoundWaveProcedural* Words = NewObject<USoundWaveProcedural>(this);
 	Words->SetSampleRate(*Info.pSamplesPerSec);
@@ -85,7 +133,95 @@ void UZwEar::Speak(const FString& File, AZwPerson* Who)
 	Words->QueueAudio(Info.SampleDataStart, Info.SampleDataSize);
 	Who->Mouth.Read(reinterpret_cast<const int16*>(Info.SampleDataStart), Info.SampleDataSize / sizeof(int16), *Info.pChannels, *Info.pSamplesPerSec);
 	Who->Mouth.Since = GetWorld()->GetRealTimeSeconds();
-	Mouths.Add(Who, UGameplayStatics::SpawnSoundAttached(Words, Who->GetRootComponent(), NAME_None, FVector(0, 0, 68), EAttachLocation::KeepRelativeOffset, true, 1, 1, 0, Reach(2200)));
+	Mouths.Add(Who, UGameplayStatics::SpawnSoundAttached(Words, Who->GetRootComponent(), NAME_None, FVector(0, 0, 68), EAttachLocation::KeepRelativeOffset, true, 1, 1, 0, Reach(VoiceReach)));
+}
+
+void UZwEar::EndMusic(bool bWon) { Ending = bWon ? 3 : 4; }
+
+void UZwEar::ChangeMusic(int32 To, TArray<uint8>&& PCM)
+{
+	if (IsValid(LastSong.Get())) LastSong->Stop();
+	LastSong = Song;
+	LastGain = FMath::Sqrt(Cross);
+	Song = nullptr;
+	Playing = To;
+	Cross = 0;
+	if (PCM.IsEmpty()) return;
+	UZwScoreWave* Wave = NewObject<UZwScoreWave>(this);
+	Wave->SetSampleRate(MusicRate);
+	Wave->NumChannels = 2;
+	Wave->Duration = PCM.Num() / (MusicRate * 4.f);
+	Wave->SoundGroup = SOUNDGROUP_Music;
+	Wave->bLooping = To < 3;
+	Wave->VirtualizationMode = EVirtualizationMode::PlayWhenSilent;
+	Wave->PCM = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>(MoveTemp(PCM));
+	Song = UGameplayStatics::SpawnSound2D(this, Wave, 0.001f);
+}
+
+void UZwEar::Score(float Seconds, const FVector& Eye)
+{
+	const AZwGame* Game = GetOwner<AZwGame>();
+	if (!Game || Mission->Music.IsEmpty()) return;
+	int32 Want = Ending;
+	if (Want < 0 && Game->IsHunted()) Want = 2;
+	if (Want < 0)
+	{
+		const bool bTense = Game->IsProvoked() || Game->People.ContainsByPredicate([](const AZwPerson* Who)
+		{
+			const AZwMind* Mind = Who ? Who->GetController<AZwMind>() : nullptr;
+			return Mind && (Mind->Mood == EZwMood::Search || Mind->Mood == EZwMood::Warn);
+		});
+		Want = bTense ? 1 : 0;
+	}
+	if (Want != Candidate) { Candidate = Want; Held = 0; }
+	Held += Seconds;
+	if (Want != State && (State < 0 || Ending >= 0 || Held >= (Want > State ? 1.f : 6.f)))
+	{
+		State = Want;
+		UE_LOG(LogTemp, Display, TEXT("ZoawuPlay music state=%s"), *MusicNames[State].ToString());
+	}
+
+	int32 Take = State;
+	while (Take >= 0 && (!Mission->Music.Contains(MusicNames[Take]) || Unreadable.Contains(Take))) Take = State >= 3 ? -1 : Take - 1;
+	if (MusicRead.IsReady())
+	{
+		TArray<uint8> PCM = MusicRead.Consume();
+		if (PCM.IsEmpty()) Unreadable.Add(Reading);
+		else if (Reading == Take) ChangeMusic(Take, MoveTemp(PCM));
+	}
+	if (Take != Playing && !MusicRead.IsValid())
+	{
+		if (Take < 0) ChangeMusic(-1, {});
+		else if (!Unreadable.Contains(Take))
+		{
+			Reading = Take;
+			MusicRead = Async(EAsyncExecution::ThreadPool, [File = Mission->Music.FindRef(MusicNames[Take])]
+			{
+				TArray<uint8> Bytes, PCM;
+				FWaveModInfo Info;
+				if (ReadTake(File, Bytes, Info) && *Info.pSamplesPerSec == MusicRate && *Info.pChannels == 2 && Info.SampleDataSize % 4 == 0)
+					PCM.Append(Info.SampleDataStart, Info.SampleDataSize);
+				return PCM;
+			});
+		}
+	}
+
+	bool bSpeaking = false;
+	for (const auto& [Who, Mouth] : Mouths)
+		if (IsValid(Who.Get()) && IsValid(Mouth.Get()) && Mouth->IsPlaying() && FVector::DistSquared(Eye, Who->GetActorLocation()) < FMath::Square(VoiceReach))
+		{
+			bSpeaking = true;
+			break;
+		}
+	Duck = FMath::FInterpTo(Duck, bSpeaking ? 0.4f : 1.f, Seconds, bSpeaking ? 12.f : 3.f);
+	Cross = FMath::Min(1.f, Cross + Seconds);
+	const float Volume = 0.35f * Duck;
+	if (IsValid(Song.Get())) Song->SetVolumeMultiplier(Volume * FMath::Sqrt(Cross));
+	if (IsValid(LastSong.Get()))
+	{
+		LastSong->SetVolumeMultiplier(Volume * LastGain * FMath::Sqrt(1 - Cross));
+		if (Cross >= 1) { LastSong->Stop(); LastSong = nullptr; }
+	}
 }
 
 void UZwEar::Step(const AZwPerson* Who, bool bRuns)
@@ -109,6 +245,7 @@ void UZwEar::TickComponent(float DeltaSeconds, ELevelTick Kind, FActorComponentT
 	Super::TickComponent(DeltaSeconds, Kind, Function);
 	const APlayerCameraManager* Eye = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	if (!Eye || !Mission) return;
+	Score(DeltaSeconds, Eye->GetCameraLocation());
 	if ((LookIn -= DeltaSeconds) <= 0)
 	{
 		LookIn = 0.25f;
@@ -117,5 +254,5 @@ void UZwEar::TickComponent(float DeltaSeconds, ELevelTick Kind, FActorComponentT
 		bUnder = GetWorld()->LineTraceSingleByObjectType(Roof, At, At + FVector(0, 0, 900), FCollisionObjectQueryParams(ECC_WorldStatic));
 	}
 	Under = FMath::FInterpTo(Under, bUnder ? 1.f : 0.f, DeltaSeconds, 2.5f);
-	for (int32 i = 0; i < Air.Num(); ++i) if (Air[i]) Air[i]->SetVolumeMultiplier(FMath::Lerp(1.f, Mission->Around[i].Inside / FMath::Max(0.01f, Mission->Around[i].Volume), Under));
+	for (int32 i = 0; i < Air.Num(); ++i) if (Air[i]) Air[i]->SetVolumeMultiplier(FMath::Lerp(Mission->Around[i].Volume, Mission->Around[i].Inside, Under));
 }

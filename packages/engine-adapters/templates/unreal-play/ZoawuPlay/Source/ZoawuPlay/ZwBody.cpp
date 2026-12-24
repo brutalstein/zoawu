@@ -135,10 +135,11 @@ void FZwBody::Place(int32 Side, const FVector& Ball, const FZwSense& Sense)
 		Now.Step = -1;
 		Now.Rise = 0;
 	}
-	if (!bOn)
+	// Coming to rest, a clip draws a low foot over the ground. It is lifted there instead, and stays while the other one is in the air.
+	const bool bDrawn = !bOn && Now.bStands && Sense.bStands && Ball.Z < 7 && Go < 160;
+	if (!bOn && !(bDrawn && Other.Step >= 0))
 	{
-		// Coming to rest, a clip draws a low foot over the ground. It is lifted there instead.
-		if (Now.bStands && Sense.bStands && Ball.Z < 7 && Go < 160 && Other.Step < 0)
+		if (bDrawn)
 		{
 			Now.bStands = false;
 			Now.Step = 0;

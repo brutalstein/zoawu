@@ -16,6 +16,8 @@
 
 AZwHero::AZwHero()
 {
+	// The key that pauses also has to end the pause.
+	PrimaryActorTick.bTickEvenWhenPaused = true;
 	Arm = CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));
 	Arm->SetupAttachment(RootComponent);
 	Arm->SetRelativeLocation(FVector(0, 0, 62));
@@ -112,6 +114,11 @@ int32 AZwHero::Coins() const
 
 void AZwHero::Tick(float DeltaSeconds)
 {
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		if (Keys().bPause) UGameplayStatics::SetGamePaused(this, false);
+		return;
+	}
 	Super::Tick(DeltaSeconds);
 	if (!Game) return;
 	if (!bTester) Obey(Keys(), DeltaSeconds);
@@ -157,11 +164,36 @@ void AZwHero::Tick(float DeltaSeconds)
 	Eye->SetFieldOfView(FMath::FInterpTo(Eye->FieldOfView, bClose ? 58 : GetVelocity().Size() > 300 ? 82 : 78, DeltaSeconds, 7));
 }
 
+void AZwHero::CalcCamera(float DeltaSeconds, FMinimalViewInfo& View)
+{
+	Super::CalcCamera(DeltaSeconds, View);
+	// As far as the hero's back, or as the nearest thing that has a body: what is cut must never be a wall.
+	const FRotationMatrix Turned(View.Rotation);
+	const FVector Ahead = Turned.GetScaledAxis(EAxis::X), Right = Turned.GetScaledAxis(EAxis::Y), Up = Turned.GetScaledAxis(EAxis::Z);
+	const float Far = FVector::DotProduct(GetActorLocation() - View.Location, Ahead) - 75;
+	float Free = FMath::Max(10.f, Far);
+	if (Free > 10)
+	{
+		const float Wide = FMath::Tan(FMath::DegreesToRadians(View.FOV / 2)), High = Wide / FMath::Max(1.f, View.AspectRatio);
+		FCollisionQueryParams Without(FName(TEXT("ZwLens")), false, this);
+		if (Skin) Without.AddIgnoredActor(Skin);
+		for (int32 i = 0; i < 15; ++i)
+		{
+			const FVector To = View.Location + (Ahead + Right * Wide * (i % 5 - 2) / 2 + Up * High * (i / 5 - 1)) * (Far + 20);
+			FHitResult Hit;
+			if (GetWorld()->SweepSingleByChannel(Hit, View.Location, To, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(9), Without)) Free = FMath::Min(Free, Hit.Time * (Far + 20) - 25);
+		}
+	}
+	// At once where something comes near, and slowly out again.
+	Begins = FMath::Max(10.f, FMath::Min(Free, FMath::FInterpTo(Begins, Free, DeltaSeconds, 4)));
+	View.PerspectiveNearClipPlane = Begins;
+}
+
 void AZwHero::ComeBack()
 {
 	UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
 	const ANavigationData* Ground = Ways ? Ways->GetDefaultNavDataInstance() : nullptr;
-	if (!Ground || !IsUp() || HiddenIn || UNavigationSystemV1::IsNavigationBeingBuilt(GetWorld())) return;
+	if (!Ground || !IsUp() || HiddenIn || bSeated || IsSettling() || UNavigationSystemV1::IsNavigationBeingBuilt(GetWorld())) return;
 	FNavLocation Here, Start;
 	const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	if (!Ways->ProjectPointToNavigation(Game->Mission->Start, Start, FVector(200, 200, 300))) return;
@@ -179,7 +211,7 @@ void AZwHero::ComeBack()
 
 void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 {
-	if (Will.bPause) UGameplayStatics::SetGamePaused(this, !UGameplayStatics::IsGamePaused(this));
+	if (Will.bPause) UGameplayStatics::SetGamePaused(this, true);
 	if (Game->IsOver())
 	{
 		if (Will.bAgain) Game->Again();

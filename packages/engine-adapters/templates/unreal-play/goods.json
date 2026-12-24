@@ -551,6 +551,26 @@
    ]
   }
  ],
+ "garden-table": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/Tables/SM_Table_02",
+   "size": [
+    110,
+    110,
+    70
+   ]
+  }
+ ],
+ "garden-chair": [
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/KotatsuSet/SM_KotatsuChair_01",
+   "size": [
+    53,
+    63,
+    83
+   ]
+  }
+ ],
  "yard-table": [
   {
    "asset": "/Game/FreeFurniturePack/Meshes/SM_Old_Table",

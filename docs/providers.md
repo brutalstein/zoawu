@@ -12,6 +12,7 @@ What each department uses, checked on 2026-12-23. Everything here costs nothing;
 | Movement | Epic's samples | Epic's terms | Yes for walking, sitting, fighting. Few gestures for talk |
 | Sounds | CC0 packs, Epic's samples | CC0, Epic's terms | Yes |
 | Voices | A voice program on the computer | **Non-commercial** | For trials only. A release needs another one, and the release check says so |
+| Music | ACE-Step 1.5 on the computer | **MIT** (code and turbo model) | Instrumental mission cues. For setup and release rights, see [ADR-0010](adr/ADR-0010-mission-music.md) |
 | Music | Made by Zoawu itself | Own work | The weakest part |
 | Objects from a sentence | Meshy, with the user's key | By plan | There is no free one that fits; see below |
 

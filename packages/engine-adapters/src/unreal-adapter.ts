@@ -18,7 +18,7 @@ export interface CommandExecutionResult {
 export type CommandRunner = (
   executable: string,
   args: string[],
-  options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; visible?: boolean },
+  options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; visible?: boolean; signal?: AbortSignal | undefined },
 ) => Promise<CommandExecutionResult>;
 
 export const defaultCommandRunner: CommandRunner = (executable, args, options) =>
@@ -26,25 +26,35 @@ export const defaultCommandRunner: CommandRunner = (executable, args, options) =
     // Windows starts a batch file only through its shell, which reads the whole line: so each part stands in quotes of its own.
     const batch = /\.(?:bat|cmd)$/i.test(executable);
     if (batch && [executable, ...args].some((part) => /["%\r\n]/.test(part))) throw new Error("This cannot be handed to a batch file.");
-    execFile(
+    // What a program started goes with it: a batch file that ends alone leaves an engine behind that fills the memory.
+    const end = () => {
+      if (process.platform === "win32" && child.pid) execFile("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true }, () => undefined);
+      else child.kill();
+    };
+    const clock = setTimeout(end, options.timeoutMs ?? 600_000);
+    const child = execFile(
       batch ? "cmd.exe" : executable,
       batch ? ["/d", "/s", "/c", `"${[executable, ...args].map((part) => `"${part}"`).join(" ")}"`] : args,
       {
         windowsVerbatimArguments: batch,
         cwd: options.cwd,
         encoding: "utf8",
-        timeout: options.timeoutMs ?? 600_000,
         windowsHide: !options.visible,
         env: options.env ?? process.env,
         maxBuffer: 32 * 1024 * 1024,
       },
-      (error, stdout, stderr) =>
+      (error, stdout, stderr) => {
+        clearTimeout(clock);
+        options.signal?.removeEventListener("abort", end);
         resolve({
           exitCode: error ? (typeof error.code === "number" ? error.code : 1) : 0,
           stdout,
           stderr: stderr || (error?.message ?? ""),
-        }),
+        });
+      },
     );
+    if (options.signal?.aborted) end();
+    else options.signal?.addEventListener("abort", end, { once: true });
   });
 
 export interface UnrealInstallation {
@@ -485,17 +495,21 @@ export class RealUnrealEngineAdapter implements EnginePort {
   }
 
   /**
-   * Packages a standalone Windows x64 build via RunUAT BuildCookRun into a safe project-scoped directory.
+   * Packages a standalone Windows x64 build via RunUAT BuildCookRun into a safe project-scoped directory: the game to hand on
+   * (Shipping), and beside it the same game with a log (Development), so that what is handed on can be tried first.
    */
   async packageWindowsBuild(input: {
     pathBroker: SafePathBroker;
     archiveRelativeDir: string;
+    signal?: AbortSignal | undefined;
   }): Promise<{ passed: boolean; archiveDir: string; exitCode: number; outputTail: string }> {
     const { project, installation } = this.resolveInstallationForProject(
       input.pathBroker.canonicalRoot,
     );
     const archiveDir = input.pathBroker.resolveRelative(input.archiveRelativeDir);
     mkdirSync(archiveDir, { recursive: true });
+    // The cook takes some 14 GB, and each core that it may use up to 2 more. All cores of a laptop would fill its memory.
+    const cores = Math.max(2, Math.min(os.cpus().length, Math.floor((os.totalmem() / 2 ** 30 - 14) / 2)));
     const res = await this.runner(
       installation.runUatScript,
       [
@@ -503,15 +517,18 @@ export class RealUnrealEngineAdapter implements EnginePort {
         `-project=${project.fullPath}`,
         "-noP4",
         "-platform=Win64",
-        "-clientconfig=Development",
+        "-clientconfig=Development+Shipping",
+        "-nodebuginfo",
+        "-utf8output",
         "-cook",
+        `-additionalcookeroptions=-corelimit=${cores}`,
         "-build",
         "-stage",
         "-pak",
         "-archive",
         `-archivedirectory=${archiveDir}`,
       ],
-      { cwd: input.pathBroker.canonicalRoot, timeoutMs: 3_600_000 },
+      { cwd: input.pathBroker.canonicalRoot, timeoutMs: 4 * 3_600_000, signal: input.signal },
     );
     const combined = `${res.stdout}\n${res.stderr}`;
     return {

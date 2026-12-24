@@ -30,6 +30,7 @@ import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { Films } from "../film/film.js";
 import { Plays } from "../play/play.js";
 import { speakLines } from "../play/voices.js";
+import { composeMusic } from "../play/music.js";
 import { writePlan } from "../play/writer.js";
 import { freeFolder, pickFolder } from "../runtime/folders.js";
 import { BodyTooLarge, briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
@@ -40,7 +41,7 @@ import { readBrief } from "../plan/read.js";
 import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
-import { earProgram, voiceProgram } from "../runtime/tools.js";
+import { earProgram, musicProgram, voiceProgram } from "../runtime/tools.js";
 import { castRoute } from "../routes/cast.js";
 import { crowdRoute } from "../routes/crowd.js";
 import { filmRoute } from "../routes/film.js";
@@ -747,7 +748,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       return voice && { voice, ear: earProgram(options.homeDir) };
     },
     speak: speakLines,
-  });
+  }, { program: () => musicProgram(options.homeDir), compose: composeMusic });
   const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast)), playRoute(plays, inBackground)];
 
   await new Promise<void>((resolve, reject) => {

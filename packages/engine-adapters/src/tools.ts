@@ -157,8 +157,8 @@ const mindTool = (mind: Mind): Tool => {
   };
 };
 
-/** `voice` says whether a voice program is set up, which only the daemon's home folder knows. */
-export function localTools({ voice }: { voice: () => string | undefined }): Tool[] {
+/** The daemon's home folder knows where the voice and music programs are. */
+export function localTools({ voice, music }: { voice: () => string | undefined; music: () => string | undefined }): Tool[] {
   const unreal = () => discoverUnrealInstallations()[0];
   return [
     ...MINDS.map(mindTool),
@@ -274,6 +274,17 @@ export function localTools({ voice }: { voice: () => string | undefined }): Tool
       get: "https://github.com/brutalstein/zoawu/tree/main/workers/voice",
       probe: async () => {
         const name = voice();
+        return name ? { state: "ready", note: name } : { state: "missing" };
+      },
+    },
+    {
+      id: "ace-step",
+      name: "ACE-Step 1.5",
+      group: "music",
+      does: "Composes instrumental music for missions on this computer.",
+      get: "https://github.com/ace-step/ACE-Step-1.5",
+      probe: async () => {
+        const name = music();
         return name ? { state: "ready", note: name } : { state: "missing" };
       },
     },

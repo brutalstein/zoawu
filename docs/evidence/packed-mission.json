@@ -1,0 +1,358 @@
+{
+  "mission": "Sunset Charter",
+  "project": "Low Tide at Paradise",
+  "date": "2026-12-24",
+  "computer": "RTX 5070 Laptop 8 GB, 31 GB RAM, Windows 11",
+  "engine": "Unreal Engine 5.9",
+  "note": "The mission of one-description-mission.json, with music, a repaired play plugin and a Windows package. The tests ran at 1280x720 and three times the speed of the game.",
+  "music": {
+    "model": "ACE-Step 1.5 turbo, INT8 with CPU offload",
+    "cues": 5,
+    "seconds_for_four": 90,
+    "seconds_for_the_fifth": 27,
+    "check": "level, clipping and loop join are measured; nobody has judged how it sounds"
+  },
+  "steps": [
+    {
+      "step": "place",
+      "seconds": 0,
+      "said": "34 people, 97 things"
+    },
+    {
+      "step": "world",
+      "seconds": 69,
+      "said": "1159 pieces"
+    },
+    {
+      "step": "test",
+      "seconds": 868,
+      "said": "6 ways played to the end"
+    },
+    {
+      "step": "pack",
+      "seconds": 250,
+      "said": "played to the end",
+      "note": "most of the content had been cooked in an earlier attempt"
+    }
+  ],
+  "trials": [
+    {
+      "way": "plain",
+      "how": "the direct way",
+      "won": true,
+      "rank": "A blunt tool",
+      "game_seconds": 242,
+      "spotted": 0,
+      "pictures_per_second": 62.9,
+      "slowest_1_in_100_ms": 29.0,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "bitter-enough",
+      "how": "poison",
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 463,
+      "spotted": 0,
+      "pictures_per_second": 57.5,
+      "slowest_1_in_100_ms": 29.8,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.3,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "earth-strap",
+      "how": "electricity",
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 362,
+      "spotted": 0,
+      "pictures_per_second": 57.1,
+      "slowest_1_in_100_ms": 31.4,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "two-bolts",
+      "how": "a falling fan",
+      "won": true,
+      "rank": "A blunt tool",
+      "game_seconds": 299,
+      "spotted": 0,
+      "pictures_per_second": 59.2,
+      "slowest_1_in_100_ms": 29.8,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "second-plank",
+      "how": "a loose plank",
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 346,
+      "spotted": 0,
+      "pictures_per_second": 63.0,
+      "slowest_1_in_100_ms": 30.3,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "one-cover",
+      "how": "gas",
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 317,
+      "spotted": 0,
+      "pictures_per_second": 57.0,
+      "slowest_1_in_100_ms": 29.7,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    }
+  ],
+  "package": {
+    "size_gb": 5.4,
+    "configuration": "Development",
+    "played": "the direct way, from the packed program",
+    "won": true,
+    "rank": "A professional",
+    "game_seconds": 221,
+    "spotted": 0,
+    "pictures_per_second": 70.3,
+    "slowest_1_in_100_ms": 29.9,
+    "laws_broken_seconds": {
+      "floats": 0.0,
+      "lost": 0.0,
+      "inside": 0.0,
+      "shares": 0.0,
+      "leaps": 0.0,
+      "falls": 0.0,
+      "torn": 0.0
+    }
+  },
+  "found_on_the_way": [
+    "People were dyed after they had been put together. The engine then read freed memory: unnoticed in the editor, a crash in the packed game.",
+    "Somebody who was put back on a way could land on a kitchen counter, because the engine looks for free room by itself.",
+    "A place to stand could be shut in by a desk: the plan of a room took 160 cm away for near enough.",
+    "The self-player waited where a guard who knows its disguise walks by, and lost two ways of Ouzo, No Ice twice."
+  ],
+  "other_missions": [
+    {
+      "mission": "Ouzo, No Ice",
+      "test_seconds": 1509,
+      "said": "6 ways played to the end, 1 of them at the second try",
+      "trials": [
+        {
+          "way": "plain",
+          "won": true,
+          "rank": "A professional",
+          "game_seconds": 57,
+          "spotted": 0,
+          "pictures_per_second": 73.7,
+          "slowest_1_in_100_ms": 24.9,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.0,
+            "torn": 0.0
+          }
+        },
+        {
+          "way": "st-chandelier",
+          "won": true,
+          "rank": "A ghost",
+          "game_seconds": 1206,
+          "spotted": 0,
+          "pictures_per_second": 54.9,
+          "slowest_1_in_100_ms": 30.6,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.3,
+            "torn": 0.0
+          }
+        },
+        {
+          "way": "st-ouzo",
+          "won": true,
+          "rank": "A ghost",
+          "game_seconds": 488,
+          "spotted": 0,
+          "pictures_per_second": 61.7,
+          "slowest_1_in_100_ms": 29.4,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.0,
+            "torn": 0.0
+          }
+        },
+        {
+          "way": "st-rebreather",
+          "won": true,
+          "rank": "A ghost",
+          "game_seconds": 1155,
+          "spotted": 0,
+          "pictures_per_second": 59.1,
+          "slowest_1_in_100_ms": 30.5,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.4,
+            "torn": 0.0
+          }
+        },
+        {
+          "way": "st-steam",
+          "won": true,
+          "rank": "A ghost",
+          "game_seconds": 639,
+          "spotted": 0,
+          "pictures_per_second": 54.2,
+          "slowest_1_in_100_ms": 32.6,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.3,
+            "torn": 0.0
+          }
+        },
+        {
+          "way": "st-uplink",
+          "won": true,
+          "rank": "A blunt tool",
+          "game_seconds": 1704,
+          "spotted": 0,
+          "pictures_per_second": 51.0,
+          "slowest_1_in_100_ms": 32.0,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.3,
+            "torn": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "mission": "Still Water",
+      "test_seconds": 443,
+      "said": "3 ways played to the end",
+      "trials": [
+        {
+          "way": "plain",
+          "won": true,
+          "rank": "A ghost",
+          "game_seconds": 147,
+          "spotted": 0,
+          "pictures_per_second": 75.2,
+          "slowest_1_in_100_ms": 23.0,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.0,
+            "torn": 0.0
+          }
+        },
+        {
+          "way": "full-steam",
+          "won": true,
+          "rank": "A ghost",
+          "game_seconds": 372,
+          "spotted": 0,
+          "pictures_per_second": 71.8,
+          "slowest_1_in_100_ms": 24.3,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.3,
+            "torn": 0.0
+          }
+        },
+        {
+          "way": "last-order",
+          "won": true,
+          "rank": "A blunt tool",
+          "game_seconds": 575,
+          "spotted": 1,
+          "pictures_per_second": 66.6,
+          "slowest_1_in_100_ms": 27.1,
+          "laws_broken_seconds": {
+            "floats": 0.0,
+            "lost": 0.0,
+            "inside": 0.0,
+            "shares": 0.0,
+            "leaps": 0.0,
+            "falls": 0.0,
+            "torn": 0.0
+          }
+        }
+      ]
+    }
+  ]
+}

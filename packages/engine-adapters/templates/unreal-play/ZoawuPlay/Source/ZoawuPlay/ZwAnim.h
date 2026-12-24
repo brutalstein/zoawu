@@ -116,6 +116,8 @@ public:
 	bool bStands = true;
 	/** Sits, whatever the arms do. */
 	bool bSits = false;
+	/** Near enough to the eye that fingers are seen. */
+	bool bClose = true;
 	/** A weapon is in the hand, and is it held out. */
 	bool bArmed = false, bAims = false;
 	float Nature = FMath::FRand();

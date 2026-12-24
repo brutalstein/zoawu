@@ -29,13 +29,28 @@ void AZwMind::Begin(AZwGame* InGame)
 		Ways->SetCrowdSeparationWeight(1.5f, false);
 		Ways->SetCrowdSlowdownAtGoal(true, false);
 		Ways->SetCrowdAvoidanceQuality(ECrowdAvoidanceQuality::Good);
+		// A bodyguard gives way to their charge, never the other way round.
+		constexpr int32 Bodyguards = 2;
+		if (!Me->Spec.Guards.IsNone()) Ways->SetAvoidanceGroup(Bodyguards, false);
+		if (Game->Mission->People.ContainsByPredicate([this](const FZwPersonSpec& Each) { return Each.Guards == Me->Spec.Id; })) Ways->SetGroupsToIgnore(Bodyguards, false);
 	}
 }
 
 void AZwMind::GetOn()
 {
 	const FVector Here = Me->GetActorLocation();
-	if (Held % 6 == 3) UE_LOG(LogTemp, Display, TEXT("ZoawuPlay %s is held up at %s on the way to %s"), *Me->Spec.Id.ToString(), *Here.ToCompactString(), *Goal.ToCompactString());
+	if (Held % 6 == 3)
+	{
+		FHitResult Hit;
+		const FVector Next = GetPathFollowingComponent()->GetCurrentTargetLocation();
+		const UCapsuleComponent* Round = Me->GetCapsuleComponent();
+		double Nearest = 1e4;
+		for (const AZwPerson* Who : Game->People) if (Who != Me && Who->IsUp()) Nearest = FMath::Min(Nearest, FVector::Dist(Who->GetActorLocation(), Here));
+		const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Here, Here + (Next - Here).GetSafeNormal2D() * 40, FQuat::Identity, ECC_Pawn, Round->GetCollisionShape(-1), FCollisionQueryParams(FName(TEXT("ZwHeld")), false, Me));
+		UE_LOG(LogTemp, Display, TEXT("ZoawuPlay %s is held up at %s before %s on the way to %s by %s, mode=%d wish=%.0f speed=%.0f of %.0f way=%d nearest=%.0f alone=%d act=%s input=%.2f base=%s root=%d"), *Me->Spec.Id.ToString(), *Here.ToCompactString(), bHit ? *GetNameSafe(Hit.GetActor()) : TEXT("nothing"), *Goal.ToCompactString(), *Next.ToCompactString(),
+			static_cast<int32>(Me->GetCharacterMovement()->MovementMode), Me->GetCharacterMovement()->GetCurrentAcceleration().Size(), Me->GetVelocity().Size(), Me->GetCharacterMovement()->MaxWalkSpeed, static_cast<int32>(GetMoveStatus()), Nearest,
+			bAlone, Me->Anim() ? *Me->Anim()->Acting().ToString() : TEXT("-"), Me->GetLastMovementInputVector().Size(), *GetNameSafe(Me->GetMovementBase()), Me->HasAnyRootMotion());
+	}
 	if (Held < 3 || (Held < 12 && Me->Body()->WasRecentlyRendered(0.5f))) return;
 	const FNavPathSharedPtr Way = GetPathFollowingComponent()->GetPath();
 	const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
@@ -67,9 +82,10 @@ bool AZwMind::Put(const FVector& Floor)
 	const FVector Here = Me->GetActorLocation(), At = Floor + FVector(0, 0, Me->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3);
 	StopMovement();
 	if (!Me->TeleportTo(At, Me->GetActorRotation())) return false;
-	// Where there is no room, the engine looks for some, and finds it on the roof.
-	if (FMath::Abs(Me->GetActorLocation().Z - At.Z) > 60)
+	// Where there is no room, the engine looks for some, and finds it on the roof or on a table.
+	if (const FVector Moved = Me->GetActorLocation() - At; FMath::Abs(Moved.Z) > 20 || !Me->HasWay(Floor + Moved))
 	{
+		UE_LOG(LogTemp, Verbose, TEXT("ZoawuPlay %s has no room at %s: found some %s away"), *Me->Spec.Id.ToString(), *Floor.ToCompactString(), *Moved.ToCompactString());
 		Me->SetActorLocation(Here, false, nullptr, ETeleportType::TeleportPhysics);
 		return false;
 	}
@@ -100,6 +116,14 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 	const FVector Here = Me->GetActorLocation();
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (!Goal.Equals(Where, 40)) { Mark = Here; MarkedAt = Now; Held = 0; }
+	// Now and then the crowd leaves somebody standing, before each other in a door or before nothing at all: then they take their way by themselves for a while.
+	if (Now - MarkedAt > 0.8) Alone = Now + 3;
+	if (const bool bNow = Now < Alone; bNow != bAlone)
+	{
+		bAlone = bNow;
+		StopMovement();
+		if (UCrowdFollowingComponent* Ways = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent())) Ways->SetCrowdSimulationState(bNow ? ECrowdSimulationState::ObstacleOnly : ECrowdSimulationState::Enabled);
+	}
 	if (!Goal.Equals(Where, 40) || GetMoveStatus() == EPathFollowingStatus::Idle)
 	{
 		Goal = Where;
@@ -173,8 +197,10 @@ void AZwMind::Tick(float DeltaSeconds)
 	Since += DeltaSeconds;
 	if ((LookIn -= DeltaSeconds) <= 0)
 	{
+		// All the time since the last look, also where a picture takes longer than that.
+		const float Passed = 0.15f - LookIn;
 		LookIn = 0.15f;
-		Look(0.15f);
+		Look(Passed);
 	}
 	Live(DeltaSeconds);
 }
@@ -311,7 +337,10 @@ void AZwMind::Live(float DeltaSeconds)
 			{
 				FlankIn = Now + 0.4;
 				// In the same room, however small it is: no further than the wall.
-				const FVector From = Charge->WayNear(Charge->GetActorLocation() - FVector(0, 0, Charge->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+				const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
+				const FVector Feet = Charge->GetActorLocation() - FVector(0, 0, Charge->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+				FNavLocation Floor;
+				const FVector From = Ground && Ground->ProjectPointToNavigation(Feet, Floor, FVector(150, 150, 60)) ? Floor.Location : Feet;
 				const FVector To = From - Charge->GetActorForwardVector() * 130 + Charge->GetActorRightVector() * Side * 110;
 				if (!UNavigationSystemV1::NavigationRaycast(GetWorld(), From, To, Flank)) Flank = To;
 			}
@@ -333,6 +362,14 @@ void AZwMind::Live(float DeltaSeconds)
 			if (Spot->Seat && SeatOf != Spot->Id) { SeatOf = Spot->Id; SeatWay = Me->WayNear(Spot->At); }
 			if (bSat || Go(Spot->Seat ? SeatWay : Spot->At, Me->Spec.Speed, 25))
 			{
+				if (FVector::Dist2D(Me->GetActorLocation(), Spot->At) > 420 || FMath::Abs(Me->GetActorLocation().Z - Spot->At.Z) > 220)
+				{
+					// No way leads there now. They are not there, so nothing that waits for them there may happen.
+					bThere = true;
+					Left = 4;
+					SeatOf = NAME_None;
+					return;
+				}
 				if (Spot->Seat && !bSat && FVector::Dist2D(Me->GetActorLocation(), Spot->At) < 420) { StopMovement(); Me->Settle(Spot->At, Spot->Yaw, true); return; }
 				bThere = true;
 				Left = Next.Seconds * FMath::FRandRange(0.9f, 1.15f);
@@ -345,8 +382,8 @@ void AZwMind::Live(float DeltaSeconds)
 			return;
 		}
 		const FRotator To(0, Spot->Yaw, 0);
-		Me->SetActorRotation(FMath::RInterpTo(Me->GetActorRotation(), To, DeltaSeconds, 4));
-		if ((Left -= DeltaSeconds) <= 0 && Me->Spec.Route.Num() > 1)
+		if (!AtSpot.IsNone()) Me->SetActorRotation(FMath::RInterpTo(Me->GetActorRotation(), To, DeltaSeconds, 4));
+		if ((Left -= DeltaSeconds) <= 0 && (Me->Spec.Route.Num() > 1 || AtSpot.IsNone()))
 		{
 			bThere = false;
 			Stop = (Stop + 1) % Me->Spec.Route.Num();
@@ -415,11 +452,12 @@ void AZwMind::Live(float DeltaSeconds)
 		if (Me->Anim()) Me->Anim()->Pitch = (Hero->Chest() - Me->Chest()).Rotation().Pitch;
 		Face(Hero->GetActorLocation(), DeltaSeconds);
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (bShoots && bClear && Since > 1.2f && Game->MayShoot() && Now - Me->LastShot > FMath::FRandRange(0.45f, 1.1f))
+		if (bShoots && bClear && Since > 1.2f && Game->MayShoot() && Now > ShotIn)
 		{
-			if (Me->Rounds <= 0) { Me->Do(TEXT("reload")); Me->Rounds = 12; Me->LastShot = Now + 1.6; return; }
+			if (Me->Rounds <= 0) { Me->Do(TEXT("reload")); Me->Rounds = 12; Me->LastShot = Now + 1.6; ShotIn = Now + 2.2; return; }
 			// The first shots go wide, moving helps, and so does distance.
 			const float Error = FMath::GetMappedRangeValueClamped(FVector2f(200, 2000), FVector2f(14, 90), Far) * (Hero->GetVelocity().Size() > 250 ? 1.8f : 1.f) * (Since < 3 ? 1.7f : 1.f);
+			ShotIn = Now + FMath::FRandRange(0.45f, 1.1f);
 			Me->Shoot(Me->Eyes(), Hero->Chest() + FMath::VRand() * Error, false);
 		}
 		return;

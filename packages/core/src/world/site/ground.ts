@@ -28,7 +28,7 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
     if (blocks) taken.push({ x0: x - reach, x1: x + reach, y0: y - reach, y1: y + reach });
     return good.size;
   };
-  const table = (x: number, y: number, z = 0, kind: "" | "yard-" = "") => {
+  const table = (x: number, y: number, z = 0, kind: "garden-" | "yard-" = "garden-") => {
     const [tw, td, h] = put(`${kind}table`, x, y, 0, z);
     for (const yaw of [0, 90, 180, 270]) {
       const [dx, dy] = turned(0, -((yaw % 180 ? tw : td) / 2 + 24), yaw), [, cd] = put(`${kind}chair`, x + dx, y + dy, yaw, z), [fx, fy] = turned(0, cd / 2 - 8, yaw);

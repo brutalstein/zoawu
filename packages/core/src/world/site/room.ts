@@ -235,7 +235,7 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
       }
       const ways = holes.filter((h) => h.way).map((h) => middle(before(h, room, 110, 0)));
       const best = found.sort((a, b) => b.worth - a.worth).slice(0, 40).find((f) => {
-        const spots = [...out.spots, ...g.spots.map((s) => { const [dx, dy] = turned(s.x, s.y, f.yaw); return { x: f.x + dx, y: f.y + dy }; })];
+        const spots = [...out.spots, ...g.spots.map((s) => { const [dx, dy] = turned(s.x, s.y, f.yaw); return { act: s.act, x: f.x + dx, y: f.y + dy }; })];
         return leavesWay(room, [...taken, f.box], ways, spots);
       });
       if (!best) {
@@ -267,10 +267,11 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
 }
 const middle = (r: Rect) => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 });
 
-/** Whether somebody can still walk from every door to every other and to where people stand or sit. */
-export function leavesWay(room: Rect, taken: Rect[], ways: Array<{ x: number; y: number }>, spots: Array<{ x: number; y: number }>): boolean {
+/** Whether somebody can still walk from every door to every other, to where people stand and to beside where they sit. */
+export function leavesWay(room: Rect, taken: Rect[], ways: Array<{ x: number; y: number }>, spots: Array<{ act: SiteAct; x: number; y: number }>): boolean {
   if (!ways.length) return true;
-  const CELL = 20, BODY = 40, nx = Math.ceil((room.x1 - room.x0) / CELL), ny = Math.ceil((room.y1 - room.y0) / CELL);
+  // A body is 35 cm to each side, and the map of the ways in the engine, in cells of 10 cm, loses up to 15 more.
+  const CELL = 10, BODY = 50, nx = Math.ceil((room.x1 - room.x0) / CELL), ny = Math.ceil((room.y1 - room.y0) / CELL);
   const at = (i: number, j: number) => ({ x: room.x0 + (i + 0.5) * CELL, y: room.y0 + (j + 0.5) * CELL });
   const open = new Uint8Array(nx * ny);
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
@@ -293,7 +294,7 @@ export function leavesWay(room: Rect, taken: Rect[], ways: Array<{ x: number; y:
     const j = k % ny;
     for (const n of [k - ny, k + ny, j ? k - 1 : -1, j < ny - 1 ? k + 1 : -1]) if (open[n] === 1) { open[n] = 2; next.push(n); }
   }
-  return ways.every((w) => near(w, 45, 2) >= 0) && spots.every((s) => near(s, 160, 2) >= 0);
+  return ways.every((w) => near(w, 45, 2) >= 0) && spots.every((s) => near(s, seated(s.act) ? 160 : 50, 2) >= 0);
 }
 /** What is done on a seat. */
 export const seated = (act: SiteAct) => act === "sit" || act === "eat" || act === "type";

@@ -36,7 +36,10 @@ namespace
 			const FSlateFontInfo Type = Font(Points, bBold);
 			const FVector2f Extent = Measure(Words, Type);
 			At.X -= Extent.X * Align;
-			FSlateDrawElement::MakeText(Out, ++Layer, Space.ToPaintGeometry(Extent, FSlateLayoutTransform(At + FVector2f(1, 1.5f) * Unit)), Words, Type, ESlateDrawEffect::None, FLinearColor(0, 0, 0, Colour.A * 0.75f));
+			// A dark edge all round: words lie on a bright sky as often as on a dark floor.
+			FSlateFontInfo Edge = Type;
+			Edge.OutlineSettings = FFontOutlineSettings(FMath::Max(1, FMath::RoundToInt32(1.5f * Unit)), FLinearColor(0, 0, 0, 1));
+			FSlateDrawElement::MakeText(Out, ++Layer, Space.ToPaintGeometry(Extent, FSlateLayoutTransform(At + FVector2f(0, 0.5f) * Unit)), Words, Edge, ESlateDrawEffect::None, FLinearColor(0, 0, 0, Colour.A * 0.6f));
 			FSlateDrawElement::MakeText(Out, ++Layer, Space.ToPaintGeometry(Extent, FSlateLayoutTransform(At)), Words, Type, ESlateDrawEffect::None, Colour);
 			return Extent.X;
 		}

@@ -5,6 +5,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Engine/SkeletalMesh.h"
 
@@ -272,7 +274,10 @@ void UZwAnim::Feel(float DeltaSeconds)
 	{
 		return GetWorld()->LineTraceSingleByObjectType(Hit, FVector(At.X, At.Y, Under + From), FVector(At.X, At.Y, Under + To), Hard, Without) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > 0.6f;
 	};
-	const bool bSeen = bStands && Mesh->WasRecentlyRendered(0.3f);
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	const float Away = Player && Player->PlayerCameraManager ? FVector::Dist(Player->PlayerCameraManager->GetCameraLocation(), Sense.Root.GetLocation()) : 0;
+	bClose = Away < 1800;
+	const bool bSeen = bStands && Away < 3500 && Mesh->WasRecentlyRendered(0.3f);
 	for (int32 i = 0; i < 2; ++i)
 	{
 		FHitResult Hit;
@@ -313,7 +318,8 @@ void UZwAnim::Feel(float DeltaSeconds)
 		Arm.bKept = false;
 		Arm.Weight = FMath::FInterpConstantTo(Arm.Weight, FMath::Clamp(Want, 0.f, 1.f), DeltaSeconds, 5);
 		Sense.Reach[i] = Arm.At;
-		Sense.Reaches[i] = FMath::SmoothStep(0.f, 1.f, Arm.Weight);
+		// A hand on a weapon reaches for nothing else, or it takes the barrel off the mark.
+		Sense.Reaches[i] = FMath::SmoothStep(0.f, 1.f, Arm.Weight) * (1 - Sense.Grips);
 	}
 }
 
@@ -327,7 +333,9 @@ void FZwAnimProxy::PreUpdate(UAnimInstance* Instance, float DeltaSeconds)
 	Over.Reset();
 	Loose = FMath::Lerp(0.3f, 0.45f, From->Nature) * (1 - Sense.Grips);
 	for (const auto& Each : From->Playing) if (Each.Clip.Sequence && !Each.Clip.Sequence->IsValidAdditive()) Loose *= 1 - FMath::Clamp(Each.Weight, 0.f, 1.f);
-	for (const auto& [Name, Each] : From->Clips ? From->Clips->Ways : TMap<FName, FZwGait>())
+	// Fingers cost a pose of their own, and nobody sees them from further away.
+	if (!From->bClose) Loose = 0;
+	if (From->Clips) for (const auto& [Name, Each] : From->Clips->Ways)
 	{
 		if (!Each.bGrips) continue;
 		// Whatever a hand closes on, it closes about as it does on a weapon.

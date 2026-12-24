@@ -13,10 +13,12 @@ const STEPS: ReadonlyArray<[PlayStep, string, string]> = [
   ["plan", "Mission", "Who, where, and every way to do it"],
   ["place", "Layout", "Land, houses and rooms are measured out"],
   ["voices", "Voices", "Everybody gets a voice, and every line is checked by ear"],
+  ["music", "Music", "An instrumental score follows the mission"],
   ["packs", "Cast and props", "People get dressed, furniture and sounds come in"],
   ["plugin", "Rules of play", "Guards, disguises, traps and weapons"],
   ["world", "World", "Unreal builds the place"],
   ["test", "Play test", "The game plays itself, by every way"],
+  ["pack", "Windows build", "A game that runs without Unreal, when you ask for it"],
 ];
 const LOOK_MS = 2000;
 const time = (seconds: number) => (seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`);
@@ -147,7 +149,7 @@ export function Play(props: PlayProps) {
                 <span>{failed ? state.problem : (went?.said ?? (now === step && state.doing ? state.doing : now === step && step === "plan" ? `${nameOfTool(props.minds, state.wish?.mind.tool ?? "")} is writing` : what))}</span>
               </div>
               {went && went.seconds > 0 && <small>{time(went.seconds)}</small>}
-              {!now && (went || failed) && (step !== "plan" || state.wish) && (
+              {!now && (went || failed || (step === "pack" && won)) && (step !== "plan" || state.wish) && (
                 <button type="button" className="btn icon" aria-label={`Go on from ${label}`} title="Go on from here" onClick={() => act(playApi.make(projectId, id, { from: step }))}>
                   <ArrowClockwise aria-hidden />
                 </button>

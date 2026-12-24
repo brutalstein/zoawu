@@ -83,6 +83,11 @@ export const CRAFTS: Craft[] = [
     ],
   },
   {
+    id: "music",
+    label: "Music",
+    tools: [{ tool: "ace-step", base: 4, engine: "unreal", why: "An instrumental score that follows the mission" }],
+  },
+  {
     id: "film",
     label: "Film",
     needs: "film",

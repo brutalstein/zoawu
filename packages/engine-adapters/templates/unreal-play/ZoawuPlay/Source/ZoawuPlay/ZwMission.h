@@ -297,9 +297,8 @@ struct FZwMission
 	UPROPERTY() TArray<FZwGround> Ground;
 	UPROPERTY() TArray<FZwAir> Around;
 	UPROPERTY() FString Pistol;
-	/** Heard all the time, and while they hunt the hero. */
-	UPROPERTY() FString Calm;
-	UPROPERTY() FString Tense;
+	/** Recordings beside the mission, by the state that calls for them. */
+	UPROPERTY() TMap<FName, FString> Music;
 
 	/** Null and a reason when the file is no mission. */
 	static TSharedPtr<FZwMission> Read(const FString& File, FString& Problem);

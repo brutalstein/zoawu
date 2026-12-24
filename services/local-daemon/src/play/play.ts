@@ -10,9 +10,10 @@ import { z } from "zod";
 import type { MindChoice } from "../runtime/minds.js";
 import type { Removed, Trash } from "../runtime/trash.js";
 import { unreal, WORKERS } from "../runtime/room.js";
-import type { VoiceProgram } from "../runtime/tools.js";
+import type { MusicProgram, VoiceProgram } from "../runtime/tools.js";
 import type { World } from "../world/world.js";
 import { recordVoices, spokenLines, type Speaker } from "./voices.js";
+import { recordMusic, stagedMusic, type Composer } from "./music.js";
 
 /** What is kept of a mission in `play/<id>.json`: what was thought of, and what was measured out of it. */
 const PlayFileSchema = z.object({ plan: SitePlanSchema, mission: MissionSchema });
@@ -21,10 +22,12 @@ const PlayFileSchema = z.object({ plan: SitePlanSchema, mission: MissionSchema }
 const BUILDERS = ["world.py", "nature.py", "house.py"];
 
 /** The way from a brief to a game that is known to work. Whoever has a plan already begins with the place. */
-export const PLAY_STEPS = ["plan", "place", "voices", "packs", "plugin", "world", "test"] as const;
+export const PLAY_STEPS = ["plan", "place", "voices", "music", "packs", "plugin", "world", "test", "pack"] as const;
 export type PlayStep = (typeof PLAY_STEPS)[number];
+/** Takes long and much room, so it is done only when somebody asks for it. */
+const ASKED: PlayStep = "pack";
 /** Each of these wants the graphics card or the engine for itself. */
-const HEAVY: ReadonlySet<PlayStep> = new Set(["voices", "plugin", "world", "test"]);
+const HEAVY: ReadonlySet<PlayStep> = new Set(["voices", "music", "plugin", "world", "test", "pack"]);
 interface Went {
   step: PlayStep;
   seconds: number;
@@ -55,19 +58,19 @@ export interface Trial {
   seconds: number;
 }
 /** Plays a mission by itself and tells how it went: one of its stories, or straight to the goals with nobody who minds. Tests put their own in place. */
-export type Player = (input: { projectFile: string; map: string; name: string; way?: string | undefined; log: string; signal?: AbortSignal | undefined }) => Promise<Trial>;
+export type Player = (input: { projectFile: string; map: string; name: string; way?: string | undefined; log: string; signal?: AbortSignal | undefined; /** A packed game, which needs no editor. */ exe?: string }) => Promise<Trial>;
 
 const PICTURE = /^\d+_[\w-]+\.png$/;
 const TRIAL_MS = 15 * 60_000;
 const STOP_MS = 5_000;
 const TRIES = 2;
 
-const playUnreal: Player = ({ projectFile, map, name, way, log, signal }) =>
+const playUnreal: Player = ({ projectFile, map, name, way, log, signal, exe }) =>
   new Promise((resolve, reject) => {
     const began = Date.now();
     const game = spawn(
-      unreal().editorExe,
-      [projectFile, map, "-game", "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-ExecCmds=r.MotionBlur.Amount 0", "-LogCmds=LogTemp Verbose", `-abslog=${log}`],
+      exe ?? unreal().editorExe,
+      [...(exe ? [map] : [projectFile, map, "-game"]), "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-ExecCmds=r.MotionBlur.Amount 0", "-LogCmds=LogTemp Verbose", `-abslog=${log}`],
       { stdio: "ignore", timeout: TRIAL_MS, ...(signal && { signal }) },
     );
     game.once("error", reject);
@@ -124,6 +127,7 @@ export class Plays {
     private readonly store: string,
     private readonly write: Writer,
     private readonly voices: { program: () => { voice: VoiceProgram; ear: VoiceProgram | null } | null; speak: Speaker },
+    private readonly music: { program: () => MusicProgram | null; compose: Composer },
     private readonly play: Player = playUnreal,
     private readonly adapter = () => new RealUnrealEngineAdapter(),
     private readonly launch = openUnreal,
@@ -240,7 +244,7 @@ export class Plays {
       writeFileAtomicSync(file, JSON.stringify(state));
     };
     try {
-      for (const step of PLAY_STEPS.slice(first)) {
+      for (const step of PLAY_STEPS.slice(first).filter((s) => s === from || s !== ASKED)) {
         state.now = step;
         this.doing.delete(key);
         keep();
@@ -308,6 +312,11 @@ export class Plays {
       if (!program) return "no voice program on this computer, so only words are shown";
       return recordVoices(this.root(projectId), id, this.read(projectId, id).mission, this.voices.speak, { ...program, signal, tell: (said) => this.doing.set(this.key(projectId, id), said) });
     },
+    music: async (projectId, id, signal) => {
+      const program = this.music.program();
+      if (!program) return "no music program on this computer; existing cues are kept";
+      return recordMusic(this.root(projectId), id, this.read(projectId, id).mission, program, this.music.compose, signal, (said) => this.doing.set(this.key(projectId, id), said));
+    },
     packs: async (projectId, id) => {
       const root = this.root(projectId), adapter = this.adapter();
       adapter.bringPlayer(root);
@@ -368,6 +377,23 @@ export class Plays {
       if (lost.length) throw new OrchestratorError("PLAY_LOST", `The self-player could not end it.\n${lost.join("\n")}`);
       return `${ways.length} ways played to the end${again ? `, ${again} of them at the second try` : ""}`;
     },
+    pack: async (projectId, id, signal) => {
+      const root = this.root(projectId), { fullPath, projectName } = readUProject(root.canonicalRoot), folder = `Builds/${id}`;
+      if (!hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap")) throw new OrchestratorError("PLAY_NOT_BUILT", "The place is not built yet.");
+      this.world.close(projectId, id);
+      await this.world.gone(projectId, id);
+      const { packs } = playBook("people") as Wardrobe;
+      bringPlay(root, id, packs.filter((p) => existsSync(root.resolveRelative(`Plugins/${p}/${p}.uplugin`)))); // the game begins with this mission
+      rmSync(root.resolveRelative(folder), { recursive: true, force: true });
+      const { passed, outputTail } = await this.adapter().packageWindowsBuild({ pathBroker: root, archiveRelativeDir: folder, signal });
+      signal.throwIfAborted();
+      if (!passed) throw new OrchestratorError("PACK_BROKEN", outputTail.split("\n").filter((l) => /error/i.test(l)).slice(-5).join("\n") || outputTail.slice(-500));
+      this.doing.set(this.key(projectId, id), "The packed game plays itself");
+      const exe = root.resolveRelative(`${folder}/Windows/${projectName}/Binaries/Win64/${projectName}.exe`);
+      const trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name: `${id}-packed`, log: root.resolveRelative(`Saved/Logs/play-${id}-packed.log`), signal, exe });
+      if (!trial.won) throw new OrchestratorError("PLAY_LOST", `The packed game could not be ended: ${trial.told.at(-1) ?? "it did not start"}`);
+      return `${folder}/Windows, played to the end`;
+    },
   };
 
   /** Lays the mission where the plugin looks for it. */
@@ -382,7 +408,7 @@ export class Plays {
     const sounds = chooseSounds(playBook("sounds") as SoundBook, "sea", (asset) => hasAsset(root)(asset));
     const target = root.resolveRelative(`Content/Zoawu/Play/${id}.json`);
     mkdirSync(path.dirname(target), { recursive: true });
-    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds, lines: spokenLines(root, id, mission) })));
+    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds, lines: spokenLines(root, id, mission), music: stagedMusic(root, id, mission, this.music.program()) })));
     return `${people ? "dressed people" : "people without clothes (their pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
   }
 

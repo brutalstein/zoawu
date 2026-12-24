@@ -1,13 +1,16 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, utimesSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { WorldRecipe } from "@zoawu/contracts";
+import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, type RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { Plays, readTrial, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 import type { Speaker } from "../../services/local-daemon/src/play/voices.js";
+import type { Composer } from "../../services/local-daemon/src/play/music.js";
+import { musicProgram } from "../../services/local-daemon/src/runtime/tools.js";
 import type { World } from "../../services/local-daemon/src/world/world.js";
 import { atoll } from "../support/atoll.js";
 
@@ -108,7 +111,7 @@ describe("a mission on its way from a plan to a game", () => {
       done();
     }
   };
-  const plays = (player?: Player, write: Writer = async () => atoll()) => {
+  const plays = (player?: Player, write: Writer = async () => atoll(), compose: Composer = async () => undefined) => {
     const world = {
       list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
       create: (_: string, id: string, recipe: WorldRecipe) => recipes.set(id, recipe),
@@ -121,9 +124,9 @@ describe("a mission on its way from a plan to a game", () => {
       release: () => undefined,
       status: () => status,
     } as unknown as World;
-    const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }) } as unknown as RealUnrealEngineAdapter;
+    const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }), packageWindowsBuild: async () => ({ passed: !errors.length, outputTail: `Cooking\n${errors.join("\n")}` }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
-    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, player ?? winner, () => adapter);
+    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player ?? winner, () => adapter);
   };
   const stock = () => {
     packsOf(playBook("goods"), playBook("looks")).forEach(pack);
@@ -147,7 +150,8 @@ describe("a mission on its way from a plan to a game", () => {
     const mission = all.lay(projectId, "atoll", atoll());
     const state = await all.make(projectId, "atoll");
     expect(state.problem).toBeNull();
-    expect(state.went.map((w) => w.step)).toEqual(["place", "voices", "packs", "plugin", "world", "test"]);
+    expect(state.went.map((w) => w.step)).toEqual(["place", "voices", "music", "packs", "plugin", "world", "test"]);
+    expect(state.went.find((w) => w.step === "music")?.said).toMatch(/no music program/);
     expect(asked).toEqual([undefined, ...mission.stories.map((s) => s.id)]);
     expect(JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")).People).toHaveLength(mission.people.length);
     expect(JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")).Moves.Ways).toHaveProperty("unarmed");
@@ -167,6 +171,49 @@ describe("a mission on its way from a plan to a game", () => {
     for (const b of barks) expect([b.Says.length > 0, b.Voice]).toEqual([true, b.Of === "help" ? "" : `atoll/${b.id}-${b.Of}.wav`]);
   });
 
+  it("stages made and kept cues even when one fails, and checks their release rights", async () => {
+    stock();
+    const folder = path.join(home, "tools/music");
+    mkdirSync(path.join(folder, "ace/acestep"), { recursive: true });
+    writeFileSync(path.join(folder, "ace/acestep/inference.py"), "");
+    writeFileSync(path.join(folder, "python.exe"), "");
+    writeFileSync(path.join(folder, "music.json"), JSON.stringify({ name: "ACE-Step", python: "python.exe", root: "ace", model: "acestep-v15-turbo", license: "MIT" }));
+    const made: string[] = [];
+    const all = plays(undefined, undefined, async ({ list, program, done }) => {
+      expect(program).toMatchObject({ license: "mit", python: path.join(folder, "python.exe") });
+      for (const cue of JSON.parse(readFileSync(list, "utf8")) as MusicCue[]) {
+        if (cue.id === "tense") continue;
+        const file = path.join(path.dirname(list), `${cue.id}.wav`);
+        if (!existsSync(file)) {
+          made.push(cue.id);
+          writeFileSync(file, "RIFF");
+          const sha256 = createHash("sha256").update("RIFF").digest("hex");
+          writeFileSync(`${file}.json`, JSON.stringify({ ...cue, model: program.model, license: program.license, sha256 }));
+        }
+        done();
+      }
+      throw new Error("tense: audio is silent");
+    });
+    all.lay(projectId, "atoll", atoll());
+    const make = () => all.make(projectId, "atoll", "music");
+    expect(await make()).toMatchObject({ problem: null, went: expect.arrayContaining([{ step: "music", seconds: expect.any(Number), said: "4 of 5 cues (0 kept) · tense: audio is silent" }]) });
+    expect((await make()).went[0]?.said).toContain("4 of 5 cues (4 kept)");
+    expect(made).toEqual(["calm", "hunted", "won", "lost"]);
+    const staged = () => JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")).Music;
+    expect(staged()).toEqual(Object.fromEntries(made.map((id) => [id, `atoll/music/${id}.wav`])));
+    const blockers = () => engine.exportAuditReport(projectId).rights_blockers.filter((reason) => reason.startsWith("Music recording"));
+    expect(blockers()).toEqual([]);
+    const take = path.join(root, "Content/Zoawu/Play/atoll/music/calm.wav");
+    const slip = JSON.parse(readFileSync(`${take}.json`, "utf8"));
+    writeFileSync(`${take}.json`, JSON.stringify({ ...slip, license: "unknown" }));
+    expect(blockers()).toEqual([expect.stringContaining("calm.wav has no verified commercial-use rights")]);
+    writeFileSync(`${take}.json`, JSON.stringify(slip));
+    writeFileSync(take, "changed");
+    expect(blockers()).toHaveLength(1);
+    expect((await make()).problem).toBeNull();
+    expect(staged()).not.toHaveProperty("calm");
+  });
+
   it("begins with a wish, and changes the plan that is there with the next one", async () => {
     stock();
     const heard: Array<string | undefined> = [];
@@ -174,7 +221,7 @@ describe("a mission on its way from a plan to a game", () => {
     expect((await all.make(projectId, "atoll", "plan")).problem).toMatch(/Say first/);
     const state = await all.make(projectId, "atoll", "plan", { ask: "Low Tide", mind: { tool: "claude" } });
     expect(state).toMatchObject({ problem: null, wish: { ask: "Low Tide" } });
-    expect(state.went.map((w) => w.step)).toEqual(["plan", "place", "voices", "packs", "plugin", "world", "test"]);
+    expect(state.went.map((w) => w.step)).toEqual(["plan", "place", "voices", "music", "packs", "plugin", "world", "test"]);
     await all.make(projectId, "atoll", "plan");
     expect(heard).toEqual([undefined, "Low Tide"]);
   });
@@ -190,7 +237,7 @@ describe("a mission on its way from a plan to a game", () => {
     status = { ...status, failed: { rock: "no such scan" } };
     const state = await all.make(projectId, "atoll", "plugin");
     expect(state.problem).toBe("rock did not come: no such scan");
-    expect(state.went.map((w) => w.step)).toEqual(["place", "voices", "packs", "plugin"]);
+    expect(state.went.map((w) => w.step)).toEqual(["place", "voices", "music", "packs", "plugin"]);
   });
 
   it("does not build a place again that did not change, unless asked for just that", async () => {
@@ -205,6 +252,23 @@ describe("a mission on its way from a plan to a game", () => {
     expect(await world("world")).toBe("7 pieces");
     all.lay(projectId, "atoll", { ...atoll(), land: { ...atoll().land, hour: 9 } });
     expect(await world()).toBe("7 pieces");
+  });
+
+  it("packs a game only when asked, and calls it packed when the packed one was won", async () => {
+    const tried: Array<string | undefined> = [];
+    const all = plays(async ({ exe }) => (tried.push(exe), { won: true, told: [], seconds: 1 }));
+    all.lay(projectId, "atoll", atoll());
+    expect((await all.make(projectId, "atoll", "test")).went.map((w) => w.step)).toEqual(["test"]);
+    expect(tried.every((exe) => exe === undefined)).toBe(true);
+    expect((await all.make(projectId, "atoll", "pack")).problem).toMatch(/not built/);
+    mkdirSync(path.join(root, "Content/Zoawu/Worlds"), { recursive: true });
+    writeFileSync(path.join(root, "Content/Zoawu/Worlds/atoll.umap"), "");
+    errors = ["LogCook: Error: no such thing"];
+    expect((await all.make(projectId, "atoll", "pack")).problem).toBe("LogCook: Error: no such thing");
+    errors = [];
+    const state = await all.make(projectId, "atoll", "pack");
+    expect([state.problem, state.went.map((w) => w.step)]).toEqual([null, ["test", "pack"]]);
+    expect(tried.at(-1)).toMatch(/Builds.atoll.Windows.Game.Binaries.Win64.Game\.exe$/);
   });
 
   it("gives the computer to one mission at a time, and lets go of one that is stopped while it waits", async () => {

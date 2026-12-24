@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SafeIdSchema } from "./common.js";
 
 /** What a tool is there for. The Studio shows them in this order. */
-export const ToolGroupSchema = z.enum(["mind", "engine", "make", "library", "voice", "film"]);
+export const ToolGroupSchema = z.enum(["mind", "engine", "make", "library", "voice", "music", "film"]);
 export type ToolGroup = z.infer<typeof ToolGroupSchema>;
 
 /**

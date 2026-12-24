@@ -29,6 +29,8 @@ public:
 	virtual void GetCrowdAgentCollisions(float& Radius, float& Half) const override;
 	virtual float GetCrowdAgentMaxSpeed() const override;
 
+	/** Leaves out what has no body and hangs between the lens and the hero, such as leaves. */
+	virtual void CalcCamera(float DeltaSeconds, struct FMinimalViewInfo& View) override;
 	void Obey(const FZwWill& Will, float DeltaSeconds);
 	bool Pistol(FZwThingSpec& Out) const;
 	int32 Coins() const;
@@ -65,6 +67,8 @@ private:
 	/** Whoever falls where no way leads back from, such as off a jetty, comes out where they last stood. */
 	void ComeBack();
 
+	/** How far before the lens the picture begins. */
+	float Begins = 10;
 	float FindIn = 0, StepIn = 0, Kick = 0, Blocked = 0;
 	double Busy = -1;
 	/** When the new magazine is in. */

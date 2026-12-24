@@ -102,11 +102,12 @@ namespace
 			if (!Find(Whole, Piece, Key)) { UE_LOG(LogTemp, Warning, TEXT("Zoawu: no %s fits as %s"), *Piece.Item, *Piece.Slot.ToString()); continue; }
 			Whole->SetSingleSlotSelection(Piece.Slot, Key);
 		}
-		Whole->Assemble();
+		// Dyed first: to dye what is already put together takes it apart again, and the engine then reads what it has freed.
 		for (const FMetaHumanPaletteItemPath& Path : UMetaHumanCharacterInstanceBlueprintLibrary::GetInstanceParameterItemPaths(Whole))
 		{
 			for (const FZwPiece& Piece : Dress.Pieces) if ((Piece.Dyes.Num() || Piece.Numbers.Num()) && Path.ToDebugString().Contains(Piece.Item)) Dye(Whole, Path, Piece);
 		}
+		Whole->Assemble();
 		return Whole;
 	}
 }
@@ -355,6 +356,8 @@ void AZwPerson::Climb(float DeltaSeconds)
 	const FCollisionShape Room = FCollisionShape::MakeCapsule(Radius - 4, Half - 2);
 	const FVector Over(Here.X, Here.Y, To.Z);
 	if (GetWorld()->OverlapBlockingTestByChannel(To, FQuat::Identity, ECC_Pawn, Room, Without) || GetWorld()->OverlapBlockingTestByChannel(Over, FQuat::Identity, ECC_Pawn, Room, Without)) return;
+	// Nobody but the player climbs on what no way leads to, such as a desk: they would not know how to get down.
+	if (this != Game->Hero && !HasWay(Top.ImpactPoint)) return;
 	ClimbFrom = Here;
 	ClimbTo = To;
 	Climbing = 0;
@@ -453,7 +456,9 @@ void AZwPerson::Hide()
 {
 	bHidden = true;
 	bLimp = false;
+	LimpIn = -1;
 	Body()->SetAllBodiesSimulatePhysics(false);
+	Body()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetActorHiddenInGame(true);
 	if (Skin) Skin->SetActorHiddenInGame(true);
 }

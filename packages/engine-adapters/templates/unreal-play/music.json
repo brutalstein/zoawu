@@ -1,0 +1,12 @@
+{
+  "caption": "Instrumental game score in 4/4, without voices. Let the setting guide the choice of instruments. Mission: {title}. Place: {place}. Setting and events: {briefing}",
+  "bpm": 100,
+  "key": "D minor",
+  "states": {
+    "calm": { "caption": "Quiet exploration. Sparse texture and a soft, steady pulse.", "seconds": 96, "loop": true },
+    "tense": { "caption": "Suspense while danger draws closer. Repeating low figures and restrained percussion.", "seconds": 72, "loop": true },
+    "hunted": { "caption": "Urgent pursuit. Insistent percussion and a driving bass figure.", "seconds": 72, "loop": true },
+    "won": { "caption": "A short, clear resolution for a successful mission. End with a settled chord.", "seconds": 6, "loop": false },
+    "lost": { "caption": "A short, sombre ending for a failed mission. End with a falling phrase.", "seconds": 6, "loop": false }
+  }
+}

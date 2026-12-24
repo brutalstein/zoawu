@@ -91,7 +91,8 @@ describe("departments working at the same time", () => {
   it("overlaps departments within the limits and ends like a run with one job at a time", async () => {
     const [parallel, serial] = [studio(3), studio(1)];
     const [a, b] = [parallel.plan(), serial.plan()];
-    parallel.blender.until = parallel.editor.until = () => parallel.blender.most === 3 && parallel.editor.most === 1;
+    parallel.blender.until = () => parallel.blender.most === 3 && parallel.editor.most === 1;
+    parallel.editor.until = () => parallel.together() > 0;
     const executed = await parallel.departments.run(a);
     await serial.departments.run(b);
 

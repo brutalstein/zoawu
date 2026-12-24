@@ -101,14 +101,15 @@ void AZwGame::StartPlay()
 	Calm(GetWorld());
 	Began = GetWorld()->GetTimeSeconds();
 	if (!Mission) return;
-	if (Mission->Paths.Num()) AZwTrail::Wild(GetWorld(), 2.5f);
+	// Said in every mission: what the one before it set would stay.
+	AZwTrail::Wild(GetWorld(), Mission->Paths.Num() ? 2.5f : 1.f);
 	for (const FZwPath& Path : Mission->Paths) GetWorld()->SpawnActor<AZwTrail>()->Lie(Path);
 	for (const FZwThingSpec& Spec : Mission->Things)
 	{
 		AZwThing* Thing = GetWorld()->SpawnActor<AZwThing>();
 		Thing->Become(this, Spec);
 		// What the hero has from the start lies nowhere.
-		if (Mission->StartWith.Contains(Spec.Id)) { Thing->bUsed = true; Thing->SetActorHiddenInGame(true); }
+		if (Mission->StartWith.Contains(Spec.Id)) { Thing->bUsed = true; Thing->SetActorHiddenInGame(true); Fact(TEXT("has"), Spec.Id); }
 		Things.Add(Thing);
 	}
 	FActorSpawnParameters How;
@@ -129,8 +130,9 @@ void AZwGame::StartPlay()
 		Mind->Begin(this);
 	}
 	Ear->Begin(Mission);
-	if (Mission->Calm.Len()) if (USoundBase* Calm = LoadObject<USoundBase>(nullptr, *Mission->Calm)) UGameplayStatics::PlaySound2D(this, Calm, 0.6f);
+#if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("ZwTest"))) GetWorld()->SpawnActor<AZwTester>()->Begin(this);
+#endif
 	Tell(Mission->Briefing);
 }
 
@@ -278,6 +280,12 @@ FVector AZwGame::Refuge(const AZwPerson* From) const
 	float Most = 0;
 	for (const FZwSpot& Each : Mission->Spots)
 	{
+		// One to a place: whoever runs to where somebody else runs ends up inside them.
+		if (People.ContainsByPredicate([&](const AZwPerson* Who)
+		{
+			const AZwMind* Mind = Who != From && Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr;
+			return Mind && Mind->RunsTo(Each.At);
+		})) continue;
 		const float Score = FVector::Dist(Each.At, Hero->GetActorLocation()) - 0.6f * FVector::Dist(Each.At, From->GetActorLocation()) + FMath::FRand() * 600;
 		if (Score > Most) { Most = Score; Best = Each.At; }
 	}
@@ -401,7 +409,16 @@ bool AZwGame::MayShoot() const
 	return !People.ContainsByPredicate([Now = GetWorld()->GetTimeSeconds()](const AZwPerson* Who) { return Now - Who->LastShot >= 0 && Now - Who->LastShot < 0.4; });
 }
 
-void AZwGame::Arm(AZwThing* Trap) { Armed.Add(Trap); }
+void AZwGame::Arm(AZwThing* Trap)
+{
+	Armed.Add(Trap);
+	// Whoever is there already does not have to come again.
+	for (AZwPerson* Who : People)
+	{
+		const AZwMind* Mind = Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr;
+		if (Mind && Mind->Mood == EZwMood::Routine && Mind->AtSpot == Trap->Spec.Spot) CameTo(Who, Mind->AtSpot);
+	}
+}
 
 void AZwGame::Drag(AZwPerson* Body)
 {
@@ -551,7 +568,8 @@ void AZwGame::Finish(bool bWon, const FString& Text)
 		{ TEXT("Times spotted"), FString::FromInt(Spotted) },
 	};
 	UE_LOG(LogTemp, Display, TEXT("ZoawuPlay end won=%d rank=%s seconds=%d others=%d bodies=%d spotted=%d"), bWon, *End->Rank, Seconds, Innocent, Bodies, Spotted);
+	Ear->EndMusic(bWon);
 	Sound(bWon ? TEXT("won") : TEXT("lost"), Hero->GetActorLocation());
 }
 
-void AZwGame::Again() { UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this))); }
+void AZwGame::Again() { UGameplayStatics::OpenLevel(this, FName(*UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName()))); }

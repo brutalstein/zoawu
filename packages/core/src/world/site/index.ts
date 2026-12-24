@@ -374,12 +374,13 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     mission.spots.push({ id, at: stand(h, x, y, z), yaw: round((((yaw + h.frame.yaw) % 360) + 360) % 360), act, seat, blends: [] });
     return id;
   };
+  /** How far this is from the nearest place that somebody has. */
+  const alone = (h: Here, p: { x: number; y: number }) => Math.min(...mission.spots.map((s) => Math.hypot(s.at[0] - stand(h, p.x, p.y)[0], s.at[1] - stand(h, p.x, p.y)[1])), 1e6);
   const freeOf = (h: Here, near?: { x: number; y: number }) => {
     let left = h.stuff.free.filter((p) => !h.used.has(p));
     if (!left.length) {
       // A full room: as far as can be from whoever has a place there.
-      const alone = (p: { x: number; y: number }) => Math.min(...mission.spots.map((s) => Math.hypot(s.at[0] - stand(h, p.x, p.y)[0], s.at[1] - stand(h, p.x, p.y)[1])), 1e6);
-      left = [...h.stuff.free].sort((a, b) => alone(b) - alone(a)).slice(0, 1);
+      left = [...h.stuff.free].sort((a, b) => alone(h, b) - alone(h, a)).slice(0, 1);
     }
     const best = near ? left.sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y))[0] : left[Math.floor(chance(`${plan.title} ${mission.spots.length} ${mission.things.length}`) * left.length)];
     if (best) {
@@ -467,7 +468,9 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     steps: s.steps.map((step) => ({ say: step.say, when: step.when as Mission["stories"][number]["steps"][number]["when"], ...(step.who && step.act && { then: { person: step.who, spot: spotOf.get(`${step.who} ${step.in} ${step.act}`)! } }) })),
   }));
 
-  const first = here.get(plan.hero.start)!, from = freeOf(first) ?? { x: 0, y: 0 }, z = ("z" in from ? from.z : 0) ?? 0;
+  // Nobody stands in the player's face when the mission begins.
+  const first = here.get(plan.hero.start)!, room = [...first.stuff.free].sort((a, b) => alone(first, b) - alone(first, a)), wide = room.filter((p) => alone(first, p) > 250);
+  const from = wide[Math.floor(chance(`${plan.title} start`) * wide.length)] ?? room[0] ?? { x: 0, y: 0 }, z = ("z" in from ? from.z : 0) ?? 0;
   const start = stand(first, from.x, from.y, z), inward = round((first.frame.out * 180) / Math.PI + 180);
   mission.start = { at: start, yaw: inward };
 

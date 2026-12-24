@@ -58,6 +58,8 @@ private:
 	TArray<FString> Plan;
 	TArray<FVector> Way;
 	FVector Goal = FVector::ZeroVector, Stuck = FVector::ZeroVector, Refuge = FVector::ZeroVector, Wanted = FVector::ZeroVector;
+	/** Where there is nothing to do but wait. */
+	FVector Post = FVector::ZeroVector;
 	int32 At = 0, Shots = 0;
 	/** From which side the thing is tried: at first the nearest. */
 	int32 Side = 0;
@@ -76,7 +78,7 @@ private:
 	FZwLaws Laws;
 	FVector Beside = FVector::ZeroVector, Stage = FVector::ZeroVector;
 	TArray<TWeakObjectPtr<class AZwPerson>> Others;
-	bool bFaces = false, bBody = false, bWaits = false, bEnded = false, bSurveyed = false, bShut = false;
+	bool bFaces = false, bBody = false, bWaits = false, bEnded = false, bSurveyed = false, bShut = false, bRested = false;
 	/** When it is asked again whether a locked door is on the way. */
 	float AskIn = 0;
 };

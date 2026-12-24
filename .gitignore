@@ -32,3 +32,5 @@ samples/*/*.csproj
 samples/*/*.sln
 # Studies of other products: their files are not ours and stay on this computer
 /analysis/
+# What Ruflo keeps for itself while it works
+/.claude-flow/

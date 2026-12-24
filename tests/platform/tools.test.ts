@@ -23,10 +23,11 @@ describe("tool set", () => {
     Object.fromEntries(chooseTools(readGame(brief), tools, wanted).map((p) => [p.craft, p.tool]));
 
   it("picks lifelike people and Unreal for a film-like game, and Unity for one room", () => {
-    const all = ready("unreal", "unity", "metahuman", "claude", "blender", "polyhaven", "voice", "ffmpeg");
-    expect(pickOf(AGENT, all)).toMatchObject({ engine: "unreal", people: "metahuman", writing: "claude", props: "polyhaven", light: "polyhaven", voice: "voice" });
+    const all = ready("unreal", "unity", "metahuman", "claude", "blender", "polyhaven", "voice", "ace-step", "ffmpeg");
+    expect(pickOf(AGENT, all)).toMatchObject({ engine: "unreal", people: "metahuman", writing: "claude", props: "polyhaven", light: "polyhaven", voice: "voice", music: "ace-step" });
     expect(pickOf(ROOM, all)).toMatchObject({ engine: "unity", writing: "claude", props: "blender" });
     expect(pickOf(ROOM, all)).not.toHaveProperty("people");
+    expect(pickOf(ROOM, all)).not.toHaveProperty("music");
   });
 
   it("goes by what the computer has, says what would be better, and keeps to a person's choice", () => {

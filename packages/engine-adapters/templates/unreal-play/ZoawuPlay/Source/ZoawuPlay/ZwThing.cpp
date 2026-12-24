@@ -43,6 +43,7 @@ void AZwThing::Become(AZwGame* InGame, const FZwThingSpec& InSpec)
 	Shape->SetVisibility(Mesh != nullptr);
 	Shape->SetCollisionEnabled(IsItem() || !Mesh ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
 	if (Spec.Kind == TEXT("door")) Shape->SetCanEverAffectNavigation(false);
+	else SetActorTickEnabled(false);
 }
 
 FVector AZwThing::Middle() const

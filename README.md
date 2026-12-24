@@ -93,9 +93,17 @@ One new project, *Low Tide at Paradise*, from one description, on one laptop (RT
 | World in Unreal | 1,160 pieces, no unreachable place among 108 spots and 97 objects | 1 min 14 s |
 | Play test | 6 of 6 ways won by the self-player, 87 to 548 s of game time each, one at the second try | 19 min 48 s |
 
-The plan was not edited. The run was not unattended: the first builds showed faults in Zoawu, which were repaired before the steps ran again.
+On 24 December the same mission was tested again with music and packed for Windows ([record](docs/evidence/packed-mission.json)):
 
-During each play test Zoawu also watches seven rules of the world: nobody floats, sinks through the floor, stands inside a wall or in another person, jumps from place to place, gets lost off the walkable ground, or has a body that comes apart. A way that breaks them does not count as won. On another mission, *Ouzo, No Ice*, all 6 ways were won in one run within these rules.
+| Step | Result | Time |
+|---|---|---:|
+| Music | 5 cues that follow what happens, made on this laptop with ACE-Step 1.5 | about 2 min |
+| Play test | 6 of 6 ways won, each at the first try | 14 min 28 s |
+| Windows package | 5.4 GB; the self-player won the direct way in the packed game | 4 min 10 s, with most content already cooked |
+
+The plan was not edited. The first run was not unattended: the first builds showed faults in Zoawu, which were repaired before the steps ran again.
+
+During each play test Zoawu also watches seven rules of the world: nobody floats, sinks through the floor, stands inside a wall or in another person, jumps from place to place, gets lost off the walkable ground, or has a body that comes apart. A way that breaks them does not count as won. Two missions of another project passed the same version: *Ouzo, No Ice* with 6 of 6 ways, one of them at the second try, and *Still Water* with 3 of 3.
 
 The automated tests run offline, without accounts or keys, on Windows and Linux: `pnpm check`.
 
@@ -104,8 +112,9 @@ The automated tests run offline, without accounts or keys, on Windows and Linux:
 - **Proven once.** One new project has gone from one description to six won ways. The self-player proves that a mission can be won, not that it is fun or looks right.
 - **One kind of Unreal mission.** The Play department makes third-person stealth missions. The only ready landscape style is a tropical island.
 - **Few faces.** The crowd uses 16 heads, so faces repeat in a large cast.
-- **No packaged Unreal games yet.** They run on the computer that made them. The Unity path packages a small, single-room game for Windows.
-- **The frame rate holds 60 only on average.** In the editor build at 1280×720, six tests of one mission averaged 61 to 72 frames per second on the laptop above; one frame in a hundred took 24 to 31 ms or longer. At 2560×1600 it reached 60 only with an internal resolution of 42 %.
+- **One packaged Unreal game.** It is a Development build and was played only on the computer that made it, and only the direct way.
+- **The frame rate does not hold 60.** In the editor build at 1280×720, fifteen tests of three missions averaged 51 to 75 frames per second on the laptop above, and one frame in a hundred took 23 to 33 ms or longer. The packed game averaged 70. At 2560×1600 it reached 60 only with an internal resolution of 42 %.
+- **Music is not judged by ear.** Zoawu measures level, clipping and the join of a loop, not whether the music is good.
 - **Voices are for non-commercial use.** The voice model used here does not allow commercial releases, and Zoawu blocks them.
 
 The Unity path and its gaps are described in [docs/status.md](docs/status.md).

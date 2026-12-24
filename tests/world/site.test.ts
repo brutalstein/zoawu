@@ -32,6 +32,8 @@ describe("a site", () => {
     const plan = atoll(), had = plan.hero.start_with;
     plan.hero.start_with = [];
     expect(build(plan).mission.start_with).toEqual(had);
+    const { mission } = build(plan);
+    expect(Math.min(...mission.spots.map((spot) => Math.hypot(spot.at[0] - mission.start.at[0], spot.at[1] - mission.start.at[1])))).toBeGreaterThan(250);
   });
 
   it("keeps the clothes that a story hands out worth wearing", () => {
@@ -58,7 +60,7 @@ describe("a site", () => {
 
   it("leaves what belongs in a room out of the open", () => {
     for (const use of ["beach", "pool", "bar", "garden", "dock", "dining", "yard"] as const)
-      for (const { role } of layGround(use, goods, "words").puts) expect(["wardrobe", "floor-lamp", "sideboard", "tv"], use).not.toContain(role);
+      for (const { role } of layGround(use, goods, "words").puts) expect(["wardrobe", "floor-lamp", "sideboard", "tv", "table", "chair"], use).not.toContain(role);
   });
 
   it("comes out the same each time", () => expect(build(atoll())).toEqual(built));
@@ -98,11 +100,14 @@ describe("a site", () => {
   });
 
   it("puts nothing where it shuts a door off from the rest of a room", () => {
-    const room = { x0: 0, x1: 600, y0: 0, y1: 400 }, doors = [{ x: 60, y: 200 }, { x: 540, y: 200 }], seat = [{ x: 300, y: 90 }];
+    const room = { x0: 0, x1: 600, y0: 0, y1: 400 }, doors = [{ x: 60, y: 200 }, { x: 540, y: 200 }], seat = [{ act: "sit" as const, x: 300, y: 90 }], stand = [{ act: "stand" as const, x: 300, y: 90 }];
     expect(leavesWay(room, [], doors, seat)).toBe(true);
     expect(leavesWay(room, [{ x0: 250, x1: 350, y0: 0, y1: 260 }], doors, seat)).toBe(true);
     expect(leavesWay(room, [{ x0: 250, x1: 350, y0: 0, y1: 340 }], doors, [])).toBe(false);
     expect(leavesWay(room, [{ x0: 100, x1: 560, y0: 0, y1: 240 }], doors, seat)).toBe(false);
+    // Beside a seat will do, but whoever stands somewhere has to get there.
+    expect(leavesWay(room, [], doors, stand)).toBe(true);
+    expect(leavesWay(room, [{ x0: 250, x1: 350, y0: 0, y1: 260 }], doors, stand)).toBe(false);
   });
 
   it("has room to turn onto the stairs at both ends", () => {

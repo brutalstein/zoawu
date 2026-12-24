@@ -14,6 +14,27 @@ export interface VoiceProgram {
   license: string;
 }
 
+export interface MusicProgram {
+  name: string;
+  python: string;
+  root: string;
+  model: string;
+  license: string;
+}
+
+/** ACE-Step lives outside the daemon, with its own Python and checkpoints. */
+export function musicProgram(homeDir: string): MusicProgram | null {
+  const folder = path.join(homeDir, "tools", "music");
+  try {
+    const { name, python, root, model, license } = JSON.parse(readFileSync(path.join(folder, "music.json"), "utf8")) as Partial<MusicProgram>;
+    if (typeof name !== "string" || !name || typeof python !== "string" || !python || typeof root !== "string" || !root || model !== "acestep-v15-turbo") return null;
+    const music = { name, python: path.resolve(folder, python), root: path.resolve(folder, root), model, license: typeof license === "string" ? license.trim().toLowerCase() || "unknown" : "unknown" };
+    return existsSync(music.python) && existsSync(path.join(music.root, "acestep", "inference.py")) ? music : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The voice program, if somebody has put one on this computer: `<home>/tools/voice/voice.json`. */
 export const voiceProgram = (homeDir: string) => program(homeDir, "voice");
 /** The one that listens to recordings and writes down what it hears: `<home>/tools/ear/ear.json`. */
@@ -35,7 +56,7 @@ export class Tools {
 
   constructor(
     private readonly homeDir: string,
-    private readonly tools: Tool[] = localTools({ voice: () => voiceProgram(homeDir)?.name }),
+    private readonly tools: Tool[] = localTools({ voice: () => voiceProgram(homeDir)?.name, music: () => musicProgram(homeDir)?.name }),
   ) {}
 
   private get file() {

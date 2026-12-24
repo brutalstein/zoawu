@@ -4,11 +4,12 @@ import { CastIdSchema, CastRecipeSchema, FilmRecipeSchema, LicenseClassification
 import type { SafePathBroker } from "../storage/path-broker.js";
 import { PolicyViolationError, type PolicyBroker } from "./policy-and-ledger.js";
 
-/** What the owner wrote about the voice program in `voice.json`. Whatever is not plain there is unknown. */
-function voiceLicense(said: unknown): LicenseClassification {
+/** What the owner wrote about the program that made a recording. */
+function recordingLicense(said: unknown): LicenseClassification {
+  if (typeof said === "string") said = said.toLowerCase();
   if (said === "commercial") return "proprietary_cleared";
   const license = LicenseClassificationSchema.safeParse(said).data ?? "unknown";
-  return license === "cc_by" ? "unknown" : license; // the notices of a release do not name the voices yet
+  return license === "cc_by" ? "unknown" : license; // the notices of a release do not name the recordings yet
 }
 
 /** Where a scan must say it comes from, for its license to be believed: both libraries give everything away as CC0. */
@@ -90,17 +91,20 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
       if (beat.says) for (const mark of ["_", "-"]) voices.set(`film/voice/${id}${mark}${beat.id}.wav`, `Scene ${name} voice ${beat.id}`);
     }
   }
-  for (const folder of ["cast/voice", "film/voice"]) {
+  const checkRecordings = (folder: string, subject: (file: string) => string) => {
     for (const name of files(folder)) {
       if (!name.toLowerCase().endsWith(".wav")) continue;
       const file = `${folder}/${name}`;
       const take = read(`${file}.json`) as { license?: unknown; sha256?: unknown } | undefined;
-      const told = voiceLicense(take?.license);
+      const told = recordingLicense(take?.license);
       // The slip speaks for exactly the recording that it was written with.
       const same = told === "non_commercial" || take?.sha256 === createHash("sha256").update(readFileSync(root.resolveRelative(file))).digest("hex");
-      const license = same ? told : "unknown";
-      check(voices.get(file) ?? `Voice recording ${file}`, "the recording with one cleared for commercial use", license);
+      check(subject(file), "the recording with one cleared for commercial use", same ? told : "unknown");
     }
+  };
+  for (const folder of ["cast/voice", "film/voice"]) checkRecordings(folder, (file) => voices.get(file) ?? `Voice recording ${file}`);
+  for (const id of files("Content/Zoawu/Play").filter((name) => CastIdSchema.safeParse(name).success)) {
+    checkRecordings(`Content/Zoawu/Play/${id}/music`, (file) => `Music recording ${file}`);
   }
   // The local film has no record of which takes, clothes or scans went into its frames.
   for (const id of files("Saved/Film").filter((name) => CastIdSchema.safeParse(name).success)) {

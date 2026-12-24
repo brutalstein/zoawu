@@ -29,6 +29,7 @@ public:
 	EZwMood Mood = EZwMood::Routine;
 	/** 0 nothing, 1 is sure. */
 	float Notice = 0;
+	bool RunsTo(const FVector& Where) const { return Mood == EZwMood::Flee && FVector::Dist(Interest, Where) < 150; }
 	FName Why;
 	/** The floor beside the seat that they go to, and which seat that is. */
 	FVector SeatWay = FVector::ZeroVector;
@@ -38,6 +39,8 @@ public:
 	FName SeatOf;
 	FName AtSpot;
 	double Arrived = -1;
+	/** When this hand may fire again. */
+	double ShotIn = 0;
 
 private:
 	void Look(float DeltaSeconds);
@@ -57,6 +60,9 @@ private:
 	FVector Mark = FVector::ZeroVector;
 	double MarkedAt = 0;
 	int32 Held = 0;
+	/** Until when they walk without the crowd: two who both give way in a door stand there for ever. */
+	double Alone = -1;
+	bool bAlone = false;
 	/** Whoever cannot get on goes on from the next corner of the way, when nobody sees it. */
 	void GetOn();
 	/** Stands them on this floor. False where there is no room for them. */

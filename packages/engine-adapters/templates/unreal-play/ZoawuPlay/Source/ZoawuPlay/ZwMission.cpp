@@ -2,8 +2,46 @@
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
 #include "Modules/ModuleManager.h"
+#if WITH_EDITOR
+#include "HAL/FileManager.h"
+#include "Internationalization/Regex.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "UObject/ICookInfo.h"
+#endif
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, ZoawuPlay)
+class FZwModule : public FDefaultModuleImpl
+{
+#if WITH_EDITOR
+	/** A mission names its assets in words, which the cook cannot follow: a packed game would have nobody and nothing in it. */
+	virtual void StartupModule() override
+	{
+		Cook = UE::Cook::FDelegates::ModifyCook.AddLambda([](UE::Cook::ICookInfo&, TArray<UE::Cook::FPackageCookRule>& Rules)
+		{
+			const FString Folder = FPaths::ProjectContentDir() / TEXT("Zoawu/Play");
+			TArray<FString> Files;
+			IFileManager::Get().FindFiles(Files, *(Folder / TEXT("*.json")), true, false);
+			TSet<FName> Named;
+			for (const FString& File : Files)
+			{
+				FString Text;
+				if (!FFileHelper::LoadFileToString(Text, *(Folder / File))) continue;
+				FRegexMatcher Asset(FRegexPattern(TEXT("\"(/[A-Za-z]\\w*/[^\"\\s]+)\"")), Text);
+				while (Asset.FindNext())
+				{
+					const FString Package = FPackageName::ObjectPathToPackageName(Asset.GetCaptureGroup(1));
+					if (FPackageName::IsValidLongPackageName(Package) && FPackageName::DoesPackageExist(Package)) Named.Add(*Package);
+				}
+			}
+			for (const FName Package : Named) Rules.Add({ Package, TEXT("ZoawuPlay"), UE::Cook::EPackageCookRule::AddToCook });
+			UE_LOG(LogTemp, Display, TEXT("ZoawuPlay cooks %d assets that %d missions name"), Named.Num(), Files.Num());
+		});
+	}
+	virtual void ShutdownModule() override { UE::Cook::FDelegates::ModifyCook.Remove(Cook); }
+	FDelegateHandle Cook;
+#endif
+};
+IMPLEMENT_MODULE(FZwModule, ZoawuPlay)
 
 bool FZwZone::Holds(const FVector& Point) const
 {

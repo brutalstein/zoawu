@@ -1,4 +1,4 @@
-import { ITEM_KINDS, type Mission, type MissionProblem } from "@zoawu/contracts";
+import { ITEM_KINDS, type Mission, type MissionProblem, type MusicCue } from "@zoawu/contracts";
 import type { Dress } from "../cast/dress.js";
 import type { SpokenLine } from "../cast/voices.js";
 import { OrchestratorError } from "../orchestration/orchestrator.js";
@@ -100,8 +100,8 @@ export interface Staging {
   sounds: ReturnType<typeof chooseSounds>;
   /** What people say, and the recording where there is one: a file next to the mission. */
   lines?: Array<SpokenLine & { file?: string }>;
-  calm?: string | undefined;
-  tense?: string | undefined;
+  /** Music files next to the mission, by the state that calls for them. */
+  music?: Partial<Record<MusicCue["id"], string>>;
 }
 
 /** The clips there are to choose from: for each act the best one first. */
@@ -210,7 +210,6 @@ export function stageMission(mission: Mission, staging: Staging) {
     Ground: staging.sounds.ground.map((g) => ({ On: g.on, As: g.as })),
     Around: staging.sounds.around.map((a) => ({ Of: a.of, Volume: a.volume, Inside: a.inside })),
     Pistol: staging.sounds.gun ?? "",
-    Calm: staging.calm ?? "",
-    Tense: staging.tense ?? "",
+    Music: staging.music ?? {},
   };
 }

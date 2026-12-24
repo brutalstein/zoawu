@@ -76,9 +76,16 @@ void FZwFaceProxy::PreUpdate(UAnimInstance* Instance, float DeltaSeconds)
 	FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
 	const UZwFace* From = CastChecked<UZwFace>(Instance);
 	Curves.Reset();
-	const auto Put = [this](const TCHAR* Name, std::initializer_list<const TCHAR*> Sides, float Value)
+	int32 At = 0;
+	static TArray<FName> Names;
+	const auto Put = [this, &At](const TCHAR* Name, std::initializer_list<const TCHAR*> Sides, float Value)
 	{
-		for (const TCHAR* Side : Sides) Curves.Emplace(FName(FString::Printf(TEXT("CTRL_expressions_%s%s"), Name, Side)), FMath::Clamp(Value, 0.f, 1.f));
+		for (const TCHAR* Side : Sides)
+		{
+			// Made once: this runs for every face in every picture.
+			if (!Names.IsValidIndex(At)) Names.Add(FName(FString::Printf(TEXT("CTRL_expressions_%s%s"), Name, Side)));
+			Curves.Emplace(Names[At++], FMath::Clamp(Value, 0.f, 1.f));
+		}
 	};
 	const float Open = From->Open, Wide = FMath::Max(0.f, From->Shape) * Open, Round = FMath::Max(0.f, -From->Shape) * Open;
 	Put(TEXT("jawOpen"), { TEXT("") }, Open * 0.42f);

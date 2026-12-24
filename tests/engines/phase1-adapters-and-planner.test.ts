@@ -11,6 +11,7 @@ import {
   ZoawuEngine,
 } from "@zoawu/core";
 import {
+  defaultCommandRunner,
   parseUnrealBlueprintErrors,
   parseUnrealCppErrors,
   RealBlenderDccAdapter,
@@ -122,6 +123,20 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
     expect(mcp.running).toBe(true);
     expect(mcp.bridgeKind).toBe("funplay-unreal-mcp");
     expect(mcp.blockedCapabilities).toContain("execute_python");
+  });
+
+  it("stops a program together with what that program started", async () => {
+    const stop = new AbortController(), folder = mkdtempSync(path.join(os.tmpdir(), "zoawu-stop-")), note = path.join(folder, "pid");
+    const wait = "setInterval(() => {}, 1000)";
+    const script = `const c = require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(wait)}]); require("fs").writeFileSync(${JSON.stringify(note)}, String(c.pid)); ${wait}`;
+    const run = defaultCommandRunner(process.execPath, ["-e", script], { signal: stop.signal });
+    await expect.poll(() => existsSync(note) && readFileSync(note, "utf8"), { timeout: 10_000 }).toBeTruthy();
+    stop.abort();
+    expect((await run).exitCode).not.toBe(0);
+    const child = Number(readFileSync(note, "utf8"));
+    if (process.platform === "win32") await expect.poll(() => { try { return process.kill(child, 0); } catch { return false; } }, { timeout: 5_000 }).toBe(false);
+    else process.kill(child);
+    rmSync(folder, { recursive: true, force: true });
   });
 
   it("U03: checks the Blender worker's Python syntax", ({ skip }) => {

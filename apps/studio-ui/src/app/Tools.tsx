@@ -14,10 +14,11 @@ const GROUPS: Record<ToolGroup, [name: string, icon: Icon]> = {
   make: ["People and objects", UsersThree],
   library: ["Libraries", Books],
   voice: ["Voices", MicrophoneStage],
+  music: ["Music", SpeakerHigh],
   film: ["Film", FilmStrip],
 };
 /** By the craft that `packages/core/src/orchestration/toolset.ts` names. */
-const CRAFT_ICONS: Record<string, Icon> = { engine: Engine, people: Person, writing: PenNib, props: Cube, light: Lamp, voice: MicrophoneStage, film: FilmStrip };
+const CRAFT_ICONS: Record<string, Icon> = { engine: Engine, people: Person, writing: PenNib, props: Cube, light: Lamp, voice: MicrophoneStage, music: SpeakerHigh, film: FilmStrip };
 const PARTS: Record<string, Icon> = { "hardware.gpu": Cpu, "hardware.ram": Memory, "hardware.disk": HardDrives };
 const STATES: Record<ToolStatus["state"], string> = {
   ready: "Ready",
