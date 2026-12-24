@@ -39,7 +39,12 @@ export class Crowds {
     const folder = this.home.resolveRelative(STOCK);
     return (existsSync(folder) ? readdirSync(folder) : []).sort().flatMap((name) => {
       const match = /^crowd-([a-z0-9-]+)\.json$/.exec(name);
-      return match && CrowdStockSchema.shape.id.safeParse(match[1]).success ? [summary(this.read(match[1]!))] : [];
+      if (!match || !CrowdStockSchema.shape.id.safeParse(match[1]).success) return [];
+      try {
+        return [summary(this.read(match[1]!))];
+      } catch {
+        return []; // one that cannot be read does not take the others out of sight
+      }
     });
   }
 

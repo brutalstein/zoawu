@@ -123,7 +123,7 @@ export function useFilm(projectId: string, id: string, notify: (message: string)
     await filmApi.ask(projectId, id, { show: at }).catch(() => undefined); // closed meanwhile: the next state says so
   });
 
-  const run = useCallback((action: "open" | "close" | "record") => after(async () => settle(await filmApi.run(projectId, id, action))), [projectId, id, after, settle]);
+  const run = useCallback((action: "open" | "close" | "record" | "hush") => after(async () => settle(await filmApi.run(projectId, id, action))), [projectId, id, after, settle]);
   const ask = useCallback((desk: Parameters<typeof filmApi.ask>[2]) => after(async () => void (await filmApi.ask(projectId, id, desk))), [projectId, id, after]);
   /** Goes to a second, on the page at once and in the editor as fast as it can. */
   const seek = useCallback((to: number) => {

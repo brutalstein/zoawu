@@ -544,6 +544,11 @@ function News(props: { film: FilmHandle; state: FilmState; name: string; names: 
               <Stop aria-hidden weight="fill" /> Stop
             </button>
           )}
+          {!drawing && state.recording && (
+            <button type="button" className="btn" onClick={() => void film.run("hush")}>
+              <Stop aria-hidden weight="fill" /> Stop
+            </button>
+          )}
           {!says && state.status === "failed" && film.undo && (
             <button type="button" className="btn" onClick={film.undo}>
               Undo the last change

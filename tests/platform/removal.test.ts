@@ -192,6 +192,18 @@ describe("what is removed", () => {
     expect(existsSync(at("cast/voice/shared.wav"))).toBe(true);
   });
 
+  it("removes a place, a person and a scene whose file cannot be read, and lists the rest of the trash next to a broken entry", async () => {
+    for (const [folder, what] of [["world", "place"], ["cast", "person"], ["film", "scene"]] as const) {
+      lay(`${folder}/broken.json`, '{"name": 4}');
+      expect((await trash(what, "broken")).status).toBe(200);
+      expect(existsSync(at(`${folder}/broken.json`))).toBe(false);
+    }
+    lay("Scans/own_broken/source.json", "{");
+    expect((await call("GET", `/${id}/models`)).json.models).toMatchObject([{ id: "own_broken", name: "broken" }]);
+    lay(".zoawu-trash/zz-abcdef/thing.json", "{");
+    expect(new Trash().list(engine.getProjectPathBroker(id)).map((r) => r.what).sort()).toEqual(["person", "place", "scene"]);
+  });
+
   it("says where a model stood", async () => {
     lay("Scans/own_door/source.json", JSON.stringify({ name: "Door", size: [90, 10, 200], sha256: "x", brought_at: "2026-12-22" }));
     await call("POST", `/${id}/world`, { id: "alley", name: "Back alley" });

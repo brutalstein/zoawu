@@ -15,6 +15,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // The small CI machine also builds Android apps and drives a browser in these tests: with more, vitest gets no answer in time.
+    ...(process.env.CI && { minWorkers: 1, maxWorkers: 2 }),
     include: [
       "packages/**/*.test.ts",
       "services/**/*.test.ts",

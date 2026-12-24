@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import os from "node:os";
 import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 import type { Task } from "@zoawu/contracts";
+import type { Line } from "./line.js";
 import { executeLeasedTask, type LocalRuntimeServices } from "./executor.js";
 
 /** What a step needs of the computer. Every other step only writes files and may always start. */
@@ -65,11 +66,15 @@ export class Departments {
   private readonly runs = new Map<string, Set<AbortController>>();
   private readonly end = new AbortController();
   private blenderSlots = 1;
+  /** The place of all programs together in the line for the computer. */
+  private place: { mine: boolean; leave: () => void } | undefined;
 
   constructor(
     private readonly services: LocalRuntimeServices,
     private readonly workerId: string,
     private readonly measure: (signal?: AbortSignal) => Promise<number> = measureBlenderSlots,
+    /** Shared with the missions, models and recordings. */
+    private readonly line?: Line,
   ) {}
 
   /** Resolves when nothing in the project can go on without the user. */
@@ -117,6 +122,7 @@ export class Departments {
             .finally(() => {
               finished++;
               this.active.delete(task.task_id);
+              this.leaveIdle();
               this.wakeAll();
             });
           this.active.set(task.task_id, { task, end: taskEnd, over });
@@ -176,7 +182,33 @@ export class Departments {
   private fits(task: Task): boolean {
     if (this.active.has(task.task_id)) return false;
     const resource = RESOURCE_OF[task.capability];
-    return !resource || this.count(resource) < (resource === "blender" ? this.blenderSlots : 1);
+    return !resource || (this.count(resource) < (resource === "blender" ? this.blenderSlots : 1) && this.isOurs());
+  }
+
+  /** Whether the computer is ours for a program. If not, we get in line, and whoever waits looks again when it is. */
+  private isOurs(): boolean {
+    if (!this.line) return true;
+    if (!this.place) {
+      let leave!: () => void;
+      const over = new Promise<void>((resolve) => (leave = resolve)), place = { mine: false, leave };
+      this.place = place;
+      void this.line
+        .take(this.end.signal, () => undefined, () => {
+          place.mine = true;
+          this.wakeAll();
+          // Whoever wanted it may have been stopped meanwhile.
+          void setImmediate().then(() => this.leaveIdle());
+          return over;
+        })
+        .catch(() => undefined); // the daemon ends
+    }
+    return this.place.mine;
+  }
+
+  private leaveIdle(): void {
+    if (!this.place?.mine || this.count("blender") + this.count("editor") > 0) return;
+    this.place.leave();
+    this.place = undefined;
   }
 
   private async execute(task: Task, signal: AbortSignal): Promise<ExecutedStep> {

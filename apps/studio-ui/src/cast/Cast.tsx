@@ -598,6 +598,11 @@ function Stage(props: {
                 <Stop aria-hidden weight="fill" /> Stop
               </button>
             )}
+            {!drawing && !making && state?.recording && (
+              <button type="button" className="btn" onClick={() => void cast.run("hush")}>
+                <Stop aria-hidden weight="fill" /> Stop
+              </button>
+            )}
             {!says && status === "failed" && cast.undo && (
               <button type="button" className="btn" onClick={cast.undo}>
                 Undo the last change

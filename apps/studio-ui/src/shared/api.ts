@@ -587,8 +587,8 @@ export const castApi = {
   save: (projectId: string, id: string, revision: string, recipe: CastRecipe) =>
     request<{ revision: string }>(castRoute(projectId, id), { method: "PUT", body: JSON.stringify({ revision, recipe }) }),
   state: (projectId: string, id: string) => request<CastState>(castRoute(projectId, id, "state")),
-  run: (projectId: string, id: string, action: "open" | "close" | "record") =>
-    request<CastState>(castRoute(projectId, id, action), { method: "POST" }),
+  run: (projectId: string, id: string, action: "open" | "close" | "record" | "hush") =>
+    request<CastState>(castRoute(projectId, id, action === "hush" ? "record" : action), { method: action === "hush" ? "DELETE" : "POST" }),
   ask: (projectId: string, id: string, ask: { view?: CastView; make?: string; stop?: string }) =>
     request<unknown>(castRoute(projectId, id, "desk"), { method: "POST", body: JSON.stringify(ask) }),
   clothes: (projectId: string, id: string) => request<Wardrobe>(castRoute(projectId, id, "clothes")),
@@ -687,7 +687,7 @@ export const filmApi = {
   save: (projectId: string, id: string, revision: string, recipe: FilmRecipe) =>
     request<{ revision: string; recipe: FilmRecipe }>(filmRoute(projectId, id), { method: "PUT", body: JSON.stringify({ revision, recipe }) }),
   state: (projectId: string, id: string) => request<FilmState>(filmRoute(projectId, id, "state")),
-  run: (projectId: string, id: string, action: "open" | "close" | "record") => request<FilmState>(filmRoute(projectId, id, action), { method: "POST" }),
+  run: (projectId: string, id: string, action: "open" | "close" | "record" | "hush") => request<FilmState>(filmRoute(projectId, id, action === "hush" ? "record" : action), { method: action === "hush" ? "DELETE" : "POST" }),
   /** The director chooses the shots again, around what is locked. */
   plan: (projectId: string, id: string) => request<unknown>(filmRoute(projectId, id, "plan"), { method: "POST" }),
   ask: (projectId: string, id: string, ask: FilmAsk) => request<unknown>(filmRoute(projectId, id, "desk"), { method: "POST", body: JSON.stringify(ask) }),

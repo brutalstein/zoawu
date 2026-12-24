@@ -331,7 +331,8 @@ export abstract class Rooms<Recipe, Desk> {
   /** Takes it out of the game, with all that was made of it. The editor leaves it first when it is there. */
   remove(projectId: string, id: string, trash: Trash): Removed {
     const root = this.root(projectId);
-    const recipe = this.parsed(this.recipeBytes(root, id));
+    this.recipeBytes(root, id); // it has to be there, but need not be readable
+    const recipe = this.readable(root, id);
     const files = [`${this.folder}/${id}.json`, `Saved/${this.saved}/${id}`, ...this.belongings(root, id, recipe)];
     this.close(projectId, id);
     const file = this.recipeFile(root, id);
@@ -341,9 +342,9 @@ export abstract class Rooms<Recipe, Desk> {
     void trash.settled(removed.id).then(release, release);
     return removed;
   }
-  protected abstract thing(id: string, recipe: Recipe): Thing;
+  protected abstract thing(id: string, recipe: Recipe | undefined): Thing;
   /** What else in the project is only there for this one. */
-  protected abstract belongings(root: SafePathBroker, id: string, recipe: Recipe): string[];
+  protected abstract belongings(root: SafePathBroker, id: string, recipe: Recipe | undefined): string[];
 
   /** What the person at the panel looks at, orders, or takes back. */
   protected lay(projectId: string, id: string, change: (desk: Desk) => unknown): Desk {

@@ -318,6 +318,24 @@ describe("the way of a light game", () => {
     expect(hands.write).toHaveBeenCalledTimes(1);
   });
 
+  it("still knows after the daemon ended what was asked for meanwhile, and does it when somebody goes on", async () => {
+    const begun = Promise.withResolvers<void>();
+    const first = make({ change: vi.fn((_wish, _game, _why, { signal }) => new Promise<never>((_, reject) => (begun.resolve(), signal.addEventListener("abort", () => reject(signal.reason as Error))))) });
+    mkdirSync(path.join(root, "arcade"));
+    writeFileSync(path.join(root, "arcade", "game.json"), JSON.stringify(game));
+    const work = first.arcade.wish("p", { ask: "A jumper", mind });
+    await begun.promise;
+    await first.arcade.wish("p", { ask: "With frogs", mind });
+    await first.arcade.stop();
+    await work;
+    const asked: string[] = [];
+    const { arcade } = make({ change: vi.fn(async ({ ask }) => (asked.push(ask), say(ask))) });
+    expect(arcade.state("p")).toMatchObject({ now: null, problem: "Stopped." });
+    await arcade.again("p");
+    expect([...new Set(asked)]).toEqual(["A jumper", "With frogs"]);
+    expect(existsSync(path.join(root, "arcade", "next.json"))).toBe(false);
+  });
+
   it("says after a fall of the daemon that it was stopped, and packs with the same key again", async () => {
     mkdirSync(path.join(root, "arcade"));
     writeFileSync(path.join(root, "arcade", "state.json"), JSON.stringify({ state: { now: "write", went: [], problem: null, wish: { ask: "A jumper", mind } }, version: 0 }));

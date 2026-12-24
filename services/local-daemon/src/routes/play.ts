@@ -82,7 +82,7 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
       inBackground(projectId, plays.make(projectId, id, "place"));
       return answer(202, plays.state(projectId, id));
     case "POST start":
-      plays.start(projectId, id);
+      await plays.start(projectId, id);
       return answer(202, plays.state(projectId, id));
     case "POST stop":
       plays.stop(projectId, id);

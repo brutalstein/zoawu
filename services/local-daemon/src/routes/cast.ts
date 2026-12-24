@@ -23,5 +23,6 @@ export const castRoute = (cast: Cast, shared: Pick<RoomRoute, "easel" | "draw">,
         inBackground(projectId, cast.record(projectId, id));
         return { status: 202, json: null };
       },
+      "DELETE record": (projectId, id) => ({ status: 200, json: cast.stopRecording(projectId, id) ?? null }),
     },
   });

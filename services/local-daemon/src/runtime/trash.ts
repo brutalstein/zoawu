@@ -94,7 +94,12 @@ export class Trash {
     return (existsSync(home) ? readdirSync(home) : [])
       .filter((id) => existsSync(path.join(home, id, "thing.json")))
       .flatMap((id) => {
-        const entry = this.read(root, id);
+        let entry: TrashEntry;
+        try {
+          entry = this.read(root, id);
+        } catch {
+          return []; // one that cannot be read does not take the others out of sight
+        }
         if (!this.started(root, entry)) return [];
         this.resume(root, entry);
         const { files: _files, pending: _pending, identities: _identities, ...removed } = entry;

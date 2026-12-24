@@ -7,7 +7,8 @@ import { OrchestratorError, writeFileAtomicSync, type SafePathBroker, type Zoawu
 import { findAndroid, findWindows, newKeyPassword, packAndroid, packWindows, webGame } from "@zoawu/engine-adapters";
 import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
 import { z } from "zod";
-import { joined, type Wish } from "../play/play.js";
+import type { Wish } from "../play/play.js";
+import { joined, Waiting } from "../play/waiting.js";
 import { report, say, settled, type Answer, type Question, type Said, type ToolLine } from "../play/talk.js";
 import { hidePaths } from "../play/takes.js";
 import type { Foley } from "../play/things.js";
@@ -80,7 +81,7 @@ export class Arcade {
   private readonly running = new Map<string, Run>();
   private readonly talks = new Map<string, Said[]>();
   /** What the person said while work went on. It is done right after. */
-  private readonly next = new Map<string, Wish>();
+  private readonly next = new Waiting((projectId) => this.root(projectId).resolveRelative(`${HOME}/next.json`));
   /** Serializes first-time Android keystore creation across projects. */
   private keying: Promise<void> = Promise.resolve();
 
@@ -92,7 +93,7 @@ export class Arcade {
     const root = this.root(projectId), kept = this.kept(root), game = this.game(root);
     const rawTalk = this.talks.get(projectId) ?? kept.state.talk;
     const state: ArcadeState = { ...kept.state, talk: rawTalk };
-    const queued = this.next.has(projectId);
+    const queued = this.next.has(projectId, ID);
     if (state.now && !this.busy(projectId)) {
       const stopped = state.problem ?? "It was stopped before it was done.";
       Object.assign(state, { now: null, problem: stopped });
@@ -100,6 +101,8 @@ export class Arcade {
       if (rawTalk?.some((s) => s.who === "tool" && s.ok === undefined)) {
         state.talk = rawTalk.map((s) => (s.who === "tool" && s.ok === undefined ? { ...s, ok: false, lines: s.lines.at(-1) === stopped ? s.lines : [...s.lines, stopped] } : s));
       }
+    } else if (queued && !this.busy(projectId)) {
+      state.problem ??= "What you asked for last is not done yet.";
     } else if (queued) {
       state.now ??= "write";
       state.asks = undefined;
@@ -145,7 +148,7 @@ export class Arcade {
       } catch (error) {
         state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
       }
-      state.now = !signal.aborted && this.next.has(projectId) ? "write" : null;
+      state.now = !signal.aborted && this.next.has(projectId, ID) ? "write" : null;
       this.keep(root, state, true);
     });
   }
@@ -176,7 +179,7 @@ export class Arcade {
 
   /** Words of the person: the first ones are asked about, later ones change the game. */
   async wish(projectId: string, wish: Wish): Promise<void> {
-    if (this.busy(projectId)) return void this.next.set(projectId, this.next.has(projectId) ? joined(this.next.get(projectId)!, wish) : wish);
+    if (this.busy(projectId)) return this.next.add(projectId, ID, wish);
     await this.run(projectId, async (signal) => {
       if (this.game(this.root(projectId))) await this.make(projectId, "write", wish, signal);
       else await this.ask(projectId, wish, signal);
@@ -212,9 +215,9 @@ export class Arcade {
       this.keepPage(root, next.design, html);
       this.keep(root, this.kept(root).state, true);
     } finally {
-      const queued = !run.end.signal.aborted ? this.next.get(projectId) : undefined;
+      const queued = !run.end.signal.aborted ? this.next.take(projectId, ID) : undefined;
       this.running.delete(projectId);
-      this.next.delete(projectId);
+      this.next.drop(projectId, ID);
       over();
       // A wish queued during tune runs afterwards without holding PUT /design open.
       if (queued) void this.wish(projectId, queued).catch(() => undefined);
@@ -236,7 +239,8 @@ export class Arcade {
 
   async stop(projectId?: string): Promise<void> {
     const all = [...this.running].filter(([id]) => projectId === undefined || id === projectId);
-    for (const [id, { end }] of all) (this.next.delete(id), end.abort());
+    if (projectId === undefined) this.next.close();
+    for (const [id, { end }] of all) (this.next.drop(id, ID), end.abort());
     await Promise.race([Promise.all(all.map(([, { over }]) => over)), sleep(STOP_MS, undefined, { ref: false })]);
   }
 
@@ -305,15 +309,14 @@ export class Arcade {
     this.running.set(projectId, run);
     try {
       await work(run.end.signal);
-      for (let wish = this.next.get(projectId); wish && !run.end.signal.aborted; wish = this.next.get(projectId)) {
-        this.next.delete(projectId);
+      for (let wish = this.next.take(projectId, ID); wish && !run.end.signal.aborted; wish = this.next.take(projectId, ID)) {
         const root = this.root(projectId), { asks, wish: open } = this.kept(root).state;
         const nextWish = (!this.game(root) || asks) && open ? joined(open, wish) : wish;
         await this.make(projectId, "write", nextWish, run.end.signal);
       }
     } finally {
       this.running.delete(projectId);
-      this.next.delete(projectId);
+      this.next.drop(projectId, ID);
       over();
     }
   }
@@ -367,12 +370,12 @@ export class Arcade {
         if (signal.aborted) throw error;
         return LIGHT_QUESTIONS; // these cost nothing
       });
-      if (!asks.length && !this.next.has(projectId)) return await this.make(projectId, "write", state.wish, signal);
+      if (!asks.length && !this.next.has(projectId, ID)) return await this.make(projectId, "write", state.wish, signal);
       state.asks = asks;
     } catch (error) {
       state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
     }
-    if (!signal.aborted && this.next.has(projectId)) {
+    if (!signal.aborted && this.next.has(projectId, ID)) {
       state.now = "write";
       state.asks = undefined;
     } else {
@@ -526,7 +529,7 @@ export class Arcade {
     } catch (error) {
       state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
     }
-    state.now = !signal.aborted && this.next.has(projectId) ? "write" : null;
+    state.now = !signal.aborted && this.next.has(projectId, ID) ? "write" : null;
     this.keep(root, state);
   }
 

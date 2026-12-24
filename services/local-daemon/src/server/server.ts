@@ -112,6 +112,11 @@ function tryServeUiAsset(
 
   const root = new SafePathBroker(uiDistDir);
   const candidate = root.resolveRelative(pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1)));
+  // A page asks for a part of itself: the whole page is no answer to that.
+  if (!existsSync(candidate) && path.extname(candidate)) {
+    res.writeHead(404).end();
+    return true;
+  }
   const targetFile = existsSync(candidate) && statSync(candidate).isFile() ? candidate : root.resolveRelative("index.html");
   if (!existsSync(targetFile) || !statSync(targetFile).isFile()) return false;
 
@@ -191,7 +196,9 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const uiDistDir = options.uiDistDir ?? detectedUiDir;
 
   const shutdown = new AbortController();
-  const departments = new Departments(services, `daemon-worker-${process.pid}`);
+  /** Missions, light games, models, voices and the programs of the departments share the graphics card, so they share one line. */
+  const line = new Line();
+  const departments = new Departments(services, `daemon-worker-${process.pid}`, undefined, line);
   /** Work that Studio follows in the task list instead of waiting for the answer. */
   const inBackground = (projectId: string, work: Promise<unknown>) =>
     void work.catch((err: unknown) => {
@@ -249,7 +256,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       case "scene": {
         if (what === "place" && plays.busy(projectId, of)) throw new OrchestratorError("PLAY_BUSY", "A mission is being made in this place. Stop it first.");
         const [kind, room] = what === "place" ? (["world", world] as const) : what === "person" ? (["cast", cast] as const) : (["film", films] as const);
-        if (kind !== "world" && (kind === "cast" ? cast : films).status(projectId, of).recording) {
+        if (kind !== "world" && (kind === "cast" ? cast : films).isRecording(projectId, of)) {
           throw new OrchestratorError("VOICE_BUSY", "Wait for the recording to finish before removing this.");
         }
         const uses = kind === "film" ? [] : films.uses(projectId, kind, of);
@@ -816,8 +823,6 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const live = new Live(server);
   const stage = new Stage(programs.openEditor ?? openUnreal, () => live.address("editor"), () => live.watched);
   live.onWatched = () => stage.watched();
-  /** Missions, light games, models and voices share the graphics card, so they share one line. */
-  const line = new Line();
   const recordings = new Recordings(programs.record, line);
   const cast = new Cast(engine, stage, options.homeDir, recordings, services.tools);
   const library = programs.library ?? new Library(engine, services.tools, options.homeDir);

@@ -87,7 +87,12 @@ export class Models {
   }
 
   private read(root: SafePathBroker, id: string) {
-    const facts = JSON.parse(readFileSync(root.resolveRelative(`Scans/${id}/source.json`), "utf8")) as { name: string; size: number[]; sha256: string; brought_at: string };
+    let facts = { name: id.slice(OWN.length), size: [0, 0, 0], sha256: "", brought_at: "" };
+    try {
+      facts = { ...facts, ...JSON.parse(readFileSync(root.resolveRelative(`Scans/${id}/source.json`), "utf8")) as Partial<typeof facts> };
+    } catch {
+      // It can still be seen and removed, and does not take the others out of sight.
+    }
     return { ...facts, id, picture: existsSync(root.resolveRelative(`Scans/${id}/picture.webp`)) };
   }
 }

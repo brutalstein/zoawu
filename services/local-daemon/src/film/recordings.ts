@@ -65,7 +65,7 @@ export class Recordings {
         return this.recorder({ recipe, voice, signal: end.signal });
       })
       .catch((error: unknown) => {
-        recording.problem = `The line was not recorded: ${hidePaths(error instanceof Error ? error.message : String(error))}`;
+        if (!end.signal.aborted) recording.problem = `The line was not recorded: ${hidePaths(error instanceof Error ? error.message : String(error))}`;
       })
       .finally(() => {
         recording.running = recording.waits = false;
@@ -77,6 +77,9 @@ export class Recordings {
     this.now.set(key, recording);
     return work;
   }
+
+  /** Lets go of one that runs or waits. That is no fault. */
+  stop = (key: string): void => this.now.get(key)?.end?.abort(new Error("Stopped."));
 
   /** Stops running recordings, for one project folder or for all of them, and waits briefly for cleanup. */
   async stopAll(rootDir?: string): Promise<void> {

@@ -56,7 +56,7 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
   /** Check the whole set before writing. A retry can finish a partly copied set. */
   addRecipes(projectId: string, people: readonly { id: string; recipe: CastRecipe }[]): string[] {
     const root = this.root(projectId);
-    const owners = new Map(this.ids(root).map((id) => [this.parsed(this.recipeBytes(root, id)).name.toLowerCase(), id]));
+    const owners = new Map(this.ids(root).map((id) => [this.readable(root, id)?.name.toLowerCase(), id]));
     const pending = people.flatMap(({ id, recipe }) => {
       const file = this.recipeFile(root, id);
       const owner = owners.get(recipe.name.toLowerCase());
@@ -72,8 +72,10 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
   protected thing(id: string) {
     return { what: "person" as const, of: id, name: id };
   }
-  protected belongings(root: SafePathBroker, id: string, recipe: CastRecipe) {
-    const others = this.ids(root).filter((other) => other !== id).map((other) => this.parsed(this.recipeBytes(root, other)));
+  protected belongings(root: SafePathBroker, id: string, recipe: CastRecipe | undefined) {
+    const others = this.ids(root).filter((other) => other !== id).map((other) => this.readable(root, other));
+    // What a person needs whose file cannot be read is not known, so that nothing shared is taken along.
+    if (!recipe || !others.every((other) => other !== undefined)) return [];
     const heard = new Set(others.flatMap(voicesOf));
     return [
       ...(others.some((other) => other.name === recipe.name) ? [] : [`Content/Zoawu/Cast/${recipe.name}.uasset`]),
@@ -164,6 +166,9 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
       if (this.isOpen(root, id) && this.desk(root, id)) this.ask(projectId, id, {}); // the editor looks again, and finds the new recording
     });
   }
+
+  isRecording = (projectId: string, id: string): boolean => this.recordings.of(this.recipeFile(this.root(projectId), id)).running;
+  stopRecording = (projectId: string, id: string): void => this.recordings.stop(this.recipeFile(this.root(projectId), id));
 
   override status(projectId: string, id: string) {
     const root = this.root(projectId);

@@ -224,6 +224,7 @@ describe("the scenes of a game", () => {
     expect((await call("GET", "/film/meeting/file/%2e%2e%2fstill.png")).status).toBe(403);
     symlinkSync(path.join(root, "Saved", "Film", "meeting"), path.join(home, "ui", "other"), "junction");
     expect((await fetch(`${daemon.url}/other/still.png`)).status).toBe(403);
+    expect((await fetch(`${daemon.url}/assets/gone.js`)).status).toBe(404);
     const reserved = path.join(root, ".zoawu-secrets");
     mkdirSync(reserved);
     writeFileSync(path.join(reserved, "example.png"), "fixture");
@@ -403,6 +404,20 @@ it("records only when nothing else has the computer, says that it waits, and nam
   free.resolve();
   await Promise.all([heavy, work]);
   expect(recordings.of("scene")).toEqual({ running: false, waits: false, problem: "The line was not recorded: Cannot open voice.exe" });
+});
+
+it("lets go of a recording that waits, and that is no fault", async () => {
+  const line = new Line(), free = Promise.withResolvers<void>(), recorder = vi.fn(async () => undefined);
+  const recordings = new Recordings(recorder, line);
+  const heavy = line.take(new AbortController().signal, () => undefined, () => free.promise);
+  const work = recordings.begin("scene", { name: "Test", cli: "v", model: "m", license: "mit" }, () => "list.json", () => undefined);
+  recordings.stop("scene");
+  await work;
+  expect(recorder).not.toHaveBeenCalled();
+  expect(recordings.of("scene")).toEqual({ running: false, waits: false, problem: null });
+  recordings.stop("nobody");
+  free.resolve();
+  await heavy;
 });
 
 it("reads the length of a recording, and is not fooled by a file that is none", () => {

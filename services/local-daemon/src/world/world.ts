@@ -78,8 +78,8 @@ export class World extends Rooms<WorldRecipe, WorldDesk> {
     super.open(projectId, id);
   }
 
-  protected thing(id: string, { name }: WorldRecipe) {
-    return { what: "place" as const, of: id, name };
+  protected thing(id: string, recipe: WorldRecipe | undefined) {
+    return { what: "place" as const, of: id, name: recipe?.name ?? id };
   }
   protected belongings(_root: SafePathBroker, id: string) {
     return [`Content/Zoawu/Worlds/${id}.umap`];
@@ -88,7 +88,7 @@ export class World extends Rooms<WorldRecipe, WorldDesk> {
   uses(projectId: string, scan: string): Array<[place: string, pieces: number]> {
     const root = this.root(projectId);
     return this.ids(root)
-      .map((id) => this.parsed(this.recipeBytes(root, id)))
+      .flatMap((id) => this.readable(root, id) ?? [])
       .map(({ name, pieces }): [string, number] => [name, pieces.filter((p) => p.what === "scan" && p.scan.split("#")[0] === scan).length])
       .filter(([, pieces]) => pieces > 0);
   }

@@ -27,5 +27,6 @@ export const filmRoute = (films: Films, shared: Pick<RoomRoute, "easel" | "draw"
         inBackground(projectId, films.record(projectId, id));
         return { status: 202, json: null };
       },
+      "DELETE record": (projectId, id) => ({ status: 200, json: films.stopRecording(projectId, id) ?? null }),
     },
   });

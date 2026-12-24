@@ -134,6 +134,9 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     });
   }
 
+  isRecording = (projectId: string, id: string): boolean => this.recordings.of(this.recipeFile(this.root(projectId), id)).running;
+  stopRecording = (projectId: string, id: string): void => this.recordings.stop(this.recipeFile(this.root(projectId), id));
+
   override status(projectId: string, id: string) {
     const root = this.root(projectId);
     const recipe = this.parsed(this.recipeBytes(root, id));
@@ -155,13 +158,13 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     };
   }
 
-  protected thing(id: string, { name }: FilmRecipe) {
-    return { what: "scene" as const, of: id, name };
+  protected thing(id: string, recipe: FilmRecipe | undefined) {
+    return { what: "scene" as const, of: id, name: recipe?.name ?? id };
   }
-  protected belongings(root: SafePathBroker, id: string, recipe: FilmRecipe) {
+  protected belongings(root: SafePathBroker, id: string, recipe: FilmRecipe | undefined) {
     const dir = root.resolveRelative("film/voice");
     const voices = (existsSync(dir) ? readdirSync(dir) : []).filter((file) => file.startsWith(`${id}_`) || file === `${id}.lines.json`);
-    for (const beat of recipe.beats) {
+    for (const beat of recipe?.beats ?? []) {
       const file = this.recorded(root, legacyVoice(id, beat), beat);
       if (file) voices.push(path.posix.basename(file), path.posix.basename(file) + ".json");
     }
@@ -171,7 +174,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   uses(projectId: string, kind: "cast" | "world", of: string): string[] {
     const root = this.root(projectId);
     return this.ids(root)
-      .map((id) => this.parsed(this.recipeBytes(root, id)))
+      .flatMap((id) => this.readable(root, id) ?? [])
       .filter(({ place, people }) => (kind === "world" ? place === of : people.some((p) => p.who === of)))
       .map(({ name }) => name);
   }

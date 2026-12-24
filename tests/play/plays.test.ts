@@ -428,6 +428,58 @@ describe("a mission on its way from a plan to a game", () => {
     expect(state.went.map((w) => w.step)).toEqual(["place", "voices", "music", "packs", "plugin"]);
   });
 
+  it("keeps what a person changed in the place: in it while the plan is the same, and next to it when a new plan takes its room", async () => {
+    stock();
+    const all = plays(undefined, async () => ({ ...atoll(), land: { ...atoll().land, hour: 9 } }));
+    all.lay(projectId, "atoll", atoll());
+    const mine = { ...recipes.get("atoll")!, name: "Mine" };
+    recipes.set("atoll", mine);
+    expect((await all.make(projectId, "atoll", "place")).went[0]!.said).toMatch(/What you changed in it stays$/);
+    expect(recipes.get("atoll")).toBe(mine);
+    const { went } = await all.make(projectId, "atoll", "plan", { ask: "In the morning", mind: { tool: "claude" } });
+    expect(went.find((w) => w.step === "plan")!.said).toMatch(/kept in World as atoll-kept$/);
+    expect(recipes.get("atoll-kept")).toMatchObject({ name: "Mine (kept)", pieces: mine.pieces });
+    expect([...recipes.keys()]).toEqual(["atoll", "atoll-kept"]);
+    expect(went.find((w) => w.step === "place")!.said).not.toMatch(/kept|stays/);
+  });
+
+  it("still knows after the daemon ended what was asked for meanwhile, and does it when somebody goes on", async () => {
+    stock();
+    let begun = () => {};
+    const started = new Promise<void>((done) => (begun = done));
+    const all = plays(({ signal }) => new Promise((_, reject) => (begun(), signal!.addEventListener("abort", () => reject(signal!.reason)))));
+    all.lay(projectId, "atoll", atoll());
+    const work = all.make(projectId, "atoll", "test");
+    await started;
+    for (const ask of ["More fog", "A dog"]) all.later(projectId, "atoll", { ask, mind: { tool: "claude" } });
+    await all.stopAll();
+    expect((await work).problem).toBe("Stopped.");
+    const wishes: string[] = [];
+    const next = plays(undefined, async (_, { ask }) => (wishes.push(ask), atoll()));
+    expect(next.state(projectId, "atoll")).toMatchObject({ now: null, problem: "Stopped." });
+    expect(wishes).toEqual([]); // nothing begins by itself
+    expect(await next.make(projectId, "atoll", "test")).toMatchObject({ now: null, problem: null });
+    expect(wishes).toEqual(["More fog\nA dog"]);
+    // Whoever says stop wants none of it.
+    next.later(projectId, "atoll", { ask: "Rain", mind: { tool: "claude" } });
+    next.stop(projectId, "atoll");
+    expect(next.state(projectId, "atoll").problem).toBeNull();
+  });
+
+  it("marks a packed game as a private test while something in it has no commercial rights", async () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    mkdirSync(path.join(root, "Content/Zoawu/Worlds"), { recursive: true });
+    writeFileSync(path.join(root, "Content/Zoawu/Worlds/atoll.umap"), "");
+    const note = path.join(root, "Builds/atoll/Windows/PRIVATE TEST ONLY.txt");
+    const rights = vi.spyOn(engine, "exportAuditReport").mockReturnValue({ rights_blockers: ["Voice: non_commercial"] } as never);
+    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)!.said).toMatch(/Private test only, 1 thing has no commercial rights: Voice/);
+    expect(readFileSync(note, "utf8")).toContain("- Voice: non_commercial");
+    rights.mockReturnValue({ rights_blockers: [] } as never);
+    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)!.said).toBe("Builds/atoll/Windows, played to the end");
+    expect(existsSync(note)).toBe(false);
+  });
+
   it("does not build a place again that did not change, unless asked for just that", async () => {
     stock();
     const all = plays(), map = path.join(root, "Content/Zoawu/Worlds/atoll.umap");
@@ -570,7 +622,7 @@ describe("a mission on its way from a plan to a game", () => {
     expect([state.problem, state.went.map((w) => w.step)]).toEqual([null, ["test", "pack"]]);
     expect(state.went.at(-1)?.said).toBe("Builds/atoll/Windows, played to the end");
     vi.spyOn(engine, "exportAuditReport").mockReturnValueOnce({ rights_blockers: ["Voice recording a.wav has no verified commercial-use rights"] } as ReturnType<typeof engine.exportAuditReport>);
-    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)?.said).toContain("Not for sale yet, 1 thing has no commercial rights: Voice recording a.wav");
+    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)?.said).toContain("Private test only, 1 thing has no commercial rights: Voice recording a.wav");
     expect(tried.at(-1)).toMatch(/Builds.atoll.Windows.Game.Binaries.Win64.Game\.exe$/);
   });
 
@@ -673,7 +725,7 @@ describe("a mission on its way from a plan to a game", () => {
     expect((await unlucky.make(projectId, "atoll", "test")).went.at(-1)!.said).toMatch(/^(\d+) ways played to the end, \1 of them at the second try$/);
   });
 
-  it("shows what the self-player saw, and nothing else that lies on this computer", () => {
+  it("shows what the self-player saw, and nothing else that lies on this computer", async () => {
     const all = plays();
     all.lay(projectId, "atoll", atoll());
     const shot = (way: string, name: string, made: number) => {
@@ -689,7 +741,7 @@ describe("a mission on its way from a plan to a game", () => {
     expect(all.pictures(projectId, "atoll")).toEqual(["plain/002_end.png", "last-order/001_play.png"]);
     expect(all.picture(projectId, "atoll", "plain/002_end.png").bytes.toString()).toBe("002_end.png");
     for (const name of ["plain/notes.txt", "../x/001_play.png", "plain/../../game.uproject"]) expect(() => all.picture(projectId, "atoll", name)).toThrow();
-    expect(() => all.start(projectId, "atoll")).toThrow(/not built/);
+    await expect(all.start(projectId, "atoll")).rejects.toThrow(/not built/);
   });
 
   it("can be stopped, is made by one at a time, and does not seem busy after the daemon went", async () => {

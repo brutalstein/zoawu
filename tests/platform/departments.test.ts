@@ -7,6 +7,7 @@ import { SIGNAL_BELOW, ZoawuEngine } from "@zoawu/core";
 import type { EnginePort } from "@zoawu/engine-adapters";
 import { blenderSlotsFor, Departments, startLocalDaemon } from "@zoawu/local-daemon";
 import { afterEach, describe, expect, it } from "vitest";
+import { Line } from "../../services/local-daemon/src/runtime/line.js";
 import { testServices } from "../support/doubles.js";
 
 const cleanups: Array<() => void> = [];
@@ -113,6 +114,20 @@ describe("departments working at the same time", () => {
       events.findIndex((e) => e.task_id?.endsWith(suffix) && e.event_type === type);
     expect(at("_asset_security_door_01", "task.leased")).toBeLessThan(at("_game_code", "task.succeeded"));
     expect(at("_game_code", "task.leased")).toBeLessThan(at("_asset_security_door_01", "task.succeeded"));
+  });
+
+  it("starts Blender and the editor only when nothing else has the computer, and then lets others in", async () => {
+    const { departments: _own, services, blender, editor, plan } = studio(2);
+    const line = new Line(), free = Promise.withResolvers<void>(), end = new AbortController();
+    const mission = line.take(end.signal, () => undefined, () => free.promise);
+    const run = new Departments(services, "w", async () => 2, line).run(plan());
+    await new Promise((r) => setTimeout(r, 100));
+    expect([blender.most, editor.most]).toEqual([0, 0]);
+    free.resolve();
+    await mission;
+    expect(await run).toHaveLength(21);
+    expect(blender.most).toBe(2);
+    await line.take(end.signal, () => undefined, async () => expect([blender.now, editor.now]).toEqual([0, 0]));
   });
 
   it("shares the limits between projects", async () => {

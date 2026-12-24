@@ -28,7 +28,7 @@ export function useCast(projectId: string, id: string, notify: (message: string)
     stir();
     await castApi.ask(projectId, id, { view }).catch(() => undefined); // closed meanwhile: the next state says so
   });
-  const run = useCallback((action: "open" | "close" | "record") => after(() => castApi.run(projectId, id, action)), [projectId, id, after]);
+  const run = useCallback((action: "open" | "close" | "record" | "hush") => after(() => castApi.run(projectId, id, action)), [projectId, id, after]);
   const order = useCallback((ask: { make?: string; stop?: string }) => after(async () => void (await castApi.ask(projectId, id, ask))), [projectId, id, after]);
   return { ...room, catalog, run, order, look: look.current };
 }
