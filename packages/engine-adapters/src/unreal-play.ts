@@ -89,6 +89,8 @@ export function bringPlay(root: SafePathBroker, place: string, packs: string[] =
       "r.Shadow.Virtual.ResolutionLodBiasDirectional=0", "r.Shadow.Virtual.ResolutionLodBiasDirectionalMoving=0",
       "r.DynamicRes.OperationMode=2", "r.DynamicRes.FrameTimeBudget=15.5", "r.DynamicRes.MinScreenPercentage=42", "r.DynamicRes.MaxScreenPercentage=67",
       "r.TSR.History.ScreenPercentage=100",
+      // Triangles of two pixels instead of one: 2.5 ms of a frame among palms, and no difference in the pictures.
+      "r.Nanite.MaxPixelsPerEdge=2",
       // The shadow of a cloud is hundreds of metres wide and soft: half as fine costs a third.
       "r.VolumetricCloud.ShadowMap.MaxResolution=256",
     ],
