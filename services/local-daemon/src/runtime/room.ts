@@ -25,7 +25,7 @@ interface Room {
   recipe: string;
   out: string;
   desk: string;
-  /** What lies on the desk at first. */
+  /** What lies on the desk at first, or a function that computes it when the desk is laid. */
   empty: unknown;
   /** Pictures of what can be chosen, for all games of this computer. */
   shelf?: string;
@@ -169,7 +169,8 @@ export class Stage {
 
   private lay(room: Room) {
     rmSync(path.join(room.out, "state.json"), { force: true });
-    writeFileAtomicSync(room.desk, JSON.stringify(room.empty));
+    const empty = typeof room.empty === "function" ? (room.empty as () => unknown)() : room.empty;
+    writeFileAtomicSync(room.desk, JSON.stringify(empty));
     writeFileAtomicSync(
       this.roomFile(room),
       JSON.stringify({ worker: room.worker, ZOAWU_RECIPE: room.recipe, ZOAWU_OUT: room.out, ZOAWU_DESK: room.desk, ZOAWU_SHELF: room.shelf }),

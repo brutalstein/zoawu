@@ -1,12 +1,13 @@
-import { execFile } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { OrchestratorError, type SafePathBroker } from "@zoawu/core";
-import { unreal, WORKERS } from "../runtime/room.js";
+import { runAudioWorker } from "../play/audio-worker.js";
+import { unreal } from "../runtime/room.js";
 import type { VoiceProgram } from "../runtime/tools.js";
 
 /** Records the lines of a list. Tests put their own in place. */
-export type Recorder = (input: { /** A file with `motions`, as `workers/voice/say.py` reads it. */ recipe: string; voice: VoiceProgram }) => Promise<void>;
+export type Recorder = (input: { /** A file with `motions`, as `workers/voice/say.py` reads it. */ recipe: string; voice: VoiceProgram; signal?: AbortSignal }) => Promise<void>;
 
 /** The Python that comes with Unreal, so nobody has to install one. Its folder has the version in its name. */
 export function python(): string {
@@ -19,25 +20,26 @@ export function python(): string {
 /** How the voice workers are told of the program. */
 export const voiceEnv = (voice: VoiceProgram) => ({ ...process.env, ZOAWU_VOICE_CLI: voice.cli, ZOAWU_VOICE_MODEL: voice.model, ZOAWU_VOICE_LICENSE: voice.license, PYTHONIOENCODING: "utf-8" });
 
-export const recordLines: Recorder = ({ recipe, voice }) => {
-  const program = python();
-  return new Promise((resolve, reject) => {
-    execFile(
-      program,
-      [path.join(WORKERS, "voice", "say.py"), recipe],
-      {
-        env: voiceEnv(voice),
-        timeout: 600_000,
-        windowsHide: true,
-      },
-      (error, _out, stderr) => (error ? reject(new Error(stderr.trim().split("\n").at(-1) || error.message)) : resolve()),
-    );
-  });
+const RECORD_TIMEOUT_MS = 600_000;
+const STOP_MS = 5_000;
+
+export const recordLines: Recorder = async ({ recipe, voice, signal }) => {
+  const end = new AbortController();
+  const forward = () => end.abort(signal?.reason);
+  if (signal?.aborted) forward();
+  else signal?.addEventListener("abort", forward, { once: true });
+  const timer = setTimeout(() => end.abort(new Error("The voice program timed out.")), RECORD_TIMEOUT_MS).unref();
+  try {
+    await runAudioWorker(python(), "voice/say.py", recipe, { env: voiceEnv(voice) }, end.signal, () => undefined, "The voice program stopped.");
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", forward);
+  }
 };
 
 /** What is being recorded, for whom, and what went wrong. */
 export class Recordings {
-  private readonly now = new Map<string, { running: boolean; problem?: string }>();
+  private readonly now = new Map<string, { running: boolean; problem?: string; end?: AbortController; over?: Promise<void> }>();
 
   constructor(private readonly recorder: Recorder = recordLines) {}
 
@@ -53,17 +55,29 @@ export class Recordings {
     if (!voice) throw new OrchestratorError("VOICE_MISSING", "There is no voice program on this computer yet.");
     if (this.now.get(key)?.running) throw new OrchestratorError("VOICE_BUSY", "A recording is still running.");
     const recipe = list();
-    const recording: { running: boolean; problem?: string } = { running: true };
-    this.now.set(key, recording);
-    return Promise.resolve()
-      .then(() => this.recorder({ recipe, voice }))
+    const end = new AbortController();
+    const recording: { running: boolean; problem?: string; end?: AbortController; over?: Promise<void> } = { running: true, end };
+    const work = Promise.resolve()
+      .then(() => this.recorder({ recipe, voice, signal: end.signal }))
       .catch((error: unknown) => {
         recording.problem = `The line was not recorded: ${error instanceof Error ? error.message : String(error)}`;
       })
       .finally(() => {
         recording.running = false;
+        delete recording.end;
+        delete recording.over;
         done();
       });
+    recording.over = work;
+    this.now.set(key, recording);
+    return work;
+  }
+
+  /** Stops every running recording and waits briefly for cleanup. */
+  async stopAll(): Promise<void> {
+    const active = [...this.now.values()].filter((r) => r.running);
+    for (const recording of active) recording.end?.abort(new Error("Stopped."));
+    await Promise.race([Promise.all(active.map((r) => r.over)), sleep(STOP_MS, undefined, { ref: false })]);
   }
 
   of(key: string): { running: boolean; problem: string | null } {

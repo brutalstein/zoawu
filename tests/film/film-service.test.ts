@@ -41,6 +41,7 @@ let daemon: StartedDaemon;
 let project: string;
 let asked: any;
 let waitForVoice: Promise<void> | undefined;
+const leaving = () => path.join(home, "hold-editor");
 
 async function call(method: string, route: string, body?: unknown) {
   const res = await fetch(`${project}${route}`, { method, headers: { authorization: `Bearer ${daemon.token}` }, ...(body !== undefined && { body: JSON.stringify(body) }) });
@@ -76,11 +77,12 @@ describe("the scenes of a game", () => {
       engine,
       services: testServices(engine, home),
       programs: {
-        openEditor: fakeEditor,
+        openEditor: (input) => fakeEditor(input, leaving()),
         bringPlayer: () => undefined,
-        record: async ({ recipe, voice }: { recipe: string; voice: { license: string } }) => {
+        record: async ({ recipe, voice, signal }: { recipe: string; voice: { license: string }; signal?: AbortSignal }) => {
           asked = JSON.parse(readFileSync(recipe, "utf8"));
           await waitForVoice;
+          signal?.throwIfAborted();
           for (const { speech } of Object.values<any>(asked.motions)) {
             const file = path.join(path.dirname(recipe), speech.file);
             writeFileSync(file, wav(4));
@@ -95,6 +97,7 @@ describe("the scenes of a game", () => {
     for (const id of ["ada", "bo"]) await call("POST", "/cast", { id, name: id });
   });
   afterEach(async () => {
+    rmSync(leaving(), { force: true });
     if (existsSync(path.join(root, "film", "meeting.json"))) {
       await call("POST", "/film/meeting/close", {});
       await until((s) => s.status === "closed");
@@ -316,6 +319,30 @@ describe("the scenes of a game", () => {
     expect(sheet.beats[1].voice).toBeUndefined();
   });
 
+  it("lays the latest revision and cut sheet when a scene changes before a closing editor exits", async () => {
+    await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
+    const initial = await scene();
+    expect((await save(initial.revision, { ...initial.recipe, ...SCENE })).status).toBe(200);
+    await call("POST", "/film/meeting/open", {});
+    await until((s) => s.status === "ready");
+
+    writeFileSync(leaving(), "");
+    expect((await call("POST", "/film/meeting/close", {})).json.status).toBe("closing");
+    expect((await call("POST", "/film/meeting/open", {})).json.status).toBe("opening");
+
+    const { recipe, revision } = await scene();
+    recipe.beats[1]!.says = "Wait here.";
+    const saved = await save(revision, recipe);
+    expect(saved.status).toBe(200);
+    expect((await call("POST", "/film/meeting/record", {})).status).toBe(202);
+    await until((s) => !s.recording && s.sheet.beats[1]?.voice === "voice/meeting_ask.wav");
+
+    rmSync(leaving());
+    const ready = await until((s) => s.status === "ready");
+    expect(ready.asked.revision).toBe(saved.json.revision);
+    expect(ready.asked.sheet).toEqual(ready.sheet);
+  });
+
   it("keeps an edit made while the writer is still answering", async () => {
     await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
     const answer = Promise.withResolvers<unknown>();
@@ -367,4 +394,52 @@ it("handles a truncated format chunk after another chunk", () => {
   bytes.write("fmt ", 36);
   bytes.writeUInt32LE(16, 40);
   expect(wavSeconds(bytes)).toBe(0);
+});
+
+it("aborts an active recording when the daemon closes", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "zoawu-film-close-"));
+  const game = path.join(dir, "game");
+  mkdirSync(game);
+  writeFileSync(path.join(game, "Game.uproject"), "{}");
+  mkdirSync(path.join(dir, "tools", "voice"), { recursive: true });
+  for (const f of ["cli.exe", "model.gguf"]) writeFileSync(path.join(dir, "tools", "voice", f), "");
+  writeFileSync(path.join(dir, "tools", "voice", "voice.json"), JSON.stringify({ name: "Test voice", cli: "cli.exe", model: "model.gguf", license: "non_commercial" }));
+  const localEngine = new ZoawuEngine({ dbPath: path.join(dir, "zoawu.db"), artifactsDir: path.join(dir, "artifacts"), offlineMode: true });
+  const started = Promise.withResolvers<void>();
+  let seenSignal: AbortSignal | undefined;
+  let closed = false;
+  const localDaemon = await startLocalDaemon({
+    homeDir: dir,
+    engine: localEngine,
+    services: testServices(localEngine, dir),
+    programs: {
+      openEditor: fakeEditor,
+      bringPlayer: () => undefined,
+      record: ({ signal }) => {
+        seenSignal = signal;
+        started.resolve();
+        return new Promise<void>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      },
+    },
+  });
+  try {
+    const { project_id } = localEngine.adoptProject({ name: "Close test", root_path: game, engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } });
+    const base = `${localDaemon.url}/v1/projects/${project_id}`;
+    const headers = { authorization: `Bearer ${localDaemon.token}` };
+    await fetch(`${base}/world`, { method: "POST", headers, body: JSON.stringify({ id: "alley", name: "Alley" }) });
+    for (const id of ["ada", "bo"]) await fetch(`${base}/cast`, { method: "POST", headers, body: JSON.stringify({ id, name: id }) });
+    await fetch(`${base}/film`, { method: "POST", headers, body: JSON.stringify({ id: "meeting", name: "Meeting", place: "alley" }) });
+    const { recipe, revision } = (await (await fetch(`${base}/film/meeting`, { headers })).json()) as { recipe: FilmRecipe; revision: string };
+    await fetch(`${base}/film/meeting`, { method: "PUT", headers, body: JSON.stringify({ revision, recipe: { ...recipe, ...SCENE } }) });
+    expect((await fetch(`${base}/film/meeting/record`, { method: "POST", headers, body: "{}" })).status).toBe(202);
+    await started.promise;
+    expect(seenSignal?.aborted).toBe(false);
+    await localDaemon.close();
+    closed = true;
+    expect(seenSignal?.aborted).toBe(true);
+  } finally {
+    if (!closed) await localDaemon.close();
+    localEngine.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
 });

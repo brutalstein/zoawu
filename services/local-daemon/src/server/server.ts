@@ -783,7 +783,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     close: async () => {
       try {
         live.close();
-        await plays.stopAll();
+        await Promise.all([plays.stopAll(), recordings.stopAll()]);
         await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
           server.close((err) => (err ? reject(err) : resolve()));
         })]);

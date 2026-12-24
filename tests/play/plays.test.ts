@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
+import { recordLines } from "../../services/local-daemon/src/film/recordings.js";
 import { Plays, readTrial, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 import { speakLines, type Speaker } from "../../services/local-daemon/src/play/voices.js";
@@ -27,6 +28,9 @@ vi.mock("node:fs", async (original) => {
 });
 vi.mock("../../services/local-daemon/src/film/recordings.js", async (original) => ({
   ...await original<typeof import("../../services/local-daemon/src/film/recordings.js")>(), python: () => process.execPath,
+}));
+vi.mock("../../services/local-daemon/src/runtime/room.js", async (original) => ({
+  ...await original<typeof import("../../services/local-daemon/src/runtime/room.js")>(), unreal: () => ({ rootDir: home }),
 }));
 
 let home: string;
@@ -49,16 +53,22 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
-it.each(["voice", "music"] as const)("waits for the %s worker to close when stopped", async (kind) => {
+it.each(["voice", "music", "film"] as const)("waits for the %s worker to close when stopped", async (kind) => {
+  if (kind === "film") {
+    mkdirSync(path.join(home, "Engine", "Binaries", "ThirdParty", "Python3", "Win64"), { recursive: true });
+    writeFileSync(path.join(home, "Engine", "Binaries", "ThirdParty", "Python3", "Win64", "python.exe"), "");
+  }
   const worker = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
   vi.mocked(spawn).mockReturnValueOnce(worker as unknown as ChildProcess);
   const end = new AbortController(), input = { list: "list.json", signal: end.signal, done: () => undefined };
   const work = kind === "voice" ? speakLines({ ...input, voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null }) :
-    composeMusic({ ...input, program: { name: "Test", python: "python", root: ".", model: "m", license: "MIT" } });
+    kind === "music" ? composeMusic({ ...input, program: { name: "Test", python: "python", root: ".", model: "m", license: "MIT" } }) :
+      recordLines({ recipe: "list.json", voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, signal: end.signal });
   const finished = vi.fn();
   void work.then(finished, finished);
   end.abort();
   try {
+    expect(vi.mocked(spawn).mock.calls[0]?.[1]).toEqual(["-B", expect.stringContaining("audio_worker.py"), expect.stringContaining(kind === "film" ? "say.py" : kind === "voice" ? "lines.py" : "compose.py"), "list.json"]);
     expect(vi.mocked(spawn).mock.calls[0]?.[2]).toMatchObject({ stdio: ["pipe", "pipe", "pipe"] });
     expect(worker.stdin.writableEnded).toBe(true);
     await Promise.resolve();

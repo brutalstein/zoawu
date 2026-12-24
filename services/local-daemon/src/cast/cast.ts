@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { CastDeskSchema, CastRecipeSchema, FabIdSchema, type CastDesk, type CastRecipe, type CastView } from "@zoawu/contracts";
+import { isDeepStrictEqual } from "node:util";
+import { CastDeskSchema, CastRecipeSchema, FabIdSchema, type CastDesk, type CastMotion, type CastRecipe, type CastView } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
 import type { Garment } from "./person.js";
 import type { Recordings } from "../film/recordings.js";
@@ -204,12 +205,28 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
     return made.sort((a, b) => b.made - a.made)[0] ?? null;
   }
 
+  private recorded(root: SafePathBroker, speech: NonNullable<CastMotion["speech"]>): string | undefined {
+    const file = root.resolveRelative(`cast/${speech.file}`);
+    if (!existsSync(file)) return undefined;
+    const slip = root.resolveRelative(`cast/${speech.file}.json`);
+    try {
+      const { says, voice } = (JSON.parse(readFileSync(slip, "utf8")) ?? {}) as Record<string, unknown>;
+      if (isDeepStrictEqual({ says, voice }, { says: speech.says, voice: speech.voice })) return file;
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    return undefined;
+  }
+
   /** What exists on disk of each shot and line, with a time that changes when it is made again. */
   private takes(root: SafePathBroker, id: string): Record<string, number> {
     const recipe = JSON.parse(this.recipeBytes(root, id).toString("utf8")) as CastRecipe;
     const files = [
       ...recipe.shots.map((s) => [`${s.name}.${s.film ? "mp4" : "png"}`, path.join(this.outDir(root, id), `${s.name}.${s.film ? "mp4" : "png"}`)]),
-      ...Object.values(recipe.motions ?? {}).flatMap((m) => (m.speech ? [[m.speech.file, root.resolveRelative(`cast/${m.speech.file}`)]] : [])),
+      ...Object.values(recipe.motions ?? {}).flatMap((m) => {
+        const file = m.speech ? this.recorded(root, m.speech) : undefined;
+        return file ? [[m.speech!.file, file]] : [];
+      }),
     ] as Array<[string, string]>;
     return Object.fromEntries(files.filter(([, file]) => existsSync(file)).map(([name, file]) => [name, statSync(file).mtimeMs]));
   }
