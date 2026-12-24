@@ -18,3 +18,10 @@ it("judges pictures by the rules of the critic", ({ skip }) => {
   expect(run.error).toBeUndefined();
   expect(run.status, run.stderr).toBe(0);
 });
+
+it("builds, cancels and saves places through the offline Unreal worker", ({ skip }) => {
+  const run = spawnSync("python", ["-B", path.resolve("tests/support/unreal_world.py")], { encoding: "utf8", timeout: 12_000 });
+  if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") skip();
+  expect(run.error).toBeUndefined();
+  expect(run.status, run.stderr).toBe(0);
+});

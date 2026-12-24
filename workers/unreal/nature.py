@@ -262,7 +262,9 @@ def trodden(x, y, ways, pads):
 
 def land_mesh(piece, path):
     """A generator: the island as a mesh. Fine where people walk, and it goes under the sea at its rim."""
-    path += "_" + hashlib.sha1(json.dumps({k: v for k, v in piece.items() if k not in ("id", "at", "layers", "tone")}, sort_keys=True).encode()).hexdigest()[:8]
+    shape = {k: v for k, v in piece.items() if k not in ("id", "at", "layers", "tone")}
+    shape["at"] = piece["at"][:2]
+    path += "_" + hashlib.sha1(json.dumps(shape, sort_keys=True).encode()).hexdigest()[:8]
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         return unreal.load_asset(path)
     land = Land(piece)
@@ -411,36 +413,44 @@ def grow(world, home, piece, on, folder):
         lean = kind.get("lean", 4)
         turn = unreal.Rotator(pitch=rng.uniform(-lean, lean), yaw=rng.uniform(0, 360), roll=rng.uniform(-lean, lean))
         sets[which].append(unreal.Transform(unreal.Vector(x, y, z - kind.get("sink", 5)), turn, unreal.Vector(size, size, size)))
-    made = []
-    for index, (kind, spots) in enumerate(zip(kinds, sets)):
+    meshes = []
+    for kind in kinds:
         mesh = unreal.load_asset(kind["asset"]) if "asset" in kind else places.scan_mesh(folder, kind["scan"])
         if not mesh:
             return None
-        places.dense(mesh, leafy=True)
-        if kind.get("solid"):
-            mesh = bodied(mesh, home)
-        path = f"{home}/Growth/G_" + hashlib.sha1(json.dumps([piece["id"], index, kind], sort_keys=True).encode()).hexdigest()[:10]
-        sort = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else places.tools().create_asset(path.rsplit("/", 1)[1], path.rsplit("/", 1)[0], unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory())
-        unreal.InstancedFoliageActor.remove_all_instances(level, sort)
-        sort.set_editor_property("mesh", mesh)
-        sort.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
-        far = kind.get("far")
-        if far:
-            span = unreal.Int32Interval()
-            span.set_editor_property("min", int(far * 0.8)), span.set_editor_property("max", int(far))
-            sort.set_editor_property("cull_distance", span)
-        if kind.get("skins"):  # another material for one of its parts, by the number of the part
-            own = [m.get_editor_property("material_interface") for m in mesh.get_editor_property("static_materials")]
-            sort.set_editor_property("override_materials", [unreal.load_asset(kind["skins"][str(i)]) if str(i) in kind["skins"] else m for i, m in enumerate(own)])
-        if kind.get("tune"):  # the same material with other numbers
-            own = [m.get_editor_property("material_interface") for m in mesh.get_editor_property("static_materials")]
-            sort.set_editor_property("override_materials", [tuned(m, kind["tune"][str(i)], home) if str(i) in kind["tune"] else m for i, m in enumerate(own)])
-        body = sort.get_editor_property("body_instance")
-        if kind.get("solid"):
-            body.set_editor_property("collision_profile_name", "BlockAll")
-        sort.set_editor_property("body_instance", body)
-        unreal.EditorAssetLibrary.save_loaded_asset(sort)
-        unreal.InstancedFoliageActor.add_instances(level, sort, spots)
-        made.append(sort)
-        yield
+        meshes.append(mesh)
+    made = []
+    try:
+        for index, (kind, spots, mesh) in enumerate(zip(kinds, sets, meshes)):
+            places.dense(mesh, leafy=True)
+            if kind.get("solid"):
+                mesh = bodied(mesh, home)
+            path = f"{home}/Growth/G_" + hashlib.sha1(json.dumps([piece["id"], index, kind], sort_keys=True).encode()).hexdigest()[:10]
+            sort = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else places.tools().create_asset(path.rsplit("/", 1)[1], path.rsplit("/", 1)[0], unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory())
+            unreal.InstancedFoliageActor.remove_all_instances(level, sort)
+            sort.set_editor_property("mesh", mesh)
+            sort.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+            far = kind.get("far")
+            if far:
+                span = unreal.Int32Interval()
+                span.set_editor_property("min", int(far * 0.8)), span.set_editor_property("max", int(far))
+                sort.set_editor_property("cull_distance", span)
+            if kind.get("skins"):  # another material for one of its parts, by the number of the part
+                own = [m.get_editor_property("material_interface") for m in mesh.get_editor_property("static_materials")]
+                sort.set_editor_property("override_materials", [unreal.load_asset(kind["skins"][str(i)]) if str(i) in kind["skins"] else m for i, m in enumerate(own)])
+            if kind.get("tune"):  # the same material with other numbers
+                own = [m.get_editor_property("material_interface") for m in mesh.get_editor_property("static_materials")]
+                sort.set_editor_property("override_materials", [tuned(m, kind["tune"][str(i)], home) if str(i) in kind["tune"] else m for i, m in enumerate(own)])
+            body = sort.get_editor_property("body_instance")
+            if kind.get("solid"):
+                body.set_editor_property("collision_profile_name", "BlockAll")
+            sort.set_editor_property("body_instance", body)
+            unreal.EditorAssetLibrary.save_loaded_asset(sort)
+            made.append(sort)
+            unreal.InstancedFoliageActor.add_instances(level, sort, spots)
+            yield
+    except BaseException:
+        for sort in made:
+            unreal.InstancedFoliageActor.remove_all_instances(level, sort)
+        raise
     return made

@@ -349,12 +349,13 @@ export class Plays {
       try {
         for (;;) {
           signal.throwIfAborted();
-          const s: { status: string; problem: string | null; failed: Record<string, string>; ways?: boolean; owed?: string[]; built?: [number, number]; log?: string[] } = this.world.status(projectId, id);
+          const s: { status: string; problem: string | null; failed: Record<string, string>; ways?: boolean; owed?: string[]; missing?: string[]; built?: [number, number]; log?: string[] } = this.world.status(projectId, id);
           if (s.problem) throw new Error(s.problem);
           if (s.status === "closed") throw new Error("Unreal was closed before the place was built.");
           if (s.status === "failed") throw new Error(s.log?.at(-1) ?? "The place could not be built.");
           const [lost] = Object.entries(s.failed);
           if (lost) throw new Error(`${lost[0]} did not come: ${lost[1]}`);
+          if (s.missing?.length) throw new Error(`Missing static meshes for pieces ${s.missing.join(", ")}.`);
           if (s.status === "ready" && s.ways && !s.owed?.length) return `${s.built?.[1] ?? 0} pieces`;
           await sleep(1000);
         }

@@ -254,6 +254,15 @@ describe("a mission on its way from a plan to a game", () => {
     expect(await world()).toBe("7 pieces");
   });
 
+  it("fails the world step and names missing pieces", async () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    status = { ...status, missing: ["bench", "gate"] };
+    const built = await all.make(projectId, "atoll", "world");
+    expect(built.problem).toMatch(/missing.*bench.*gate/i);
+    expect(built.built).toBeUndefined();
+  });
+
   it("will rebuild after an interrupted rebuild leaves a map behind", async () => {
     stock();
     const all = plays(), map = path.join(root, "Content/Zoawu/Worlds/atoll.umap");

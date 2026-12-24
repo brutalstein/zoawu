@@ -345,20 +345,22 @@ def leaf(folder, home):
     """A door that hangs at 0 and lies along x: `LEAF` in packages/core/src/world/site/index.ts."""
     path = f"{home}/Houses/Leaf"
     if unreal.EditorAssetLibrary.does_asset_exist(path):
-        return
-    form = Form()
-    form.box((51, 0, 105), (51, 2.2, 104.5))
-    for s in (-1, 1):
-        for z in (55, 155):  # two raised panels on each side
-            form.box((51, s * 2.4, z), (38, 0.5, 38), 0.0, 0.4)
-        form.box((94, s * 3.2, 102), (2.2, 1.0, 9), 0.0, 0.4)
-        form.box((89, s * 6.4, 105), (6.5, 0.9, 0.9), 0.0, 0.4)
-        form.box((94, s * 4.8, 105), (0.9, 2.0, 0.9), 0.0, 0.3)
-    mesh = as_mesh(form, path, True)
+        mesh = unreal.load_asset(path)
+    else:
+        form = Form()
+        form.box((51, 0, 105), (51, 2.2, 104.5))
+        for s in (-1, 1):
+            for z in (55, 155):  # two raised panels on each side
+                form.box((51, s * 2.4, z), (38, 0.5, 38), 0.0, 0.4)
+            form.box((94, s * 3.2, 102), (2.2, 1.0, 9), 0.0, 0.4)
+            form.box((89, s * 6.4, 105), (6.5, 0.9, 0.9), 0.0, 0.4)
+            form.box((94, s * 4.8, 105), (0.9, 2.0, 0.9), 0.0, 0.3)
+        mesh = as_mesh(form, path, True)
     wood = look(folder, "frame", {"surface": "oak_veneer_01", "tile": 160, "tone": [0.8, 0.66, 0.54]}) or look(folder, "frame")
-    if wood:
+    if wood and mesh.get_material(0) != wood:
         mesh.set_material(0, wood)
         unreal.EditorAssetLibrary.save_loaded_asset(mesh)
+    return bool(wood)
 
 
 def metres(form):

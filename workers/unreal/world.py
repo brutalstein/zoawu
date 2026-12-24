@@ -13,6 +13,7 @@ import inspect
 import math
 import os
 import time
+from contextlib import closing
 
 import unreal
 
@@ -300,10 +301,13 @@ class World:
         self.air = {}
         self.actors, self.done, self.owed = {}, {}, set()
         self.parts, self.grown, self.wanted = {}, {}, {}  # more actors of a piece, what it planted, and the whole recipe
+        self.spawning = None
         self.held = {}  # what a hand moved, and when: the recipe is a moment behind the hand
 
     def put(self, kind, name):
         actor = self.stage.spawn_actor_from_class(getattr(unreal, kind) if isinstance(kind, str) else kind, unreal.Vector(0, 0, 0))
+        if self.spawning is not None:
+            self.spawning.append(actor)
         actor.tags = [MARK]
         actor.set_actor_label(name)
         return actor
@@ -409,12 +413,24 @@ class World:
         actor = self.actors.get(name)
         whole = True
         if not actor:
-            made = getattr(self, "make_" + what)(piece)
-            actor, whole = (yield from made) if inspect.isgenerator(made) else made
+            self.spawning = []
+        try:
+            if not actor:
+                made = getattr(self, "make_" + what)(piece)
+                actor, whole = (yield from made) if inspect.isgenerator(made) else made
+                if actor:
+                    actor.set_actor_label(name)
+            if actor and what not in LAID and time.time() - self.held.get(name, 0) > 1:
+                self.stand(actor, piece)
+        except BaseException:
+            if self.spawning is not None:
+                self.parts[name] = self.spawning
+                self.drop(name)
+            raise
+        finally:
+            self.spawning = None
+        if actor:
             self.actors[name] = actor
-            actor.set_actor_label(name)
-        if what not in LAID and time.time() - self.held.get(name, 0) > 1:
-            self.stand(actor, piece)
         self.owed.discard(name)
         if whole:
             self.done[name] = piece
@@ -503,9 +519,8 @@ class World:
             mesh = None
         if not isinstance(mesh, unreal.StaticMesh):
             unreal.log_warning(f"{piece['id']}: no static mesh at {piece['asset']}")
-            mesh = None
-        if mesh:
-            dense(mesh)
+            return None, True
+        dense(mesh)
         return self.thing(piece, mesh), True
 
     def make_light(self, piece):
@@ -543,15 +558,15 @@ class World:
     def make_grow(self, piece):
         mark = self.put("TargetPoint", piece["id"])
         ground = self.wanted.get(piece["on"])
-        planted = yield from nature.grow(self, HOME, piece, nature.Land(ground), self.folder) if ground else None
+        planted = (yield from nature.grow(self, HOME, piece, nature.Land(ground), self.folder)) if ground else None
         self.grown[piece["id"]] = planted or []
         return mark, bool(planted)
 
     def make_house(self, piece):
         """A mesh for each thing it is made of, all held by one that has none and is moved in their place."""
         root = self.thing({**piece, "solid": False}, None)
-        house.leaf(self.folder, HOME)
-        parts, whole = self.parts.setdefault(piece["id"], []), True
+        whole = house.leaf(self.folder, HOME)
+        parts = self.parts.setdefault(piece["id"], [])
         for stuff, mesh in (yield from house.meshes(piece, HOME)).items():
             part = self.thing({"id": f"{piece['id']} {stuff}", "solid": stuff != "water"}, mesh)
             body, slope = part.static_mesh_component, stuff == house.SLOPE
@@ -580,12 +595,13 @@ class World:
         for name, piece in wanted.items():
             if piece["what"] == "grow" and old.get(piece["on"]) != wanted.get(piece["on"]):
                 self.drop(name)  # what grows stands on the ground as it is now
-        for name in [n for n in self.actors if n not in wanted]:
+        for name in [n for n in self.done if n not in wanted]:
             self.drop(name)
         for n, piece in enumerate(recipe["pieces"]):
             if self.done.get(piece["id"]) != piece:
-                for _ in self.place(piece):
-                    yield n, piece["id"]
+                with closing(self.place(piece)) as placing:
+                    for _ in placing:
+                        yield n, piece["id"]
                 yield n, piece["id"]
 
     def boxes(self):
@@ -774,6 +790,7 @@ class Desk(desk.Desk):
         self.unsaved = False
         self.playing, self.before_play = False, None
         self.played, self.ways = False, None  # a mission is played here, and where people can walk
+        self.ways_pending = False
         self.new = set()  # what came since the place was opened, and has not found its place yet
 
     def work(self):
@@ -787,6 +804,7 @@ class Desk(desk.Desk):
                 self.levels.editor_request_end_play()
                 while self.levels.is_in_play_in_editor():
                     yield
+            self.keep()
         finally:
             if self.levels.is_in_play_in_editor():
                 self.levels.editor_request_end_play()
@@ -860,7 +878,7 @@ class Desk(desk.Desk):
         recipe = self.news(self.recipe_path)
         if recipe:
             yield from self.build(recipe)
-        elif self.world.owed and time.time() > self.looking_for:
+        elif (self.ways_pending and not self.levels.is_in_play_in_editor()) or (self.world.owed and time.time() > self.looking_for):
             self.looking_for = time.time() + 0.5
             yield from self.build(self.recipe)
         if not self.wanted():
@@ -875,11 +893,12 @@ class Desk(desk.Desk):
             self.say(self.card.get("status", "ready"), playing=self.playing)
         if not self.playing:
             self.watch_hands()
-        if self.unsaved and time.time() - self.quiet > 20:
+        if self.unsaved and not self.playing and (played or time.time() - self.quiet > 20):
             self.keep()
 
     def build(self, recipe):
         started, first = time.time(), self.recipe is None
+        self.ways_pending = False
         if first or recipe["sky"] != self.recipe["sky"]:
             self.world.sky(recipe["sky"])
         count = len(recipe["pieces"])
@@ -887,13 +906,14 @@ class Desk(desk.Desk):
             self.new |= {p["id"] for p in recipe["pieces"]} - {p["id"] for p in self.recipe["pieces"]}
         self.recipe = recipe
         shown = time.time()
-        for n, name in self.world.build(recipe):
-            if time.time() - shown > 0.05:
-                self.say("working", name, built=[n + 1, count], owed=sorted(self.world.owed))
-                yield
-                shown = time.time()
-                if self.stirred() and os.stat(self.recipe_path).st_mtime_ns != self.seen.get(self.recipe_path):
-                    return  # something newer is wanted already
+        with closing(self.world.build(recipe)) as building:
+            for n, name in building:
+                if time.time() - shown > 0.05:
+                    self.say("working", name, built=[n + 1, count], owed=sorted(self.world.owed))
+                    yield
+                    shown = time.time()
+                    if self.stirred() and self.changed(self.recipe_path):
+                        return  # something newer is wanted already
         self.unsaved = True
         if first:
             self.look(recipe.get("view") or {"at": [-600, -600, 260], "to": [0, 0, 120]})
@@ -905,12 +925,21 @@ class Desk(desk.Desk):
             place = name in self.world.actors and self.world.step_aside(name)
             if place:
                 moved[name] = place
-        ways = self.played and not self.world.owed
+        missing = sorted(p["id"] for p in recipe["pieces"] if p["what"] == "asset" and p["id"] not in self.world.actors)
+        ways = self.played and not self.world.owed and not missing
+        hands = self.by_hand(moved, [])
         if ways:
-            self.say("working", "ways")
+            self.say("working", "ways", ways=False, missing=missing, **hands)
+            if self.levels.is_in_play_in_editor():
+                self.ways_pending = True
+                return
             yield from self.lay_ways()
+            self.keep()
+            if self.unsaved:
+                self.ways_pending = True
+                return
             self.log.append(f"ways laid: {time.time() - started:.2f} s")
-        self.say("ready", ways=ways, owed=sorted(self.world.owed), clashes=self.world.clashes(), built=[count, count], **self.by_hand(moved, []))
+        self.say("ready", ways=ways, owed=sorted(self.world.owed), missing=missing, clashes=self.world.clashes(), built=[count, count], **hands)
 
     def look(self, view):
         at, to = unreal.Vector(*view["at"]), unreal.Vector(*view["to"])
@@ -1057,6 +1086,7 @@ class Desk(desk.Desk):
         return now - before < 2
 
     def keep(self):
-        if self.unsaved:
-            self.levels.save_current_level()
+        if self.unsaved and not self.levels.is_in_play_in_editor():
+            if not self.levels.save_current_level():
+                raise RuntimeError(f"Unreal could not save the level {self.name}.")
             self.unsaved = False
