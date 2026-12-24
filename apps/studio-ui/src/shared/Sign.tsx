@@ -1,10 +1,11 @@
-import { Cube, Waveform, type Icon } from "@phosphor-icons/react";
+import { Cube, MusicNotes, Waveform, type Icon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { signOf } from "./signs";
 
 /** Tools that have no sign of their own. */
 const PLAIN: Record<string, [icon: Icon, tile: string]> = {
   voice: [Waveform, "linear-gradient(#ff8fa8, #d2466e)"],
+  "ace-step": [MusicNotes, "linear-gradient(#7fb4ff, #3d6fd6)"],
   unknown: [Cube, "linear-gradient(#626977, #3b404b)"],
 };
 

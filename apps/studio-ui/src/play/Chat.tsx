@@ -1,0 +1,277 @@
+import { ArrowUp, Check, CircleNotch, Play as PlayIcon, Stop, Warning } from "@phosphor-icons/react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import type { PlayState, PlayStep, Said } from "../shared/api";
+import { Sign, SignPicker } from "../shared/Sign";
+import type { Words } from "../shared/words";
+import { STEPS, time } from "./steps";
+
+type ToolLine = Extract<Said, { who: "tool" }>;
+type Answer = { ask: string; answer: string };
+
+const labelOf = (step: PlayStep | "ask") => (step === "ask" ? "Questions" : STEPS.find(([s]) => s === step)![1]);
+const EXAMPLES = [
+  ["Private island", "One target on a private island in the Maldives. He leaves at sunset. Many ways to get to him, and nobody may know I was there."],
+  ["Winter hotel", "A grand hotel in the Alps, snowed in for one night. The target owns it, and every guest has a reason to want him gone."],
+  ["Harbour at night", "A smuggler closes his last deal in an old harbour at night, in the rain. I come as a dock worker."],
+] as const;
+
+interface ChatProps {
+  state: PlayState;
+  words: Words;
+  /** Before anything was asked for: words to begin with. */
+  brief: string | null;
+  pending: boolean;
+  /** The mission can be played by the person. */
+  ready: boolean;
+  answer: (answers: Answer[]) => void;
+  start: () => void;
+  stop: () => void;
+  again: () => void;
+}
+
+/**
+ * The talk about a mission: what the person wants, what is still open, and every tool at its work while it works.
+ * What the tools tell comes from the tools, not from a mind. Only the questions and the plan cost one something.
+ */
+export function Chat({ state, words, brief, pending, ready, answer, start, stop, again }: ChatProps) {
+  const { now, asks, problem, talk = [] } = state;
+  const list = useRef<HTMLDivElement>(null);
+  const low = useRef(true);
+  const last = talk.at(-1);
+  const grown = `${talk.length} ${last?.who === "tool" ? last.lines.join() : ""} ${asks?.length ?? 0} ${now} ${problem}`;
+  // It follows what comes, unless the person has gone back up to read.
+  useLayoutEffect(() => {
+    if (low.current) list.current?.scrollTo({ top: list.current.scrollHeight });
+  }, [grown]);
+  useEffect(() => {
+    const at = list.current!;
+    const sized = new ResizeObserver(() => low.current && at.scrollTo({ top: at.scrollHeight }));
+    sized.observe(at);
+    return () => sized.disconnect();
+  }, []);
+  const fresh = !talk.length && !now;
+  const mode = now ? "works" : asks ? "asks" : problem ? "bad" : ready ? "ready" : "rests";
+  const status = { works: now && (now === "ask" ? "Thinks of questions" : `${labelOf(now)} on its way`), asks: "Waits for your answer", bad: "Needs you", ready: "Ready to play", rests: "Tell me what you want" }[mode];
+
+  return (
+    <div className="chat" data-fresh={fresh || undefined}>
+      <header>
+        <span className="chat-pulse" data-is={mode} aria-hidden />
+        <strong role="status">{status}</strong>
+        {now && (
+          <button type="button" className="btn icon" aria-label="Stop" title="Stop" disabled={pending} onClick={stop}>
+            <Stop aria-hidden weight="fill" />
+          </button>
+        )}
+      </header>
+      <div
+        ref={list}
+        className="chat-log"
+        role="log"
+        aria-label="Chat"
+        tabIndex={0}
+        onScroll={({ currentTarget: at }) => (low.current = at.scrollHeight - at.scrollTop - at.clientHeight < 60)}
+      >
+        {fresh && (
+          <div className="chat-hello">
+            <h1>What do you want to play?</h1>
+            <p>Say it once. I ask what is still open, then you watch every tool at work until the game was played to its end.</p>
+            {words.mind && (
+              <div className="chips">
+                {EXAMPLES.map(([label, text]) => (
+                  <button type="button" className="btn" key={label} disabled={words.busy} onClick={() => void words.say(text)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {talk.map((said, i) =>
+          said.who === "tool" ? (
+            <Work key={`${said.at}-${i}`} card={said} live={Boolean(now) && i === talk.findLastIndex((s) => s.who === "tool")} />
+          ) : (
+            <p key={`${said.at}-${i}`} className="chat-said" data-who={said.who}>
+              {said.text}
+            </p>
+          ),
+        )}
+        {asks && !now && <Questions key={asks.map((q) => q.ask).join()} asks={asks} pending={pending} answer={answer} />}
+        {mode === "ready" && talk.length > 0 && (
+          <div className="chat-end">
+            <p>It was played to its end by every way. Play it, or tell me what should change.</p>
+            <button type="button" className="btn primary" disabled={pending} onClick={start}>
+              <PlayIcon aria-hidden weight="fill" /> Play the game
+            </button>
+          </div>
+        )}
+        {mode === "bad" && (state.went.length > 0 || state.wish) && (
+          <div className="chat-end">
+            <p>{problem === "Stopped." ? "I stopped. Nothing that was done is lost." : "This is where it got stuck. I can go on from there, or you tell me what to change."}</p>
+            <button type="button" className="btn" disabled={pending} onClick={again}>
+              Go on
+            </button>
+          </div>
+        )}
+      </div>
+      <Composer words={words} first={fresh ? (brief ?? "") : ""} hint={fresh ? "Where are we, who is the target, how should it feel?" : now ? "Goes in as soon as this is done" : "Add a story at the pool, make it night"} asked={Boolean(asks)} />
+    </div>
+  );
+}
+
+/** One tool at work: what runs, how long already, what it said last. All that it said opens below. */
+function Work({ card, live }: { card: ToolLine; live: boolean }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [live]);
+  const is = live ? "works" : card.ok ? "done" : "bad";
+  const seconds = card.seconds ?? (live ? Math.max(0, Math.round((now - card.at) / 1000)) : undefined);
+  const said = card.lines.at(-1) ?? (live ? "Begins" : "Did not finish");
+  return (
+    <details className="chat-work" data-is={is}>
+      <summary>
+        <Sign of={card.tool} />
+        <span>
+          <strong>{labelOf(card.step)}</strong>
+          {card.command && <code>{card.command}</code>}
+        </span>
+        {seconds !== undefined && <time>{time(seconds)}</time>}
+        {live ? <CircleNotch className="spin" aria-label="Works" /> : card.ok ? <Check weight="bold" aria-label="Done" /> : <Warning weight="fill" aria-label="Failed" />}
+        <em key={said}>{said}</em>
+      </summary>
+      {card.lines.length > 1 && (
+        <ol>
+          {card.lines.slice(0, -1).map((line, i) => (
+            <li key={`${i}-${line}`}>{line}</li>
+          ))}
+        </ol>
+      )}
+    </details>
+  );
+}
+
+/** One question after the other. An option answers with one press, other words with the keyboard. */
+function Questions({ asks, pending, answer }: { asks: NonNullable<PlayState["asks"]>; pending: boolean; answer: (answers: Answer[]) => void }) {
+  const [given, setGiven] = useState<Array<Answer | undefined>>([]);
+  const [own, setOwn] = useState("");
+  const at = given.length;
+  const question = asks[at];
+  const sure = (all: typeof given) => all.filter((a): a is Answer => Boolean(a));
+  const give = (text: string | undefined) => {
+    const next = [...given, text && question ? { ask: question.ask, answer: text } : undefined];
+    setOwn("");
+    setGiven(next);
+    if (next.length === asks.length) answer(sure(next));
+  };
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (own.trim()) give(own.trim());
+  }
+  return (
+    <>
+      {sure(given).map((a) => (
+        <div key={a.ask} className="chat-pair">
+          <p className="chat-said" data-who="zoawu">{a.ask}</p>
+          <p className="chat-said" data-who="you">{a.answer}</p>
+        </div>
+      ))}
+      {question ? (
+        <section className="chat-ask" aria-label={`Question ${at + 1} of ${asks.length}`} key={at}>
+          <small>
+            Question {at + 1} of {asks.length}
+          </small>
+          <h2>{question.ask}</h2>
+          <div className="chat-options">
+            {question.options.map((option) => (
+              <button type="button" key={option} disabled={pending} onClick={() => give(option)}>
+                {option}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={submit}>
+            <input name="own" aria-label="Your own answer" placeholder="Or say it in your words" autoComplete="off" maxLength={400} value={own} onChange={(e) => setOwn(e.target.value)} />
+            {own.trim() && (
+              <button type="submit" className="btn icon" aria-label="Answer" title="Answer">
+                <ArrowUp aria-hidden weight="bold" />
+              </button>
+            )}
+          </form>
+          <footer>
+            {at > 0 && (
+              <button type="button" className="btn" onClick={() => setGiven(given.slice(0, -1))}>
+                Back
+              </button>
+            )}
+            <button type="button" className="btn" disabled={pending} onClick={() => give(undefined)}>
+              You decide
+            </button>
+            <button type="button" className="btn" disabled={pending} onClick={() => answer(sure(given))}>
+              Begin now
+            </button>
+          </footer>
+        </section>
+      ) : (
+        !pending && (
+          <div className="chat-end">
+            <button type="button" className="btn primary" onClick={() => answer(sure(given))}>
+              Make the game
+            </button>
+          </div>
+        )
+      )}
+    </>
+  );
+}
+
+function Composer({ words, first, hint, asked }: { words: Words; first: string; hint: string; asked: boolean }) {
+  const [text, setText] = useState(first);
+  if (!words.mind) {
+    return (
+      <p className="chat-write hint">
+        <span>
+          Turn on a writer in <a href="#/tools">Tools</a> first.
+        </span>
+      </p>
+    );
+  }
+  async function send() {
+    const ask = text.trim();
+    if (ask.length < 3 || words.busy || asked) return;
+    if (await words.say(ask)) setText("");
+  }
+  return (
+    <form
+      className="chat-write"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <textarea
+        name="ask"
+        rows={1}
+        aria-label="Your words"
+        maxLength={4000}
+        disabled={asked}
+        placeholder={asked ? "Answer the question above first" : hint}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          void send();
+        }}
+      />
+      <div>
+        {words.minds.length > 1 && <SignPicker bare label="Who writes" options={words.minds.map(([id, name]) => ({ id, name }))} value={words.mind[0]} onChange={words.setMind} />}
+        <small>Live lines cost no tokens</small>
+        <button type="submit" className="chat-send" aria-label="Send" title="Send" disabled={asked || words.busy || text.trim().length < 3}>
+          <ArrowUp aria-hidden weight="bold" />
+        </button>
+      </div>
+    </form>
+  );
+}

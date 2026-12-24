@@ -31,6 +31,7 @@ import { Films } from "../film/film.js";
 import { Plays } from "../play/play.js";
 import { speakLines } from "../play/voices.js";
 import { composeMusic } from "../play/music.js";
+import { openQuestions } from "../play/talk.js";
 import { writePlan } from "../play/writer.js";
 import { freeFolder, pickFolder } from "../runtime/folders.js";
 import { BodyTooLarge, briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
@@ -752,7 +753,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       return voice && { voice, ear: earProgram(options.homeDir) };
     },
     speak: speakLines,
-  }, { program: () => musicProgram(options.homeDir), compose: composeMusic });
+  }, { program: () => musicProgram(options.homeDir), compose: composeMusic }, undefined, undefined, undefined, (projectId, { ask, mind }, signal) => openQuestions(services, mind, { project: engine.getProject(projectId), ask, signal }));
   const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast)), playRoute(plays, inBackground)];
 
   await new Promise<void>((resolve, reject) => {

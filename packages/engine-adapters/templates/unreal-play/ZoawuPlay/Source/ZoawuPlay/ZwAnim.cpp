@@ -86,14 +86,15 @@ void UZwClips::Load(const FZwMoves& Moves)
 	for (const auto& [Name, From] : Moves.Ways)
 	{
 		FZwGait& To = Ways.Add(Name);
-		To.Idle = Clip(From.Idle);
+		for (const FString& Path : From.Idle) if (UAnimSequence* Each = Clip(Path)) To.Idle.Add(Each);
+		for (const FString& Path : From.Breaks) if (UAnimSequence* Each = Clip(Path)) To.Breaks.Add(Each);
 		for (const FString& Path : From.Walk) To.Walk.Add(Clip(Path));
 		for (const FString& Path : From.Jog) To.Jog.Add(Clip(Path));
 		To.WalkSpeed = SpeedOf(To.Walk.Num() ? To.Walk[0] : nullptr, 160);
-		To.bGrips = From.Grips && To.Idle;
+		To.bGrips = From.Grips && To.Idle.Num();
 		// Where a level weapon points, beside the hand that holds it: ahead, as whoever was recorded stands with it.
-		if (To.bGrips) To.Barrel = ZwBeside(To.Idle, 0, TEXT("hand_r"), TEXT("root")).InverseTransformVectorNoScale(FVector::YAxisVector);
-		if (To.bGrips) To.Grip = ZwBeside(To.Idle, 0, TEXT("hand_l"), TEXT("hand_r"));
+		if (To.bGrips) To.Barrel = ZwBeside(To.Idle[0], 0, TEXT("hand_r"), TEXT("root")).InverseTransformVectorNoScale(FVector::YAxisVector);
+		if (To.bGrips) To.Grip = ZwBeside(To.Idle[0], 0, TEXT("hand_l"), TEXT("hand_r"));
 		To.JogSpeed = SpeedOf(To.Jog.Num() ? To.Jog[0] : nullptr, 420);
 		const auto Measure = [](const TArray<TObjectPtr<UAnimSequence>>& Set, TArray<FZwStride>& Strides, float Otherwise)
 		{
@@ -148,7 +149,40 @@ void UZwAnim::Choose(FPlaying& To, const FZwClip& From) const
 	if (From.bLoop) To.Time = FMath::FRand() * To.Clip.Sequence->GetPlayLength();
 }
 
-void UZwAnim::Gait(const FZwGait& From, float Share, float DeltaSeconds)
+void UZwAnim::Stand(FStanding& My, const FZwGait& From, float Moving, float DeltaSeconds) const
+{
+	// Whoever has walked stands anew.
+	if (Moving >= 1 || !From.Idle.Num()) { My = FStanding(); return; }
+	const auto Own = [&]
+	{
+		return FMath::FRand() < 0.5f ? FMath::Min(FMath::FloorToInt32(Nature * From.Idle.Num()), From.Idle.Num() - 1) : FMath::RandHelper(From.Idle.Num());
+	};
+	if (!My.Is)
+	{
+		My.Is = From.Idle[Own()];
+		My.Time = FMath::FRand() * My.Is->GetPlayLength() * 0.7f;
+		My.Stays = FMath::FRandRange(5.f, 18.f);
+	}
+	// A body takes about a second to put its weight elsewhere.
+	const float Length = My.Is->GetPlayLength(), Over = FMath::Min(1.1f, Length * 0.3f);
+	My.Time += DeltaSeconds;
+	My.WasTime += DeltaSeconds;
+	My.Stays -= DeltaSeconds;
+	My.Into = FMath::Min(1.f, My.Into + DeltaSeconds / Over);
+	const bool bEnds = My.Time >= Length - Over, bCalm = Moving < 0.05f && bStands && !bSits && !IsActing() && !bArmed;
+	const bool bShifts = My.bBreak ? bEnds || !bCalm : My.Stays <= 0 && From.Idle.Num() + From.Breaks.Num() > 1;
+	if (My.Into < 1 || (!bEnds && !bShifts)) return;
+	My.Was = My.Is;
+	My.WasTime = My.Time;
+	My.Time = My.Into = 0;
+	if (!bShifts) return;
+	const bool bBreaks = !My.bBreak && bCalm && From.Breaks.Num() && FMath::FRand() < 0.35f;
+	My.Is = bBreaks ? From.Breaks[FMath::RandHelper(From.Breaks.Num())] : From.Idle[Own()];
+	My.bBreak = bBreaks;
+	My.Stays = FMath::FRandRange(8.f, 25.f);
+}
+
+void UZwAnim::Gait(const FZwGait& From, FStanding& My, float Share, float DeltaSeconds)
 {
 	const float Speed = Going.Size();
 	// Slower than the clip means shorter steps as well as fewer: standing takes a part of them.
@@ -156,9 +190,12 @@ void UZwAnim::Gait(const FZwGait& From, float Share, float DeltaSeconds)
 	const bool bJogs = From.Jog.Num() > 0 && From.JogSpeed > From.WalkSpeed;
 	const float Fast = bJogs ? FMath::Clamp((Speed - From.WalkSpeed) / (From.JogSpeed - From.WalkSpeed), 0.f, 1.f) : 0;
 	Stride = 0;
-	if (From.Idle && Moving < 1)
+	Stand(My, From, Moving, DeltaSeconds);
+	if (My.Is)
 	{
-		Steps.Add({ From.Idle, FMath::Fmod(IdleTime, FMath::Max(From.Idle->GetPlayLength(), 0.01f)), Share * (1 - Moving), false });
+		const float Into = FMath::SmoothStep(0.f, 1.f, My.Into), Still = Share * (1 - Moving);
+		Steps.Add({ My.Is, FMath::Min(My.Time, My.Is->GetPlayLength()), Still * Into, false });
+		if (Into < 1 && My.Was) Steps.Add({ My.Was, FMath::Min(My.WasTime, My.Was->GetPlayLength()), Still * (1 - Into), false });
 	}
 	const auto Lay = [&](const TArray<TObjectPtr<UAnimSequence>>& Set, const TArray<FZwStride>& Strides, float Weight, float Part)
 	{
@@ -192,6 +229,8 @@ void UZwAnim::NativeUpdateAnimation(float DeltaSeconds)
 	{
 		Before = Now;
 		Now = Way;
+		Left = Standing;
+		Standing = FStanding();
 		Change = Before.IsNone() ? 1 : 0;
 	}
 	Change = FMath::Min(1.f, Change + DeltaSeconds * 5);
@@ -211,9 +250,8 @@ void UZwAnim::NativeUpdateAnimation(float DeltaSeconds)
 		const float Quick = Speed < 8 ? 1 : 1 - FMath::Exp(-11 * DeltaSeconds);
 		for (int32 i = 0; i < 8; ++i) Toward[i] = FMath::Lerp(Toward[i], i == First ? 1 - Next : i == (First + 1) % 8 ? Next : 0.f, Quick);
 	}
-	IdleTime += DeltaSeconds;
-	if (From && Change < 1) Gait(*From, 1 - Change, DeltaSeconds);
-	Gait(*To, From ? Change : 1, DeltaSeconds);
+	if (From && Change < 1) Gait(*From, Left, 1 - Change, DeltaSeconds);
+	Gait(*To, Standing, From ? Change : 1, DeltaSeconds);
 
 	for (int32 i = Playing.Num() - 1; i >= 0; --i)
 	{
@@ -346,9 +384,9 @@ void FZwAnimProxy::PreUpdate(UAnimInstance* Instance, float DeltaSeconds)
 	{
 		if (!Each.bGrips) continue;
 		// Whatever a hand closes on, it closes about as it does on a weapon.
-		Fingers = { Each.Idle, 0, FMath::Max(Sense.Lowered, Sense.Reaches[1] * 0.6f) };
+		Fingers = { Each.Idle[0], 0, FMath::Max(Sense.Lowered, Sense.Reaches[1] * 0.6f) };
 		// Somebody aims who moves in another way, such as low: the arms are those of the weapon.
-		if (Sense.Grips > 0 && Name != From->Way) Over.Add({ Each.Idle, 0, Sense.Grips, true, true });
+		if (Sense.Grips > 0 && Name != From->Way) Over.Add({ Each.Idle[0], 0, Sense.Grips, true, true });
 	}
 	if (const float Sits = FMath::SmoothStep(0.f, 1.f, From->Seat.Weight); Sits > 0) Over.Add({ From->Seat.Clip.Sequence, From->Seat.Time, Sits, false });
 	for (const UZwAnim::FPlaying& Each : From->Playing)

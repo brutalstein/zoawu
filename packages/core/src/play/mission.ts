@@ -102,8 +102,8 @@ export interface Staging {
   /** Who is put together from the parts of a wardrobe, by person; `hero <outfit>` for the hero. */
   dress?: Record<string, Dress>;
   moves: {
-    /** `grips`: both hands are on what is held. */
-    ways: Record<string, { idle: string; walk: string[]; jog: string[]; grips?: boolean }>;
+    /** `idle`: ways to stand still, the first is the plainest. `breaks`: what is done between them now and then. `grips`: both hands are on what is held. */
+    ways: Record<string, { idle: string[]; walk: string[]; jog: string[]; breaks?: string[]; grips?: boolean }>;
     acts: Record<string, { clip: string } & ActHow>;
   };
   sounds: ReturnType<typeof chooseSounds>;
@@ -115,7 +115,7 @@ export interface Staging {
 
 /** The clips there are to choose from: for each act the best one first. */
 export interface MoveBook {
-  ways: Record<string, Omit<Staging["moves"]["ways"][string], "idle"> & { idle: string[] }>;
+  ways: Staging["moves"]["ways"];
   acts: Record<string, { clips: string[] } & ActHow>;
 }
 
@@ -123,8 +123,8 @@ export interface MoveBook {
 export function chooseMoves(book: MoveBook, has: (asset: string) => boolean): Staging["moves"] {
   return {
     ways: Object.fromEntries(Object.entries(book.ways).flatMap(([name, w]) => {
-      const idle = w.idle.find(has);
-      return idle && [...w.walk, ...w.jog].every(has) ? [[name, { ...w, idle }]] : [];
+      const idle = w.idle.filter(has);
+      return idle.length && [...w.walk, ...w.jog].every(has) ? [[name, { ...w, idle, ...(w.breaks && { breaks: w.breaks.filter(has) }) }]] : [];
     })),
     acts: Object.fromEntries(Object.entries(book.acts).flatMap(([name, { clips, hold, or, ...how }]) => {
       const clip = clips.find(has);
@@ -211,7 +211,7 @@ export function stageMission(mission: Mission, staging: Staging) {
     Paths: mission.paths.map((p) => ({ A: vector(p.a), B: vector(p.b), Wide: p.wide })),
     Goals: mission.goals.map((g) => ({ Id: g.id, Say: g.say, When: g.when, Optional: g.optional })),
     Moves: {
-      Ways: Object.fromEntries(Object.entries(staging.moves.ways).map(([name, w]) => [name, { Idle: w.idle, Walk: w.walk, Jog: w.jog, Grips: w.grips ?? false }])),
+      Ways: Object.fromEntries(Object.entries(staging.moves.ways).map(([name, w]) => [name, { Idle: w.idle, Breaks: w.breaks ?? [], Walk: w.walk, Jog: w.jog, Grips: w.grips ?? false }])),
       Acts: Object.fromEntries(Object.entries(staging.moves.acts).map(([name, a]) => [name, { Clip: a.clip, Loop: a.loop ?? false, Upper: a.upper ?? false, Seat: a.seat ?? false, Back: a.back ?? false, Or: a.or ?? [],
         ...(a.hold && { Hold: { Mesh: a.hold.mesh, Up: a.hold.up ?? 0.5, Scale: a.hold.scale ?? 1, ...(a.hold.turn && { Turn: { Pitch: a.hold.turn.pitch, Yaw: a.hold.turn.yaw, Roll: a.hold.turn.roll } }) } }) }])),
     },

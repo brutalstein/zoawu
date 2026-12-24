@@ -177,7 +177,9 @@ USTRUCT()
 struct FZwWays
 {
 	GENERATED_BODY()
-	UPROPERTY() FString Idle;
+	/** Ways to stand still, and what somebody does between them now and then. */
+	UPROPERTY() TArray<FString> Idle;
+	UPROPERTY() TArray<FString> Breaks;
 	/** Forward, then clockwise in steps of 45 degrees. One is enough for somebody who only walks ahead. */
 	UPROPERTY() TArray<FString> Walk;
 	UPROPERTY() TArray<FString> Jog;

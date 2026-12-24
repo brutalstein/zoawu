@@ -68,7 +68,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
       const able = project.engine.id === "unreal" && reader && reader !== "zoawu";
       // A game of people and danger is made to the end from this one sentence. For any other, the story is told while the person looks around.
       const plays = able && read.reading.people > 0 && read.reading.combat > 0;
-      if (plays) await playApi.make(project.project_id, "mission", { ask: brief, tool: reader, model }).catch(() => undefined); // that room says what is missing
+      if (plays) await playApi.ask(project.project_id, "mission", { ask: brief, tool: reader, model }).catch(() => undefined); // that room says what is missing
       else if (able) await storyApi.tell(project.project_id, { tool: reader, model }).catch(() => undefined);
       props.onCreated(project, plays ? "play" : "game");
     } catch (err) {

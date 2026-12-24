@@ -101,8 +101,13 @@ describe("the clips of a game", () => {
   it("stand, sit and hold something as well as the game allows", () => {
     const all = chooseMoves(book, () => true);
     const without = (part: string) => chooseMoves(book, (asset) => !asset.includes(part));
-    expect(all.ways.unarmed!.idle).toBe(book.ways.unarmed!.idle[0]);
-    expect(without("FreeAnimationLibrary").ways.unarmed!.idle).toBe(book.ways.unarmed!.idle.at(-1));
+    // People who stand do not all stand alike: a crowd in step is the first thing that looks made.
+    expect(all.ways.unarmed!.idle.length).toBeGreaterThan(2);
+    expect(all.ways.unarmed!.breaks!.length).toBeGreaterThan(2);
+    expect(book.acts.stand).toBeUndefined();
+    const plain = chooseMoves(book, (asset) => asset.startsWith("/Game/Characters/")).ways.unarmed!;
+    expect(plain.idle).toEqual([book.ways.unarmed!.idle.at(-1)]);
+    expect(plain.breaks).toEqual([]);
     expect(all.ways.pistol!.grips).toBe(true);
     expect(all.acts.holster!.back).toBe(true);
     expect(all.acts.sit!.seat).toBe(true);

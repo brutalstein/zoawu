@@ -1,28 +1,17 @@
 import type { SitePlan } from "@zoawu/contracts";
-import { ArrowClockwise, Check, Circle, CircleNotch, Play as PlayIcon, Plus, Stop, Warning } from "@phosphor-icons/react";
+import { ArrowClockwise, Check, Circle, CircleNotch, Play as PlayIcon, Plus, Warning } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { playApi, retryLoad, type PlayState, type PlayStep } from "../shared/api";
 import { missionActs } from "../shared/acts";
 import { More } from "../shared/Menu";
-import { Sign } from "../shared/Sign";
 import { usePicture } from "../shared/useRecipe";
-import { nameOfTool, Say, useWords, type Mind } from "../shared/words";
+import { nameOfTool, useWords, type Mind } from "../shared/words";
 import { Workspace } from "../shared/Workspace";
+import { Chat } from "./Chat";
+import { STEPS, time } from "./steps";
 
-const STEPS: ReadonlyArray<[PlayStep, string, string]> = [
-  ["plan", "Mission", "Who, where, and every way to do it"],
-  ["place", "Layout", "Land, houses and rooms are measured out"],
-  ["voices", "Voices", "Everybody gets a voice, and every line is checked by ear"],
-  ["music", "Music", "An instrumental score follows the mission"],
-  ["packs", "Cast and props", "People get dressed, furniture and sounds come in"],
-  ["plugin", "Rules of play", "Guards, disguises, traps and weapons"],
-  ["world", "World", "Unreal builds the place"],
-  ["test", "Play test", "The game plays itself, by every way"],
-  ["pack", "Windows build", "A game that runs without Unreal, when you ask for it"],
-];
-const LOOK_MS = 2000;
+const LOOK_MS = 1200;
 const START_COOLDOWN_MS = 750;
-const time = (seconds: number) => (seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`);
 
 const fresh = (missions: ReadonlyArray<{ id: string }>) => {
   let n = missions.length + 1;
@@ -107,7 +96,11 @@ export function Play(props: PlayProps) {
     );
   }, [projectId, id, planned, now === "plan"]);
 
-  const words = useWords({ ...props, work: async (ask, mind) => setState({ ...(await playApi.make(projectId, id!, { ask, ...mind })), pictures: state?.pictures ?? [] }) });
+  const words = useWords({ ...props, work: async (ask, mind) => {
+    // A new mission is asked about first. A change of one that is there says what it wants.
+    const next = await (planned || now ? playApi.make : playApi.ask)(projectId, id!, { ask, ...mind });
+    if (selected.current === id) setState({ ...next, pictures: state?.pictures ?? [] });
+  } });
   const choose = (next: string) => {
     setState(undefined);
     setPlan(undefined);
@@ -139,15 +132,34 @@ export function Play(props: PlayProps) {
   if (!id || !state) return <div className="loading" role="status" aria-label="Loading" />;
   const won = !now && !state.problem && state.went.some((w) => w.step === "test");
   const begun = Boolean(now || state.went.length || state.problem);
+  const chat = (
+    <Chat
+      key={id}
+      state={state}
+      words={words}
+      brief={missions.length ? null : props.brief}
+      pending={pending}
+      ready={won}
+      answer={(answers) => void act(() => playApi.make(projectId, id, { answers }))}
+      start={() => void act(() => playApi.start(projectId, id), START_COOLDOWN_MS)}
+      stop={() => void act(() => playApi.stop(projectId, id))}
+      again={() => void act(() => {
+        const { ask, mind } = state.wish ?? {};
+        const stuck = STEPS.find(([s]) => !state.went.some((w) => w.step === s) && (s !== "plan" || state.wish))?.[0];
+        return !planned && ask && mind && !stuck ? playApi.ask(projectId, id, { ask, ...mind }) : playApi.make(projectId, id, { from: stuck ?? "place" });
+      })}
+    />
+  );
 
-  if (!begun && !missions.some((m) => m.id === id)) {
+  if (!planned && !missions.some((m) => m.id === id) && now !== "place") {
     return (
-      <div className="page">
-        <div className="empty wide play-begin">
-          <h1>What do you want to play?</h1>
-          <p>Say it once. The mission is written, built in Unreal, and played to the end before you get it.</p>
-          <Wish words={words} brief={missions.length ? null : props.brief} back={missions[0] && (() => choose(missions[0]!.id))} />
-        </div>
+      <div className="page play-first">
+        {chat}
+        {missions[0] && !begun && !state.asks && (
+          <button type="button" className="btn" onClick={() => choose(missions[0]!.id)}>
+            Back to {missions[0].title}
+          </button>
+        )}
       </div>
     );
   }
@@ -223,26 +235,12 @@ export function Play(props: PlayProps) {
   );
 
   return (
-    <Workspace name="play" sheets={[{ id: "steps", label: "Making of", side: "right", width: 372, children: sheet }]}>
+    <Workspace name="play" sheets={[{ id: "chat", label: "Chat", side: "left", width: 384, children: chat }, { id: "steps", label: "Making of", side: "right", width: 372, children: sheet }]}>
       <section className="stage dark play" aria-label="The game">
         {picture && <img src={picture.url} alt="What the play test sees" />}
         {now && !shown && <p className="play-wait">The first pictures come when the game plays itself.</p>}
         <h1 className="only-heard">{plan?.title ?? props.name}</h1>
         {pictures.length > 1 && <Reel pictures={pictures} shown={shown} hold={(name) => setHeld(name === pictures.at(-1) ? undefined : name)} />}
-        <div className="stage-bar glass say">
-          {now ? (
-            <>
-              <p>
-                <Sign of="unreal" /> {STEPS.find(([s]) => s === now)![1]} is on its way. You can leave this page.
-              </p>
-              <button type="button" className="btn icon" aria-label="Stop" title="Stop" disabled={pending} onClick={() => void act(() => playApi.stop(projectId, id))}>
-                <Stop aria-hidden weight="fill" />
-              </button>
-            </>
-          ) : (
-            <Say words={words} what="the mission" hint="Add a story at the pool, make it night" />
-          )}
-        </div>
       </section>
     </Workspace>
   );
@@ -256,40 +254,5 @@ function Reel({ pictures, shown, hold }: { pictures: readonly string[]; shown: s
       <span>{shown?.split("/")[0] === "plain" ? "Straight to the target" : shown?.split("/")[0]?.replaceAll("-", " ")}</span>
       <input type="range" aria-label="Pictures of the play test" min={0} max={pictures.length - 1} value={at} onChange={(e) => hold(pictures[Number(e.target.value)]!)} />
     </label>
-  );
-}
-
-function Wish({ words, brief, back }: { words: ReturnType<typeof useWords>; brief: string | null; back: (() => void) | undefined }) {
-  const field = useRef<HTMLTextAreaElement>(null);
-  if (!words.mind) {
-    return (
-      <p className="hint">
-        Turn on a writer in <a href="#/tools">Tools</a> first.
-      </p>
-    );
-  }
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        const ask = field.current!.value.trim();
-        if (ask) void words.say(ask);
-      }}
-    >
-      <label className="field">
-        <span>The mission</span>
-        <textarea ref={field} name="ask" rows={5} maxLength={4000} defaultValue={brief ?? ""} placeholder="One target on a private island in the Maldives. He leaves at sunset. Many ways to get to him, and nobody may know I was there." />
-      </label>
-      <div className="actions">
-        {back && (
-          <button type="button" className="btn" onClick={back}>
-            Cancel
-          </button>
-        )}
-        <button type="submit" className="btn primary" disabled={words.busy}>
-          Make the game
-        </button>
-      </div>
-    </form>
   );
 }

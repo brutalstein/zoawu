@@ -467,13 +467,20 @@ export const storyApi = {
 
 /** The way from words to a mission that was won. */
 export type PlayStep = "plan" | "place" | "voices" | "music" | "packs" | "plugin" | "world" | "test" | "pack";
+/** One line of the chat about a mission. */
+export type Said =
+  | { at: number; who: "you" | "zoawu"; text: string }
+  | { at: number; who: "tool"; step: PlayStep | "ask"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
 export interface PlayState {
-  now: PlayStep | null;
+  now: PlayStep | "ask" | null;
   went: Array<{ step: PlayStep; seconds: number; said: string }>;
   problem: string | null;
   /** How far the step is that is being done. */
   doing?: string;
   wish?: { ask: string; mind: Drawer };
+  /** What the person is asked before it begins. */
+  asks?: Array<{ ask: string; options: string[] }>;
+  talk?: Said[];
   /** What the self-player saw, the newest last. */
   pictures: string[];
 }
@@ -485,7 +492,7 @@ export interface PlayCard {
   people: number;
   stories: number;
   picture?: string;
-  now: PlayStep | null;
+  now: PlayStep | "ask" | null;
   problem: string | null;
 }
 export const playApi = {
@@ -494,7 +501,9 @@ export const playApi = {
   state: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "state")),
   picture: (projectId: string, id: string, name: string) => fileOf(playRoute(projectId, id, `file/${name}`), name),
   /** From words to the end, or on from a step. */
-  make: (projectId: string, id: string, how: (Drawer & { ask: string }) | { from: PlayStep }) => request<PlayState>(playRoute(projectId, id, "make"), { method: "POST", body: JSON.stringify(how) }),
+  make: (projectId: string, id: string, how: (Drawer & { ask: string }) | { from: PlayStep } | { answers: Array<{ ask: string; answer: string }> }) => request<PlayState>(playRoute(projectId, id, "make"), { method: "POST", body: JSON.stringify(how) }),
+  /** Before a new mission: what the wish leaves open comes back as `asks`. */
+  ask: (projectId: string, id: string, wish: Drawer & { ask: string }) => request<PlayState>(playRoute(projectId, id, "ask"), { method: "POST", body: JSON.stringify(wish) }),
   stop: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "stop"), { method: "POST" }),
   start: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "start"), { method: "POST" }),
 };

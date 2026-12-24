@@ -18,6 +18,7 @@ const dist = path.resolve("apps", "studio-ui", "dist");
 const wanted = process.env.ZOAWU_TEST_BUILT_UI === "1";
 const WISH = "A quiet killer reaches a private island in the Maldives. One target, guards with pistols, many ways to get to him. Third person, realistic.";
 const READING = { title: "Low Tide", kind: "Stealth", view: "third", space: "open", people: 3, realism: 3, speech: 2, film: 1, combat: 3 };
+const OPEN = [{ ask: "When does it take place?", options: ["Midday", "Night"] }, { ask: "Who is the target?", options: ["A broker", "A film star"] }, { ask: "How tense is it?", options: ["Calm", "Tense"] }];
 const SLOW = 30_000;
 
 /** Chrome or Edge as it stands on this computer: nothing is downloaded for a test. */
@@ -37,7 +38,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
   let engine: ZoawuEngine;
   let daemon: StartedDaemon;
   let page: Page;
-  const faults: string[] = [];
+  const faults: string[] = [], prompts: string[] = [];
   const room = async (name: string) => {
     await page.goto(`${daemon.url}/#/${name}`);
     await page.locator("main .loading").waitFor({ state: "detached" });
@@ -49,8 +50,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const ready = (id: string, name: string, group: Tool["group"]): Tool => ({ id, name, group, does: "Works.", get: "https://example.com", ...(group === "mind" && { sends: "Your words." }), probe: async () => ({ state: "ready" }) });
     const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("metahuman", "MetaHuman", "people")]);
     services.prepareProject = async (project) => writeFileSync(path.join(engine.getProjectPathBroker(project.project_id).canonicalRoot, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
-    let asked = 0;
-    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async () => JSON.stringify(asked++ ? atoll() : READING)));
+    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt) => (prompts.push(prompt), JSON.stringify(prompts.length === 1 ? READING : /Ask up to 4 questions/.test(prompt) ? { questions: OPEN } : atoll()))));
     daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -79,10 +79,23 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.getByRole("button", { name: "Create the game" }).click();
 
     await page.waitForURL(/#\/play/);
+    // It asks once what the wish leaves open: by a press, in other words, or not at all.
+    await page.getByRole("button", { name: "Night" }).click();
+    await page.getByLabel("Your own answer").fill("A retired judge");
+    await page.getByRole("button", { name: "Answer", exact: true }).click();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/ask.png` });
+    await page.getByRole("button", { name: "Begin now" }).click();
     await page.locator(".play-steps li[data-is=done]", { hasText: "Layout" }).waitFor();
     // Nothing was downloaded for this computer: the step that needs it says so, in the place where it stopped.
     await page.locator(".play-steps li[data-is=bad]").waitFor();
     expect(await page.locator(".play-ways > li").count()).toBe(atoll().stories.length);
+    // The chat shows each tool that worked, and what went wrong, and none of it asked a mind.
+    await page.locator(".chat-work[data-is=done]", { hasText: "Layout" }).waitFor();
+    await page.locator(".chat-work[data-is=bad]").waitFor();
+    await page.locator(".chat").getByText("The rest is up to you.").waitFor();
+    expect(prompts).toHaveLength(3);
+    expect(prompts[2]).toContain("- When does it take place? Night\n- Who is the target? A retired judge");
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/work.png` });
   }, SLOW);
 
   it("tells of the mission in every room that would else look empty, and leads back to it", async () => {

@@ -22,7 +22,8 @@ USTRUCT()
 struct FZwGait
 {
 	GENERATED_BODY()
-	UPROPERTY() TObjectPtr<UAnimSequence> Idle;
+	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Idle;
+	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Breaks;
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Walk;
 	UPROPERTY() TArray<TObjectPtr<UAnimSequence>> Jog;
 	float WalkSpeed = 0, JogSpeed = 0;
@@ -133,7 +134,17 @@ private:
 		float Time = 0, Weight = 0, Target = 1, Rate = 1;
 	};
 	void Choose(FPlaying& To, const FZwClip& From) const;
-	void Gait(const FZwGait& From, float Share, float DeltaSeconds);
+	/** How somebody stands: one clip goes over into the next, and nobody begins where another does. */
+	struct FStanding
+	{
+		const UAnimSequence* Is = nullptr;
+		const UAnimSequence* Was = nullptr;
+		float Time = 0, WasTime = 0, Into = 1, Stays = 0;
+		bool bBreak = false;
+	};
+	FStanding Standing, Left;
+	void Stand(FStanding& My, const FZwGait& From, float Moving, float DeltaSeconds) const;
+	void Gait(const FZwGait& From, FStanding& My, float Share, float DeltaSeconds);
 	void Feel(float DeltaSeconds);
 	/** The clip of sitting, of this one's own choice. */
 	FPlaying Seat;
@@ -158,6 +169,6 @@ private:
 	double Phase = 0;
 	/** How much of the way goes in each of eight directions, from ahead to the right. */
 	float Toward[8] = { 1, 0, 0, 0, 0, 0, 0, 0 };
-	float Stride = 0, IdleTime = 0, Change = 1;
+	float Stride = 0, Change = 1;
 	FName Before, Now;
 };

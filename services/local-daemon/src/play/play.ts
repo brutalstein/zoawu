@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CastIdSchema, MissionSchema, SitePlanSchema, type Mission, type SitePlan } from "@zoawu/contracts";
@@ -13,6 +13,7 @@ import { unreal, WORKERS } from "../runtime/room.js";
 import type { MusicProgram, VoiceProgram } from "../runtime/tools.js";
 import type { World } from "../world/world.js";
 import { recordVoices, spokenLines, type Speaker } from "./voices.js";
+import { HANDS, lastDeed, PLAIN_QUESTIONS, report, say, settled, type Answer, type Question, type Said, type ToolLine } from "./talk.js";
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
 
 /** What is kept of a mission in `play/<id>.json`: what was thought of, and what was measured out of it. */
@@ -39,8 +40,10 @@ export interface Wish {
 }
 /** Writes a plan, or changes the one there is. */
 export type Writer = (projectId: string, wish: Wish, plan: SitePlan | undefined, signal: AbortSignal, tell: (said: string) => void) => Promise<SitePlan>;
+/** What is still open about a wish. */
+export type Asker = (projectId: string, wish: Wish, signal: AbortSignal) => Promise<Question[]>;
 export interface PlayState {
-  now: PlayStep | null;
+  now: PlayStep | "ask" | null;
   went: Went[];
   problem: string | null;
   /** How far the step is that is being done. */
@@ -49,6 +52,10 @@ export interface PlayState {
   wish?: Wish | undefined;
   /** Which recipe the place was last built from. */
   built?: string | undefined;
+  /** Waits for the person to answer. */
+  asks?: Question[] | undefined;
+  /** What was said and done so far. */
+  talk?: Said[] | undefined;
 }
 
 export interface Trial {
@@ -58,11 +65,12 @@ export interface Trial {
   seconds: number;
 }
 /** Plays a mission by itself and tells how it went: one of its stories, or straight to the goals with nobody who minds. Tests put their own in place. */
-export type Player = (input: { projectFile: string; map: string; name: string; way?: string | undefined; log: string; signal?: AbortSignal | undefined; /** A packed game, which needs no editor. */ exe?: string }) => Promise<Trial>;
+export type Player = (input: { projectFile: string; map: string; name: string; way?: string | undefined; log: string; signal?: AbortSignal | undefined; /** A packed game, which needs no editor. */ exe?: string; /** Hears what the self-player does, while it does it. */ tell?: (said: string) => void }) => Promise<Trial>;
 
 const PICTURE = /^\d+_[\w-]+\.png$/;
 const TRIAL_MS = 15 * 60_000;
 const STOP_MS = 5_000;
+const LOOK_MS = 1_500;
 const TRIES = 2;
 const MESH_RETRIES = 3;
 const PACK_BYTES = 21n * 2n ** 30n;
@@ -74,9 +82,31 @@ function reclaimable(folder: string, device: bigint): bigint {
   return info.isFile() && info.nlink === 1n ? info.blocks * 512n : 0n;
 }
 
-const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, exe }) => {
+/** Follows a log that another program writes, from where the last look ended. */
+function follow(file: string, tell: (said: string) => void): () => void {
+  let at = 0;
+  const timer = setInterval(() => {
+    let log: number | undefined;
+    try {
+      log = openSync(file, "r");
+      const size = fstatSync(log).size, from = Math.max(at, size - 65_536), added = Buffer.alloc(size - from);
+      readSync(log, added, 0, added.length, from);
+      at = from + added.lastIndexOf(10) + 1; // half a line is read again when it is whole
+      const deed = lastDeed(added.toString("utf8"));
+      if (deed) tell(deed);
+    } catch {
+      // It is not there yet, or held for a moment. What counts is read when the game is over.
+    } finally {
+      if (log !== undefined) closeSync(log);
+    }
+  }, LOOK_MS);
+  return () => clearInterval(timer);
+}
+
+const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, exe, tell }) => {
   const began = Date.now(), current = `${log}.${randomUUID()}.log`;
   rmSync(log, { force: true });
+  const unfollow = tell && follow(current, tell);
   const failed = await new Promise<string | undefined>((resolve, reject) => {
     const game = spawn(
       exe ?? unreal().editorExe,
@@ -85,7 +115,7 @@ const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, ex
     );
     game.once("error", reject);
     game.once("exit", (code, killed) => resolve(code === 0 ? undefined : `The self-player exited with ${killed ?? `code ${code}`}.`));
-  });
+  }).finally(unfollow);
   const text = existsSync(current) ? readFileSync(current, "utf8") : "";
   if (existsSync(current)) renameSync(current, log);
   const trial = readTrial(text, (Date.now() - began) / 1000);
@@ -131,6 +161,9 @@ export class Plays {
   /** Taken out, while an open game may still hold files of them. */
   private readonly removing = new Set<string>();
   private readonly doing = new Map<string, string>();
+  private readonly talks = new Map<string, Said[]>();
+  /** What was asked for while something else was being made. */
+  private readonly next = new Map<string, Wish>();
   /** Those who have the computer for a heavy step, or wait for it, one behind the other. */
   private line: Promise<void> = Promise.resolve();
   private inLine = 0;
@@ -146,6 +179,7 @@ export class Plays {
     private readonly play: Player = playUnreal,
     private readonly adapter = () => new RealUnrealEngineAdapter(),
     private readonly launch = openUnreal,
+    private readonly asker: Asker = () => Promise.resolve(PLAIN_QUESTIONS),
   ) {}
 
   list(projectId: string) {
@@ -182,7 +216,8 @@ export class Plays {
 
   state(projectId: string, id: string): PlayState {
     const file = this.stateFile(this.root(projectId), id);
-    const state = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as PlayState) : { now: null, went: [], problem: null };
+    const kept = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as PlayState) : { now: null, went: [], problem: null };
+    const state: PlayState = { ...kept, talk: this.talks.get(this.key(projectId, id)) ?? kept.talk };
     // Nobody works on it any more when the daemon was closed in the middle.
     const key = this.key(projectId, id), doing = this.doing.get(key);
     if (state.now && !this.running.has(key)) return { ...state, now: null, built: state.now === "world" ? undefined : state.built, problem: state.problem ?? "It was stopped before it was done." };
@@ -220,12 +255,14 @@ export class Plays {
   }
 
   stop(projectId: string, id: string): void {
+    this.next.delete(this.key(projectId, id));
     this.running.get(this.key(projectId, id))?.end.abort();
   }
 
   /** Lets go of what is being made, in one game or in all of them, and waits briefly for cleanup. */
   async stopAll(projectId?: string): Promise<void> {
     const all = [...this.running].filter(([key]) => projectId === undefined || key.startsWith(`${projectId}/`)).map(([, work]) => work);
+    this.next.clear();
     for (const { end } of all) end.abort();
     await Promise.race([Promise.all(all.map(({ over }) => over)), sleep(STOP_MS, undefined, { ref: false })]);
   }
@@ -239,14 +276,80 @@ export class Plays {
     const { plan, mission } = this.read(projectId, id);
     const seen = ["plain", ...mission.stories.map((s) => s.id)].map((way) => `Saved/Play/${id}-${way}`);
     const removed = trash.put(root, { what: "mission", of: id, name: plan.title }, [`play/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, ...seen]);
+    this.talks.delete(key);
     this.removing.add(key);
     const left = () => this.removing.delete(key);
     void trash.settled(removed.id).then(left, left);
     return removed;
   }
 
-  /** Goes the whole way from the plan to a mission that was played to its end, or from the step that is asked for. */
+  /** Finds out what a wish leaves open, and waits for the answers. When nothing is open, it begins. */
+  async ask(projectId: string, id: string, wish: Wish): Promise<PlayState> {
+    const key = this.key(projectId, id);
+    if (this.running.has(key)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
+    const root = this.root(projectId), end = new AbortController(), talk = this.talkOf(projectId, id);
+    let over!: () => void;
+    this.running.set(key, { end, over: new Promise((resolve) => (over = resolve)) });
+    const state: PlayState = { ...this.state(projectId, id), now: "ask", problem: null, wish, asks: undefined, talk };
+    const card = this.begin(talk, "ask", wish.mind.tool, "asks what is open");
+    let asks: Question[] = [];
+    try {
+      this.keep(root, id, state);
+      asks = await this.asker(projectId, wish, end.signal);
+      end.signal.throwIfAborted();
+      this.finish(card, true, asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "Everything is said");
+    } catch (error) {
+      const stopped = end.signal.aborted;
+      this.finish(card, false, stopped ? "Stopped." : error instanceof Error ? error.message : String(error));
+      // The person can still be asked: the questions that always fit cost nothing.
+      if (stopped) state.problem = "Stopped.";
+      else asks = PLAIN_QUESTIONS;
+    } finally {
+      this.running.delete(key);
+      state.now = null;
+      state.asks = asks.length ? asks : undefined;
+      this.keep(root, id, state);
+      over();
+    }
+    return state.asks || state.problem ? state : this.make(projectId, id, "plan", wish);
+  }
+
+  /** The wish that was asked about, with the answers. Those that were left out are up to the writer. */
+  answered(projectId: string, id: string, answers: readonly Answer[]): Wish {
+    const { wish, asks } = this.state(projectId, id);
+    if (!wish || !asks) throw new OrchestratorError("PLAY_NO_QUESTION", "Nothing is asked at the moment.");
+    const talk = this.talkOf(projectId, id);
+    for (const { ask, answer } of answers) {
+      say(talk, { at: Date.now(), who: "zoawu", text: ask });
+      say(talk, { at: Date.now(), who: "you", text: answer });
+    }
+    if (answers.length < asks.length) say(talk, { at: Date.now(), who: "you", text: answers.length ? "The rest is up to you." : "Decide for me." });
+    return { ...wish, ask: settled(wish.ask, answers) };
+  }
+
+  /** Words of the person, as they stand in the chat. */
+  hear(projectId: string, id: string, text: string): void {
+    say(this.talkOf(projectId, id), { at: Date.now(), who: "you", text });
+  }
+
+  /** Asked for while something is being made: it comes after that. */
+  later(projectId: string, id: string, wish: Wish): void {
+    const key = this.key(projectId, id), before = this.next.get(key);
+    this.next.set(key, before ? { ...wish, ask: `${before.ask}\n${wish.ask}` } : wish);
+  }
+
+  /** Goes the whole way from the plan to a mission that was played to its end, or from the step that is asked for, and then does what was asked for meanwhile. */
   async make(projectId: string, id: string, from: PlayStep = "place", wish?: Wish): Promise<PlayState> {
+    const key = this.key(projectId, id);
+    let state = await this.makeOnce(projectId, id, from, wish);
+    for (let next = this.next.get(key); next; next = this.next.get(key)) {
+      this.next.delete(key);
+      state = await this.makeOnce(projectId, id, "plan", next);
+    }
+    return state;
+  }
+
+  private async makeOnce(projectId: string, id: string, from: PlayStep, wish?: Wish): Promise<PlayState> {
     const key = this.key(projectId, id);
     if (this.running.has(key)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
     const root = this.root(projectId);
@@ -257,17 +360,15 @@ export class Plays {
     let over!: () => void;
     this.running.set(key, { end, over: new Promise((resolve) => (over = resolve)) });
     const first = PLAY_STEPS.indexOf(from);
-    const state: PlayState = { now: null, went: before.went.filter((w) => PLAY_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, built: before.built };
-    const keep = () => {
-      const file = this.stateFile(root, id);
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileAtomicSync(file, JSON.stringify(state));
-    };
+    const state: PlayState = { now: null, went: before.went.filter((w) => PLAY_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, built: before.built, talk: this.talkOf(projectId, id) };
+    const keep = () => this.keep(root, id, state);
+    let card: ToolLine | undefined;
     try {
       for (const step of PLAY_STEPS.slice(first).filter((s) => s === from || s !== ASKED)) {
         state.now = step;
         this.doing.delete(key);
-        const began = Date.now();
+        const began = Date.now(), [tool, command] = HANDS[step];
+        card = this.begin(state.talk!, step, tool || (state.wish?.mind.tool ?? "unknown"), command);
         const recipe = step === "world" ? BUILDERS.reduce((hash, file) => hash.update(readFileSync(path.join(WORKERS, "unreal", file))), createHash("sha256").update(JSON.stringify(this.world.read(projectId, id).recipe))).digest("hex") : "";
         // A place that did not change, nor what builds it, is not built again, unless somebody asks for just that.
         const stands = step === "world" && from !== "world" && state.built === recipe && hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap");
@@ -277,9 +378,11 @@ export class Plays {
         end.signal.throwIfAborted();
         if (recipe) state.built = recipe;
         state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
+        this.finish(card, true, said);
       }
     } catch (error) {
       state.problem = end.signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+      if (card) this.finish(card, false, state.problem);
     } finally {
       this.running.delete(key);
       this.doing.delete(key);
@@ -293,13 +396,51 @@ export class Plays {
     return state;
   }
 
+  private talkOf(projectId: string, id: string): Said[] {
+    const key = this.key(projectId, id);
+    const talk = this.talks.get(key) ?? this.state(projectId, id).talk ?? [];
+    this.talks.set(key, talk);
+    return talk;
+  }
+
+  private keep(root: SafePathBroker, id: string, state: PlayState): void {
+    const file = this.stateFile(root, id);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileAtomicSync(file, JSON.stringify(state));
+  }
+
+  private begin(talk: Said[], step: ToolLine["step"], tool: string, command: string): ToolLine {
+    const card: ToolLine = { at: Date.now(), who: "tool", step, tool, command, lines: [] };
+    say(talk, card);
+    return card;
+  }
+
+  private finish(card: ToolLine, ok: boolean, line: string): void {
+    report(card, line);
+    card.ok = ok;
+    card.seconds = Math.round((Date.now() - card.at) / 1000);
+  }
+
+  /** Nothing is run for this step after all. */
+  private without(projectId: string, id: string): void {
+    const card = this.talkOf(projectId, id).findLast((s) => s.who === "tool");
+    if (card?.who === "tool") card.command = "";
+  }
+
+  /** How far a step is, for whoever looks. */
+  private tell(key: string, line: string): void {
+    this.doing.set(key, line);
+    const card = this.talks.get(key)?.findLast((s) => s.who === "tool");
+    if (card?.who === "tool") report(card, line);
+  }
+
   /** Two missions may be made at once, but only one of them does something heavy. */
   private async alone(projectId: string, id: string, step: PlayStep, signal: AbortSignal): Promise<string> {
     const key = this.key(projectId, id);
     let done!: () => void;
     const before = this.line, mine = new Promise<void>((resolve) => (done = resolve));
     this.line = before.then(() => mine);
-    if (this.inLine++) this.doing.set(key, "Waits until another mission is done with the computer");
+    if (this.inLine++) this.tell(key, "Waits until another mission is done with the computer");
     try {
       await Promise.race([before, new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }))]);
       signal.throwIfAborted();
@@ -319,7 +460,7 @@ export class Plays {
       const { wish } = this.state(projectId, id);
       if (!wish) throw new OrchestratorError("PLAY_NO_WISH", "Say first what the mission should be.");
       const old = existsSync(this.fileOf(this.root(projectId), id)) ? this.read(projectId, id).plan : undefined;
-      const plan = await this.write(projectId, wish, old, signal, (said) => this.doing.set(this.key(projectId, id), said));
+      const plan = await this.write(projectId, wish, old, signal, (said) => this.tell(this.key(projectId, id), said));
       signal.throwIfAborted();
       this.layPlan(projectId, id, plan);
       return `${plan.title}: ${plan.buildings.length} buildings, ${plan.people.length} people, ${plan.stories.length} stories`;
@@ -330,13 +471,13 @@ export class Plays {
     },
     voices: async (projectId, id, signal) => {
       const program = this.voices.program();
-      if (!program) return "no voice program on this computer, so only words are shown";
-      return recordVoices(this.root(projectId), id, this.read(projectId, id).mission, this.voices.speak, { ...program, signal, tell: (said) => this.doing.set(this.key(projectId, id), said) });
+      if (!program) return this.without(projectId, id), "no voice program on this computer, so only words are shown";
+      return recordVoices(this.root(projectId), id, this.read(projectId, id).mission, this.voices.speak, { ...program, signal, tell: (said) => this.tell(this.key(projectId, id), said) });
     },
     music: async (projectId, id, signal) => {
       const program = this.music.program();
-      if (!program) return "no music program on this computer; existing cues are kept";
-      return recordMusic(this.root(projectId), id, this.read(projectId, id).mission, program, this.music.compose, signal, (said) => this.doing.set(this.key(projectId, id), said));
+      if (!program) return this.without(projectId, id), "no music program on this computer; existing cues are kept";
+      return recordMusic(this.root(projectId), id, this.read(projectId, id).mission, program, this.music.compose, signal, (said) => this.tell(this.key(projectId, id), said));
     },
     packs: async (projectId, id) => {
       const root = this.root(projectId), adapter = this.adapter();
@@ -372,6 +513,7 @@ export class Plays {
           if (lost) throw new Error(`${lost[0]} did not come: ${lost[1]}`);
           if (s.missing?.length && (s.missing_retries ?? 0) >= MESH_RETRIES) throw new Error(`Missing static meshes for pieces ${s.missing.join(", ")}.`);
           if (s.status === "ready" && s.ways && !s.owed?.length && !s.missing?.length) return `${s.built?.[1] ?? 0} pieces`;
+          if (s.built?.[1]) this.tell(this.key(projectId, id), `${s.built[0]} of ${s.built[1]} pieces stand`);
           await sleep(1000);
         }
       } finally {
@@ -389,9 +531,9 @@ export class Plays {
         // Somebody may come round the corner at the worst moment, as with any player: a story that can be won is won when it is begun again.
         let trial: Trial;
         for (let tries = 1; ; tries++) {
-          this.doing.set(this.key(projectId, id), `Way ${ways.indexOf(way) + 1} of ${ways.length}${tries > 1 ? ", tried again" : ""}`);
+          this.tell(this.key(projectId, id), `Way ${ways.indexOf(way) + 1} of ${ways.length}${tries > 1 ? ", tried again" : ""}`);
           rmSync(root.resolveRelative(`Saved/Play/${name}`), { recursive: true, force: true });
-          trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name, way, log: root.resolveRelative(`Saved/Logs/play-${name}.log`), signal });
+          trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name, way, log: root.resolveRelative(`Saved/Logs/play-${name}.log`), signal, tell: (said) => this.tell(this.key(projectId, id), said) });
           if (trial.won && tries > 1) again++;
           if (trial.won || tries === TRIES) break;
         }
@@ -419,7 +561,7 @@ export class Plays {
       const { passed, outputTail } = await this.adapter().packageWindowsBuild({ pathBroker: root, archiveRelativeDir: folder, signal });
       signal.throwIfAborted();
       if (!passed) throw new OrchestratorError("PACK_BROKEN", outputTail.split("\n").filter((l) => /error/i.test(l)).slice(-5).join("\n") || outputTail.slice(-500));
-      this.doing.set(this.key(projectId, id), "The packed game plays itself");
+      this.tell(this.key(projectId, id), "The packed game plays itself");
       const exe = root.resolveRelative(`${folder}/Windows/${projectName}/Binaries/Win64/${projectName}.exe`);
       const trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name: `${id}-packed`, log: root.resolveRelative(`Saved/Logs/play-${id}-packed.log`), signal, exe });
       if (!trial.won) throw new OrchestratorError("PLAY_LOST", `The packed game could not be ended: ${trial.told.at(-1) ?? "it did not start"}`);

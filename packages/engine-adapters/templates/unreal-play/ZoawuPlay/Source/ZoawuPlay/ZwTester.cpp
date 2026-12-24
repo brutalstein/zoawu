@@ -153,13 +153,13 @@ namespace
 	struct FScene { const TCHAR* Name; float Seconds; };
 	/** What a body has to be able to do in any game. Those after `drag` are other people at what they do. */
 	const FScene Scenes[] = {
-		{ TEXT("stand"), 2 }, { TEXT("walk"), 2.5f }, { TEXT("bend"), 3 }, { TEXT("run"), 2.5f }, { TEXT("stop"), 1.5f }, { TEXT("about"), 2 },
+		{ TEXT("stand"), 2 }, { TEXT("wait"), 40 }, { TEXT("walk"), 2.5f }, { TEXT("bend"), 3 }, { TEXT("run"), 2.5f }, { TEXT("stop"), 1.5f }, { TEXT("about"), 2 },
 		{ TEXT("draw"), 1.6f }, { TEXT("lowered"), 2.5f }, { TEXT("aim"), 1.2f }, { TEXT("sweep"), 4 }, { TEXT("strafe"), 2 }, { TEXT("fire"), 1.6f }, { TEXT("reload"), 2.6f }, { TEXT("holster"), 1.4f },
 		{ TEXT("low"), 1.2f }, { TEXT("creep"), 2.5f }, { TEXT("low_aim"), 2 }, { TEXT("up"), 1.6f },
 		{ TEXT("take_low"), 3 }, { TEXT("take_high"), 3 }, { TEXT("toss"), 2.5f }, { TEXT("drag"), 8 },
 		{ TEXT("one"), 3 }, { TEXT("two"), 3 }, { TEXT("three"), 3 }, { TEXT("four"), 3 }, { TEXT("five"), 3 }, { TEXT("six"), 3 },
 	};
-	constexpr int32 Alone = 22;
+	constexpr int32 Alone = 23;
 }
 
 void AZwTester::Show(float DeltaSeconds)
@@ -192,6 +192,8 @@ void AZwTester::Show(float DeltaSeconds)
 			Stage = Best + FVector(0, 0, 95);
 			TSet<FName> Seen;
 			for (AZwPerson* Who : Game->People) if (const FName Does = Who->Anim() ? Who->Anim()->Acting() : NAME_None; !Does.IsNone() && !Seen.Contains(Does)) { Seen.Add(Does); Others.Add(Who); }
+			int32 Idle = 0;
+			for (AZwPerson* Who : Game->People) if (Who->Anim() && !Who->Anim()->IsActing() && !Who->bSeated && Who->GetVelocity().Size2D() < 5 && Idle < 2) { ++Idle; Others.Add(Who); }
 			for (AZwPerson* Who : Game->People) if (Who->GetVelocity().Size2D() > 60) Others.Add(Who);
 		}
 		else Note(FString::Printf(TEXT("showed %s: %s"), Scenes[Scene].Name, *Hero->Anim()->Gauge().Since(Known).Say()));
@@ -283,7 +285,7 @@ void AZwTester::Show(float DeltaSeconds)
 		}
 		Look(Middle + Beside, Middle);
 	}
-	if (++Frame % 2 == 0) { ++Shots; Picture(*Name); }
+	if (++Frame % (Is(TEXT("wait")) ? 20 : 2) == 0) { ++Shots; Picture(*Name); }
 }
 
 void AZwTester::Stop(const FString& Why)

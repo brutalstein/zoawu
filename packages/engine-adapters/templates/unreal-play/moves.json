@@ -2,8 +2,16 @@
  "ways": {
   "unarmed": {
    "idle": [
-    "/Game/FreeAnimationLibrary/Animations/Idle/anim_Idle",
+    "/Game/Free/Animations/A_Idle",
+    "/Game/SampleAnimationPack/Animations/Unarmed/AS_M_Unarmed_Idle_01",
     "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"
+   ],
+   "breaks": [
+    "/Game/Free/Animations/A_Idle_Break_01",
+    "/Game/Free/Animations/A_Idle_Break_02",
+    "/Game/Free/Animations/A_Idle_Break_03",
+    "/Game/Free/Animations/A_Idle_Break_04",
+    "/Game/Free/Animations/A_Idle_Break_05"
    ],
    "walk": [
     "/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd",
@@ -167,16 +175,6 @@
   "cower": {
    "clips": [
     "/Game/FreeAnimationLibrary/Animations/Crouch/anim_Crouch_Idle"
-   ],
-   "loop": true
-  },
-  "stand": {
-   "clips": [
-    "/Game/FreeAnimationLibrary/Animations/Idle/anim_Idle",
-    "/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle"
-   ],
-   "or": [
-    "/Game/FreeAnimationsPack/Demo/Characters/Mannequins/Animations/Quinn/MF_Idle"
    ],
    "loop": true
   },

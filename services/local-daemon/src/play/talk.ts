@@ -1,0 +1,78 @@
+import type { Project } from "@zoawu/contracts";
+import { z } from "zod";
+import type { LocalRuntimeServices } from "../runtime/executor.js";
+import { askJson, type MindChoice } from "../runtime/minds.js";
+import type { PlayStep } from "./play.js";
+
+/** What the Studio wants to know before it begins. The person takes an option, or says it in other words. */
+const QuestionSchema = z.object({
+  ask: z.string().min(3).max(160),
+  options: z.array(z.string().min(1).max(60)).min(2).max(4),
+});
+export type Question = z.infer<typeof QuestionSchema>;
+export const AnswersSchema = z.array(z.object({ ask: z.string().min(1).max(160), answer: z.string().trim().min(1).max(400) })).max(6);
+export type Answer = z.infer<typeof AnswersSchema>[number];
+
+/** One line of the chat about a mission: words of the person or the Studio, or a tool at work with what it reported. */
+export type Said =
+  | { at: number; who: "you" | "zoawu"; text: string }
+  | { at: number; who: "tool"; step: PlayStep | "ask"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
+export type ToolLine = Extract<Said, { who: "tool" }>;
+
+const MOST_SAID = 120;
+const MOST_LINES = 40;
+
+/** What does a step, by the name of its sign, and what is run for it. The writer is whoever the person took. */
+export const HANDS: Record<PlayStep, readonly [tool: string, command: string]> = {
+  plan: ["", "writes the plan"],
+  place: ["zoawu", "buildSite"],
+  voices: ["voice", "python lines.py"],
+  music: ["ace-step", "python compose.py"],
+  packs: ["zoawu", "bringPacks, dressPeople"],
+  plugin: ["unreal", "Build.bat Win64 Development"],
+  world: ["unreal", "UnrealEditor world.py"],
+  test: ["unreal", "UnrealEditor -game -ZwTest"],
+  pack: ["unreal", "RunUAT BuildCookRun"],
+};
+
+export function say(talk: Said[], said: Said): void {
+  talk.push(said);
+  if (talk.length > MOST_SAID) talk.splice(0, talk.length - MOST_SAID);
+}
+
+/** A tool tells how far it is. Counting on, as in "3 of 40 lines", goes over the line before. */
+export function report(card: ToolLine, line: string): void {
+  const shape = (s: string) => s.replace(/\d+/g, "#");
+  const last = card.lines.at(-1);
+  if (last === line) return;
+  if (last !== undefined && shape(last) === shape(line)) card.lines.pop();
+  card.lines.push(line);
+  if (card.lines.length > MOST_LINES) card.lines.shift();
+}
+
+/** The last thing that the self-player did, in what was added to its log. Lines of numbers are for the judge. */
+export function lastDeed(log: string): string | undefined {
+  return [...log.matchAll(/ZoawuPlay test [\d.]+ ([^\r\n]+)[\r\n]/g)].map((m) => m[1]!.trim()).filter((s) => !/\w=[\d-]/.test(s)).at(-1)?.slice(0, 160);
+}
+
+/** What the plan is written from: the wish, and what the person settled. */
+export const settled = (ask: string, answers: readonly Answer[]) => (answers.length ? `${ask}\n\nSettled with the person:\n${answers.map((a) => `- ${a.ask} ${a.answer}`).join("\n")}` : ask);
+
+/** For when no mind can be asked. */
+export const PLAIN_QUESTIONS: Question[] = [
+  { ask: "When does it take place?", options: ["Bright day", "Sunset", "Night"] },
+  { ask: "How well is the target guarded?", options: ["Lightly", "As in life", "Heavily"] },
+  { ask: "What should it feel like?", options: ["Calm and clever", "Tense", "Darkly funny"] },
+];
+
+/** One short question to the mind, once for each new mission. The whole of what this chat costs: all else in it is told by the tools themselves. */
+export async function openQuestions(services: LocalRuntimeServices, mind: MindChoice, input: { project: Project; ask: string; signal: AbortSignal }): Promise<Question[]> {
+  const { questions } = await askJson(services, mind, {
+    project: input.project,
+    schema: z.object({ questions: z.array(QuestionSchema).max(4) }),
+    signal: input.signal,
+    quick: true,
+    prompt: `Somebody wants this mission of a stealth game:\n${input.ask}\n\nAsk up to 4 questions whose answers would change the game most and that the wish leaves open: place, time, target, guards, mood, a way they want to see. None if all is said. One short sentence each, 2 to 4 options of at most 5 words, in the language of the wish.`,
+  });
+  return questions;
+}
