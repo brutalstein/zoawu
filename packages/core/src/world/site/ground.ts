@@ -1,5 +1,5 @@
 import type { GroundUse } from "@zoawu/contracts";
-import { chance, pick, turned, type Goods, type Rect } from "./goods.js";
+import { chance, footprint, pick, turned, type Goods, type Rect } from "./goods.js";
 import type { HouseDrawing } from "./house.js";
 import type { Furnished } from "./room.js";
 
@@ -17,15 +17,16 @@ export const groundSize = (use: GroundUse) => SIZE[use];
 
 export function layGround(use: GroundUse, goods: Goods, words: string): GroundLayout {
   const [w, d] = SIZE[use];
-  const out: GroundLayout = { size: [w, d], puts: [], spots: [], tops: [], lamps: [], free: [] };
   const drawing: HouseDrawing = { high: 300, floors: [], walls: [], posts: [], beams: [], rails: [], steps: [] };
   const taken: Rect[] = [];
+  const room = { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 };
+  const ways = [use === "pool" ? { x: 0, y: -550, z: 90 } : { x: 0, y: room.y0 + 60 }];
+  const out: GroundLayout = { size: [w, d], room, ways, taken, puts: [], spots: [], tops: [], lamps: [], free: [] };
   const put = (role: string, x: number, y: number, yaw = 0, z = 0, blocks = true): P3 => {
     const good = pick(goods, role, words);
     if (!good) return [0, 0, 0];
     out.puts.push({ role, asset: good.asset, x, y, z, yaw: yaw + (good.yaw ?? 0) });
-    const reach = Math.max(good.size[0], good.size[1]) / 2;
-    if (blocks) taken.push({ x0: x - reach, x1: x + reach, y0: y - reach, y1: y + reach });
+    if (blocks) taken.push(footprint(good, x, y, yaw + (good.yaw ?? 0)));
     return good.size;
   };
   const table = (x: number, y: number, z = 0, kind: "garden-" | "yard-" = "garden-") => {
@@ -146,6 +147,7 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
     for (const x of [-290, 290]) lamp(x > 0 ? 290 : -290, to - 470);
     out.spots.push({ act: "stand", x: 0, y: to - 60, yaw: 90 }, { act: "phone", x: -200, y: to - 200, yaw: 180 });
     for (let y = from + 200; y < to; y += 220) out.free.push({ x: 0, y });
+    taken.push({ x0: room.x0, x1: -120, y0: from, y1: to - 520 }, { x0: 120, x1: room.x1, y0: from, y1: to - 520 });
     out.drawing = drawing;
     return out;
   }

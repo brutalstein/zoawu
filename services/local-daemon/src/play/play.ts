@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CastIdSchema, MissionSchema, SitePlanSchema, type Mission, type SitePlan } from "@zoawu/contracts";
@@ -65,17 +65,23 @@ const TRIAL_MS = 15 * 60_000;
 const STOP_MS = 5_000;
 const TRIES = 2;
 
-const playUnreal: Player = ({ projectFile, map, name, way, log, signal, exe }) =>
-  new Promise((resolve, reject) => {
-    const began = Date.now();
+const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, exe }) => {
+  const began = Date.now(), current = `${log}.${randomUUID()}.log`;
+  rmSync(log, { force: true });
+  const failed = await new Promise<string | undefined>((resolve, reject) => {
     const game = spawn(
       exe ?? unreal().editorExe,
-      [...(exe ? [map] : [projectFile, map, "-game"]), "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-ExecCmds=r.MotionBlur.Amount 0", "-LogCmds=LogTemp Verbose", `-abslog=${log}`],
+      [...(exe ? [map] : [projectFile, map, "-game"]), "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-ExecCmds=r.MotionBlur.Amount 0", "-LogCmds=LogTemp Verbose", `-abslog=${current}`],
       { stdio: "ignore", timeout: TRIAL_MS, ...(signal && { signal }) },
     );
     game.once("error", reject);
-    game.once("exit", () => resolve(readTrial(existsSync(log) ? readFileSync(log, "utf8") : "", (Date.now() - began) / 1000)));
+    game.once("exit", (code, killed) => resolve(code === 0 ? undefined : `The self-player exited with ${killed ?? `code ${code}`}.`));
   });
+  const text = existsSync(current) ? readFileSync(current, "utf8") : "";
+  if (existsSync(current)) renameSync(current, log);
+  const trial = readTrial(text, (Date.now() - began) / 1000);
+  return failed ? { ...trial, won: false, told: trial.told.length && !trial.won ? trial.told : [...trial.told, failed] } : trial;
+};
 
 const openUnreal = (projectFile: string, map: string) => {
   const game = spawn(unreal().editorExe, [projectFile, map, "-game", "-fullscreen", "-nosplash"], { stdio: "ignore", detached: true });
@@ -387,6 +393,8 @@ export class Plays {
     pack: async (projectId, id, signal) => {
       const root = this.root(projectId), { fullPath, projectName } = readUProject(root.canonicalRoot), folder = `Builds/${id}`;
       if (!hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap")) throw new OrchestratorError("PLAY_NOT_BUILT", "The place is not built yet.");
+      const { bavail, bsize } = statfsSync(root.canonicalRoot, { bigint: true });
+      if (bavail * bsize < 21n * 2n ** 30n) throw new OrchestratorError("PACK_NO_SPACE", "Not enough disk space to cook and pack this game. Free at least 21 GiB on the project drive.");
       this.world.close(projectId, id);
       await this.world.gone(projectId, id);
       const { packs } = playBook("people") as Wardrobe;

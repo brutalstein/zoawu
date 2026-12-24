@@ -3,6 +3,8 @@ import { SitePlanSchema, type SitePlan } from "@zoawu/contracts";
 import { buildSite, checkMission, checkSite, Land, type Goods, type SiteLook } from "@zoawu/core";
 import { describe, expect, it } from "vitest";
 import { layGround } from "../../packages/core/src/world/site/ground.js";
+import { footprint, turned } from "../../packages/core/src/world/site/goods.js";
+import { layHouse } from "../../packages/core/src/world/site/house.js";
 import { leavesWay } from "../../packages/core/src/world/site/room.js";
 import { atoll } from "../support/atoll.js";
 
@@ -108,6 +110,85 @@ describe("a site", () => {
     // Beside a seat will do, but whoever stands somewhere has to get there.
     expect(leavesWay(room, [], doors, stand)).toBe(true);
     expect(leavesWay(room, [{ x0: 250, x1: 350, y0: 0, y1: 260 }], doors, stand)).toBe(false);
+  });
+
+  it("leaves a way to final spots and things across different plans", () => {
+    const blocked: string[] = [];
+    for (const [i, title] of ["Still Water", "Spring Tide", "Blue Hour", "No Wind", "Low Sun", "Far Shore", "Glass Sea", "Last Light", "Wild Rain", "White Reef", "Fire Sky", "Deep Blue"].entries()) {
+      const plan = atoll();
+      plan.title = title;
+      plan.land.size = 420 + i * 65;
+      for (const [j, room] of plan.buildings.flatMap((b) => b.rooms).entries()) room.area = Math.round(room.area * (0.7 + (i + j) % 7 * 0.15));
+      const { mission, recipe } = build(plan);
+      const roomSpots = (id: string) => plan.people.flatMap((person) => person.round.flatMap((stop, j) => {
+        if (stop.in !== id) return [];
+        const route = mission.people.find((p) => p.id === person.id)!.route[j]!;
+        return [mission.spots.find((s) => s.id === route.spot)!];
+      }));
+      const thingsIn = (id: string) => plan.things.filter((t) => t.in === id && !mission.start_with.includes(t.id) && !plan.people.some((p) => p.carries.includes(t.id))).map((t) => mission.things.find((m) => m.id === t.id)!);
+      for (const building of plan.buildings) for (const { id, rect, holes, use } of layHouse(building).rooms) {
+        if (use === "hall") continue;
+        const zone = mission.zones.find((z) => z.id === id)!;
+        const local = (at: number[]) => {
+          const [x, y] = turned(at[0]! - zone.at[0], at[1]! - zone.at[1], -zone.yaw);
+          return { x: x + (rect.x0 + rect.x1) / 2, y: y + (rect.y0 + rect.y1) / 2 };
+        };
+        const ways = holes.filter((h) => h.way).map(({ side, from, to }) => {
+          const mid = (from + to) / 2;
+          return { x: side === "w" ? rect.x0 + 55 : side === "e" ? rect.x1 - 55 : mid,
+            y: side === "s" ? rect.y0 + 55 : side === "n" ? rect.y1 - 55 : mid };
+        });
+        const taken = recipe.pieces.flatMap((p) => {
+          if (p.what !== "asset" || !p.bounds || !p.id.startsWith(`${id}-`) || Math.abs(p.at[2] - zone.at[2]) > 1 || p.bounds[2] < 20) return [];
+          const { x, y } = local(p.at), [w, d] = p.bounds;
+          if (x < rect.x0 || x > rect.x1 || y < rect.y0 || y > rect.y1) return [];
+          const [ax, ay] = turned(w / 2, d / 2, p.turn[1] - zone.yaw), [bx, by] = turned(w / 2, -d / 2, p.turn[1] - zone.yaw);
+          const hw = Math.max(Math.abs(ax), Math.abs(bx)), hd = Math.max(Math.abs(ay), Math.abs(by));
+          return [{ x0: x - hw, x1: x + hw, y0: y - hd, y1: y + hd }];
+        });
+        const things = thingsIn(id);
+        for (const thing of things) {
+          if (!thing.mesh || !["outfit", "container", "trap", "switch"].includes(thing.kind) || Math.abs(thing.at[2] - zone.at[2]) > 1) continue;
+          const good = Object.values(goods).flat().find((g) => g.asset === thing.mesh)!;
+          const { x, y } = local(thing.at), [w, d] = good.yaw && good.yaw % 180 ? [good.size[1], good.size[0]] : good.size;
+          const [ax, ay] = turned(w / 2, d / 2, thing.yaw - zone.yaw), [bx, by] = turned(w / 2, -d / 2, thing.yaw - zone.yaw);
+          const hw = thing.scale * Math.max(Math.abs(ax), Math.abs(bx)), hd = thing.scale * Math.max(Math.abs(ay), Math.abs(by));
+          taken.push({ x0: x - hw, x1: x + hw, y0: y - hd, y1: y + hd });
+        }
+        const spots = roomSpots(id).map((s) => ({ ...local(s.at), id: s.id, act: s.seat ? "sit" as const : "stand" as const }));
+        if (!leavesWay(rect, taken, ways, spots)) blocked.push(`${title}: ${id} (${spots.filter((s) => !leavesWay(rect, taken, ways, [s])).map((s) => s.id).join(", ")})`);
+        for (const thing of things) if (!leavesWay(rect, taken, ways, [{ ...local(thing.at), act: "sit" }])) blocked.push(`${title}: ${thing.id}`);
+      }
+      for (const { id, use } of plan.grounds) {
+        const { room, ways, taken } = layGround(use, goods, `${title} ${id}`), zone = mission.zones.find((z) => z.id === id)!;
+        const local = ([x, y]: number[]) => turned(x! - zone.at[0], y! - zone.at[1], -zone.yaw);
+        const things = thingsIn(id);
+        for (const thing of things) {
+          if (!thing.mesh || !["outfit", "container", "trap", "switch"].includes(thing.kind)) continue;
+          const good = Object.values(goods).flat().find((g) => g.asset === thing.mesh)!;
+          taken.push(footprint(good, ...local(thing.at), thing.yaw - zone.yaw, thing.scale));
+        }
+        const points = [...roomSpots(id).map((s) => ({ ...s, near: s.seat })), ...things.map((t) => ({ ...t, near: true }))].map((p) => {
+          const [x, y] = local(p.at);
+          return { x, y, id: p.id, act: p.near ? "sit" as const : "stand" as const };
+        });
+        if (!leavesWay(room, taken, ways, points)) blocked.push(`${title}: ${id} (${points.filter((p) => !leavesWay(room, taken, ways, [p])).map((p) => p.id).join(", ")})`);
+      }
+    }
+    expect(blocked).toEqual([]);
+  });
+
+  it("keeps later stops and a story pickup on the pool deck", () => {
+    const plan = atoll(), guest = plan.people.find((p) => p.id === "mei")!;
+    guest.round = [...guest.round, ...(["talk", "phone", "stand", "search", "use", "drink", "sit", "eat"] as const).map((act) => ({ in: "pool", act, seconds: 20, says: "" }))];
+    plan.things.find((t) => t.id === "wrench")!.in = "pool";
+    const { mission } = build(plan), zone = mission.zones.find((z) => z.id === "pool")!;
+    const points = [mission.things.find((t) => t.id === "wrench")!.at, ...guest.round.flatMap((stop, i) => stop.in === "pool" ? [mission.spots.find((s) => s.id === mission.people.find((p) => p.id === guest.id)!.route[i]!.spot)!.at] : [])];
+    for (const at of points) {
+      const [x, y] = turned(at[0] - zone.at[0], at[1] - zone.at[1], -zone.yaw);
+      expect(Math.abs(x) > 560 || Math.abs(y - 100) > 300).toBe(true);
+      expect(at[2]).toBeGreaterThanOrEqual(zone.at[2] + 149);
+    }
   });
 
   it("has room to turn onto the stairs at both ends", () => {
