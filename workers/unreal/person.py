@@ -261,9 +261,10 @@ class Person:
 
     def rig(self, data):
         """Epic's service gives the face its joints and shapes, while the editor goes on. The first request asks for a sign-in in the browser."""
-        self.rigged = self.stale = True
         kind = getattr(unreal.MetaHumanRigType, data["type"].upper())
+        self.unrig()
         self.maker.request_auto_rigging(self.asset, unreal.MetaHumanCharacterAutoRiggingRequestParams(blocking=False, report_progress=False, rig_type=kind))
+        self.rigged = self.stale = True
 
     def textures(self, data):
         """Epic's service gives the skin its maps in full resolution. Needs the sign-in of the rig."""

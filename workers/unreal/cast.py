@@ -12,6 +12,7 @@ that differ are applied again. Names inside a part are the engine's own property
 the engine can change, the recipe can change, without new code here.
 """
 
+import errno
 import json
 import math
 import os
@@ -49,18 +50,27 @@ class Set:
     def put(self, kind, at=(0, 0, 0), turn=(0, 0, 0)):
         return self.stage.spawn_actor_from_class(getattr(unreal, kind), unreal.Vector(*at), unreal.Rotator(*turn), True)
 
+    def clear(self):
+        for actor in self.lit:
+            self.stage.destroy_actor(actor)
+        self.look, self.lit = None, []
+        if self.camera:
+            self.stage.destroy_actor(self.camera)
+            self.camera = None
+
     def light(self, things, centre):
         if self.look == (things, centre):
             return
         for actor in self.lit:
             self.stage.destroy_actor(actor)
-        self.look, self.lit = (things, centre), []
+        self.look, self.lit = None, []
         for thing in things:
             if thing["class"] == "Backdrop":
                 self.lit += self.backdrop(centre, thing.get("set", {}).get("color", [0.18, 0.18, 0.19]))
                 continue
             at = [c + a for c, a in zip(centre, thing.get("at", (0, 0, 0)))]
             actor = self.put(thing["class"], at)
+            self.lit.append(actor)
             if "aim" in thing:
                 to = unreal.Vector(*[c + a for c, a in zip(centre, thing["aim"])])
                 actor.set_actor_rotation(unreal.MathLibrary.find_look_at_rotation(unreal.Vector(*at), to), False)
@@ -73,13 +83,14 @@ class Set:
             apply(part, thing.get("set", {}))
             if "scale" in thing:
                 actor.set_actor_scale3d(unreal.Vector(*thing["scale"]))
-            self.lit.append(actor)
+        self.look = (things, centre)
 
     def backdrop(self, centre, colour):
         """A photographer's room all around the person, so that whoever walks around them always has it behind."""
         paper = None
         for mesh, z, scale in (("/Engine/EngineSky/SM_SkySphere", 0.0, None), ("/Engine/BasicShapes/Plane", 0.0, (30, 30, 1))):
             actor = self.put("StaticMeshActor", (centre[0], centre[1], z))
+            yield actor
             part = actor.static_mesh_component
             part.set_mobility(unreal.ComponentMobility.MOVABLE)
             part.set_static_mesh(unreal.load_asset(mesh))
@@ -88,7 +99,6 @@ class Set:
             paper = paper or part.create_dynamic_material_instance(0, unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial"))
             paper.set_vector_parameter_value("Color", unreal.LinearColor(*colour, 1.0))
             part.set_material(0, paper)
-            yield actor
 
     def frame(self, shot, centre):
         """The camera by meaning: bearing from the person's front, height of the lens over the eyes, distance."""
@@ -144,11 +154,11 @@ class Desk(desk.Desk):
         stage = f"{HOME}/Stage"
         levels.load_level(stage) if unreal.EditorAssetLibrary.does_asset_exist(stage) else levels.new_level(stage)
         yield from wait(5)
-        self.set = Set()
         os.makedirs(self.shelf, exist_ok=True)
-        self.person = Person(self.read()["name"], self.shelf)
-        self.making = Making(self.person, self.out, self.shelf, self.log)
         try:
+            self.set = Set()
+            self.person = Person(self.read()["name"], self.shelf)
+            self.making = Making(self.person, self.out, self.shelf, self.log)
             self.person.stand()
             self.score = Score(self.person.actor, os.path.dirname(self.recipe_path))
             yield from wait(5)
@@ -156,9 +166,16 @@ class Desk(desk.Desk):
             self.log.append(f"stage: {time.time() - t:.2f} s")
             yield from self.turns()
         finally:
-            if self.score:
-                self.score.clear()
-            self.person.leave()
+            try:
+                if self.score:
+                    self.score.clear()
+            finally:
+                try:
+                    if self.person:
+                        self.person.leave()
+                finally:
+                    if self.set:
+                        self.set.clear()
 
     def turn(self):
         recipe = self.news(self.recipe_path)
@@ -184,8 +201,8 @@ class Desk(desk.Desk):
             return
         for name, number in self.desk["make"].items():
             if self.filled.get(name) != number:
-                self.filled[name] = number
-                yield from self.shoot([s for s in self.recipe["shots"] if s["name"] == name], number)
+                if (yield from self.shoot([s for s in self.recipe["shots"] if s["name"] == name], number)):
+                    self.filled[name] = number
                 self.shown = None  # the camera stood somewhere else
                 return
         self.making.keep()
@@ -242,7 +259,7 @@ class Desk(desk.Desk):
 
     def shoot(self, shots, number=None):
         """The shots that differ from their picture, or the one that was ordered."""
-        started, pictures = time.time(), []
+        started, pictures, done = time.time(), [], True
         for shot in shots:
             wanted = self.wish(shot)
             if number is None and wanted == self.taken.get(shot["name"]):
@@ -254,8 +271,11 @@ class Desk(desk.Desk):
             if whole:
                 self.taken[shot["name"]] = self.wish(shot)
                 pictures.append(shot["name"])
+            else:
+                done = False
         self.log.append(f"pictures {pictures}: {time.time() - started:.1f} s")
         self.say("ready")
+        return done
 
     def wish(self, shot):
         """Everything a picture depends on: when this is the same, so is the picture."""
@@ -377,11 +397,12 @@ class Desk(desk.Desk):
         name, face = str(left[0].asset_name), left[0].get_asset()
         self.say("ready", portraits=[len(faces) - len(left), len(faces)])
         self.score.rest()
+        actor, closing = None, False
         maker.try_add_object_to_edit(face)
-        rays(False)  # somebody who comes and goes while rays are traced takes the graphics driver down
-        yield from wait(5)
-        actor = maker.spawn_meta_human_actor(face, True)
         try:
+            rays(False)  # somebody who comes and goes while rays are traced takes the graphics driver down
+            yield from wait(5)
+            actor = maker.spawn_meta_human_actor(face, True)
             actor.set_actor_location(unreal.Vector(0, AWAY, 0), False, True)
             maker.assemble_for_preview(face)
             yield from wait(10)
@@ -390,13 +411,22 @@ class Desk(desk.Desk):
             self.set.light(PORTRAIT_LIGHT, eyes)
             self.set.frame(PORTRAIT, eyes)
             yield from self.photograph({**PORTRAIT, "name": "portrait"})
-            os.replace(os.path.join(self.out, "portrait.png"), os.path.join(self.shelf, f"{name}.png"))
+            move_file(os.path.join(self.out, "portrait.png"), os.path.join(self.shelf, f"{name}.png"))
+        except GeneratorExit:
+            closing = True
+            raise
         finally:
-            self.set.stage.destroy_actor(actor)
-            maker.remove_object_to_edit(face)
-            self.shown = None
-            yield from wait(10)
-            rays(True)
+            try:
+                try:
+                    if actor:
+                        self.set.stage.destroy_actor(actor)
+                finally:
+                    maker.remove_object_to_edit(face)
+                self.shown = None
+                if not closing:
+                    yield from wait(10)
+            finally:
+                rays(True)
         self.say("ready", portraits=[len(faces) - len(left) + 1, len(faces)])
 
 
@@ -406,6 +436,22 @@ PORTRAIT_LIGHT = [
     {"class": "RectLight", "at": at, "aim": [0, 0, 0], "set": {"intensity_units": "candelas", "intensity": power, "use_temperature": True, "temperature": warmth, "source_width": 120, "source_height": 120, "attenuation_radius": 1000}}
     for at, power, warmth in (([105, 110, 45], 40, 5600), ([-110, 130, 10], 12, 6500), ([-90, -130, 60], 22, 7500))
 ]
+
+
+def move_file(src, dst):
+    try:
+        os.replace(src, dst)
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        pending = dst + ".new"
+        try:
+            shutil.copyfile(src, pending)
+            os.replace(pending, dst)
+        finally:
+            if os.path.exists(pending):
+                os.remove(pending)
+        os.remove(src)
 
 
 def rays(on):

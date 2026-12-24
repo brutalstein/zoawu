@@ -266,7 +266,7 @@ class Desk(desk.Desk):
         try:
             return player.making.arrived()
         except RuntimeError as problem:  # the scene goes on without their face
-            self.say("ready", wrong=[*self.card.get("wrong", []), {"who": player.who, "says": str(problem)}])
+            self.say("ready", wrong=[*self.card.get("wrong", []), {"who": player.who, "says": str(problem)}], people=self.known())
             return []
 
     def faces(self):
@@ -282,7 +282,12 @@ class Desk(desk.Desk):
 
     def known(self):
         """Where everybody begins, and whether their face can move yet."""
-        return {who: {"at": self.stands[who], "face": "there" if p.moves() else "missing" if p.making.refused else "coming"} for who, p in self.players.items()}
+        def face(p):
+            if p.moves():
+                return "there"
+            m = p.making
+            return "coming" if "rig" in m.coming or (os.path.exists(m.signed) and m.refused is None and "rig" in m.owed(p.recipe)) else "missing"
+        return {who: {"at": self.stands[who], "face": face(p)} for who, p in self.players.items()}
 
     # ---- the scene
 
