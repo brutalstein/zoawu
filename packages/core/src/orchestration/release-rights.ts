@@ -15,6 +15,9 @@ export function recordingLicense(said: unknown): LicenseClassification {
 /** Where a scan must say it comes from, for its license to be believed: both libraries give everything away as CC0. */
 export const scanPage = (scan: string): string => (scan.startsWith("acg-") ? `https://ambientcg.com/a/${scan.slice(4)}` : `https://polyhaven.com/a/${scan}`);
 
+/** What the paper of a model says that Zoawu made from words, with programs whose license it names. */
+export const MADE_HERE = "made here";
+
 /** Studio files travel with a project and have no asset revision in the database. */
 export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker): string[] {
   const blockers: string[] = [];
@@ -77,8 +80,10 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
         piece.what === "house" ? Object.values(piece.of ?? {}).map(({ surface }) => surface) : [];
       for (const scan of scans) {
         if (!scan) continue;
-        const source = read(`Scans/${scan}/source.json`) as { source?: unknown; license?: unknown } | undefined;
-        check(`Place ${parsed.data.name}'s scan ${scan}`, "it with a scan cleared for commercial use", source?.license === "cc0" && source.source === scanPage(scan) ? "cc0" : "unknown");
+        const source = read(`Scans/${scan}/source.json`) as { source?: unknown; license?: unknown; model_sha256?: unknown } | undefined;
+        const model = root.resolveRelative(`Scans/${scan}/${scan}.bin`);
+        const ours = source?.source === MADE_HERE && existsSync(model) && source.model_sha256 === createHash("sha256").update(readFileSync(model)).digest("hex");
+        check(`Place ${parsed.data.name}'s scan ${scan}`, "it with a scan cleared for commercial use", ours ? recordingLicense(source.license) : source?.license === "cc0" && source.source === scanPage(scan) ? "cc0" : "unknown");
       }
     }
   }

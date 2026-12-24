@@ -40,11 +40,12 @@ import { Library } from "../library/library.js";
 import { Live } from "./live.js";
 import type { MindChoice } from "../runtime/minds.js";
 import { readBrief } from "../plan/read.js";
+import { Maker, MakeSchema, type RunProgram } from "../library/maker.js";
 import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
 import { StockRoom } from "../runtime/stock.js";
-import { earProgram, musicProgram, voiceProgram } from "../runtime/tools.js";
+import { earProgram, musicProgram, program, voiceProgram } from "../runtime/tools.js";
 import { castRoute } from "../routes/cast.js";
 import { arcadeRoute } from "../routes/arcade.js";
 import { Arcade, type ArcadeHands } from "../arcade/arcade.js";
@@ -66,7 +67,7 @@ export interface DaemonOptions {
   port?: number;
   bearerToken?: string;
   /** The programs of this computer that rooms run. Tests put their own in place. */
-  programs?: { openEditor?: OpenEditor; record?: Recorder; library?: Library; bringPlayer?: () => void; arcade?: Partial<ArcadeHands> };
+  programs?: { openEditor?: OpenEditor; record?: Recorder; library?: Library; bringPlayer?: () => void; arcade?: Partial<ArcadeHands>; make?: RunProgram };
 }
 
 export interface StartedDaemon {
@@ -373,6 +374,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         for (const { id, open } of films.list(projectId).scenes) if (open) films.close(projectId, id);
         await plays.stopAll(projectId);
         await arcade.stop(projectId);
+        await maker.stopAll(projectId);
         engine.setProjectRemoved(projectId, true);
         sendJson(res, 200, { folder: engine.getProjectPathBroker(projectId).canonicalRoot });
         return;
@@ -569,6 +571,22 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const kind = url.searchParams.get("kind") === "surfaces" ? "textures" : "models";
         sendJson(res, 200, { cards: await library.catalog(kind) });
         return;
+      }
+
+      const makeMatch = /^\/v1\/projects\/([^/]+)\/models\/make(?:\/([0-9a-f-]{36}))?$/.exec(url.pathname);
+      if (makeMatch?.[1]) {
+        const { project_id } = engine.getProject(makeMatch[1]);
+        if (!makeMatch[2] && method === "GET") {
+          sendJson(res, 200, { can: maker.can(), making: maker.list(project_id) });
+          return;
+        } else if (!makeMatch[2] && method === "POST") {
+          sendJson(res, 202, { making: maker.begin(project_id, MakeSchema.parse(await readJsonBody(req))) });
+          return;
+        } else if (makeMatch[2] && method === "DELETE") {
+          maker.drop(project_id, makeMatch[2]);
+          sendJson(res, 200, { can: maker.can(), making: maker.list(project_id) });
+          return;
+        }
       }
 
       const modelMatch = /^\/v1\/projects\/([^/]+)\/models(?:\/([^/]+)\/picture)?$/.exec(url.pathname);
@@ -779,6 +797,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     speak: speakLines,
   }, { program: () => musicProgram(options.homeDir), compose: composeMusic }, undefined, undefined, undefined, (projectId, { ask, mind }, signal) => openQuestions(services, mind, { project: engine.getProject(projectId), ask, signal }),
     (projectId, { ask, mind }, papers, signal) => notePapers(services, mind, { project: engine.getProject(projectId), ask, papers, signal }));
+  const maker = new Maker(models, (kind) => program(options.homeDir, kind), plays.line, programs.make);
   const arcade = new Arcade(engine, options.homeDir, {
     ask: (project, { ask, mind }, signal) => openQuestions(services, mind, { project, ask, signal }, LIGHT),
     read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: LIGHT.of }),
@@ -823,7 +842,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       try {
         live.close();
         easel.close();
-        await Promise.all([plays.stopAll(), arcade.stop(), recordings.stopAll()]);
+        await Promise.all([plays.stopAll(), arcade.stop(), maker.stopAll(), recordings.stopAll()]);
         await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
           server.close((err) => (err ? reject(err) : resolve()));
         })]);

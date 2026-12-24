@@ -343,6 +343,76 @@
   width: 22px;
   height: 22px;
 }
+.cards button.bring {
+  align-content: center;
+  gap: 3px;
+  padding: 0;
+  border: 1.5px dashed rgb(255 255 255 / 0.22);
+  background: none;
+}
+.cards button.bring:hover,
+.cards button.bring[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+.cards .making {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  min-height: 134px;
+  padding: 10px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: var(--r-in);
+}
+.cards .making > :is(span, small) {
+  padding: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.making small {
+  color: var(--muted);
+}
+.making[data-busy] small {
+  animation: making 1.8s ease-in-out infinite alternate;
+}
+@keyframes making {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .making[data-busy] small {
+    animation: none;
+  }
+}
+.cards .making .btn {
+  position: absolute;
+  width: auto;
+  padding: 4px;
+  top: 6px;
+  right: 6px;
+}
+.make-model {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.make-model > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.make-model label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.make-model input[type="number"] {
+  width: 76px;
+}
 .drop-here {
   position: absolute;
   inset: calc(var(--top) + 8px) 12px 12px;

@@ -5,12 +5,15 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { WorldRecipeSchema, type WorldPiece, type WorldRecipe } from "@zoawu/contracts";
-import { ZoawuEngine } from "@zoawu/core";
+import { PolicyBroker, SafePathBroker, ZoawuEngine } from "@zoawu/core";
 import { EMPTY_WORLD, Library, recipeOf, scanMeasures, startLocalDaemon, type StartedDaemon, type Tools } from "@zoawu/local-daemon";
 import { PolyHaven, type ScanCard, type ScanSource } from "@zoawu/providers";
 import * as minds from "../../services/local-daemon/src/runtime/minds.js";
 import { checkPlace, drawSky, settlePlace } from "../../services/local-daemon/src/world/place.js";
+import { studioReleaseBlockers } from "../../packages/core/src/orchestration/release-rights.js";
+import type { RunProgram } from "../../services/local-daemon/src/library/maker.js";
 import { fakeEditor, testServices } from "../support/doubles.js";
+import { twoCubes } from "../support/glb.js";
 
 const CRATE: ScanCard = { id: "crate", name: "Crate", about: "", tags: ["wood"], size: [60, 40, 35], whole: [60, 40, 35], picture: "", by: ["Ann"] };
 const BRICK: ScanCard = { id: "brick", name: "Brick", about: "", tags: [], size: [250, 250], whole: [250, 250], picture: "", by: [] };
@@ -34,6 +37,7 @@ let base: string;
 let shelf: Shelf;
 let allowed: Set<string>;
 let editorAddress: string;
+let make: RunProgram;
 
 async function call(method: string, route: string, body?: unknown) {
   const res = await fetch(`${route.startsWith("/v1") ? daemon.url : base}${route}`, {
@@ -76,7 +80,7 @@ beforeEach(async () => {
     homeDir: home,
     engine,
     services: testServices(engine),
-    programs: { openEditor: (input) => ((editorAddress = input.live), fakeEditor(input)), library, bringPlayer: () => undefined },
+    programs: { openEditor: (input) => ((editorAddress = input.live), fakeEditor(input)), library, bringPlayer: () => undefined, make: (exe, args, signal) => make(exe, args, signal) },
   });
 });
 afterEach(async () => {
@@ -511,21 +515,63 @@ describe("the live picture", () => {
   });
 });
 
-/** Two cubes of a metre, three metres apart, as one .glb. */
-function twoCubes(): Buffer {
-  const points = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((c) => [0, 1, 2].map((i) => ((c >> i) & 1 ? 0.5 : -0.5)));
-  const bin = Buffer.alloc(96);
-  points.forEach((n, i) => bin.writeFloatLE(n, i * 4));
-  const text = JSON.stringify({
-    asset: { version: "2.0" },
-    scenes: [{ nodes: [0, 1] }],
-    nodes: [{ mesh: 0 }, { mesh: 0, translation: [3, 0, 0] }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-    accessors: [{ bufferView: 0, componentType: 5126, count: 8, type: "VEC3", min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] }],
-    bufferViews: [{ buffer: 0, byteLength: 96 }],
-    buffers: [{ byteLength: 96 }],
+describe("a model from words or a picture", () => {
+  const kit = (id: string, license: string) => {
+    const dir = path.join(home, "tools", id);
+    mkdirSync(path.join(dir, "models"), { recursive: true });
+    for (const file of ["app.exe", "model.gguf"]) writeFileSync(path.join(dir, file), "x");
+    writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ name: id, cli: "app.exe", model: id === "shapes" ? "models" : "model.gguf", license }));
+  };
+  const knock = async (method: string, at = "", body?: object) => {
+    const res = await fetch(`${base.replace(/world$/, "models")}${at}`, { method, headers: { authorization: `Bearer ${daemon.token}` }, ...(body && { body: JSON.stringify(body) }) });
+    return { status: res.status, json: (await res.json()) as any };
+  };
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(16)]);
+  const none = () => expect.poll(async () => (await knock("GET", "/make")).json.making).toEqual([]);
+
+  it("draws it, shapes it to size, and may be sold", async () => {
+    project("local-only");
+    expect((await knock("GET", "/make")).json).toEqual({ can: { words: false, picture: false }, making: [] });
+    expect((await knock("POST", "/make", { words: "A hydrant", size: 80 })).json.error.message).toMatch(/Install Shapes/);
+    kit("shapes", "mit");
+    expect((await knock("POST", "/make", { words: "A hydrant", size: 80 })).json.error.message).toMatch(/Install Pictures/);
+    kit("pictures", "apache_2_0");
+    const ran: string[][] = [];
+    make = async (exe, args) => {
+      ran.push([path.basename(path.dirname(exe)), ...args]);
+      if (exe.includes("pictures")) writeFileSync(args.at(-1)!, PNG);
+      else if (args.includes("1024")) throw new Error("out of memory");
+      else writeFileSync(args[1]!, twoCubes());
+    };
+    expect((await knock("POST", "/make", { words: "A red hydrant, rusty", size: 80 })).status).toBe(202);
+    await none();
+    expect(ran.map((r) => [r[0], r[r.indexOf("--res") + 1]])).toEqual([["pictures", "pictures"], ["shapes", "1024"], ["shapes", "512"]]);
+    expect(ran[0]![ran[0]!.indexOf("--prompt") + 1]).toMatch(/^A red hydrant, rusty\. A single object/);
+    expect((await knock("GET")).json.models).toEqual([{ id: "own_a-red-hydrant", name: "A red hydrant", size: [80, 20, 20], picture: true }]);
+
+    await call("POST", "", { id: "alley", name: "Alley" });
+    const { recipe, revision } = (await call("GET", "/alley")).json;
+    await call("PUT", "/alley", { revision, recipe: { ...recipe, pieces: [{ id: "hydrant", what: "scan", scan: "own_a-red-hydrant", at: [0, 0, 0] }] } });
+    const blockers = () => studioReleaseBlockers(new SafePathBroker(root), new PolicyBroker());
+    expect(blockers()).toEqual([]);
+    writeFileSync(path.join(root, "Scans/own_a-red-hydrant/own_a-red-hydrant.bin"), "somebody else's");
+    expect(blockers()).toEqual([expect.stringContaining("own_a-red-hydrant")]);
   });
-  const json = Buffer.from(text.padEnd(Math.ceil(text.length / 4) * 4));
-  const head = (...n: number[]) => Buffer.from(new Uint32Array(n).buffer);
-  return Buffer.concat([head(0x46546c67, 2, 28 + json.length + bin.length, json.length, 0x4e4f534a), json, head(bin.length, 0x004e4942), bin]);
-}
+
+  it("takes a picture of the person's own, whose rights it does not know, and stops when asked", async () => {
+    project("local-only");
+    kit("shapes", "mit");
+    make = async (_, args) => writeFileSync(args[1]!, twoCubes());
+    expect((await knock("POST", "/make", { words: "Vase", size: 30, picture: Buffer.from("GIF89a not a picture").toString("base64") })).json.error.message).toMatch(/PNG or a JPEG/);
+    await knock("POST", "/make", { words: "Vase", size: 30, picture: PNG.toString("base64") });
+    await none();
+    expect(JSON.parse(readFileSync(path.join(root, "Scans/own_vase/source.json"), "utf8"))).toMatchObject({ source: "own file", license: "unknown" });
+
+    make = (_exe, _args, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    const { making } = (await knock("POST", "/make", { words: "Lamp", size: 30, picture: PNG.toString("base64") })).json;
+    await knock("POST", "/make", { words: "Chair", size: 90, picture: PNG.toString("base64") });
+    expect((await knock("GET", "/make")).json.making.map((m: any) => [m.name, m.now])).toEqual([["Lamp", "shape"], ["Chair", "waits"]]);
+    await knock("DELETE", `/make/${making.id}`);
+    await expect.poll(async () => (await knock("GET", "/make")).json.making.map((m: any) => m.now)).toEqual(["shape"]);
+  });
+});

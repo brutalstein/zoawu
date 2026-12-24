@@ -595,7 +595,7 @@ describe("a mission on its way from a plan to a game", () => {
     for (const id of ["one", "two", "three"]) all.lay(projectId, id, atoll());
     const [one, two, three] = ["one", "two", "three"].map((id) => all.make(projectId, id, "test"));
     await playing;
-    expect(all.state(projectId, "two").doing).toMatch(/^Waits until another mission/);
+    expect(all.state(projectId, "two").doing).toMatch(/^Waits until the computer is done/);
     all.stop(projectId, "two");
     expect((await two!).problem).toBe("Stopped.");
     end();

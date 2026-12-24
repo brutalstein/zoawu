@@ -7,7 +7,7 @@ export * from "./storage/artifact-store.js";
 export * from "./storage/db.js";
 export * from "./storage/vault.js";
 export * from "./orchestration/policy-and-ledger.js";
-export { recordingLicense } from "./orchestration/release-rights.js";
+export { MADE_HERE, recordingLicense } from "./orchestration/release-rights.js";
 export * from "./plan/bible.js";
 export * from "./orchestration/orchestrator.js";
 export * from "./orchestration/planner.js";

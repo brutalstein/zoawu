@@ -319,7 +319,7 @@ function Place(props: WorldProps & { id: string; places: ReactNode; named: () =>
     <>
       <Tabs name="world-part" label="Part" tabs={PARTS} value={part} onChange={setPart} />
       <div className={part === "things" ? "part split" : "scroll part"} role="tabpanel" id="world-part" aria-labelledby={`world-part-${part}`} key={part}>
-        {part === "things" ? <ThingsPart {...partProps} toAdd={() => setPart("add")} /> : part === "add" ? <AddPart {...partProps} own={<OwnShelf projectId={props.projectId} models={models} made={props.made} onPick={addModel} />} /> : <SkyPart {...partProps} />}
+        {part === "things" ? <ThingsPart {...partProps} toAdd={() => setPart("add")} /> : part === "add" ? <AddPart {...partProps} own={<OwnShelf projectId={props.projectId} models={models} made={props.made} onPick={addModel} notify={props.notify} />} /> : <SkyPart {...partProps} />}
       </div>
     </>
   );

@@ -8,6 +8,7 @@ import { buildSite, chooseMoves, chooseSounds, dressPeople, OrchestratorError, s
 import { bringPacks, bringPlay, bringPlugins, hasAsset, packsOf, playBook, RealUnrealEngineAdapter, readUProject } from "@zoawu/engine-adapters";
 import { z } from "zod";
 import type { MindChoice } from "../runtime/minds.js";
+import { Line } from "../runtime/line.js";
 import type { Removed, Trash } from "../runtime/trash.js";
 import { unreal, WORKERS } from "../runtime/room.js";
 import type { MusicProgram, VoiceProgram } from "../runtime/tools.js";
@@ -180,7 +181,7 @@ export class Plays {
   /** What was asked for while something else was being made. */
   private readonly next = new Map<string, Wish>();
   /** Those who have the computer for a heavy step, or wait for it, one behind the other. */
-  private line: Promise<void> = Promise.resolve();
+  readonly line = new Line();
   private inLine = 0;
 
   constructor(
@@ -563,28 +564,18 @@ export class Plays {
 
   /** Two missions may be made at once, but only one of them does something heavy. */
   private async alone(projectId: string, id: string, step: PlayStep, signal: AbortSignal): Promise<string> {
-    signal.throwIfAborted();
     const key = this.key(projectId, id);
-    let done!: () => void;
-    const before = this.line, mine = new Promise<void>((resolve) => (done = resolve));
-    this.line = before.then(() => mine);
-    if (this.inLine++) this.tell(key, "Waits until another mission is done with the computer");
-    let onAbort: (() => void) | undefined;
+    this.inLine++;
     try {
-      await Promise.race([before, new Promise<void>((resolve) => {
-        onAbort = () => resolve();
-        signal.addEventListener("abort", onAbort, { once: true });
-      })]);
-      signal.throwIfAborted();
-      this.doing.delete(key);
-      const why = `${this.read(projectId, id).plan.title} is being made, and that takes the whole computer. Wait until it is done, or stop it in Play.`;
-      await this.world.reserve(why, step === "world" ? () => this.world.open(projectId, id) : undefined);
-      return await this.steps[step](projectId, id, signal);
+      return await this.line.take(signal, () => this.tell(key, "Waits until the computer is done with something else"), async () => {
+        this.doing.delete(key);
+        const why = `${this.read(projectId, id).plan.title} is being made, and that takes the whole computer. Wait until it is done, or stop it in Play.`;
+        await this.world.reserve(why, step === "world" ? () => this.world.open(projectId, id) : undefined);
+        return await this.steps[step](projectId, id, signal);
+      });
     } finally {
-      if (onAbort) signal.removeEventListener("abort", onAbort);
       if (this.inLine === 1) this.world.release();
       this.inLine--;
-      done();
     }
   }
 

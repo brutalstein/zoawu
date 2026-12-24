@@ -617,6 +617,18 @@ export interface OwnModel {
   picture: boolean;
 }
 
+/** A model that is being made from words or a picture. */
+export interface Making {
+  id: string;
+  name: string;
+  now: "waits" | "picture" | "shape";
+  problem?: string;
+}
+export interface Makings {
+  can: { words: boolean; picture: boolean };
+  making: Making[];
+}
+
 const worldRoute = roomRoute("world");
 
 export const worldApi = {
@@ -638,6 +650,11 @@ export const worldApi = {
   models: (projectId: string) => request<{ models: OwnModel[] }>(`/v1/projects/${projectId}/models`),
   bringModel: (projectId: string, name: string, glb: ArrayBuffer) =>
     request<{ model: OwnModel }>(`/v1/projects/${projectId}/models?name=${encodeURIComponent(name)}`, { method: "POST", body: glb, headers: { "content-type": "model/gltf-binary" } }),
+  makings: (projectId: string) => request<Makings>(`/v1/projects/${projectId}/models/make`),
+  /** `size` is the longest side in cm, `picture` a PNG or JPEG in base64. */
+  makeModel: (projectId: string, wish: { words: string; size: number; picture?: string }) =>
+    request<{ making: Making }>(`/v1/projects/${projectId}/models/make`, { method: "POST", body: JSON.stringify(wish) }),
+  dropMaking: (projectId: string, id: string) => request<Makings>(`/v1/projects/${projectId}/models/make/${id}`, { method: "DELETE" }),
   modelPicture: (projectId: string, id: string) => fileOf(`/v1/projects/${projectId}/models/${id}/picture`, id),
   keepModelPicture: (projectId: string, id: string, picture: Blob) =>
     request<unknown>(`/v1/projects/${projectId}/models/${id}/picture`, { method: "PUT", body: picture, headers: { "content-type": "image/webp" } }),

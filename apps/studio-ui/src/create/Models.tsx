@@ -1,10 +1,11 @@
 import type { AssetRevision } from "@zoawu/contracts";
-import { Cube, Plus } from "@phosphor-icons/react";
-import { useCallback, useEffect, useState } from "react";
-import { loadArtifact, worldApi, type OwnModel } from "../shared/api";
+import { Cube, Plus, Sparkle, X } from "@phosphor-icons/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { loadArtifact, worldApi, type Makings, type OwnModel } from "../shared/api";
 import { modelActs } from "../shared/acts";
 import { modelPicture } from "../shared/studio3d";
 import { menu } from "../shared/Menu";
+import { AttachButton, PaperShelf, usePapers } from "../shared/papers";
 import { Thumb } from "../shared/parts";
 import { usePicture } from "../shared/useRecipe";
 
@@ -48,9 +49,94 @@ export function OwnPicture({ projectId, model }: { projectId: string; model: Own
   );
 }
 
+const STEPS: Record<Makings["making"][number]["now"], string> = { waits: "Waits for the computer", picture: "Draws a picture of it", shape: "Shapes it" };
+
+/** What is being made in this game now. When one is done, the shelf is read again. */
+function useMakings(projectId: string, done: () => unknown) {
+  const [now, setNow] = useState<Makings>();
+  const count = useRef(0);
+  const take = (next: Makings) => {
+    if (next.making.length < count.current) void done();
+    count.current = next.making.length;
+    setNow(next);
+  };
+  const works = now?.making.some((m) => !m.problem);
+  useEffect(() => {
+    let gone = false;
+    const ask = () => worldApi.makings(projectId).then((next) => !gone && take(next), () => undefined);
+    void ask();
+    const timer = works ? setInterval(ask, 2000) : undefined;
+    return () => {
+      gone = true;
+      clearInterval(timer);
+    };
+  }, [projectId, works]);
+  return { now, take, ask: () => worldApi.makings(projectId).then(take) };
+}
+
+/** Words or a picture become a model on this computer. */
+function MakeModel({ projectId, can, begun, notify }: { projectId: string; can: Makings["can"]; begun: () => unknown; notify: (message: string) => void }) {
+  const [words, setWords] = useState("");
+  const [size, setSize] = useState(100);
+  const [busy, setBusy] = useState(false);
+  const papers = usePapers();
+  const picture = papers.papers.find((p) => p.url);
+  const ready = words.trim().length > 1 && size >= 1 && !papers.reading && (picture ? can.picture : can.words);
+  const make = async () => {
+    setBusy(true);
+    try {
+      await worldApi.makeModel(projectId, { words: words.trim(), size, ...(picture && { picture: await base64(picture.data) }) });
+      setWords("");
+      papers.clear();
+      await begun();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="make-model"
+      {...papers.takes}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready && !busy) void make();
+      }}
+    >
+      <textarea name="words" aria-label="What to make" rows={2} maxLength={600} placeholder="A rusty red fire hydrant with chipped paint" value={words} onChange={(e) => setWords(e.target.value)} />
+      <PaperShelf from={papers} />
+      <div>
+        <AttachButton from={papers} disabled={busy} />
+        <label>
+          Longest side
+          <input type="number" name="size" min={1} max={10000} value={size || ""} onChange={(e) => setSize(Math.round(Number(e.target.value)))} />
+          cm
+        </label>
+        <button type="submit" className="btn primary" disabled={!ready || busy}>
+          Make it
+        </button>
+      </div>
+      {!can.words && <small>{can.picture ? "Attach a picture of it, or install Pictures under Tools to make it from words alone." : "Install Shapes under Tools first."}</small>}
+    </form>
+  );
+}
+
+async function base64(blob: Blob): Promise<string> {
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+  return url.slice(url.indexOf(",") + 1);
+}
+
 /** What this game has of its own: models from anywhere, and what was made in Create. */
-export function OwnShelf(props: { projectId: string; models: ModelsHandle; made: readonly AssetRevision[]; onPick: (model: OwnModel) => void }) {
-  const { models, made, onPick } = props;
+export function OwnShelf(props: { projectId: string; models: ModelsHandle; made: readonly AssetRevision[]; onPick: (model: OwnModel) => void; notify: (message: string) => void }) {
+  const { projectId, models, made, onPick, notify } = props;
+  const [making, setMaking] = useState(false);
+  const makings = useMakings(projectId, models.load);
   const bring = async (name: string, bytes: ArrayBuffer | Promise<ArrayBuffer>) => {
     const model = await models.bring(name, bytes);
     if (model) onPick(model);
@@ -58,6 +144,8 @@ export function OwnShelf(props: { projectId: string; models: ModelsHandle; made:
   // What was made in Create stands here once: as itself, or as the model that it became.
   const left = made.filter((a) => a.processed_hash && !models.own.some((m) => m.name === a.asset_id.replaceAll("_", " ")));
   return (
+    <>
+    {making && makings.now && <MakeModel projectId={projectId} can={makings.now.can} begun={makings.ask} notify={notify} />}
     <ul className="cards">
       <li>
         <label className="bring" data-busy={models.busy ? "" : undefined}>
@@ -77,6 +165,22 @@ export function OwnShelf(props: { projectId: string; models: ModelsHandle; made:
           <small>.glb, or drop it</small>
         </label>
       </li>
+      <li>
+        <button type="button" className="bring" aria-expanded={making} onClick={() => setMaking(!making)}>
+          <Sparkle aria-hidden />
+          <span>Make a model</span>
+          <small>words, picture</small>
+        </button>
+      </li>
+      {makings.now?.making.map((m) => (
+        <li key={m.id} className="making" data-busy={m.problem ? undefined : ""}>
+          <span>{m.name}</span>
+          <small role="status">{m.problem ?? STEPS[m.now]}</small>
+          <button type="button" className="btn icon" aria-label={m.problem ? `Put away: ${m.name}` : `Stop: ${m.name}`} onClick={() => void worldApi.dropMaking(projectId, m.id).then(makings.take, (e: Error) => notify(e.message))}>
+            <X aria-hidden />
+          </button>
+        </li>
+      ))}
       {models.own.map((model) => (
         <li key={model.id} {...menu(model.name, () => [{ label: "Put it into the place", icon: Plus, do: () => onPick(model) }, ...modelActs(props.projectId, model, { after: models.load })])}>
           <button type="button" title={model.name} onClick={() => onPick(model)}>
@@ -96,5 +200,6 @@ export function OwnShelf(props: { projectId: string; models: ModelsHandle; made:
         </li>
       ))}
     </ul>
+    </>
   );
 }

@@ -4,6 +4,8 @@ import path from "node:path";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ToolStatus } from "@zoawu/contracts";
+import type { RunProgram } from "../../services/local-daemon/src/library/maker.js";
+import { cubeGlb } from "../support/glb.js";
 import { ZoawuEngine } from "@zoawu/core";
 import { MINDS, type Tool } from "@zoawu/engine-adapters";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
@@ -23,6 +25,8 @@ const WISH = "A quiet killer reaches a private island in the Maldives. One targe
 const READING = { title: "Low Tide", kind: "Stealth", view: "third", space: "open", people: 3, realism: 3, speech: 2, film: 1, combat: 3 };
 const OPEN = [{ ask: "When does it take place?", options: ["Midday", "Night"] }, { ask: "Who is the target?", options: ["A broker", "A film star"] }, { ask: "How tense is it?", options: ["Calm", "Tense"] }];
 const NOTES = "Red shutters, evening light.";
+/** Epic's player says it when its own keep-alive finds the stream closed. */
+const SOCKET = /^WebSocket is already in CLOSING/;
 /** A picture of one point. */
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const SLOW = 30_000;
@@ -50,6 +54,14 @@ const LIGHT: Partial<ArcadeHands> = {
   android: () => ({ missing: "the Android SDK" }),
 };
 
+let drawn!: () => void;
+const held = new Promise<void>((resolve) => (drawn = resolve));
+/** The programs of the kits: a picture that waits for the test, and a cube. */
+const make: RunProgram = async (exe, args) => {
+  if (exe.includes("pictures")) return held.then(() => writeFileSync(args.at(-1)!, picture));
+  writeFileSync(args[1]!, cubeGlb());
+};
+
 describe.skipIf(!browser)("the Studio in a browser", () => {
   let home: string;
   let engine: ZoawuEngine;
@@ -68,12 +80,12 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("web", "Light games", "engine"), ready("metahuman", "MetaHuman", "people")]);
     services.prepareProject = async (project) => writeFileSync(path.join(engine.getProjectPathBroker(project.project_id).canonicalRoot, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
     services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? READING : /Ask up to 4 questions/.test(prompt) ? { questions: OPEN } : atoll()))));
-    daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT } });
+    daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT, make } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
     page.setDefaultTimeout(10_000);
     page.on("pageerror", (error) => faults.push(`page: ${error.message}`));
-    page.on("console", (said) => said.type() === "error" && faults.push(`console: ${said.text()}`));
+    page.on("console", (said) => said.type() === "error" && !SOCKET.test(said.text()) && faults.push(`console: ${said.text()}`));
     page.on("response", (answer) => answer.status() >= 400 && faults.push(`${answer.status()} ${answer.request().method()} ${new URL(answer.url()).pathname}`));
   }, SLOW);
   afterAll(async () => {
@@ -221,6 +233,26 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await room("world");
     await page.getByRole("button", { name: `Open ${atoll().title}` }).click();
     await page.getByRole("button", { name: `Open ${atoll().title}` }).waitFor({ state: "detached" });
+  }, SLOW);
+
+  it("makes a model from words in the place, and has it on the shelf when it is done", async () => {
+    for (const [id, model] of [["pictures", "model.gguf"], ["shapes", "models"]] as const) {
+      mkdirSync(path.join(home, "tools", id, "models"), { recursive: true });
+      for (const file of ["app.exe", "model.gguf"]) writeFileSync(path.join(home, "tools", id, file), "x");
+      writeFileSync(path.join(home, "tools", id, `${id}.json`), JSON.stringify({ name: id, cli: "app.exe", model, license: "mit" }));
+    }
+    // The libraries are off here, and the shelf says so. What it asked is no fault.
+    await page.route("**/v1/library?*", (route) => route.fulfill({ json: { cards: [] } }));
+    await page.getByRole("tab", { name: "Add" }).click();
+    await page.getByRole("button", { name: /^Make a model/ }).click();
+    await page.getByLabel("What to make").fill("A rusty red fire hydrant, chipped paint");
+    await page.getByLabel("Longest side").fill("80");
+    await page.getByRole("button", { name: "Make it" }).click();
+    await page.locator(".making", { hasText: "Draws a picture of it" }).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/make.png` });
+    drawn();
+    await page.locator(".cards button", { hasText: "80×80×80 cm" }).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/made.png` });
   }, SLOW);
 
   it("adds a person, and films a scene with them in the place of the mission", async () => {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
+import { MADE_HERE, OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
 import { assemble, type Gltf } from "@zoawu/providers";
 import type { Removed, Trash } from "../runtime/trash.js";
 
@@ -38,8 +38,8 @@ export class Models {
       .map(({ id, name, size, picture }) => ({ id, name, size, picture }));
   }
 
-  /** Takes a model in. The same file a second time is the same model. */
-  bring(projectId: string, given: string, glb: Buffer): OwnModel {
+  /** Takes a model in. The same file a second time is the same model. `size` is its longest side in cm, `picture` shows it, and `made` says what made it here. */
+  bring(projectId: string, given: string, glb: Buffer, { size, picture, made: by }: { size?: number; picture?: Buffer; made?: { license: string; by: string[]; words: string } } = {}): OwnModel {
     const root = this.engine.getProjectPathBroker(projectId);
     const name = given.replace(/\.glb$/i, "").replace(/[_\s]+/g, " ").trim().slice(0, 60) || "Model";
     const sha256 = createHash("sha256").update(glb).digest("hex");
@@ -50,14 +50,16 @@ export class Models {
       if (old && old.sha256 === sha256) return { id, name: old.name, size: old.size, picture: old.picture };
       id = `${OWN}${slug}-${n}`;
     }
-    const made = take(id, glb);
+    const made = take(id, glb, size);
     const write = (file: string, content: Buffer | string) => writeFileAtomicSync(root.resolveRelative(`Scans/${id}/${file}`), content);
     mkdirSync(root.resolveRelative(`Scans/${id}`), { recursive: true });
     write(`${id}.bin`, made.bin);
     write(`${id}.gltf`, JSON.stringify(made.gltf));
-    // Whose it is, only the person knows: a release has to ask.
-    write("source.json", `${JSON.stringify({ source: "own file", name, license: "unknown", sha256, size: made.size, brought_at: new Date().toISOString() }, null, 1)}\n`);
-    return { id, name, size: made.size, picture: false };
+    // Whose a file is, only the person knows: a release has to ask. What was made here speaks for exactly this model.
+    const origin = by ? { source: MADE_HERE, ...by, model_sha256: createHash("sha256").update(made.bin).digest("hex") } : { source: "own file", license: "unknown" };
+    write("source.json", `${JSON.stringify({ ...origin, name, sha256, size: made.size, brought_at: new Date().toISOString() }, null, 1)}\n`);
+    if (picture) write("picture.webp", picture);
+    return { id, name, size: made.size, picture: picture !== undefined };
   }
 
   remove(projectId: string, id: string, trash: Trash): Removed {
@@ -69,7 +71,9 @@ export class Models {
   picture(projectId: string, id: string): { bytes: Buffer; type: string } {
     const file = this.file(projectId, id);
     if (!existsSync(file)) throw new OrchestratorError("NOT_FOUND", "This model has no picture.");
-    return { bytes: readFileSync(file), type: "image/webp" };
+    const bytes = readFileSync(file);
+    // The picture that a model was made from stays as it was, under the same name.
+    return { bytes, type: bytes[0] === 0x89 ? "image/png" : bytes[0] === 0xff ? "image/jpeg" : "image/webp" };
   }
   keepPicture(projectId: string, id: string, bytes: Buffer): void {
     if (bytes.toString("latin1", 0, 4) !== "RIFF" || bytes.toString("latin1", 8, 12) !== "WEBP") throw new Error("The picture has to be a WebP file.");
@@ -89,7 +93,7 @@ export class Models {
 }
 
 /** One .glb as one upright thing with its foot in the middle at zero. */
-function take(id: string, glb: Buffer): { gltf: Gltf; bin: Buffer; size: number[] } {
+function take(id: string, glb: Buffer, size?: number): { gltf: Gltf; bin: Buffer; size: number[] } {
   if (glb.length < 20 || glb.readUInt32LE(0) !== 0x46546c67 || glb.readUInt32LE(4) !== 2) throw new Error("This is not a .glb file. Export the model as GLB (glTF 2.0) and bring that.");
   const chunk = (at: number) => {
     const long = glb.readUInt32LE(at);
@@ -100,12 +104,18 @@ function take(id: string, glb: Buffer): { gltf: Gltf; bin: Buffer; size: number[
   const gltf = JSON.parse(json.toString("utf8")) as Gltf & { extensionsRequired?: string[]; images?: Array<{ uri?: string }>; animations?: unknown; skins?: unknown };
   const packed = gltf.extensionsRequired?.find((name) => /draco|meshopt|quantization/i.test(name));
   if (packed) throw new Error("The model is compressed (Draco, Meshopt or quantized). Export it without compression.");
+  if (gltf.extensionsRequired?.includes("EXT_texture_webp")) throw new Error("The pictures of the model are WebP, which Unreal cannot read. Export it with PNG or JPEG textures.");
   if (gltf.buffers?.length !== 1 || gltf.buffers[0]!.uri || gltf.images?.some((i) => i.uri && !i.uri.startsWith("data:"))) throw new Error("The model keeps parts of itself in other files. Export it as one single .glb.");
   // It stands still here: how it moves belongs to bones that are laid flat now.
   const { animations: _moves, skins: _bones, ...still } = gltf;
   const bin = chunk(20 + json.length);
   try {
-    const made = assemble(id, still, bin, [], true);
+    let made = assemble(id, still, bin, [], true);
+    if (size && made.parts.length === 1) {
+      const nodes = still.nodes ?? [], by = size / Math.max(...made.parts[0]!.size);
+      const roots = still.scenes?.[still.scene ?? 0]?.nodes ?? nodes.map((_, n) => n);
+      made = assemble(id, { ...still, nodes: [...nodes, { children: roots, scale: [by, by, by] }], scenes: [{ nodes: [nodes.length] }], scene: 0 }, bin, [], true);
+    }
     if (made.parts.length !== 1) throw new Error("empty");
     made.gltf.buffers![0]!.uri = `${id}.bin`;
     return { gltf: made.gltf, bin: made.bin, size: made.parts[0]!.size };
