@@ -60,7 +60,7 @@ void AZwPerson::EndPlay(const EEndPlayReason::Type Reason)
 	if ((Reason == EEndPlayReason::Destroyed || Reason == EEndPlayReason::RemovedFromWorld) && IsValid(Skin)) Skin->Destroy();
 	Skin = nullptr;
 	Frame.Reset();
-	Head.Reset();
+	HeadPart.Reset();
 	Passing.Reset();
 	Super::EndPlay(Reason);
 }
@@ -142,7 +142,7 @@ AActor* AZwPerson::PutOn(UClass* Class)
 void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Tint)
 {
 	Frame = nullptr;
-	Head = nullptr;
+	HeadPart = nullptr;
 	if (IsValid(Skin)) Skin->Destroy();
 	Skin = nullptr;
 	if (UMetaHumanInstance* Whole = Dress.Pieces.Num() ? PutTogether(this, Dress) : nullptr)
@@ -187,7 +187,7 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			USkeletalMeshComponent* Face = Part->GetFName() == TEXT("Face") ? Cast<USkeletalMeshComponent>(Part) : nullptr;
 			if (!Face) continue;
-			Head = Face;
+			HeadPart = Face;
 			Face->bUseAttachParentBound = true;
 			Face->AddTickPrerequisiteComponent(Now);
 			Face->SetAnimInstanceClass(UZwFace::StaticClass());
@@ -223,7 +223,7 @@ void AZwPerson::RefreshPose()
 		{
 			if (Part == Now) continue;
 			Part->UpdateComponentToWorld();
-			if (Part == Head.Get()) Part->TickAnimation(0.f, false);
+			if (Part == HeadPart.Get()) Part->TickAnimation(0.f, false);
 			Part->RefreshBoneTransforms();
 			Part->MarkRenderTransformDirty();
 		}
@@ -270,9 +270,9 @@ void AZwPerson::Spare(bool bMay)
 	TInlineComponentArray<USkeletalMeshComponent*> Parts(IsValid(Skin) ? Skin.Get() : this);
 	bMay &= !IsA<AZwHero>();
 	for (USkeletalMeshComponent* Part : Parts)
-		Part->bEnableUpdateRateOptimizations = bMay && Part != Head.Get();
+		Part->bEnableUpdateRateOptimizations = bMay && Part != HeadPart.Get();
 	Body()->VisibilityBasedAnimTickOption = bMay ? EVisibilityBasedAnimTickOption::AlwaysTickPose : EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-	if (USkeletalMeshComponent* Face = Head.Get())
+	if (USkeletalMeshComponent* Face = HeadPart.Get())
 		Face->VisibilityBasedAnimTickOption = bMay ? EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered : EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 }
 
@@ -514,7 +514,7 @@ void AZwPerson::Limp()
 	Now->SetAllBodiesBelowSimulatePhysics(TEXT("pelvis"), true, true);
 	Now->SetAllBodiesBelowPhysicsBlendWeight(TEXT("pelvis"), 1, false, true);
 	// Ragdoll bones are written after physics, so the face must copy them in PostPhysics.
-	if (USkeletalMeshComponent* Face = Head.Get()) Face->SetTickGroup(TG_PostPhysics);
+	if (USkeletalMeshComponent* Face = HeadPart.Get()) Face->SetTickGroup(TG_PostPhysics);
 	// A floor is thinner than what a push covers in a frame.
 	Now->SetAllUseCCD(true);
 	Now->WakeAllRigidBodies();
@@ -530,7 +530,7 @@ void AZwPerson::WakeUp()
 	if (AController* Mind = GetController()) Mind->SetActorTickEnabled(true);
 	USkeletalMeshComponent* Now = Body();
 	Now->SetComponentTickEnabled(true);
-	if (USkeletalMeshComponent* Face = Head.Get())
+	if (USkeletalMeshComponent* Face = HeadPart.Get())
 	{
 		Face->SetComponentTickEnabled(true);
 		Face->SetTickGroup(TG_PrePhysics);
@@ -563,7 +563,7 @@ void AZwPerson::Hide()
 	Now->SetAllBodiesSimulatePhysics(false);
 	Now->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Now->SetComponentTickEnabled(false);
-	if (USkeletalMeshComponent* Face = Head.Get()) Face->SetComponentTickEnabled(false);
+	if (USkeletalMeshComponent* Face = HeadPart.Get()) Face->SetComponentTickEnabled(false);
 	SetActorHiddenInGame(true);
 	if (IsValid(Skin)) Skin->SetActorHiddenInGame(true);
 	SetActorTickEnabled(false);

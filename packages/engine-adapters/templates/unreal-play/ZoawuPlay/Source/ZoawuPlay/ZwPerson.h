@@ -75,7 +75,7 @@ public:
 	UPROPERTY() TObjectPtr<AActor> Skin;
 	/** Found once for each set of clothes: it is asked for all the time. */
 	mutable TWeakObjectPtr<USkeletalMeshComponent> Frame;
-	TWeakObjectPtr<USkeletalMeshComponent> Head;
+	TWeakObjectPtr<USkeletalMeshComponent> HeadPart;
 	/** Who is far away moves in fewer steps, with the frames between filled in. A body that falls needs each one. */
 	void Spare(bool bMay);
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Held;
