@@ -248,7 +248,7 @@ async function runTask(
       // Unity scenes load this stable path, so only the committed revision may replace it.
       const relativePath = `Assets/Imported/${assetId}.glb`;
       const nativeReference = imported.nativeReference === imported.importedRelativePath ? relativePath : imported.nativeReference;
-      const files = [{ relative: relativePath, bytes: readFileSync(pathBroker.resolveRelative(imported.importedRelativePath)) }];
+      const files: Array<{ relative: string; bytes: Buffer }> = [{ relative: relativePath, bytes: readFileSync(pathBroker.resolveRelative(imported.importedRelativePath)) }];
       const lods = (normalized.lods ?? []).map((lod) => {
         files.push({ relative: `Assets/Imported/${assetId}_LOD${lod.level}.glb`, bytes: lod.buffer });
         return {
