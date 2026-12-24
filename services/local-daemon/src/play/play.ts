@@ -828,7 +828,8 @@ export class Plays {
       bringPlay(root, id, packs.filter((p) => existsSync(root.resolveRelative(`Plugins/${p}/${p}.uplugin`)))); // the game begins with this mission
       rmSync(root.resolveRelative(folder), { recursive: true, force: true });
       if (free() < PACK_BYTES) throw noSpace();
-      const { passed, outputTail } = await this.adapter().packageWindowsBuild({ pathBroker: root, archiveRelativeDir: folder, signal });
+      const { rights_blockers: rights } = this.engine.exportAuditReport(projectId);
+      const { passed, outputTail } = await this.adapter().packageWindowsBuild({ pathBroker: root, archiveRelativeDir: folder, release: !rights.length, signal });
       signal.throwIfAborted();
       if (!passed) throw new OrchestratorError("PACK_BROKEN", outputTail.split("\n").filter((l) => /error/i.test(l)).slice(-5).join("\n") || outputTail.slice(-500));
       this.tell(this.key(projectId, id), "The packed game plays itself");
@@ -837,10 +838,9 @@ export class Plays {
       if (!trial.won) throw new OrchestratorError("PLAY_LOST", `The packed game could not be ended: ${trial.told.at(-1) ?? "it did not start"}`);
       const played = `${folder}/Windows, played to the end: ${sayPace(trial.pace)}`;
       writeFileAtomicSync(root.resolveRelative(`${folder}/pace.json`), `${JSON.stringify({ profile: { width: 1920, height: 1080, speed: 1, build: "Development", most_ms: PACE_MS }, made_of: inputsOf(root, id, this.state(projectId, id).built ?? "", engineAssociation), seconds: trial.seconds, pace: trial.pace ?? null, kept: trial.pace ? trial.pace.most <= PACE_MS : null }, null, 2)}\n`);
-      const { rights_blockers: rights } = this.engine.exportAuditReport(projectId);
       if (!rights.length) return played;
       // Whoever finds the folder later sees it too.
-      writeFileAtomicSync(root.resolveRelative(`${folder}/Windows/PRIVATE TEST ONLY.txt`), `This build is only for your own tests. Do not sell it or give it away: these things have no commercial rights.\r\n\r\n${rights.map((r) => `- ${r}`).join("\r\n")}\r\n`);
+      writeFileAtomicSync(root.resolveRelative(`${folder}/Windows/PRIVATE TEST ONLY.txt`), `This build is only for your own tests, and the version for players was not made. Do not sell it or give it away: these things have no commercial rights.\r\n\r\n${rights.map((r) => `- ${r}`).join("\r\n")}\r\n`);
       return `${played}. Private test only, ${rights.length} ${rights.length === 1 ? "thing has" : "things have"} no commercial rights: ${rights[0]}`;
     },
   };

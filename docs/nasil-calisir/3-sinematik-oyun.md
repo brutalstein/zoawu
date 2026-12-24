@@ -92,7 +92,7 @@ Ayrıca ayak kayması, elin eşyadan kopması, nişan sapması ve ani beden hare
 
 ### Paketlenen oyunun ölçümü
 
-*Windows build* iki sürüm çıkarır: dağıtılacak olan (Shipping) ve yanında kayıt tutan aynı oyun (Development). Kayıt tutan sürüm **gerçek hızda ve 1920×1080** baştan sona oynanır. Kural: 100 karenin 95'i 16,7 milisaniyeyi aşmamalı, yani oyun 60 kareyi sabit tutmalı. Aşarsa oyun yine senindir, ama sonuçta "slower than … a steady 60" yazar. Sayılar ve oyunun neden yapıldığı `Builds/<görev>/pace.json` dosyasında kalır.
+*Windows build* iki sürüm çıkarır: dağıtılacak olan (Shipping) ve yanında kayıt tutan aynı oyun (Development). Hakkı ticari kullanıma uygun olmayan bir şey varsa dağıtılacak sürüm üretilmez. Kayıt tutan sürüm **gerçek hızda ve 1920×1080** baştan sona oynanır. Kural: 100 karenin 95'i 16,7 milisaniyeyi aşmamalı, yani oyun 60 kareyi sabit tutmalı. Aşarsa oyun yine senindir, ama sonuçta "slower than … a steady 60" yazar. Sayılar ve oyunun neden yapıldığı `Builds/<görev>/pace.json` dosyasında kalır.
 
 Bu ölçüm 25 Aralık'ta yazıldı ve otomatik testlerden geçti; **gerçek bir paketle henüz çalıştırılmadı**. Dağıtılan Shipping sürümünün içinde kendi kendine oynayan oyuncu yoktur, bu yüzden o doğrudan ölçülmez.
 

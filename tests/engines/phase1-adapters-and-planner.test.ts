@@ -103,7 +103,9 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
       archiveRelativeDir: "Builds/Win64",
     });
     expect(pkg.passed).toBe(true);
-    expect(recordedCalls[1]?.args).toContain("BuildCookRun");
+    expect(recordedCalls[1]?.args).toEqual(expect.arrayContaining(["BuildCookRun", "-clientconfig=Development+Shipping"]));
+    await adapter.packageWindowsBuild({ pathBroker: broker, archiveRelativeDir: "Builds/Private", release: false });
+    expect(recordedCalls[2]?.args).toContain("-clientconfig=Development");
 
     // Error parsers
     const cppErrs = parseUnrealCppErrors(

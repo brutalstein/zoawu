@@ -80,5 +80,5 @@ Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem 
 | Anahtarlar açıkta durmaz | Windows'un kendi şifrelemesiyle (DPAPI) saklanır |
 | Sürpriz fatura yok | Yerel ya da abonelikli bir araçtan ücretliye kendiliğinden geçilmez. Claude ve Codex çağrılırken ücretli API anahtarları ortamdan çıkarılır |
 | Bilgin izinsiz gitmez | İnternete bir şey gönderen her araç kapalı gelir, sen açarsın. Bir projeyi "bilgisayarımda kalsın" yaparsan açık araçlar da onu göremez |
-| Hakkı belirsiz içerik yayınlanmaz | Unity yolundaki yayın paketi, lisansı bilinmeyen ya da ticari olmayan içerik varsa hazırlanmaz. Unreal görevinin *Windows build* adımı oyunu yine paketler, ama yalnızca özel deneme olarak: satışa uygun olmayanlar varsa klasöre bunları sayan bir `PRIVATE TEST ONLY.txt` koyar |
+| Hakkı belirsiz içerik yayınlanmaz | Unity yolundaki yayın paketi, lisansı bilinmeyen ya da ticari olmayan içerik varsa hazırlanmaz. Unreal görevinde böyle bir şey varsa *Windows build* dağıtılacak sürümü hiç üretmez; yalnızca kendi denemen için kayıt tutan sürümü çıkarır ve yanına eksikleri sayan bir `PRIVATE TEST ONLY.txt` koyar |
 | Hafif oyun dışarı bağlanamaz | Sayfa ağ bağlantısına kapalıdır; Android uygulaması internet izni istemez |

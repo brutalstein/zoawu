@@ -473,7 +473,9 @@ describe("a mission on its way from a plan to a game", () => {
   });
 
   it("marks a packed game as a private test while something in it has no commercial rights", async () => {
-    const all = plays();
+    const release: unknown[] = [];
+    const packer = { packageWindowsBuild: async (input: { release?: boolean }) => (release.push(input.release), { passed: true, outputTail: "" }) } as unknown as RealUnrealEngineAdapter;
+    const all = plays(undefined, undefined, undefined, packer);
     all.lay(projectId, "atoll", atoll());
     mkdirSync(path.join(root, "Content/Zoawu/Worlds"), { recursive: true });
     writeFileSync(path.join(root, "Content/Zoawu/Worlds/atoll.umap"), "");
@@ -484,6 +486,8 @@ describe("a mission on its way from a plan to a game", () => {
     rights.mockReturnValue({ rights_blockers: [] } as never);
     expect((await all.make(projectId, "atoll", "pack")).went.at(-1)!.said).toBe("Builds/atoll/Windows, played to the end: how fast it ran was not measured");
     expect(existsSync(note)).toBe(false);
+    // The version for players is made only of what may be handed on.
+    expect(release).toEqual([false, true]);
   });
 
   it("does not build a place again that did not change, unless asked for just that", async () => {
