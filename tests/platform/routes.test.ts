@@ -106,7 +106,11 @@ describe("the doors of the daemon", () => {
       expect((await post(play, wish)).status).toBe(201);
       expect(writing).toHaveBeenCalledOnce();
       await check(play, wish, "PLAY_BUSY");
-      await check(`${play}/${wish.id}/make`, wish, "PLAY_BUSY");
+      await check(`${play}/${wish.id}/make`, { from: "place" }, "PLAY_BUSY");
+      await check(`${play}/${wish.id}/ask`, wish, "PLAY_BUSY");
+      // Words are not lost: they come after what is being made, unless that is stopped.
+      expect((await post(`${play}/${wish.id}/make`, wish)).status).toBe(202);
+      expect(writing).toHaveBeenCalledOnce();
     } finally {
       await post(`${play}/${wish.id}/stop`, {});
       writing.mockRestore();

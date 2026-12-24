@@ -320,6 +320,24 @@ describe("a mission on its way from a plan to a game", () => {
     expect(staged()).not.toHaveProperty("calm");
   });
 
+  it("asks what is open, begins with the answers, and does afterwards what was wished for meanwhile", async () => {
+    stock();
+    const wished: string[] = [], mind = { tool: "claude" };
+    const all: Plays = plays(undefined, async (_, { ask }) => {
+      if (wished.push(ask) === 1) all.later(projectId, "atoll", { ask: "Make it night", mind });
+      return atoll();
+    });
+    const asked = await all.ask(projectId, "atoll", { ask: "An island", mind });
+    expect(asked).toMatchObject({ now: null, went: [], problem: null, wish: { ask: "An island" } });
+    expect(asked.asks!.length).toBeGreaterThan(1);
+    expect(all.state(projectId, "atoll").asks).toEqual(asked.asks);
+    const state = await all.make(projectId, "atoll", "plan", all.answered(projectId, "atoll", [{ ask: "When?", answer: "At dusk" }]));
+    expect(wished).toEqual(["An island\n\nSettled with the person:\n- When? At dusk", "Make it night"]);
+    expect(state.problem).toBeNull();
+    expect(() => all.answered(projectId, "atoll", [])).toThrow(/Nothing is asked/);
+    const { talk } = all.state(projectId, "atoll");
+    expect(talk!.filter((t) => t.who === "tool").map((t) => t.who === "tool" && [t.step, t.ok])).toEqual(expect.arrayContaining([["ask", true], ["plan", true], ["test", true]]));
+  });
   it("begins with a wish, and changes the plan that is there with the next one", async () => {
     stock();
     const heard: Array<string | undefined> = [];

@@ -41,6 +41,7 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
     if (wish === "GET") return answer(200, plays.list(projectId));
     if (wish !== "POST") return false;
     const body = await readJsonBody(req), id = CastIdSchema.parse(body.id);
+    if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
     if (body.ask) make(id, body);
     else plays.lay(projectId, id, SitePlanSchema.parse(body.plan));
     return answer(201, { id });

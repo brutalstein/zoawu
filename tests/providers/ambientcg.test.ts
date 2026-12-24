@@ -104,7 +104,7 @@ describe("the surfaces of ambientCG", () => {
 
     // Bit-flipped CRC32 mismatch
     const badCrc = Buffer.from(zip(MAPS));
-    badCrc.writeUInt32LE(badCrc.readUInt32LE(cd + 16) ^ 1, cd + 16);
+    badCrc.writeUInt32LE((badCrc.readUInt32LE(cd + 16) ^ 1) >>> 0, cd + 16);
     await expect(library(badCrc).scan("textures", "acg-Sand1")).rejects.toThrow(/damaged/);
 
     // Truncated stored entry (from + packed > zip.length)
