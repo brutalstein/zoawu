@@ -23,6 +23,8 @@ public:
 	AZwHero();
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void PossessedBy(AController* NewController) override;
+	virtual void UnPossessed() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	// People make way for the player as they do for each other.
 	virtual FVector GetCrowdAgentLocation() const override { return GetActorLocation(); }
 	virtual FVector GetCrowdAgentVelocity() const override { return GetVelocity(); }

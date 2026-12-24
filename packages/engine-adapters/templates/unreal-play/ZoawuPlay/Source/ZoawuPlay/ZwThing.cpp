@@ -15,6 +15,20 @@ AZwThing::AZwThing()
 	Shape->SetupAttachment(RootComponent);
 }
 
+void AZwThing::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (IsValid(Game))
+	{
+		Game->Things.Remove(this);
+		if (AZwHero* Hero = Game->Hero; IsValid(Hero))
+		{
+			if (Hero->Near == this) Hero->Near = nullptr;
+			if (Hero->HiddenIn == this && (Reason == EEndPlayReason::Destroyed || Reason == EEndPlayReason::RemovedFromWorld)) Game->HideHero(nullptr);
+		}
+	}
+	Super::EndPlay(Reason);
+}
+
 bool AZwThing::IsItem() const
 {
 	static const TSet<FName> Items = { TEXT("pistol"), TEXT("wire"), TEXT("coin"), TEXT("poison"), TEXT("key"), TEXT("tool"), TEXT("clue") };
@@ -177,7 +191,8 @@ void AZwThing::Tick(float DeltaSeconds)
 		if (Game->Hero) Push(Game->Hero);
 	}
 	// A leaf that somebody opened never holds up who comes from the other side.
-	Shape->SetCollisionResponseToChannel(ECC_Pawn, bOpen || FMath::Abs(Swing) > 1 ? ECR_Ignore : ECR_Block);
+	const ECollisionResponse Passes = bOpen || FMath::Abs(Swing) > 1 ? ECR_Ignore : ECR_Block;
+	if (Shape->GetCollisionResponseToChannel(ECC_Pawn) != Passes) Shape->SetCollisionResponseToChannel(ECC_Pawn, Passes);
 	const FRotator Turn(0, Swing, 0);
 	Shape->SetRelativeRotation(Turn);
 	if (Spec.Mesh.IsEmpty()) Shape->SetRelativeLocation(Turn.RotateVector(FVector(Spec.Size.X / 2, 0, 0)) + FVector(0, 0, Spec.Size.Z / 2));

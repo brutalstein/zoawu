@@ -1,4 +1,9 @@
 #include "ZwTester.h"
+
+#if UE_BUILD_SHIPPING
+AZwTester::AZwTester() = default;
+void AZwTester::Tick(float DeltaSeconds) { Super::Tick(DeltaSeconds); }
+#else
 #include "ZwGame.h"
 #include "ZwHero.h"
 #include "ZwMind.h"
@@ -91,6 +96,7 @@ void AZwTester::Portrait(float DeltaSeconds)
 		if (++Sitter >= Game->People.Num()) { Stop(TEXT("everybody was looked at")); return; }
 		Since = 0;
 	}
+	if (!Game->People.IsValidIndex(Sitter)) { Stop(TEXT("everybody was looked at")); return; }
 	AZwPerson* Who = Game->People[Sitter];
 	const FVector Face = Who->Eyes(), From = Face + Who->GetActorRotation().RotateVector(FVector(95, 22, 2));
 	Look(From, Face - FVector(0, 0, 4));
@@ -103,6 +109,7 @@ void AZwTester::Portrait(float DeltaSeconds)
 void AZwTester::Look(const FVector& From, const FVector& To)
 {
 	if (!Lens) Lens = GetWorld()->SpawnActor<ACameraActor>(From, FRotator::ZeroRotator);
+	if (!Lens) return;
 	Lens->GetCameraComponent()->SetFieldOfView(bBody ? 58 : 28);
 	Lens->GetCameraComponent()->bConstrainAspectRatio = false;
 	Lens->SetActorLocationAndRotation(From, (To - From).Rotation());
@@ -116,7 +123,7 @@ void AZwTester::Measure() const
 	FZwGauge All;
 	for (const AZwPerson* Who : Game->People) if (Who->Anim()) All.Add(Who->Anim()->Gauge());
 	Note(TEXT("others move: ") + All.Say());
-	if (Game->Hero->Anim()) Note(TEXT("hero moves: ") + Game->Hero->Anim()->Gauge().Say());
+	if (IsValid(Game->Hero) && Game->Hero->Anim()) Note(TEXT("hero moves: ") + Game->Hero->Anim()->Gauge().Say());
 	Note(Laws.Say());
 	if (Frames.Num() < 100) return;
 	TArray<float> By = Frames;
@@ -215,6 +222,7 @@ void AZwTester::Show(float DeltaSeconds)
 			Spec.Scale = 0.12f;
 			Spec.At = Hero->GetActorLocation() + Hero->GetActorForwardVector() * 115 + FVector(0, 0, High - 90);
 			AZwThing* Thing = GetWorld()->SpawnActor<AZwThing>();
+			if (!Thing) return;
 			Thing->Become(Game, Spec);
 			Game->Things.Add(Thing);
 		};
@@ -612,6 +620,7 @@ void AZwTester::Tick(float DeltaSeconds)
 		if (Since > 4) FPlatformMisc::RequestExit(false);
 		return;
 	}
+	if (!IsValid(Hero)) { Stop(TEXT("the hero is gone")); return; }
 	if (bBody)
 	{
 		// The key that pauses has to end the pause as well.
@@ -688,3 +697,4 @@ void AZwTester::Tick(float DeltaSeconds)
 	GetWorldSettings()->SetTimeDilation(FMath::Clamp(bWaits ? Fast * 2 : Fast, 1.f, 8.f));
 	Hero->Obey(Will, DeltaSeconds);
 }
+#endif

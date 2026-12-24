@@ -46,7 +46,7 @@ FZwFaceProxy::FZwFaceProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instanc
 
 void UZwFace::NativeUpdateAnimation(float DeltaSeconds)
 {
-	if (!Of || !GetWorld()) return;
+	if (!IsValid(Of) || Of->IsActorBeingDestroyed() || !GetWorld()) return;
 	const bool bAwake = Of->IsUp();
 	// A voice plays in real seconds, also when the game runs faster.
 	const FVector2f Want = bAwake ? Of->Mouth.At(GetWorld()->GetRealTimeSeconds()) : FVector2f(Of->bDead ? 0.25f : 0.12f, 0);

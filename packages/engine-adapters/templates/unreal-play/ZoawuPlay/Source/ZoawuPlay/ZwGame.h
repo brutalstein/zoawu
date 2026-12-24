@@ -69,6 +69,7 @@ public:
 	void CallGuards(const FVector& At);
 	void BodyFound(AZwPerson* Body, AZwPerson* By);
 	void Revive(AZwPerson* Body);
+	void Forget(AZwPerson* Who);
 	FVector Refuge(const AZwPerson* From) const;
 	void WasHurt(AZwPerson* Who, AZwPerson* By);
 	void WentDown(AZwPerson* Who);
@@ -79,7 +80,7 @@ public:
 	float Drop(const FVector& Head) const;
 	void Arm(AZwThing* Trap);
 	void Drag(AZwPerson* Body);
-	AZwPerson* Dragged() const { return InHand; }
+	AZwPerson* Dragged() const;
 	void HideHero(AZwThing* In);
 	void Dress(FName Outfit, AZwPerson* From);
 	bool IsBurnt(FName Outfit) const { return Burnt.Contains(Outfit); }

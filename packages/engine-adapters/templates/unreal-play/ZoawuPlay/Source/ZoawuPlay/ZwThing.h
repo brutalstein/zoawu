@@ -14,6 +14,7 @@ class AZwThing : public AActor
 public:
 	AZwThing();
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	void Become(AZwGame* InGame, const FZwThingSpec& InSpec);
 
 	/** What the hero can do with it now, or nothing. */
