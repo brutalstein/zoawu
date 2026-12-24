@@ -168,6 +168,19 @@ describe("a site", () => {
     expect(checkSite(plan).join()).not.toContain(`nobody can ever get to ${key.id}`);
   });
 
+  it("finds a key carried by someone locked in the room it opens", () => {
+    const plan = atoll(), room = plan.buildings[0]!.rooms[0]!;
+    const key = plan.things.find((t) => t.kind === "tool")!;
+    const guard = plan.people.find((p) => p.role === "guard")!;
+    key.in = plan.hero.start;
+    room.key = key.id;
+    guard.carries = [key.id];
+    guard.round = [{ in: room.id, act: "stand", seconds: 10, says: "" }];
+    expect(checkSite(plan).join()).toContain(`nobody can ever get to ${key.id}`);
+    guard.round[0]!.in = plan.hero.start;
+    expect(checkSite(plan).join()).not.toContain(`nobody can ever get to ${key.id}`);
+  });
+
   it("makes the land as large as what stands on it needs, whatever the plan says", () => {
     const sized = (size: number, plan = atoll()) => { plan.land.size = size; return (build(plan).recipe.pieces.find((p) => p.what === "land") as { size: number[] }).size[0]!; };
     expect(sized(200)).toBeGreaterThan(20_000);

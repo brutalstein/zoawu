@@ -15,6 +15,11 @@ export function checkMission(mission: Mission): MissionProblem[] {
   const people = new Map(mission.people.map((p) => [p.id, p]));
   const things = new Map(mission.things.map((t) => [t.id, t]));
   const items = new Set(mission.things.filter((t) => isItem(t.kind)).map((t) => t.id));
+  const obtainable = new Set([...mission.start_with, ...mission.people.flatMap((p) => p.carries)]);
+  for (let before = -1; before !== obtainable.size;) {
+    before = obtainable.size;
+    for (const t of mission.things) if (items.has(t.id) && (!t.needs || obtainable.has(t.needs))) obtainable.add(t.id);
+  }
   const known = (where: string, what: string, id: string, set: { has(id: string): boolean }) => {
     if (!set.has(id)) say(where, `There is no ${what} called ${id}.`);
   };
@@ -42,13 +47,17 @@ export function checkMission(mission: Mission): MissionProblem[] {
     }
   }
 
-  const facts = (where: string, fact: string) => {
+  const facts = (where: string, fact: string, required = true) => {
     const [kind = "", of = ""] = fact.split(":");
     if (kind === "has") known(where, "item", of, items);
     if (kind === "wears") known(where, "outfit", of, outfits);
     if (kind === "used") known(where, "thing", of, things);
     if (kind === "dead" || kind === "hid") known(where, "person", of, people);
     if (kind === "near") known(where, "spot", of, spots);
+    const thing = things.get(of);
+    if (required && thing?.needs && items.has(thing.needs) && (kind === "has" && items.has(of) && !obtainable.has(of) || kind === "used" && !obtainable.has(thing.needs))) {
+      say(where, `${thing.name} is locked behind an item that cannot be obtained.`);
+    }
   };
   for (const story of mission.stories) {
     for (const step of story.steps) {
@@ -59,7 +68,7 @@ export function checkMission(mission: Mission): MissionProblem[] {
       }
     }
   }
-  for (const goal of mission.goals) facts(goal.id, goal.when);
+  for (const goal of mission.goals) facts(goal.id, goal.when, !goal.optional);
   for (const person of mission.people) {
     if (person.role === "target" && !mission.goals.some((g) => g.when === `dead:${person.id}`)) say(person.id, `${person.name} is a target, and no goal asks for them.`);
   }

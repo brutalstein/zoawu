@@ -149,8 +149,13 @@ export class Plays {
 
   /** Measures a plan out into a place and its mission, and lays both down. */
   lay(projectId: string, id: string, plan: SitePlan): Mission {
-    const root = this.root(projectId);
+    if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
     this.notLeaving(projectId, id);
+    return this.layPlan(projectId, id, plan);
+  }
+
+  private layPlan(projectId: string, id: string, plan: SitePlan): Mission {
+    const root = this.root(projectId);
     const look = (playBook("looks") as Record<string, SiteLook>)[plan.land.look]!;
     const { recipe, mission } = buildSite(plan, id, look, playBook("goods") as Goods);
     if (this.world.list(projectId).places.some((p) => p.id === id)) this.world.save(projectId, id, this.world.read(projectId, id).revision, recipe);
@@ -165,7 +170,7 @@ export class Plays {
     const state = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as PlayState) : { now: null, went: [], problem: null };
     // Nobody works on it any more when the daemon was closed in the middle.
     const key = this.key(projectId, id), doing = this.doing.get(key);
-    if (state.now && !this.running.has(key)) return { ...state, now: null, problem: state.problem ?? "It was stopped before it was done." };
+    if (state.now && !this.running.has(key)) return { ...state, now: null, built: state.now === "world" ? undefined : state.built, problem: state.problem ?? "It was stopped before it was done." };
     return doing ? { ...state, doing } : state;
   }
 
@@ -203,7 +208,7 @@ export class Plays {
     this.running.get(this.key(projectId, id))?.end.abort();
   }
 
-  /** Lets go of what is being made, in one game or in all of them. A compiler that cannot be interrupted is not waited for. */
+  /** Lets go of what is being made, in one game or in all of them, and waits briefly for cleanup. */
   async stopAll(projectId?: string): Promise<void> {
     const all = [...this.running].filter(([key]) => projectId === undefined || key.startsWith(`${projectId}/`)).map(([, work]) => work);
     for (const { end } of all) end.abort();
@@ -232,11 +237,11 @@ export class Plays {
     const root = this.root(projectId);
     this.notLeaving(projectId, id);
     if (from !== "plan") this.read(projectId, id);
+    const before = this.state(projectId, id);
     const end = new AbortController();
     let over!: () => void;
     this.running.set(key, { end, over: new Promise((resolve) => (over = resolve)) });
     const first = PLAY_STEPS.indexOf(from);
-    const before = this.state(projectId, id);
     const state: PlayState = { now: null, went: before.went.filter((w) => PLAY_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, built: before.built };
     const keep = () => {
       const file = this.stateFile(root, id);
@@ -247,11 +252,12 @@ export class Plays {
       for (const step of PLAY_STEPS.slice(first).filter((s) => s === from || s !== ASKED)) {
         state.now = step;
         this.doing.delete(key);
-        keep();
         const began = Date.now();
         const recipe = step === "world" ? BUILDERS.reduce((hash, file) => hash.update(readFileSync(path.join(WORKERS, "unreal", file))), createHash("sha256").update(JSON.stringify(this.world.read(projectId, id).recipe))).digest("hex") : "";
         // A place that did not change, nor what builds it, is not built again, unless somebody asks for just that.
         const stands = step === "world" && from !== "world" && state.built === recipe && hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap");
+        if (step === "world" && !stands) state.built = undefined;
+        keep();
         const said = stands ? "as it was" : HEAVY.has(step) ? await this.alone(projectId, id, step, end.signal) : await this.steps[step](projectId, id, end.signal);
         end.signal.throwIfAborted();
         if (recipe) state.built = recipe;
@@ -300,11 +306,11 @@ export class Plays {
       const old = existsSync(this.fileOf(this.root(projectId), id)) ? this.read(projectId, id).plan : undefined;
       const plan = await this.write(projectId, wish, old, signal, (said) => this.doing.set(this.key(projectId, id), said));
       signal.throwIfAborted();
-      this.lay(projectId, id, plan);
+      this.layPlan(projectId, id, plan);
       return `${plan.title}: ${plan.buildings.length} buildings, ${plan.people.length} people, ${plan.stories.length} stories`;
     },
     place: async (projectId, id) => {
-      const { people, things } = this.lay(projectId, id, this.read(projectId, id).plan);
+      const { people, things } = this.layPlan(projectId, id, this.read(projectId, id).plan);
       return `${people.length} people, ${things.length} things`;
     },
     voices: async (projectId, id, signal) => {
@@ -328,13 +334,14 @@ export class Plays {
       const people = playBook("people") as Wardrobe;
       return this.stage(root, id, mission, bringPlugins(root, this.store, people.packs).length ? undefined : people);
     },
-    plugin: async (projectId, id) => {
+    plugin: async (projectId, id, signal) => {
       const root = this.root(projectId), project = readUProject(root.canonicalRoot);
       this.world.close(projectId, id); // the editor holds the plugin while it is open
       await this.world.gone(projectId, id);
+      signal.throwIfAborted();
       const { packs } = playBook("people") as Wardrobe;
       bringPlay(root, id, packs.filter((p) => existsSync(root.resolveRelative(`Plugins/${p}/${p}.uplugin`))));
-      const { errors } = await this.adapter().buildCppEditor(root.canonicalRoot);
+      const { errors } = await this.adapter().buildCppEditor(root.canonicalRoot, signal);
       if (errors.length) throw new OrchestratorError("PLUGIN_BROKEN", errors.slice(0, 5).join("\n"));
       return project.projectName;
     },

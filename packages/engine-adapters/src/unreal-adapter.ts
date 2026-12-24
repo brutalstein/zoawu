@@ -460,7 +460,7 @@ export class RealUnrealEngineAdapter implements EnginePort {
   /**
    * Compiles C++ Editor target via Unreal's Build.bat / Build.sh when C++ modules exist.
    */
-  async buildCppEditor(projectRoot: string): Promise<{
+  async buildCppEditor(projectRoot: string, signal?: AbortSignal): Promise<{
     built: boolean;
     skipped: boolean;
     errors: string[];
@@ -479,7 +479,7 @@ export class RealUnrealEngineAdapter implements EnginePort {
         `-Project=${project.fullPath}`,
         "-WaitMutex",
       ],
-      { cwd: projectRoot, timeoutMs: 1_800_000 },
+      { cwd: projectRoot, timeoutMs: 1_800_000, signal },
     );
     const errors = parseUnrealCppErrors(`${res.stdout}\n${res.stderr}`);
     return {

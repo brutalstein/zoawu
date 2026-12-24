@@ -103,10 +103,11 @@ export function checkSite(plan: SitePlan): string[] {
 function lockedAway(plan: SitePlan): string[] {
   const keys = new Map(plan.buildings.flatMap((b) => b.rooms).filter((r) => r.key).map((r) => [r.id, r.key]));
   const had = new Set(plan.hero.start_with);
+  const carried = new Set(plan.people.flatMap((p) => p.carries));
   const open = (place: string) => !keys.has(place) || had.has(keys.get(place)!);
   for (let before = -1; before !== had.size;) {
     before = had.size;
-    for (const t of plan.things) if (open(t.in) && (!t.needs || had.has(t.needs))) had.add(t.id);
+    for (const t of plan.things) if (!carried.has(t.id) && open(t.in) && (!t.needs || had.has(t.needs))) had.add(t.id);
     // Whoever carries something comes out with it, unless their whole round is behind locked doors.
     for (const p of plan.people) if (!p.round.length || p.round.some((s) => open(s.in))) for (const id of p.carries) had.add(id);
   }
