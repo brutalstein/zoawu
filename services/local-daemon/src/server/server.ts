@@ -421,6 +421,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const folder = engine.getProjectRootPath(projectId);
         stage.closeProject(folder);
         easel.dropProject(projectId);
+        library.stop(projectId);
         await Promise.all([
           departments.stopAll(projectId),
           plays.stopAll(projectId),
@@ -913,6 +914,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         shutdown.abort();
         live.close();
         easel.close();
+        library.stop();
         await Promise.all([departments.stopAll(), services.tools.stopAll(), plays.stopAll(), arcade.stop(), maker.stopAll(), recordings.stopAll()]);
         await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
           server.close((err) => (err ? reject(err) : resolve()));

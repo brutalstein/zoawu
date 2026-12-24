@@ -195,6 +195,32 @@ describe("a place, from the panel to the editor", () => {
   });
 });
 
+it("fetches nothing more into a project that was removed, and begins again when it is back", async () => {
+  const held: Array<() => void> = [], asked: string[] = [];
+  const slow: ScanSource = {
+    ...shelf, tool: "polyhaven", manifest: shelf.manifest, has: () => true, page: (id) => `https://example.invalid/${id}`, catalog: async () => [],
+    scan: async (_kind, id) => {
+      asked.push(id);
+      await new Promise<void>((resolve) => held.push(resolve));
+      return [{ path: `${id}.gltf`, bytes: Buffer.from("{}") }];
+    },
+  };
+  project("hybrid-consent");
+  const projectId = base.split("/")[5]!, library = new Library(engine, { allowed: () => allowed } as unknown as Tools, home, [slow]);
+  const world: WorldRecipe = { ...EMPTY_WORLD, pieces: Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, what: "scan" as const, scan: `thing_${i}`, at: [0, 0, 0] as [number, number, number] })) };
+  library.want(projectId, world);
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  const begun = asked.length;
+  expect(begun).toBeLessThan(12);
+  library.stop(projectId);
+  expect(library.arriving(engine.getProjectPathBroker(projectId), world).coming).toEqual([]);
+  held.splice(0).forEach((go) => go());
+  await new Promise((r) => setTimeout(r, 50));
+  expect([asked.length, existsSync(path.join(root, "Scans"))]).toEqual([begun, false]);
+  library.want(projectId, world);
+  await expect.poll(() => (held.splice(0).forEach((go) => go()), existsSync(path.join(root, "Scans", "thing_11", "source.json"))), { timeout: 5_000 }).toBe(true);
+});
+
 describe("a place from words", () => {
   const things = new Map([["crate", 3]]);
   const surfaces = new Map([["brick", BRICK]]);
