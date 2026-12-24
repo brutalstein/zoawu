@@ -97,6 +97,8 @@ The *Tools* room shows each program that Zoawu works with, whether it is ready, 
 
 ## Measured results
 
+Pictures and films of the tests are in the [gallery](docs/evidence/gallery/README.md).
+
 One new project, *Low Tide at Paradise*, from one description, on one laptop (RTX 5070 Laptop 8 GB, 31 GB RAM), 23 December 2026. The record is in [docs/evidence/one-description-mission.json](docs/evidence/one-description-mission.json).
 
 | Step | Result | Time |
