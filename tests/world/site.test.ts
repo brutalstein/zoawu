@@ -224,6 +224,45 @@ describe("a site", () => {
     }
   });
 
+  it("keeps a poison trap within reach of the target's activity and drops the mesh if none fits there", () => {
+    const plan = atoll();
+    const target = plan.people.find((p) => p.role === "target")!;
+    target.round.push({ in: "works-yard", act: "valve", seconds: 30, says: "" });
+    plan.things.push({
+      id: "yard-poison",
+      name: "Yard Glass",
+      kind: "trap",
+      in: "works-yard",
+      by: "valve",
+      needs: "rat-poison",
+      does: "poison",
+      illegal: true,
+      silenced: false,
+      count: 1,
+      says: "",
+    });
+    const runWithGlass = (size: [number, number, number]) => {
+      const customGoods: Goods = {
+        ...goods,
+        "yard-table": [],
+        "yard-chair": [],
+        glass: [{ ...goods.glass![0]!, size }],
+      };
+      const { mission } = buildSite(SitePlanSchema.parse(plan), "atoll", look, customGoods);
+      const trap = mission.things.find((t) => t.id === "yard-poison")!;
+      const spot = mission.spots.find((s) => s.id === trap.spot)!;
+      const dist = Math.hypot(trap.at[0] - spot.at[0], trap.at[1] - spot.at[1]);
+      return { trap, spot, dist };
+    };
+
+    const blocked = runWithGlass([460, 460, 18]);
+    expect(blocked.trap.mesh).toBeUndefined();
+    expect(blocked.dist).toBeLessThan(80);
+
+    const nearby = runWithGlass([260, 260, 18]);
+    expect(nearby.dist).toBeLessThan(220);
+  });
+
   it("has room to turn onto the stairs at both ends", () => {
     for (const p of built.recipe.pieces) if (p.what === "house" && p.drawing.floors.some((f) => f.top === 360)) {
       const left = Math.min(...p.drawing.walls.map((w) => w.a[0])), [flight] = p.drawing.steps, bay = p.drawing.walls.find((w) => w.low === 0 && w.a[0] === w.b[0] && w.a[0] > left && w.a[1] < 0)!.a[0];

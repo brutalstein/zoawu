@@ -174,12 +174,23 @@ def best(speaker, folder, says, seed, between=None, **how):
     return found
 
 
+def sha256_file(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def kept(file, order):
     try:
         with open(file + ".json", encoding="utf-8") as f:
             slip = json.load(f)
-        return slip if os.path.exists(file) == slip["used"] and all(slip.get(k) == v for k, v in order.items()) else None
-    except (OSError, ValueError, KeyError):
+        if not isinstance(slip.get("used"), bool) or os.path.exists(file) != slip["used"]:
+            return None
+        if not all(slip.get(k) == v for k, v in order.items()):
+            return None
+        if slip["used"] and slip.get("sha256") != sha256_file(file):
+            return None
+        return slip
+    except (OSError, ValueError, KeyError, AttributeError):
         return None
 
 
@@ -229,13 +240,18 @@ def main(path):
                 line, file, order = job
                 clear, sound = best(speaker, folder, line["says"], order["voice"]["seed"], voice_id=names[line["voice"]], instruction=line["how"])
                 used = sound is not None and clear >= ENOUGH
+                slip = {**order, "used": used, "heard": round(clear, 3)}
                 if used:
-                    store(file + ".new", sound)
-                    os.replace(file + ".new", file)
+                    pending = file + ".new"
+                    store(pending, sound)
+                    slip["sha256"] = sha256_file(pending)
+                    os.replace(pending, file)
                 elif os.path.exists(file):
                     os.remove(file)
-                with open(file + ".json", "w", encoding="utf-8") as f:
-                    json.dump({**order, "used": used, "heard": round(clear, 3)}, f, indent=1, ensure_ascii=False)
+                slip_pending = file + ".json.new"
+                with open(slip_pending, "w", encoding="utf-8") as f:
+                    json.dump(slip, f, indent=1, ensure_ascii=False)
+                os.replace(slip_pending, file + ".json")
                 print(json.dumps({"file": line["file"], "used": used, "heard": round(clear, 3)}), flush=True)
 
             list(pool.map(speak, owed))

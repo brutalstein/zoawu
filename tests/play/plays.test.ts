@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync, utimesSync } from "node:fs";
@@ -214,6 +214,59 @@ describe("a mission on its way from a plan to a game", () => {
     for (const b of barks) expect([b.Says.length > 0, b.Voice]).toEqual([true, b.Of === "help" ? "" : `atoll/${b.id}-${b.Of}.wav`]);
   });
 
+  it("records a sha256 with Play voices for commercial release rights and regenerates cached takes lacking it", () => {
+    const dir = path.join(root, "Content/Zoawu/Play/atoll");
+    mkdirSync(dir, { recursive: true });
+    const voice = { seed: 7, instruction: "calm", pitch: [120, 180] };
+    const line = { file: "idris-greeting.wav", voice: "idris", says: "Good evening.", how: "calm" };
+    const list = path.join(dir, "lines.json");
+    writeFileSync(list, JSON.stringify({ voices: { idris: voice }, lines: [line] }));
+    const wav = path.join(dir, line.file);
+    writeFileSync(wav, "RIFF-stale");
+    writeFileSync(`${wav}.json`, JSON.stringify({ says: line.says, how: line.how, voice, license: "mit", used: true, heard: 1 }));
+
+    const script = [
+      "import array, contextlib, math, sys",
+      "sys.path.insert(0, sys.argv[1])",
+      "import lines",
+      "calls = []",
+      "class FakeSpeaker:",
+      "    def __init__(self, voices): self.port = 0",
+      "    def ready(self): pass",
+      "    def end(self): pass",
+      "    def say(self, text, seed, **how):",
+      "        calls.append(text)",
+      "        return array.array('h', [int(4000 * math.sin(2 * math.pi * 150 * i / 24000)) for i in range(24000)])",
+      "lines.Speaker = FakeSpeaker",
+      "lines.urllib.request.urlopen = lambda *a, **k: contextlib.nullcontext()",
+      "lines.main(sys.argv[2])",
+      "print('CALLS:' + str(len(calls)))",
+    ].join("\n");
+    const env = { ...process.env, ZOAWU_VOICE_LICENSE: "mit" };
+    delete env.ZOAWU_EAR_CLI;
+    const run = () => {
+      for (const exe of ["python", "python3"]) {
+        const out = spawnSync(exe, ["-B", "-c", script, path.resolve("workers/voice"), list], { encoding: "utf8", env, timeout: 15_000 });
+        if ((out.error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") return out;
+      }
+      return undefined;
+    };
+
+    const first = run();
+    expect(first?.status, first?.stderr).toBe(0);
+    expect(first?.stdout).toContain("CALLS:2");
+    const slip = JSON.parse(readFileSync(`${wav}.json`, "utf8")) as { license: string; sha256?: string; used: boolean };
+    expect(slip.used).toBe(true);
+    expect(slip.license).toBe("mit");
+    expect(slip.sha256).toBe(createHash("sha256").update(readFileSync(wav)).digest("hex"));
+    const voiceBlockers = engine.exportAuditReport(projectId).rights_blockers.filter((reason) => reason.startsWith("Voice recording"));
+    expect(voiceBlockers).toEqual([]);
+
+    const second = run();
+    expect(second?.status, second?.stderr).toBe(0);
+    expect(second?.stdout).toContain("CALLS:0");
+  });
+
   it("stages made and kept cues even when one fails, and checks their release rights", async () => {
     stock();
     const folder = path.join(home, "tools/music");
@@ -314,6 +367,15 @@ describe("a mission on its way from a plan to a game", () => {
     const built = await all.make(projectId, "atoll", "world");
     expect(built.problem).toMatch(/missing.*bench.*gate/i);
     expect(worldStatus.mock.calls.length).toBeGreaterThan(1);
+    expect(built.built).toBeUndefined();
+  });
+
+  it("fails the world step when missing-mesh retries are exhausted even if the editor stays working", async () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    status = { ...status, status: "working", ways: false, owed: ["bench"], missing: ["bench"], missing_retries: 3 };
+    const built = await all.make(projectId, "atoll", "world");
+    expect(built.problem).toMatch(/missing.*bench/i);
     expect(built.built).toBeUndefined();
   });
 

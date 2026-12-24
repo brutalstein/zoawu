@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
@@ -15,7 +15,13 @@ export interface Removed extends Thing {
   id: string;
   at: string;
 }
-type TrashEntry = Removed & { files: readonly string[]; pending?: boolean };
+interface FileIdentity {
+  dev: string;
+  ino: string;
+  birth: string;
+  dir: boolean;
+}
+type TrashEntry = Removed & { files: readonly string[]; pending?: boolean; identities?: Record<string, FileIdentity | null> };
 
 const HOME = ".zoawu-trash";
 const TRIES = 40;
@@ -29,13 +35,16 @@ export class Trash {
   /** Files that an editor still holds follow later. */
   private readonly moving = new Map<string, Promise<void>>();
 
+  constructor(private readonly tries = TRIES, private readonly waitMs = WAIT_MS) {}
+
   /** `files`: paths in the project, the one it is known by first. That one goes at once, the others when `free` says so. */
   put(root: SafePathBroker, thing: Thing, files: readonly string[], free: Promise<void> = Promise.resolve()): Removed {
     const removed: Removed = { ...thing, id: `${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`, at: new Date().toISOString() };
     const folder = root.resolveRelative(`${HOME}/${removed.id}`);
     mkdirSync(folder, { recursive: true });
     writeFileAtomicSync(root.resolveRelative(`${HOME}/.gitignore`), "*\n");
-    const entry = { ...removed, files, pending: true };
+    const identities = Object.fromEntries(files.slice(1).map((file) => [file, identityOf(root.resolveRelative(file))]));
+    const entry: TrashEntry = { ...removed, files, identities, pending: true };
     writeFileAtomicSync(root.resolveRelative(`${HOME}/${removed.id}/thing.json`), JSON.stringify(entry));
     const [first] = files;
     try {
@@ -54,15 +63,19 @@ export class Trash {
     const running = this.moving.get(id);
     if (running) return running;
     const finish = async () => {
+      const primary = root.resolveRelative(entry.files[0]!);
       for (const file of entry.files.slice(1)) {
         const from = root.resolveRelative(file);
         const to = root.resolveRelative(`${HOME}/${id}/files/${file}`);
+        const expected = entry.identities?.[file];
         for (let tries = 0; !existsSync(to) && existsSync(from); tries++) {
+          if (existsSync(primary)) break;
+          if (entry.identities && !sameIdentity(expected, identityOf(from))) break;
           try {
             move(from, to);
           } catch (error) {
-            if (tries === TRIES - 1) throw error;
-            await sleep(WAIT_MS);
+            if (tries === this.tries - 1) throw error;
+            await sleep(this.waitMs);
           }
         }
       }
@@ -82,7 +95,7 @@ export class Trash {
         const entry = this.read(root, id);
         if (!this.started(root, entry)) return [];
         this.resume(root, entry);
-        const { files: _files, pending: _pending, ...removed } = entry;
+        const { files: _files, pending: _pending, identities: _identities, ...removed } = entry;
         return [removed];
       })
       .sort((a, b) => b.at.localeCompare(a.at));
@@ -92,7 +105,7 @@ export class Trash {
     const entry = this.read(root, id);
     if (!this.started(root, entry)) throw new OrchestratorError("NOT_FOUND", "This is not among the removed things any more.");
     await this.resume(root, entry);
-    const { files, pending: _pending, ...removed } = entry;
+    const { files, pending: _pending, identities: _identities, ...removed } = entry;
     const there = files.filter((file) => existsSync(root.resolveRelative(`${HOME}/${id}/files/${file}`)));
     if (there.some((file) => existsSync(root.resolveRelative(file)))) {
       throw new OrchestratorError("NAME_TAKEN", `There is something new under the name of ${removed.name} now. Remove that first, then bring this back.`);
@@ -126,6 +139,16 @@ export class Trash {
     if (!file || !existsSync(file)) throw new OrchestratorError("NOT_FOUND", "This is not among the removed things any more.");
     return { ...JSON.parse(readFileSync(file, "utf8")) as TrashEntry, id };
   }
+}
+
+function identityOf(filePath: string): FileIdentity | null {
+  const info = lstatSync(filePath, { bigint: true, throwIfNoEntry: false });
+  if (!info) return null;
+  return { dev: info.dev.toString(), ino: info.ino.toString(), birth: info.birthtimeNs.toString(), dir: info.isDirectory() };
+}
+
+function sameIdentity(a: FileIdentity | null | undefined, b: FileIdentity | null): boolean {
+  return Boolean(a && b && a.dev === b.dev && a.ino === b.ino && a.dir === b.dir && (process.platform === "linux" || a.birth === b.birth));
 }
 
 function move(from: string, to: string) {

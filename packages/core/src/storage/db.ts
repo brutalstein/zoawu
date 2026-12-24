@@ -192,6 +192,13 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    version: 5,
+    name: "0005_reservation_provider_job",
+    sql: `
+      ALTER TABLE budget_reservations ADD COLUMN provider_job_id TEXT;
+    `,
+  },
 ];
 
 export class ZoawuDatabase {

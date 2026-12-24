@@ -662,6 +662,10 @@ export class ZoawuEngine {
       }
       const nowIso = new Date().toISOString();
       for (const task of affected) {
+        const open = this.zdb.db
+          .prepare("SELECT reservation_id FROM budget_reservations WHERE project_id = ? AND task_id = ? AND state IN ('RESERVED', 'RECONCILING') AND reserved_micros = 0")
+          .all(task.project_id, task.task_id) as Array<{ reservation_id: string }>;
+        for (const r of open) this.ledger.release(r.reservation_id, { reconciled: true });
         this.zdb.db
           .prepare(
             `UPDATE tasks

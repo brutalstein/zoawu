@@ -121,6 +121,10 @@ export class Departments {
     else await Promise.all(cut.map((t) => this.run(projectId, { taskId: t.task_id })));
   }
 
+  activeTaskIds(): ReadonlySet<string> {
+    return new Set(this.active.keys());
+  }
+
   private count(resource: Resource): number {
     return [...this.active.values()].filter((t) => RESOURCE_OF[t.capability] === resource).length;
   }

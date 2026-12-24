@@ -86,6 +86,7 @@ export const BudgetReservationSchema = z.object({
   settled_micros: NonNegativeMicrosSchema,
   refunded_micros: NonNegativeMicrosSchema,
   state: z.enum(["RESERVED", "SETTLED", "RELEASED", "RECONCILING"]),
+  provider_job_id: z.string().nullable().optional(),
   created_at: IsoUtcTimestampSchema,
   updated_at: IsoUtcTimestampSchema,
 });
