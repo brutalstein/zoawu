@@ -11,7 +11,7 @@ import {
 } from "@zoawu/contracts";
 import { Land, type LandShape } from "../land.js";
 import { OrchestratorError } from "../../orchestration/orchestrator.js";
-import { chance, footprint, pick, turned, type Good, type Goods, type Rect } from "./goods.js";
+import { chance, footprint, over, pick, turned, type Good, type Goods, type Rect } from "./goods.js";
 import { groundSize, layGround } from "./ground.js";
 import { layHouse, type HouseDrawing, type HouseLayout } from "./house.js";
 import { furnish, holders, seated, walkFrom, type Furnished } from "./room.js";
@@ -246,10 +246,10 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
   };
 
   /** Everything that a room or a ground offers to those who are in it. */
-  interface Here { frame: Frame; z: number; stuff: Furnished; used: Set<object>; reaches: ReturnType<typeof walkFrom>; targets: Array<{ at: { x: number; y: number }; far: number }>; }
+  interface Here { frame: Frame; z: number; stuff: Furnished; holders: ReturnType<typeof holders>; used: Set<object>; reaches: ReturnType<typeof walkFrom>; targets: Array<{ at: { x: number; y: number }; far: number }>; }
   const here = new Map<string, Here>();
-  const remember = (id: string, frame: Frame, z: number, stuff: Furnished) => here.set(id, {
-    frame, z, stuff, used: new Set(), reaches: walkFrom(stuff.room, stuff.taken, stuff.ways), targets: stuff.ways.map((at) => ({ at, far: 45 })),
+  const remember = (id: string, frame: Frame, z: number, stuff: Furnished, hiding = holders(stuff)) => here.set(id, {
+    frame, z, stuff, holders: hiding, used: new Set(), reaches: walkFrom(stuff.room, stuff.taken, stuff.ways), targets: stuff.ways.map((at) => ({ at, far: 45 })),
   });
   const zone = (id: string, label: string, f: Frame, r: Rect, z: number, high: number, rule: Mission["zones"][number]["rule"], allows: string[]) => {
     mission.zones.push({ id, name: label, at: f.at((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, z), size: [round(r.x1 - r.x0), round(r.y1 - r.y0), high], yaw: round(f.yaw), rule, allows });
@@ -334,7 +334,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     lay(g.id, f, layout, lift);
     names.add(g.id);
     zone(g.id, g.name, f, { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 }, -60, 700, g.rule, g.allows);
-    remember(g.id, f, lift, layout);
+    remember(g.id, f, lift, layout, layout.puts.filter((p) => p.role === "wardrobe" || p.role === "rack"));
     if (g.use === "dock") {
       let end = -d / 2;
       while (end > -d / 2 - 6000 && land.height(...(f.at(0, end).slice(0, 2) as P2)) < f.z - 22) end -= 50;
@@ -383,14 +383,27 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
   const alone = (h: Here, p: { x: number; y: number }) => Math.min(...mission.spots.map((s) => Math.hypot(s.at[0] - stand(h, p.x, p.y)[0], s.at[1] - stand(h, p.x, p.y)[1])), 1e6);
   const clearFloor = (h: Here) => h.stuff.free.filter((p) => h.reaches(p, 20));
   const entrance = (h: Here) => h.stuff.ways[0] ?? { x: 0, y: 0 };
-  const freeOf = (h: Here, near?: { x: number; y: number }) => {
+  const freeOf = (h: Here, near?: { x: number; y: number }, fits?: (at: Furnished["free"][number]) => boolean) => {
     const floor = clearFloor(h);
     let left = floor.filter((p) => !h.used.has(p));
     if (!left.length) {
       // A full room: as far as can be from whoever has a place there.
       left = floor.sort((a, b) => alone(h, b) - alone(h, a)).slice(0, 1);
     }
-    const best = near ? left.sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y))[0] : left[Math.floor(chance(`${plan.title} ${mission.spots.length} ${mission.things.length}`) * left.length)];
+    const index = near ? 0 : Math.floor(chance(`${plan.title} ${mission.spots.length} ${mission.things.length}`) * left.length);
+    if (near) left.sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y));
+    let best = left[index];
+    if (fits) {
+      best = [...left.slice(index), ...left.slice(0, index), ...floor.filter((p) => !left.includes(p))].find(fits);
+      if (!best) {
+        // A small prop can fit between the sampled standing points.
+        const { x0, x1, y0, y1 } = h.stuff.room;
+        for (let x = x0 + 20; x < x1 && !best; x += 20) for (let y = y0 + 20; y < y1; y += 20) {
+          const at = { x, y, z: entrance(h).z };
+          if (h.reaches(at, 160) && fits(at)) { best = at; break; }
+        }
+      }
+    }
     if (best) {
       // Whoever stands there takes the floor around them too.
       for (const p of h.stuff.free) if (Math.hypot(p.x - best.x, p.y - best.y) < 75) h.used.add(p);
@@ -435,16 +448,32 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
 
   const carried = new Set([...startWith, ...plan.people.flatMap((p) => p.carries)]);
   const interact = (h: Here, at: { x: number; y: number; z?: number }, mesh?: { good: Good; yaw: number; scale: number }) => {
-    h.targets.push({ at, far: 160 });
-    if (!mesh) return {};
+    if (!mesh) {
+      h.targets.push({ at, far: 160 });
+      return true;
+    }
     const { good, yaw, scale } = mesh;
     const box = footprint(good, at.x, at.y, yaw - h.frame.yaw, scale);
-    const reaches = walkFrom(h.stuff.room, [...h.stuff.taken, box], h.stuff.ways);
-    if (!h.targets.every((p) => reaches(p.at, p.far))) return {};
+    const room = h.stuff.room;
+    if (box.x0 < room.x0 || box.x1 > room.x1 || box.y0 < room.y0 || box.y1 > room.y1 || h.stuff.taken.some((p) => over(p, box))) return false;
+    const reaches = walkFrom(room, [...h.stuff.taken, box], h.stuff.ways);
+    if (!reaches(at, 160) || !h.targets.every((p) => reaches(p.at, p.far))) return false;
+    h.targets.push({ at, far: 160 });
     h.stuff.taken.push(box);
     h.reaches = reaches;
-    return { mesh: good.asset };
+    return true;
   };
+  // Reserve access to the existing hiding places before laying anything else on the floor.
+  const hiding = new Map<string, ReturnType<typeof holders>[number]>();
+  for (const t of plan.things) {
+    if (t.kind !== "container" || carried.has(t.id)) continue;
+    const h = here.get(t.in)!, holder = h.holders.find((p) => !h.used.has(p) && h.reaches(p, 160));
+    if (holder) {
+      h.used.add(holder);
+      interact(h, holder);
+      hiding.set(t.id, holder);
+    }
+  }
   for (const t of plan.things) {
     const h = here.get(t.in)!, role = THING_ROLES[t.kind], good = role && pick(goods, role, t.id);
     const base = { id: t.id, name: t.name, kind: t.kind, yaw: round(chance(t.id) * 360), scale: SMALL[t.kind] ?? 1, does: t.does, illegal: t.illegal, count: t.count, silenced: t.silenced, says: t.says, ...(t.needs && { needs: t.needs }) };
@@ -461,8 +490,12 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
       if (close) h.used.add(near.top);
       const a = (s.yaw * Math.PI) / 180, glass = t.does === "poison" ? pick(goods, "glass", t.id) : undefined;
       const [x, y] = turned(s.at[0] + 70 * Math.cos(a) - h.frame.x, s.at[1] + 70 * Math.sin(a) - h.frame.y, -h.frame.yaw);
-      const at = close ? near.top : h.reaches({ x, y }, 160) ? { x, y, z: s.at[2] - h.frame.z - h.z } : freeOf(h) ?? entrance(h);
-      mission.things.push({ ...base, spot: id, at: stand(h, at.x, at.y, at.z), ...interact(h, at, glass && { good: glass, yaw: base.yaw, scale: base.scale }) });
+      let at = close ? near.top : h.reaches({ x, y }, 160) ? { x, y, z: s.at[2] - h.frame.z - h.z } : freeOf(h) ?? entrance(h);
+      const fits = glass && ((point: typeof at) => interact(h, point, { good: glass, yaw: base.yaw, scale: base.scale }));
+      const placed = fits && !close && (fits(at) ? at : freeOf(h, undefined, fits));
+      if (placed) at = placed;
+      else interact(h, at);
+      mission.things.push({ ...base, spot: id, at: stand(h, at.x, at.y, at.z), ...(glass && (close || placed) && { mesh: glass.asset }) });
       continue;
     }
     if (t.kind === "exit") {
@@ -473,21 +506,18 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
       mission.things.push({ ...base, at: stand(h, at.x, at.y, at.z) });
       continue;
     }
-    if (t.kind === "container") {
-      const holder = holders(h.stuff).find((p) => !h.used.has(p) && h.reaches(p, 160));
-      if (holder) {
-        h.used.add(holder);
-        interact(h, holder);
-        mission.things.push({ ...base, at: stand(h, holder.x, holder.y, holder.z) });
-        continue;
-      }
+    const holder = hiding.get(t.id);
+    if (holder) {
+      mission.things.push({ ...base, at: stand(h, holder.x, holder.y, holder.z) });
+      continue;
     }
     const solid = t.kind === "outfit" || t.kind === "container" || t.kind === "switch";
     const top = solid ? undefined : h.stuff.tops.find((p) => !h.used.has(p) && h.reaches(p, 160));
     if (top) h.used.add(top);
-    const at = top ?? freeOf(h) ?? entrance(h);
-    const placed = interact(h, at, solid && good ? { good, yaw: base.yaw, scale: base.scale } : undefined);
-    mission.things.push({ ...base, at: stand(h, at.x, at.y, at.z), ...(solid ? placed : good && { mesh: good.asset }) });
+    const placed = solid && good && freeOf(h, undefined, (at) => interact(h, at, { good, yaw: base.yaw, scale: base.scale }));
+    const at = placed || top || freeOf(h) || entrance(h);
+    if (!placed) interact(h, at);
+    mission.things.push({ ...base, at: stand(h, at.x, at.y, at.z), ...(good && (!solid || placed) && { mesh: good.asset }) });
   }
 
   mission.stories = plan.stories.map((s) => ({

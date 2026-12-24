@@ -238,10 +238,12 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
           }
         }
       }
-      const best = found.sort((a, b) => b.worth - a.worth).slice(0, 40).find((f) => {
+      const candidates = found.sort((a, b) => b.worth - a.worth).slice(0, 40);
+      const fits = (f: typeof candidates[number], margin: number) => {
         const spots = [...out.spots, ...g.spots.map((s) => { const [dx, dy] = turned(s.x, s.y, f.yaw); return { act: s.act, x: f.x + dx, y: f.y + dy }; })];
-        return leavesWay(room, [...taken, f.box], ways, spots, 1);
-      });
+        return leavesWay(room, [...taken, f.box], ways, spots, margin);
+      };
+      const best = candidates.find((f) => fits(f, 1)) ?? candidates.find((f) => fits(f, 0));
       if (!best) {
         tries.shift();
         continue;

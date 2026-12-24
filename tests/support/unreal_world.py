@@ -30,7 +30,7 @@ class WorldTests(unittest.TestCase):
         self.place = world.World(self.root)
 
     def desk(self):
-        work = world.Desk({"ZOAWU_RECIPE": str(self.root / "recipe.json"), "ZOAWU_OUT": str(self.root), "ZOAWU_WATCH": "1"})
+        work = world.Desk({"ZOAWU_RECIPE": str(self.root / "recipe.json"), "ZOAWU_OUT": str(self.root), "ZOAWU_WATCH": "1", "ZOAWU_DESK": str(self.root / "ask.json")})
         work.world = self.place
         work.world.sky = Mock()
         work.look = Mock()
@@ -106,7 +106,7 @@ class WorldTests(unittest.TestCase):
                 build.close()
                 foliage.remove_all_instances.assert_called_once_with(level, sort)
 
-    def test_house_waits_for_wood_and_repairs_existing_leaf(self):
+    def test_house_finishes_without_door_wood_and_leaf_can_still_be_textured(self):
         house, assets, wood = world.house, {}, Mock()
         mesh = Mock()
         mesh.get_material.side_effect = lambda _: mesh.set_material.call_args.args[1] if mesh.set_material.called else None
@@ -131,10 +131,10 @@ class WorldTests(unittest.TestCase):
               patch.object(house, "meshes", side_effect=meshes),
               patch.object(self.place, "thing", side_effect=house_root), patch.object(self.place, "stand")):
             list(self.place.place(piece))
-            with self.subTest("owed before wood"):
-                self.assertEqual(self.place.owed, {"hut"})
+            with self.subTest("complete before wood"):
+                self.assertFalse(self.place.owed)
             look.return_value = wood
-            list(self.place.place(piece))
+            self.assertTrue(house.leaf(self.root, world.HOME))
             self.assertFalse(self.place.owed)
             make.assert_called_once()
             mesh.set_material.assert_called_once_with(0, wood)
@@ -181,12 +181,27 @@ class WorldTests(unittest.TestCase):
         work = self.desk()
         work.played = True
         work.lay_ways = Mock(return_value=iter(()))
-        with patch.object(work.levels, "save_current_level", return_value=False, create=True):
+        work.watch_hands = Mock()
+        work.world.clashes = Mock(return_value=[])
+        Path(work.asks).write_text('{"select": "bench"}', encoding="utf8")
+        work.answer = Mock(return_value=iter(()))
+        with (patch.object(work.levels, "save_current_level", side_effect=[False, True], create=True),
+              patch.object(unreal, "log_error", create=True)):
             with self.assertRaisesRegex(RuntimeError, "save"):
-                list(work.build({"sky": {}, "pieces": []}))
+                try:
+                    list(work.build({"sky": {}, "pieces": []}))
+                except RuntimeError:
+                    work.failed()
+                    raise
+            self.assertEqual(read(self.root / "state.json")["status"], "failed")
+            self.assertTrue(work.unsaved)
+            work.quiet = 0
+            list(work.turn())
+        work.answer.assert_called_once_with({"select": "bench"})
         work.lay_ways.assert_called_once()
-        self.assertEqual(read(self.root / "state.json")["status"], "working")
-        self.assertTrue(work.unsaved)
+        self.assertFalse(work.unsaved)
+        self.assertEqual(read(self.root / "state.json")["status"], "ready")
+        self.assertTrue(read(self.root / "state.json")["ways"])
 
     def test_ways_wait_for_play_to_end(self):
         work = self.desk()
@@ -214,11 +229,11 @@ class WorldTests(unittest.TestCase):
         self.assertEqual(len({first, x, y}), 3)
         self.assertEqual(first, z)
 
-    def test_missing_assets_are_named_in_ready_state(self):
+    def test_missing_assets_are_retried_on_the_same_recipe(self):
         work = self.desk()
         piece = {"id": "bench", "what": "asset", "asset": "/Game/Bench", "at": [0, 0, 0]}
         with (patch.object(unreal, "StaticMesh", type("StaticMesh", (), {}), create=True),
-              patch.object(unreal, "load_asset", return_value=None, create=True),
+              patch.object(unreal, "load_asset", return_value=None, create=True) as load,
               patch.object(unreal, "log_warning", create=True),
               patch.object(self.place, "thing", side_effect=lambda *_: self.place.put(object, "bench")),
               patch.object(self.place, "stand"), patch.object(self.place, "clashes", return_value=[])):
@@ -226,8 +241,17 @@ class WorldTests(unittest.TestCase):
             state = read(self.root / "state.json")
             self.assertEqual(state["status"], "ready")
             self.assertEqual(state.get("missing"), ["bench"])
-            self.assertEqual(state["owed"], [])
+            self.assertEqual(state["owed"], ["bench"])
             self.assertEqual(self.actors, [])
+            work.watch_hands = Mock()
+            list(work.turn())
+            self.assertEqual(read(self.root / "state.json")["missing_retries"], 1)
+            work.looking_for = 0
+            load.return_value = unreal.StaticMesh()
+            with patch.object(world, "dense"):
+                list(work.turn())
+            self.assertIn("bench", self.place.actors)
+            self.assertEqual(read(self.root / "state.json")["missing"], [])
             list(work.build({"sky": {}, "pieces": []}))
             self.assertEqual(read(self.root / "state.json")["missing"], [])
 

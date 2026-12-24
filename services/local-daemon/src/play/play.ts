@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CastIdSchema, MissionSchema, SitePlanSchema, type Mission, type SitePlan } from "@zoawu/contracts";
@@ -64,6 +64,15 @@ const PICTURE = /^\d+_[\w-]+\.png$/;
 const TRIAL_MS = 15 * 60_000;
 const STOP_MS = 5_000;
 const TRIES = 2;
+const MESH_RETRIES = 3;
+const PACK_BYTES = 21n * 2n ** 30n;
+
+function reclaimable(folder: string, device: bigint): bigint {
+  const info = lstatSync(folder, { bigint: true, throwIfNoEntry: false });
+  if (!info || info.dev !== device || info.isSymbolicLink()) return 0n;
+  if (info.isDirectory()) return readdirSync(folder).reduce((bytes, name) => bytes + reclaimable(path.join(folder, name), device), 0n);
+  return info.isFile() && info.nlink === 1n ? info.blocks * 512n : 0n;
+}
 
 const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, exe }) => {
   const began = Date.now(), current = `${log}.${randomUUID()}.log`;
@@ -355,14 +364,16 @@ export class Plays {
       try {
         for (;;) {
           signal.throwIfAborted();
-          const s: { status: string; problem: string | null; failed: Record<string, string>; ways?: boolean; owed?: string[]; missing?: string[]; built?: [number, number]; log?: string[] } = this.world.status(projectId, id);
+          const s: { status: string; problem: string | null; failed: Record<string, string>; ways?: boolean; owed?: string[]; missing?: string[]; missing_retries?: number; built?: [number, number]; log?: string[] } = this.world.status(projectId, id);
           if (s.problem) throw new Error(s.problem);
           if (s.status === "closed") throw new Error("Unreal was closed before the place was built.");
           if (s.status === "failed") throw new Error(s.log?.at(-1) ?? "The place could not be built.");
           const [lost] = Object.entries(s.failed);
           if (lost) throw new Error(`${lost[0]} did not come: ${lost[1]}`);
-          if (s.missing?.length) throw new Error(`Missing static meshes for pieces ${s.missing.join(", ")}.`);
-          if (s.status === "ready" && s.ways && !s.owed?.length) return `${s.built?.[1] ?? 0} pieces`;
+          if (s.status === "ready") {
+            if (s.missing?.length && (s.missing_retries ?? 0) >= MESH_RETRIES) throw new Error(`Missing static meshes for pieces ${s.missing.join(", ")}.`);
+            if (s.ways && !s.owed?.length && !s.missing?.length) return `${s.built?.[1] ?? 0} pieces`;
+          }
           await sleep(1000);
         }
       } finally {
@@ -394,13 +405,19 @@ export class Plays {
     pack: async (projectId, id, signal) => {
       const root = this.root(projectId), { fullPath, projectName } = readUProject(root.canonicalRoot), folder = `Builds/${id}`;
       if (!hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap")) throw new OrchestratorError("PLAY_NOT_BUILT", "The place is not built yet.");
-      const { bavail, bsize } = statfsSync(root.canonicalRoot, { bigint: true });
-      if (bavail * bsize < 21n * 2n ** 30n) throw new OrchestratorError("PACK_NO_SPACE", "Not enough disk space to cook and pack this game. Free at least 21 GiB on the project drive.");
+      const free = () => {
+        const { bavail, bsize } = statfsSync(root.canonicalRoot, { bigint: true });
+        return bavail * bsize;
+      };
+      const noSpace = () => new OrchestratorError("PACK_NO_SPACE", "Not enough disk space to cook and pack this game. Free at least 21 GiB on the project drive.");
+      const available = free();
+      if (available < PACK_BYTES && available + reclaimable(root.resolveRelative(folder), statSync(root.canonicalRoot, { bigint: true }).dev) < PACK_BYTES) throw noSpace();
       this.world.close(projectId, id);
       await this.world.gone(projectId, id);
       const { packs } = playBook("people") as Wardrobe;
       bringPlay(root, id, packs.filter((p) => existsSync(root.resolveRelative(`Plugins/${p}/${p}.uplugin`)))); // the game begins with this mission
       rmSync(root.resolveRelative(folder), { recursive: true, force: true });
+      if (free() < PACK_BYTES) throw noSpace();
       const { passed, outputTail } = await this.adapter().packageWindowsBuild({ pathBroker: root, archiveRelativeDir: folder, signal });
       signal.throwIfAborted();
       if (!passed) throw new OrchestratorError("PACK_BROKEN", outputTail.split("\n").filter((l) => /error/i.test(l)).slice(-5).join("\n") || outputTail.slice(-500));

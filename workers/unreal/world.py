@@ -519,7 +519,7 @@ class World:
             mesh = None
         if not isinstance(mesh, unreal.StaticMesh):
             unreal.log_warning(f"{piece['id']}: no static mesh at {piece['asset']}")
-            return None, True
+            return None, False
         dense(mesh)
         return self.thing(piece, mesh), True
 
@@ -791,6 +791,7 @@ class Desk(desk.Desk):
         self.playing, self.before_play = False, None
         self.played, self.ways = False, None  # a mission is played here, and where people can walk
         self.ways_pending = False
+        self.ready_after_save = None
         self.new = set()  # what came since the place was opened, and has not found its place yet
 
     def work(self):
@@ -881,6 +882,8 @@ class Desk(desk.Desk):
         elif (self.ways_pending and not self.levels.is_in_play_in_editor()) or (self.world.owed and time.time() > self.looking_for):
             self.looking_for = time.time() + 0.5
             yield from self.build(self.recipe)
+        elif self.ready_after_save and not self.levels.is_in_play_in_editor():
+            self.keep()
         if not self.wanted():
             return
         asked = self.news(self.asks)
@@ -897,8 +900,9 @@ class Desk(desk.Desk):
             self.keep()
 
     def build(self, recipe):
-        started, first = time.time(), self.recipe is None
+        started, first, same = time.time(), self.recipe is None, recipe == self.recipe
         self.ways_pending = False
+        self.ready_after_save = None
         if first or recipe["sky"] != self.recipe["sky"]:
             self.world.sky(recipe["sky"])
         count = len(recipe["pieces"])
@@ -926,20 +930,21 @@ class Desk(desk.Desk):
             if place:
                 moved[name] = place
         missing = sorted(p["id"] for p in recipe["pieces"] if p["what"] == "asset" and p["id"] not in self.world.actors)
+        missing_retries = self.card.get("missing_retries", 0) + 1 if missing and same and missing == self.card.get("missing") else 0
         ways = self.played and not self.world.owed and not missing
         hands = self.by_hand(moved, [])
+        ready = dict(ways=ways, owed=sorted(self.world.owed), missing=missing, missing_retries=missing_retries, clashes=self.world.clashes(), built=[count, count], **hands)
         if ways:
             self.say("working", "ways", ways=False, missing=missing, **hands)
             if self.levels.is_in_play_in_editor():
                 self.ways_pending = True
                 return
             yield from self.lay_ways()
-            self.keep()
-            if self.unsaved:
-                self.ways_pending = True
-                return
             self.log.append(f"ways laid: {time.time() - started:.2f} s")
-        self.say("ready", ways=ways, owed=sorted(self.world.owed), missing=missing, clashes=self.world.clashes(), built=[count, count], **hands)
+            self.ready_after_save = ready
+            self.keep()
+        else:
+            self.say("ready", **ready)
 
     def look(self, view):
         at, to = unreal.Vector(*view["at"]), unreal.Vector(*view["to"])
@@ -1090,3 +1095,6 @@ class Desk(desk.Desk):
             if not self.levels.save_current_level():
                 raise RuntimeError(f"Unreal could not save the level {self.name}.")
             self.unsaved = False
+        if self.ready_after_save and not self.unsaved:
+            self.say("ready", **self.ready_after_save)
+            self.ready_after_save = None

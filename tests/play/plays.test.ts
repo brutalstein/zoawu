@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync, utimesSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync, utimesSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -23,7 +23,7 @@ vi.mock("node:child_process", async (original) => {
 });
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
-  return { ...fs, statfsSync: vi.fn(fs.statfsSync) };
+  return { ...fs, statfsSync: vi.fn(fs.statfsSync), lstatSync: vi.fn(fs.lstatSync) };
 });
 vi.mock("../../services/local-daemon/src/film/recordings.js", async (original) => ({
   ...await original<typeof import("../../services/local-daemon/src/film/recordings.js")>(), python: () => process.execPath,
@@ -142,6 +142,7 @@ describe("a mission on its way from a plan to a game", () => {
   let recipes: Map<string, WorldRecipe>;
   let asked: Array<string | undefined>;
   let status: Record<string, unknown>;
+  const worldStatus = vi.fn(() => status);
   let errors: string[];
   let speaks: boolean;
   /** Says everything in the list but what somebody shouts for help. */
@@ -164,7 +165,7 @@ describe("a mission on its way from a plan to a game", () => {
       gone: async () => undefined,
       reserve: async (_: string, open?: () => void) => open?.(),
       release: () => undefined,
-      status: () => status,
+      status: () => worldStatus(),
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }), packageWindowsBuild: async () => ({ passed: !errors.length, outputTail: `Cooking\n${errors.join("\n")}` }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
@@ -184,7 +185,7 @@ describe("a mission on its way from a plan to a game", () => {
     [recipes, asked, errors, speaks] = [new Map(), [], [], false];
     status = { status: "ready", problem: null, failed: {}, ways: true, owed: [], built: [7, 7] };
   });
-  afterEach(() => engine.close());
+  afterEach(() => { worldStatus.mockReset(); engine.close(); });
 
   it("goes every step, and is played plainly and by each of its stories", async () => {
     stock();
@@ -296,12 +297,23 @@ describe("a mission on its way from a plan to a game", () => {
     expect(await world()).toBe("7 pieces");
   });
 
-  it("fails the world step and names missing pieces", async () => {
+  it("waits for missing meshes to come back before failing the world step", async () => {
     const all = plays();
     all.lay(projectId, "atoll", atoll());
-    status = { ...status, missing: ["bench", "gate"] };
+    worldStatus.mockReturnValueOnce({ ...status, ways: false, owed: ["bench"], missing: ["bench"] });
+    const built = await all.make(projectId, "atoll", "world");
+    expect(built.problem).toBeNull();
+    expect(built.went.find((w) => w.step === "world")?.said).toBe("7 pieces");
+  });
+
+  it("fails the world step and names missing pieces after retrying", async () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    status = { ...status, ways: false, owed: ["bench", "gate"], missing: ["bench", "gate"], missing_retries: 3 };
+    worldStatus.mockReturnValueOnce({ ...status, missing_retries: 2 });
     const built = await all.make(projectId, "atoll", "world");
     expect(built.problem).toMatch(/missing.*bench.*gate/i);
+    expect(worldStatus.mock.calls.length).toBeGreaterThan(1);
     expect(built.built).toBeUndefined();
   });
 
@@ -420,6 +432,28 @@ describe("a mission on its way from a plan to a game", () => {
     finish(0, won);
     expect((await all.make(projectId, "atoll", "pack")).problem).toBeNull();
     expect(readFileSync(log, "utf8")).toBe(won);
+  });
+
+  it("reclaims the previous build when that makes room to cook", async () => {
+    const all = plays(), map = path.join(root, "Content/Zoawu/Worlds/atoll.umap");
+    all.lay(projectId, "atoll", atoll());
+    mkdirSync(path.dirname(map), { recursive: true });
+    writeFileSync(map, "");
+    const previous = path.join(root, "Builds/atoll/Windows/previous.pak");
+    mkdirSync(path.dirname(previous), { recursive: true });
+    writeFileSync(previous, "old build");
+    const stat = vi.mocked(lstatSync).getMockImplementation()!;
+    vi.mocked(lstatSync).mockImplementation(((file, options) => {
+      const info = stat(file, options);
+      return file === previous && typeof info?.size === "bigint" ? Object.assign(info, { size: 2n ** 31n, blocks: 2n ** 22n }) : info;
+    }) as typeof lstatSync);
+    try {
+      vi.mocked(statfsSync).mockReturnValueOnce(diskWith(20n)).mockReturnValueOnce(diskWith(22n));
+      expect(await all.make(projectId, "atoll", "pack")).toMatchObject({ problem: null });
+      expect(existsSync(previous)).toBe(false);
+    } finally {
+      vi.mocked(lstatSync).mockImplementation(stat);
+    }
   });
 
   it("reports low disk space before running the cook", async () => {

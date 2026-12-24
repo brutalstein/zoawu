@@ -112,19 +112,52 @@ describe("a site", () => {
     expect(leavesWay(room, [{ x0: 250, x1: 350, y0: 0, y1: 260 }], doors, stand)).toBe(false);
   });
 
-  it("leaves a way to final spots and things across different plans", () => {
-    const blocked: string[] = [];
-    for (const [i, title] of ["Still Water", "Spring Tide", "Blue Hour", "No Wind", "Low Sun", "Far Shore", "Glass Sea", "Last Light", "Wild Rain", "White Reef", "Fire Sky", "Deep Blue"].entries()) {
+  it("preserves the baseline inventory and reaches every final spot and thing", () => {
+    // Furniture IDs and visible story meshes from origin/main (66abceb).
+    const baseline = JSON.parse(readFileSync("tests/world/site-inventory.json", "utf8")) as {
+      furniture: string[]; variants: Array<{ plans: string[]; furniture: string[] }>; things: Record<string, string>; barLocker: string;
+    };
+    const blocked: string[] = [], lost: string[] = [];
+    for (const [index, variant] of ["stock", "bar-locker", "Still Water", "Spring Tide", "Blue Hour", "No Wind", "Low Sun", "Far Shore", "Glass Sea", "Last Light", "Wild Rain", "White Reef", "Fire Sky", "Deep Blue"].entries()) {
       const plan = atoll();
-      plan.title = title;
-      plan.land.size = 420 + i * 65;
-      for (const [j, room] of plan.buildings.flatMap((b) => b.rooms).entries()) room.area = Math.round(room.area * (0.7 + (i + j) % 7 * 0.15));
-      const { mission, recipe } = build(plan);
+      const i = index - 2;
+      if (i >= 0) {
+        plan.title = variant;
+        plan.land.size = 420 + i * 65;
+        for (const [j, room] of plan.buildings.flatMap((b) => b.rooms).entries()) room.area = Math.round(room.area * (0.7 + (i + j) % 7 * 0.15));
+      }
+      if (variant === "bar-locker") plan.things.push({ ...plan.things.find((t) => t.kind === "container")!, id: "beach-bar-locker", in: "beach-bar" });
+      const title = plan.title, { mission, recipe } = build(plan);
+      const furniture = recipe.pieces.filter((p) => p.what === "asset");
+      const ids = new Set(furniture.map((p) => p.id));
+      const expected = [...baseline.furniture, ...baseline.variants.flatMap((v) => v.plans.includes(variant) ? v.furniture : [])];
+      for (const id of expected) {
+        if (!ids.has(id)) lost.push(`${variant}: ${id}`);
+      }
+      for (const thing of plan.things) {
+        const placed = mission.things.find((t) => t.id === thing.id);
+        const mesh = thing.id === "beach-bar-locker" ? baseline.barLocker : baseline.things[thing.id];
+        const roles = plan.grounds.some((g) => g.id === thing.in) ? ["wardrobe", "rack"] : ["wardrobe", "rack", "shelf"];
+        const holder = placed && thing.kind === "container" && furniture.some((p) =>
+          roles.some((role) => goods[role]?.some((g) => g.asset === p.asset)) &&
+          p.at.every((v, i) => Math.abs(v - placed.at[i]!) <= 1));
+        const visible = mesh ? placed?.mesh?.split("/").at(-1) === mesh :
+          thing.kind !== "container" || placed?.mesh || holder;
+        if (!placed || !visible) lost.push(`${variant}: ${thing.id}`);
+      }
       const roomSpots = (id: string) => plan.people.flatMap((person) => person.round.flatMap((stop, j) => {
         if (stop.in !== id) return [];
         const route = mission.people.find((p) => p.id === person.id)!.route[j]!;
         return [mission.spots.find((s) => s.id === route.spot)!];
       }));
+      const pool = mission.zones.find((z) => z.id === "pool")!;
+      const loungers = furniture.filter((p) => p.id.startsWith("pool-lounger"));
+      for (const rest of roomSpots("pool").filter((s) => s.id.startsWith("pool-rest"))) {
+        const [, y] = turned(rest.at[0] - pool.at[0], rest.at[1] - pool.at[1], -pool.yaw);
+        if (rest.act !== "rest" || y <= 400 || !loungers.some((p) => Math.hypot(p.at[0] - rest.at[0], p.at[1] - rest.at[1]) < 160 && Math.abs(p.at[2] - rest.at[2]) < 2)) {
+          lost.push(`${variant}: ${rest.id} beside a lounger`);
+        }
+      }
       const thingsIn = (id: string) => plan.things.filter((t) => t.in === id && !mission.start_with.includes(t.id) && !plan.people.some((p) => p.carries.includes(t.id))).map((t) => mission.things.find((m) => m.id === t.id)!);
       for (const building of plan.buildings) for (const { id, rect, holes, use } of layHouse(building).rooms) {
         if (use === "hall") continue;
@@ -175,7 +208,7 @@ describe("a site", () => {
         if (!leavesWay(room, taken, ways, points)) blocked.push(`${title}: ${id} (${points.filter((p) => !leavesWay(room, taken, ways, [p])).map((p) => p.id).join(", ")})`);
       }
     }
-    expect(blocked).toEqual([]);
+    expect({ lost, blocked }).toEqual({ lost: [], blocked: [] });
   });
 
   it("keeps later stops and a story pickup on the pool deck", () => {

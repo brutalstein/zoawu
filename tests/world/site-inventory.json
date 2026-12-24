@@ -1,0 +1,1743 @@
+{
+  "furniture": [
+    "arrival-dock-boat",
+    "arrival-dock-garden-lamp",
+    "arrival-dock-garden-lamp-2",
+    "arrival-dock-garden-lamp-cane",
+    "arrival-dock-garden-lamp-cane-2",
+    "beach-bar-garden-chair",
+    "beach-bar-garden-chair-2",
+    "beach-bar-garden-chair-3",
+    "beach-bar-garden-chair-4",
+    "beach-bar-garden-chair-5",
+    "beach-bar-garden-chair-6",
+    "beach-bar-garden-chair-7",
+    "beach-bar-garden-chair-8",
+    "beach-bar-garden-table",
+    "beach-bar-garden-table-2",
+    "beach-bar-glass",
+    "beach-bar-glass-2",
+    "beach-bar-glass-3",
+    "beach-bar-glass-4",
+    "beach-bar-glass-5",
+    "beach-bar-glass-6",
+    "beach-bar-pendant",
+    "beach-bar-pendant-2",
+    "beach-bar-shelf",
+    "beach-bar-shelf-2",
+    "beach-bar-shelf-3",
+    "beach-garden-lamp",
+    "beach-garden-lamp-2",
+    "beach-garden-lamp-cane",
+    "beach-garden-lamp-cane-2",
+    "beach-glass",
+    "beach-glass-2",
+    "beach-glass-3",
+    "beach-lounger",
+    "beach-lounger-10",
+    "beach-lounger-11",
+    "beach-lounger-12",
+    "beach-lounger-2",
+    "beach-lounger-3",
+    "beach-lounger-4",
+    "beach-lounger-5",
+    "beach-lounger-6",
+    "beach-lounger-7",
+    "beach-lounger-8",
+    "beach-lounger-9",
+    "beach-side-table",
+    "beach-side-table-2",
+    "beach-side-table-3",
+    "beach-side-table-4",
+    "beach-side-table-5",
+    "beach-side-table-6",
+    "control-pendant",
+    "control-rack",
+    "control-tv",
+    "control-tv-stand",
+    "coral-2-basket",
+    "coral-2-bath",
+    "coral-2-bed",
+    "coral-2-mirror",
+    "coral-2-nightstand",
+    "coral-2-nightstand-2",
+    "coral-2-plant",
+    "coral-2-sideboard",
+    "coral-2-sideboard-2",
+    "coral-2-table-lamp",
+    "coral-2-table-lamp-2",
+    "coral-2-toilet",
+    "coral-2-vase",
+    "coral-2-vase-2",
+    "coral-2-wardrobe",
+    "coral-3-armchair",
+    "coral-3-basket",
+    "coral-3-bath",
+    "coral-3-bed",
+    "coral-3-floor-lamp",
+    "coral-3-mirror",
+    "coral-3-nightstand",
+    "coral-3-nightstand-2",
+    "coral-3-plant",
+    "coral-3-sideboard",
+    "coral-3-sideboard-2",
+    "coral-3-table-lamp",
+    "coral-3-table-lamp-2",
+    "coral-3-toilet",
+    "coral-3-vase",
+    "coral-3-vase-2",
+    "coral-3-wardrobe",
+    "coral-4-basket",
+    "coral-4-bath",
+    "coral-4-bed",
+    "coral-4-floor-lamp",
+    "coral-4-mirror",
+    "coral-4-nightstand",
+    "coral-4-nightstand-2",
+    "coral-4-plant",
+    "coral-4-sideboard",
+    "coral-4-sideboard-2",
+    "coral-4-table-lamp",
+    "coral-4-table-lamp-2",
+    "coral-4-toilet",
+    "coral-4-vase",
+    "coral-4-vase-2",
+    "coral-4-wardrobe",
+    "coral-5-basket",
+    "coral-5-bath",
+    "coral-5-bed",
+    "coral-5-floor-lamp",
+    "coral-5-mirror",
+    "coral-5-nightstand",
+    "coral-5-nightstand-2",
+    "coral-5-plant",
+    "coral-5-sideboard",
+    "coral-5-sideboard-2",
+    "coral-5-table-lamp",
+    "coral-5-table-lamp-2",
+    "coral-5-toilet",
+    "coral-5-vase",
+    "coral-5-vase-2",
+    "coral-5-wardrobe",
+    "coral-6-armchair",
+    "coral-6-basket",
+    "coral-6-bath",
+    "coral-6-bed",
+    "coral-6-floor-lamp",
+    "coral-6-mirror",
+    "coral-6-nightstand",
+    "coral-6-nightstand-2",
+    "coral-6-plant",
+    "coral-6-sideboard",
+    "coral-6-sideboard-2",
+    "coral-6-table-lamp",
+    "coral-6-table-lamp-2",
+    "coral-6-toilet",
+    "coral-6-vase",
+    "coral-6-vase-2",
+    "coral-6-wardrobe",
+    "coral-7-basket",
+    "coral-7-bath",
+    "coral-7-bed",
+    "coral-7-floor-lamp",
+    "coral-7-mirror",
+    "coral-7-nightstand",
+    "coral-7-nightstand-2",
+    "coral-7-plant",
+    "coral-7-sideboard",
+    "coral-7-sideboard-2",
+    "coral-7-table-lamp",
+    "coral-7-table-lamp-2",
+    "coral-7-toilet",
+    "coral-7-vase",
+    "coral-7-vase-2",
+    "coral-7-wardrobe",
+    "coral-bath-bath",
+    "coral-bath-mirror",
+    "coral-bath-pendant",
+    "coral-bath-plant",
+    "coral-bath-sideboard",
+    "coral-bath-toilet",
+    "coral-bath-vase",
+    "coral-bed-basket",
+    "coral-bed-bed",
+    "coral-bed-floor-lamp",
+    "coral-bed-nightstand",
+    "coral-bed-nightstand-2",
+    "coral-bed-pendant",
+    "coral-bed-sideboard",
+    "coral-bed-table-lamp",
+    "coral-bed-table-lamp-2",
+    "coral-bed-vase",
+    "coral-bed-wardrobe",
+    "guard-post-books",
+    "guard-post-desk",
+    "guard-post-desk-chair",
+    "guard-post-laptop",
+    "guard-post-pendant",
+    "guard-post-rack",
+    "guard-post-table-lamp",
+    "guard-post-tv",
+    "guard-post-tv-stand",
+    "gym-mirror",
+    "gym-pendant",
+    "gym-plant",
+    "gym-rack",
+    "heron-bath-bath",
+    "heron-bath-mirror",
+    "heron-bath-pendant",
+    "heron-bath-plant",
+    "heron-bath-sideboard",
+    "heron-bath-toilet",
+    "heron-bath-vase",
+    "heron-bed-armchair",
+    "heron-bed-basket",
+    "heron-bed-bed",
+    "heron-bed-nightstand",
+    "heron-bed-nightstand-2",
+    "heron-bed-pendant",
+    "heron-bed-sideboard",
+    "heron-bed-table-lamp",
+    "heron-bed-table-lamp-2",
+    "heron-bed-vase",
+    "heron-bed-wardrobe",
+    "kitchen-chair",
+    "kitchen-chair-2",
+    "kitchen-chair-3",
+    "kitchen-chair-4",
+    "kitchen-glass",
+    "kitchen-glass-2",
+    "kitchen-glass-3",
+    "kitchen-glass-4",
+    "kitchen-pendant",
+    "kitchen-rack",
+    "kitchen-rack-2",
+    "kitchen-sideboard",
+    "kitchen-sideboard-2",
+    "kitchen-table",
+    "kitchen-vase",
+    "laundry-basket",
+    "laundry-basket-2",
+    "laundry-pendant",
+    "laundry-rack",
+    "laundry-sideboard",
+    "laundry-wardrobe",
+    "lobby-basket",
+    "lobby-books",
+    "lobby-books-2",
+    "lobby-desk",
+    "lobby-desk-chair",
+    "lobby-floor-lamp",
+    "lobby-laptop",
+    "lobby-low-table",
+    "lobby-pendant",
+    "lobby-plant",
+    "lobby-plant-2",
+    "lobby-rug",
+    "lobby-shelf",
+    "lobby-sideboard",
+    "lobby-sofa",
+    "lobby-table-lamp",
+    "lobby-table-lamp-2",
+    "lobby-vase",
+    "lounge-basket",
+    "lounge-books",
+    "lounge-floor-lamp",
+    "lounge-low-table",
+    "lounge-pendant",
+    "lounge-rug",
+    "lounge-shelf",
+    "lounge-sideboard",
+    "lounge-sofa",
+    "lounge-tv",
+    "lounge-tv-stand",
+    "lounge-vase",
+    "lounge-vase-2",
+    "manta-bath-bath",
+    "manta-bath-mirror",
+    "manta-bath-pendant",
+    "manta-bath-plant",
+    "manta-bath-sideboard",
+    "manta-bath-toilet",
+    "manta-bath-vase",
+    "manta-bed-basket",
+    "manta-bed-bed",
+    "manta-bed-floor-lamp",
+    "manta-bed-nightstand",
+    "manta-bed-nightstand-2",
+    "manta-bed-pendant",
+    "manta-bed-sideboard",
+    "manta-bed-table-lamp",
+    "manta-bed-table-lamp-2",
+    "manta-bed-vase",
+    "manta-bed-wardrobe",
+    "master-armchair",
+    "master-basket",
+    "master-bath-bath",
+    "master-bath-mirror",
+    "master-bath-pendant",
+    "master-bath-plant",
+    "master-bath-sideboard",
+    "master-bath-toilet",
+    "master-bath-vase",
+    "master-bed",
+    "master-floor-lamp",
+    "master-nightstand",
+    "master-nightstand-2",
+    "master-pendant",
+    "master-plant",
+    "master-plant-2",
+    "master-sideboard",
+    "master-table-lamp",
+    "master-table-lamp-2",
+    "master-vase",
+    "master-wardrobe",
+    "palm-garden-bench",
+    "palm-garden-bench-2",
+    "palm-garden-bench-3",
+    "palm-garden-bench-4",
+    "palm-garden-garden-chair",
+    "palm-garden-garden-chair-2",
+    "palm-garden-garden-chair-3",
+    "palm-garden-garden-chair-4",
+    "palm-garden-garden-lamp",
+    "palm-garden-garden-lamp-2",
+    "palm-garden-garden-lamp-cane",
+    "palm-garden-garden-lamp-cane-2",
+    "palm-garden-garden-table",
+    "palm-garden-glass",
+    "pantry-pendant",
+    "pantry-rack",
+    "pantry-rack-2",
+    "pantry-sideboard",
+    "pantry-sideboard-2",
+    "pavilion-hall-down-basket",
+    "pavilion-hall-down-basket-2",
+    "pavilion-hall-down-bench",
+    "pavilion-hall-down-bench-2",
+    "pavilion-hall-down-sideboard",
+    "pavilion-hall-down-sideboard-2",
+    "pavilion-hall-down-sideboard-3",
+    "pavilion-hall-down-sideboard-4",
+    "pavilion-hall-down-sideboard-5",
+    "pavilion-hall-down-sideboard-6",
+    "pavilion-hall-down-sideboard-7",
+    "pavilion-hall-down-table-lamp",
+    "pavilion-hall-down-table-lamp-2",
+    "pavilion-hall-down-table-lamp-3",
+    "pavilion-hall-down-table-lamp-4",
+    "pavilion-hall-down-table-lamp-5",
+    "pavilion-hall-down-vase",
+    "pavilion-hall-down-vase-2",
+    "pool-garden-lamp",
+    "pool-garden-lamp-2",
+    "pool-garden-lamp-cane",
+    "pool-garden-lamp-cane-2",
+    "pool-lounger",
+    "pool-lounger-2",
+    "pool-lounger-3",
+    "pool-lounger-4",
+    "pool-plant",
+    "pool-plant-2",
+    "pool-side-table",
+    "pool-side-table-2",
+    "private-bar-basket",
+    "private-bar-floor-lamp",
+    "private-bar-pendant",
+    "private-bar-rack",
+    "private-bar-sideboard",
+    "private-bar-vase",
+    "private-dock-boat",
+    "private-dock-garden-lamp",
+    "private-dock-garden-lamp-2",
+    "private-dock-garden-lamp-cane",
+    "private-dock-garden-lamp-cane-2",
+    "residence-hall-down-basket",
+    "residence-hall-down-bench",
+    "residence-hall-down-sideboard",
+    "residence-hall-down-sideboard-2",
+    "residence-hall-down-sideboard-3",
+    "residence-hall-down-sideboard-4",
+    "residence-hall-down-table-lamp",
+    "residence-hall-down-table-lamp-2",
+    "residence-hall-down-table-lamp-3",
+    "residence-hall-down-vase",
+    "residence-hall-up-2-basket",
+    "residence-hall-up-2-bench",
+    "residence-hall-up-2-sideboard",
+    "residence-hall-up-2-sideboard-2",
+    "residence-hall-up-2-sideboard-3",
+    "residence-hall-up-2-sideboard-4",
+    "residence-hall-up-2-table-lamp",
+    "residence-hall-up-2-table-lamp-2",
+    "residence-hall-up-2-table-lamp-3",
+    "residence-hall-up-2-vase",
+    "restaurant-basket",
+    "restaurant-chair",
+    "restaurant-chair-2",
+    "restaurant-chair-3",
+    "restaurant-chair-4",
+    "restaurant-chair-5",
+    "restaurant-chair-6",
+    "restaurant-floor-lamp",
+    "restaurant-glass",
+    "restaurant-glass-2",
+    "restaurant-glass-3",
+    "restaurant-glass-4",
+    "restaurant-glass-5",
+    "restaurant-glass-6",
+    "restaurant-long-table",
+    "restaurant-pendant",
+    "restaurant-plant",
+    "restaurant-plant-2",
+    "restaurant-sideboard",
+    "restaurant-vase",
+    "restaurant-vase-2",
+    "salon-basket",
+    "salon-books",
+    "salon-books-2",
+    "salon-floor-lamp",
+    "salon-low-table",
+    "salon-low-table-2",
+    "salon-pendant",
+    "salon-rug",
+    "salon-rug-2",
+    "salon-sideboard",
+    "salon-sofa",
+    "salon-sofa-2",
+    "salon-tv",
+    "salon-tv-stand",
+    "salon-vase",
+    "salon-vase-2",
+    "salon-vase-3",
+    "spa-hall-down-basket",
+    "spa-hall-down-bench",
+    "spa-hall-down-sideboard",
+    "spa-hall-down-sideboard-2",
+    "spa-hall-down-table-lamp",
+    "spa-hall-down-table-lamp-2",
+    "spa-store-basket",
+    "spa-store-basket-2",
+    "spa-store-pendant",
+    "spa-store-rack",
+    "spa-store-rack-2",
+    "spa-store-rack-3",
+    "spa-store-wardrobe",
+    "staff-room-chair",
+    "staff-room-chair-2",
+    "staff-room-chair-3",
+    "staff-room-chair-4",
+    "staff-room-glass",
+    "staff-room-glass-2",
+    "staff-room-glass-3",
+    "staff-room-glass-4",
+    "staff-room-pendant",
+    "staff-room-table",
+    "staff-room-vase",
+    "staff-room-wardrobe",
+    "study-basket",
+    "study-books",
+    "study-desk",
+    "study-desk-chair",
+    "study-floor-lamp",
+    "study-laptop",
+    "study-pendant",
+    "study-plant",
+    "study-plant-2",
+    "study-shelf",
+    "study-shelf-2",
+    "study-sideboard",
+    "study-table-lamp",
+    "study-vase",
+    "terrace-garden-chair",
+    "terrace-garden-chair-10",
+    "terrace-garden-chair-11",
+    "terrace-garden-chair-12",
+    "terrace-garden-chair-13",
+    "terrace-garden-chair-14",
+    "terrace-garden-chair-15",
+    "terrace-garden-chair-16",
+    "terrace-garden-chair-17",
+    "terrace-garden-chair-18",
+    "terrace-garden-chair-19",
+    "terrace-garden-chair-2",
+    "terrace-garden-chair-20",
+    "terrace-garden-chair-21",
+    "terrace-garden-chair-22",
+    "terrace-garden-chair-23",
+    "terrace-garden-chair-24",
+    "terrace-garden-chair-3",
+    "terrace-garden-chair-4",
+    "terrace-garden-chair-5",
+    "terrace-garden-chair-6",
+    "terrace-garden-chair-7",
+    "terrace-garden-chair-8",
+    "terrace-garden-chair-9",
+    "terrace-garden-table",
+    "terrace-garden-table-2",
+    "terrace-garden-table-3",
+    "terrace-garden-table-4",
+    "terrace-garden-table-5",
+    "terrace-garden-table-6",
+    "terrace-glass",
+    "terrace-glass-2",
+    "terrace-glass-3",
+    "terrace-glass-4",
+    "terrace-glass-5",
+    "terrace-glass-6",
+    "terrace-pendant",
+    "terrace-pendant-2",
+    "terrace-pendant-3",
+    "treatment-basket",
+    "treatment-floor-lamp",
+    "treatment-lounger",
+    "treatment-lounger-2",
+    "treatment-pendant",
+    "treatment-plant",
+    "treatment-rack",
+    "treatment-sideboard",
+    "treatment-vase",
+    "washroom-bath",
+    "washroom-mirror",
+    "washroom-pendant",
+    "washroom-sideboard",
+    "washroom-toilet",
+    "washroom-vase",
+    "works-hall-down-basket",
+    "works-hall-down-bench",
+    "works-hall-down-sideboard",
+    "works-hall-down-table-lamp",
+    "works-staff-pendant",
+    "works-yard-basket",
+    "works-yard-basket-2",
+    "works-yard-basket-3",
+    "works-yard-garden-lamp",
+    "works-yard-garden-lamp-cane",
+    "works-yard-glass",
+    "works-yard-rack",
+    "works-yard-rack-2",
+    "works-yard-rack-3",
+    "works-yard-yard-chair",
+    "works-yard-yard-chair-2",
+    "works-yard-yard-chair-3",
+    "works-yard-yard-chair-4",
+    "works-yard-yard-table",
+    "workshop-basket",
+    "workshop-basket-2",
+    "workshop-pendant",
+    "workshop-rack",
+    "workshop-rack-2",
+    "workshop-rack-3",
+    "workshop-wardrobe"
+  ],
+  "variants": [
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "control-books",
+        "control-desk",
+        "control-desk-chair",
+        "control-laptop",
+        "control-table-lamp",
+        "manta-bed-armchair",
+        "manta-bed-plant"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "control-wardrobe"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-2-armchair",
+        "coral-5-armchair",
+        "coral-bed-armchair"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-2-floor-lamp",
+        "coral-4-armchair",
+        "coral-hall-down-sideboard",
+        "coral-hall-down-table-lamp",
+        "spa-hall-down-sideboard-3",
+        "spa-hall-down-vase",
+        "washroom-plant"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-2-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Blue Hour",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-2-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Glass Sea",
+        "Last Light"
+      ],
+      "furniture": [
+        "coral-2-plant-4",
+        "coral-3-plant-4",
+        "coral-4-plant-4",
+        "coral-5-plant-4",
+        "coral-6-plant-4",
+        "coral-7-plant-4",
+        "coral-bed-plant-3",
+        "coral-hall-down-table-lamp-2"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-3-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-3-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "No Wind",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-4-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "No Wind",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "White Reef"
+      ],
+      "furniture": [
+        "coral-4-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-5-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light"
+      ],
+      "furniture": [
+        "coral-5-plant-3",
+        "coral-7-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "coral-6-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light"
+      ],
+      "furniture": [
+        "coral-6-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-7-armchair"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-7-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-bed-plant"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-bed-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-hall-down-basket",
+        "coral-hall-down-bench",
+        "coral-hall-down-sideboard-2"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Last Light"
+      ],
+      "furniture": [
+        "coral-hall-down-sideboard-3"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Low Sun",
+        "Far Shore",
+        "Last Light",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "coral-hall-down-vase"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Spring Tide",
+        "No Wind",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "guard-post-wardrobe"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "heron-bed-floor-lamp",
+        "heron-hall-down-sideboard",
+        "heron-hall-down-table-lamp",
+        "kitchen-wardrobe",
+        "lounge-books-2",
+        "lounge-low-table-2",
+        "lounge-rug-2",
+        "lounge-sofa-2",
+        "lounge-vase-3",
+        "private-bar-chair",
+        "private-bar-chair-2",
+        "private-bar-chair-3",
+        "private-bar-chair-4",
+        "private-bar-glass",
+        "private-bar-glass-2",
+        "private-bar-glass-3",
+        "private-bar-glass-4",
+        "private-bar-table",
+        "private-bar-vase-2"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Last Light",
+        "Wild Rain",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "heron-bed-plant"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Last Light",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "heron-bed-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "Low Sun",
+        "Far Shore",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "heron-bed-plant-3",
+        "heron-hall-down-table-lamp-2"
+      ]
+    },
+    {
+      "plans": [
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "heron-hall-down-basket",
+        "heron-hall-down-bench"
+      ]
+    },
+    {
+      "plans": [
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "heron-hall-down-sideboard-2"
+      ]
+    },
+    {
+      "plans": [
+        "Far Shore"
+      ],
+      "furniture": [
+        "heron-hall-down-sideboard-3",
+        "private-bar-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "Blue Hour",
+        "No Wind",
+        "Far Shore",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "heron-hall-down-vase"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "lobby-books-3",
+        "lobby-low-table-2",
+        "lobby-rug-2",
+        "lobby-sofa-2",
+        "lobby-vase-2"
+      ]
+    },
+    {
+      "plans": [
+        "Low Sun"
+      ],
+      "furniture": [
+        "lobby-books-4",
+        "lobby-low-table-3",
+        "lobby-rug-3",
+        "lobby-sofa-3",
+        "lobby-vase-3"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "lobby-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "No Wind",
+        "Far Shore",
+        "Glass Sea",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "lobby-plant-4"
+      ]
+    },
+    {
+      "plans": [
+        "Deep Blue"
+      ],
+      "furniture": [
+        "lobby-plant-5"
+      ]
+    },
+    {
+      "plans": [
+        "Low Sun",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "lounge-books-3",
+        "lounge-low-table-3",
+        "lounge-rug-3",
+        "lounge-sofa-3",
+        "lounge-vase-4"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "lounge-plant",
+        "lounge-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "lounge-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "Low Sun",
+        "Far Shore"
+      ],
+      "furniture": [
+        "lounge-plant-4"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "manta-bed-plant-2",
+        "manta-hall-down-sideboard-2",
+        "manta-hall-down-vase"
+      ]
+    },
+    {
+      "plans": [
+        "Blue Hour",
+        "No Wind",
+        "White Reef",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "manta-bed-plant-3",
+        "manta-hall-down-sideboard-3",
+        "manta-hall-down-table-lamp-2",
+        "pavilion-hall-down-sideboard-9",
+        "pavilion-hall-down-table-lamp-6"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "manta-hall-down-basket",
+        "manta-hall-down-bench"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "manta-hall-down-sideboard",
+        "manta-hall-down-table-lamp"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Spring Tide",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "master-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "No Wind",
+        "Far Shore",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "master-plant-4"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Last Light",
+        "Wild Rain",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "pantry-chair",
+        "pantry-chair-2",
+        "pantry-chair-3",
+        "pantry-chair-4",
+        "pantry-glass",
+        "pantry-glass-2",
+        "pantry-glass-3",
+        "pantry-glass-4",
+        "pantry-table",
+        "pantry-vase"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Spring Tide",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "White Reef"
+      ],
+      "furniture": [
+        "pantry-wardrobe"
+      ]
+    },
+    {
+      "plans": [
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "pavilion-hall-down-basket-3",
+        "pavilion-hall-down-bench-3",
+        "pavilion-hall-down-sideboard-8",
+        "pavilion-hall-down-vase-3"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "private-bar-plant"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "private-bar-plant-2",
+        "residence-hall-down-basket-2",
+        "residence-hall-down-bench-2",
+        "residence-hall-down-sideboard-5",
+        "residence-hall-down-vase-2",
+        "residence-hall-up-2-basket-2",
+        "residence-hall-up-2-bench-2",
+        "residence-hall-up-2-sideboard-5",
+        "residence-hall-up-2-vase-2"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "No Wind",
+        "Far Shore",
+        "Wild Rain",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "residence-hall-down-sideboard-6",
+        "residence-hall-down-table-lamp-4",
+        "residence-hall-up-2-sideboard-6",
+        "residence-hall-up-2-table-lamp-4"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "restaurant-chair-10",
+        "restaurant-chair-11",
+        "restaurant-chair-12",
+        "restaurant-chair-7",
+        "restaurant-chair-8",
+        "restaurant-chair-9",
+        "restaurant-glass-10",
+        "restaurant-glass-11",
+        "restaurant-glass-12",
+        "restaurant-glass-7",
+        "restaurant-glass-8",
+        "restaurant-glass-9",
+        "restaurant-long-table-2",
+        "restaurant-vase-3"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "restaurant-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "restaurant-plant-4"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "salon-plant",
+        "salon-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Spring Tide",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "salon-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "No Wind",
+        "Far Shore",
+        "Glass Sea",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "salon-plant-4"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "salon-shelf"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "No Wind",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "staff-room-bunk"
+      ]
+    },
+    {
+      "plans": [
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Wild Rain",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "staff-room-wardrobe-2"
+      ]
+    },
+    {
+      "plans": [
+        "Spring Tide",
+        "Blue Hour",
+        "Far Shore",
+        "Wild Rain",
+        "White Reef"
+      ],
+      "furniture": [
+        "study-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "Blue Hour",
+        "White Reef"
+      ],
+      "furniture": [
+        "study-plant-4"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "treatment-plant-2"
+      ]
+    },
+    {
+      "plans": [
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Fire Sky",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "treatment-plant-3"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef"
+      ],
+      "furniture": [
+        "works-hall-down-sideboard-2",
+        "works-hall-down-vase"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef"
+      ],
+      "furniture": [
+        "works-hall-down-sideboard-3",
+        "works-hall-down-table-lamp-2"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Spring Tide",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "works-staff-bunk"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "No Wind",
+        "Low Sun",
+        "Far Shore",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Deep Blue"
+      ],
+      "furniture": [
+        "works-staff-chair",
+        "works-staff-chair-2",
+        "works-staff-chair-3",
+        "works-staff-chair-4",
+        "works-staff-glass",
+        "works-staff-glass-2",
+        "works-staff-glass-3",
+        "works-staff-glass-4",
+        "works-staff-table",
+        "works-staff-vase"
+      ]
+    },
+    {
+      "plans": [
+        "stock",
+        "bar-locker",
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "Low Sun",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef",
+        "Fire Sky"
+      ],
+      "furniture": [
+        "works-staff-wardrobe"
+      ]
+    },
+    {
+      "plans": [
+        "Still Water",
+        "Spring Tide",
+        "Blue Hour",
+        "Low Sun",
+        "Glass Sea",
+        "Last Light",
+        "Wild Rain",
+        "White Reef"
+      ],
+      "furniture": [
+        "works-staff-wardrobe-2"
+      ]
+    }
+  ],
+  "things": {
+    "study-key": "SM_HL_Phone",
+    "works-key": "SM_HL_Phone",
+    "rat-poison": "SM_Vase2",
+    "sea-urchin": "SM_Vase2",
+    "wrench": "SM_Basket_01",
+    "screwdriver": "SM_Basket_03",
+    "crowbar": "SM_Basket_01",
+    "spa-schedule": "SM_DECO_BOOK_3",
+    "contract": "SM_DECO_BOOK_1",
+    "bar-note": "SM_DECO_BOOK_1",
+    "waiter-clothes": "SM_Basket_01",
+    "engineer-clothes": "SM_Basket_01",
+    "tunic": "SM_Basket_01",
+    "vale-glass": "SM_GlassWine",
+    "vale-dinner": "SM_GlassWine"
+  },
+  "barLocker": "SM_Modern_Cupboard"
+}

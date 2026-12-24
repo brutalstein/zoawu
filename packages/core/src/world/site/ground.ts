@@ -94,6 +94,7 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
   }
   if (use === "pool") {
     const [px, py] = [560, 300], ew = 940, ed = 700, top = 90, y = 100;
+    Object.assign(room, { x0: -ew, x1: ew, y0: y - ed, y1: y + ed });
     // A terrace with a hole in it, and a basin in the hole.
     for (const [of, t, thick] of [["stone", top, 14]] as const) {
       drawing.floors.push(
@@ -108,8 +109,9 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
     taken.push({ x0: -px, x1: px, y0: y - py, y1: y + py });
     drawing.steps.push({ at: [0, y - ed, top], yaw: -90, drop: top + 6, run: 34, wide: 300, of: "stone" }, { at: [ew, y, top], yaw: 0, drop: top + 6, run: 34, wide: 260, of: "stone" }, { at: [-ew, y, top], yaw: 180, drop: top + 6, run: 34, wide: 260, of: "stone" });
     for (const x of [-420, -210, 210, 420]) {
-      put("lounger", x, y + 500, 0, top);
-      out.spots.push({ act: "rest", x, y: y + 630, z: top, yaw: 90 });
+      put("lounger", x, y + 520, 0, top);
+      const beside = x + (Math.abs(x) === 420 ? Math.sign(x) : -Math.sign(x)) * 105;
+      out.spots.push({ act: "rest", x: beside, y: y + 520, z: top, yaw: 90 });
     }
     for (const x of [-315, 315]) out.tops.push({ x, y: y + 440, z: top + put("side-table", x, y + 440, 0, top)[2] });
     out.spots.push({ act: "valve", x: -760, y: y - 420, z: top, yaw: 180 });
