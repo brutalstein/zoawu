@@ -43,6 +43,7 @@ Bundled or Referenced Dependencies
 - PDF.js, pdfjs-dist (Apache-2.0), bundled in the Studio UI.
 - Phosphor Icons, @phosphor-icons/react (MIT), bundled in the Studio UI.
 - Instrument Sans via Fontsource (SIL Open Font License 1.1), bundled in the Studio UI.
+- audio.cpp, stable-diffusion.cpp and trellis.cpp, with the models VoxCPM2, MOSS-SoundEffect 2, Z-Image Turbo, Qwen3 4B (Apache-2.0) and TRELLIS.2 (MIT). The kit for shapes also holds BiRefNet (MIT) and DINOv3 (DINOv3 License of Meta). Fetched from their makers when the user installs a kit, not vendored.
 - Unity glTFast, com.unity.cloud.gltfast (Apache-2.0), referenced from generated Unity projects, not vendored.
 
 Excluded Components (Do Not Import)

@@ -85,7 +85,7 @@ A language model writes only the plan. Fixed code measures the layout, checks th
 
 ## Light games
 
-2D, hypercasual, puzzle, arcade and simple 3D games take another way. The model writes one script for a shell that Zoawu brings along: screens, touch and keys, physics, ready pictures and scenery, music and sounds in one key, goals, and a pace that grows. Zoawu then plays the game on a slowed phone and on a computer with the game's own player, sends faults and pictures back to the model, and writes one HTML file and, where the Android SDK is installed, a signed Android app.
+2D, hypercasual, puzzle, arcade and simple 3D games take another way. The model writes one script for a shell that Zoawu brings along: screens, touch and keys, physics, ready pictures and scenery, music and sounds in one key, goals, and a pace that grows. Zoawu then plays the game on a slowed phone and on a computer with the game's own player, sends faults and pictures back to the model, and writes one HTML file, a Windows program and, where the Android SDK is installed, a signed Android app and its bundle for the Play Store. The Windows program opens the game in the Edge or Chrome of the computer and is not signed. The bundle has not been through the check of the store.
 
 In the Studio the game runs in a phone or a computer frame while you talk about it. The mouse is a finger there. Press *Point*, touch a place in the game and say what should change; colours and music change by hand at once, without a model.
 
@@ -128,7 +128,8 @@ The automated tests run offline, without accounts or keys, on Windows and Linux:
 - **One packaged Unreal game.** It is a Development build and was played only on the computer that made it, and only the direct way.
 - **The frame rate does not hold 60.** In the editor build at 1280×720, fifteen tests of three missions averaged 51 to 75 frames per second on the laptop above, and one frame in a hundred took 23 to 33 ms or longer. The packed game averaged 70. At 2560×1600 it reached 60 only with an internal resolution of 42 %.
 - **Music is not judged by ear.** Zoawu measures level, clipping and the join of a loop, not whether the music is good.
-- **Voices are for non-commercial use.** The voice model used here does not allow commercial releases, and Zoawu blocks them.
+- **The recorded voices are for non-commercial use.** The model that spoke the lines above does not allow commercial releases, and Zoawu blocks them. VoxCPM2 (Apache-2.0) can take its place from the *Tools* room.
+- **Four makers are not proven yet.** The programs for voices (VoxCPM2), sound effects (MOSS-SoundEffect 2), pictures (Z-Image Turbo) and shapes (TRELLIS.2) are connected and tested with stand-ins only. What they make has not been judged.
 
 The Unity path and its gaps are described in [docs/status.md](docs/status.md).
 

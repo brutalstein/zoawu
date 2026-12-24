@@ -128,6 +128,8 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.locator(".play-steps li[data-is=done]", { hasText: "Layout" }).waitFor();
     // Nothing was downloaded for this computer: the step that needs it says so, in the place where it stopped.
     await page.locator(".play-steps li[data-is=bad]").waitFor();
+    // The plan is read by itself, so its ways can come a moment after the steps.
+    await page.locator(".play-ways > li").first().waitFor();
     expect(await page.locator(".play-ways > li").count()).toBe(atoll().stories.length);
     // The chat shows each tool that worked, and what went wrong, and none of it asked a mind.
     await page.locator(".chat-work[data-is=done]", { hasText: "Layout" }).waitFor();

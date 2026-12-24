@@ -58,7 +58,10 @@ function colourOf(look: string, part: RegExp): string | undefined {
 const HAIR = /hair|curl|shave|bald|crew|crop|buzz|plait|braid|bun\b|bob\b|fringe|topknot|ponytail/;
 const NONE = /\bbald\b|\bshaved? (head|skull|scalp)\b|\bshaven\b|\bhead shaved\b/i;
 const WHOLE = /suit|overall|coverall|tunic|whites|scrubs|uniform/;
-const isDark = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0) < 200;
+const light = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0);
+const isDark = (hex: string) => light(hex) < 200;
+/** Shirt and trousers of one's own that are nearly as light as each other look like one piece. */
+const apart = (upper: string) => LEGS.filter((lower) => Math.abs(light(lower) - light(upper)) > 100);
 
 /** Body and voice of somebody have to agree, so both ask here. */
 export const sexOf = (look: string, id: string): "woman" | "man" =>
@@ -98,7 +101,7 @@ export function dressPeople(people: Someone[], outfits: Array<{ id: string; name
     for (const p of who.free ? [top, bottom] : []) used.set(p.item, (used.get(p.item) ?? 0) + 0.7);
     const from = (list: string[], what: string) => list[Math.floor(chance(`${who.id} ${what}`) * list.length)]!;
     const upper = who.free ? from(HOLIDAY, "top") : colourOf(outfit.look, /shirt|blouse|polo|top|tee|sweater|jacket|suit|tunic|overall|whites/) ?? outfit.colour;
-    const lower = who.free ? from(LEGS, "legs") : colourOf(outfit.look, /trouser|pant|jean|short|skirt|chino/) ?? (WHOLE.test(outfit.look.toLowerCase()) ? upper : isDark(upper) ? COLOURS.black! : COLOURS.charcoal!);
+    const lower = who.free ? from(apart(upper), "legs") : colourOf(outfit.look, /trouser|pant|jean|short|skirt|chino/) ?? (WHOLE.test(outfit.look.toLowerCase()) ? upper : isDark(upper) ? COLOURS.black! : COLOURS.charcoal!);
     const plain = (hex: string) => ({ PrimaryColor: hex, SecondaryColor: hex, TertiaryColor: hex });
     const grey = /\b(grey|gray|greying|silver|white)[ -]?(\w+ )?(hair|curls|crop)|\b(old|elderly|sixt|sevent)/i.test(who.look) ? 0.75 : 0;
     const strands = { Melanin: grey ? 0.35 : /\bblonde?\b|\bfair hair/i.test(who.look) ? 0.22 : /\b(brown|chestnut|auburn) (\w+ )?hair/i.test(who.look) ? 0.6 : 0.8 + 0.2 * chance(`${self} hair`), Whiteness: grey };

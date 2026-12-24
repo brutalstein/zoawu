@@ -43,6 +43,8 @@ describe("who wears what", () => {
     expect(dressPeople(many, outfits, wardrobe)).toEqual(crowd);
     expect(new Set(Object.values(crowd).map((d) => JSON.stringify(d.pieces))).size).toBe(24);
     expect(new Set(Object.values(crowd).map((d) => slot(d, "Head").item)).size).toBeGreaterThanOrEqual(14);
+    const light = (hex: string) => [1, 3, 5].reduce((sum, at) => sum + parseInt(hex.slice(at, at + 2), 16), 0);
+    for (const dress of Object.values(crowd)) expect(Math.abs(light(slot(dress, "Top Garment").dyes!.PrimaryColor!) - light(slot(dress, "Bottom Garment").dyes!.PrimaryColor!))).toBeGreaterThan(100);
   });
 
   it("keeps one face in every outfit", () => {

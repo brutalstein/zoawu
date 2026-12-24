@@ -11,17 +11,20 @@ What each department uses, checked on 2026-12-23. Everything here costs nothing;
 | People, clothes | MetaHuman, Epic's crowd sample, free clothes from Fab | Epic's terms | Good, but suits and shirts are few |
 | Movement | Epic's samples, free motion packs from Fab (standing: Kalungis Arcana, Gamma Studio) | Epic's terms, per listing | Yes for standing, walking, sitting, fighting. Few gestures for talk. Mixamo is left out: no public API, and its files may not be handed on with a tool |
 | Sounds | CC0 packs, Epic's samples | CC0, Epic's terms | Yes |
-| Voices | A voice program on the computer | **Non-commercial** | For trials only. A release needs another one, and the release check says so |
+| Sounds of traps and switches | MOSS-SoundEffect 2 on the computer (kit *Sound effects*) | Apache-2.0 | Written, not yet tried with the true program |
+| Voices | VoxCPM2 on the computer (kit *Voices*) | Apache-2.0 | Written, not yet tried with the true program |
+| Voices | An older voice program on the computer | **Non-commercial** | For trials only: the release check refuses it |
 | Music | ACE-Step 1.5 on the computer | **MIT** (code and turbo model) | Instrumental mission cues. For setup and release rights, see [ADR-0010](adr/ADR-0010-mission-music.md) |
 | Music | Made by Zoawu itself | Own work | The weakest part |
-| Objects from a sentence | Meshy, with the user's key | By plan | There is no free one that fits; see below |
+| Objects from a sentence or a picture | Z-Image Turbo and TRELLIS.2 on the computer (kits *Pictures* and *Shapes*) | Apache-2.0 and MIT | Written, not yet tried with the true programs |
+| Objects from a sentence | Meshy, with the user's key | By plan | Never tried on a real account |
 
 ## Looked at and left out
 
 | What | Why not |
 |---|---|
 | DLSS for Unreal 5.9 | Only a beta for the second preview of 5.9, marked as not for shipping. The engine's own upscaler does the work |
-| TRELLIS.2 | Free license, but it wants Linux and 24 GB of graphics memory |
+| TRELLIS.2 as its makers publish it | It wants Linux and 24 GB of graphics memory. The kit uses a smaller copy that [trellis.cpp](https://github.com/pwilkin/trellis.cpp) runs on Windows |
 | Hunyuan3D | The license leaves out the EU, the United Kingdom and South Korea |
 | Step1X-3D | Free license, but about 27 GB of graphics memory |
 | TripoSR | Would run on 8 GB, with a free license. The quality is under that of a scan. Worth having for things that no library holds |
