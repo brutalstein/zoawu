@@ -30,6 +30,8 @@ public:
 	void Begin(TSharedPtr<FZwMission> InMission);
 	/** By its name in the mission, or by its asset. */
 	void Play(FName Name, const FVector& At);
+	/** A sound that lies next to the mission, heard as far as the named one that it stands for. False when it is not there. */
+	bool PlayFile(const FString& File, FName For, const FVector& At);
 	/** A recording that lies next to the mission, from the mouth of whoever says it. They say one thing at a time. */
 	void Speak(const FString& File, AZwPerson* Who);
 	void Step(const AZwPerson* Who, bool bRuns);

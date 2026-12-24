@@ -28,7 +28,7 @@ export const HANDS: Record<PlayStep, readonly [tool: string, command: string]> =
   plan: ["", "writes the plan"],
   place: ["zoawu", "buildSite"],
   voices: ["voice", "python lines.py"],
-  music: ["ace-step", "python compose.py"],
+  music: ["ace-step", "python compose.py, effects.py"],
   packs: ["zoawu", "bringPacks, dressPeople"],
   plugin: ["unreal", "Build.bat Win64 Development"],
   world: ["unreal", "UnrealEditor world.py"],

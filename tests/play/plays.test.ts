@@ -8,7 +8,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
-import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
+import { SafePathBroker, ZoawuEngine, type ThingSound } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { recordLines } from "../../services/local-daemon/src/film/recordings.js";
 import { Plays, readTrial, type Asker, type PaperReader, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
@@ -16,7 +16,8 @@ import { playRoute } from "../../services/local-daemon/src/routes/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 import { speakLines, type Speaker } from "../../services/local-daemon/src/play/voices.js";
 import { composeMusic, type Composer } from "../../services/local-daemon/src/play/music.js";
-import { musicProgram } from "../../services/local-daemon/src/runtime/tools.js";
+import { makeSounds, type Foley } from "../../services/local-daemon/src/play/things.js";
+import { musicProgram, program } from "../../services/local-daemon/src/runtime/tools.js";
 import type { World } from "../../services/local-daemon/src/world/world.js";
 import { atoll } from "../support/atoll.js";
 
@@ -39,6 +40,7 @@ let home: string;
 let root: string;
 let store: string;
 let broker: SafePathBroker;
+let foley: Foley = makeSounds;
 const diskWith = (gib: bigint) => ({ type: 0n, bsize: 4096n, blocks: 100n * 2n ** 18n, bfree: gib * 2n ** 18n, bavail: gib * 2n ** 18n, files: 0n, ffree: 0n });
 beforeEach(() => {
   vi.mocked(statfsSync).mockReturnValue(diskWith(21n));
@@ -55,22 +57,22 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
-it.each(["voice", "music", "film"] as const)("waits for the %s worker to close when stopped", async (kind) => {
-  if (kind === "film") {
+it.each(["voice", "music", "effects", "film"] as const)("waits for the %s worker to close when stopped", async (kind) => {
+  if (kind === "film" || kind === "effects") {
     mkdirSync(path.join(home, "Engine", "Binaries", "ThirdParty", "Python3", "Win64"), { recursive: true });
     writeFileSync(path.join(home, "Engine", "Binaries", "ThirdParty", "Python3", "Win64", "python.exe"), "");
   }
   const worker = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
   vi.mocked(spawn).mockReturnValueOnce(worker as unknown as ChildProcess);
   const end = new AbortController(), input = { list: "list.json", signal: end.signal, done: () => undefined };
-  const work = kind === "voice" ? speakLines({ ...input, voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null }) :
+  const work = kind === "effects" ? makeSounds({ ...input, program: { name: "Test", cli: "v", model: "m", license: "MIT" } }) : kind === "voice" ? speakLines({ ...input, voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null }) :
     kind === "music" ? composeMusic({ ...input, program: { name: "Test", python: "python", root: ".", model: "m", license: "MIT" } }) :
       recordLines({ recipe: "list.json", voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, signal: end.signal });
   const finished = vi.fn();
   void work.then(finished, finished);
   end.abort();
   try {
-    expect(vi.mocked(spawn).mock.calls[0]?.[1]).toEqual(["-B", expect.stringContaining("audio_worker.py"), expect.stringContaining(kind === "film" ? "say.py" : kind === "voice" ? "lines.py" : "compose.py"), "list.json"]);
+    expect(vi.mocked(spawn).mock.calls[0]?.[1]).toEqual(["-B", expect.stringContaining("audio_worker.py"), expect.stringContaining(kind === "film" ? "say.py" : kind === "voice" ? "lines.py" : kind === "effects" ? "effects.py" : "compose.py"), "list.json"]);
     expect(vi.mocked(spawn).mock.calls[0]?.[2]).toMatchObject({ stdio: ["pipe", "pipe", "pipe"] });
     expect(worker.stdin.writableEnded).toBe(true);
     await Promise.resolve();
@@ -181,7 +183,7 @@ describe("a mission on its way from a plan to a game", () => {
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }), packageWindowsBuild: async () => ({ passed: !errors.length, outputTail: `Cooking\n${errors.join("\n")}` }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
-    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player === null ? undefined : player ?? winner, () => compiler ?? adapter, undefined, asker, reader);
+    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose, effects: () => program(home, "effects"), make: foley }, player === null ? undefined : player ?? winner, () => compiler ?? adapter, undefined, asker, reader);
   };
   const stock = () => {
     packsOf(playBook("goods"), playBook("looks")).forEach(pack);
@@ -334,6 +336,43 @@ describe("a mission on its way from a plan to a game", () => {
     expect(blockers()).toHaveLength(1);
     expect((await make()).problem).toBeNull();
     expect(staged()).not.toHaveProperty("calm");
+  });
+
+  it("gives things sounds of their own without a music program, and checks their release rights", async () => {
+    stock();
+    const folder = path.join(home, "tools/effects");
+    mkdirSync(folder, { recursive: true });
+    for (const file of ["server.exe", "moss.gguf"]) writeFileSync(path.join(folder, file), "");
+    writeFileSync(path.join(folder, "effects.json"), JSON.stringify({ name: "MOSS", cli: "server.exe", model: "moss.gguf", license: "apache_2_0" }));
+    let made = 0;
+    foley = async ({ list, program, done }) => {
+      for (const order of JSON.parse(readFileSync(list, "utf8")) as ThingSound[]) {
+        const file = path.join(path.dirname(list), `${order.id}.wav`);
+        if (!existsSync(file)) {
+          made++;
+          writeFileSync(file, "RIFF");
+          writeFileSync(`${file}.json`, JSON.stringify({ ...order, model: path.basename(program.model), license: program.license, sha256: createHash("sha256").update("RIFF").digest("hex") }));
+        }
+        done();
+      }
+    };
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    expect((await all.make(projectId, "atoll", "music")).problem).toBeNull();
+    expect(made).toBeGreaterThan(1);
+    const things = () => (JSON.parse(readFileSync(path.join(root, "Content/Zoawu/Play/atoll.json"), "utf8")) as { Things: Array<{ Id: string; Kind: string; UseSound: string; WorkSound: string }> }).Things;
+    const traps = things().filter((t) => t.Kind === "trap");
+    expect(traps.length).toBeGreaterThan(0);
+    for (const t of traps) expect([t.UseSound, t.WorkSound]).toEqual([`atoll/sounds/${t.Id}-use.wav`, `atoll/sounds/${t.Id}-works.wav`]);
+    expect((await all.make(projectId, "atoll", "music")).went[0]?.said).toBe(`${made} of ${made} sounds (${made} kept)`);
+    const blockers = () => engine.exportAuditReport(projectId).rights_blockers.filter((reason) => reason.startsWith("Sound "));
+    expect(blockers()).toEqual([]);
+    writeFileSync(path.join(root, `Content/Zoawu/Play/${traps[0]!.UseSound}`), "changed");
+    expect(blockers()).toHaveLength(1);
+    // Without the program, what it made is still heard.
+    rmSync(folder, { recursive: true });
+    await all.make(projectId, "atoll", "music");
+    expect(things().find((t) => t.Id === traps[0]!.Id)).toMatchObject({ UseSound: "", WorkSound: `atoll/sounds/${traps[0]!.Id}-works.wav` });
   });
 
   it("asks what is open, begins with the answers, and does afterwards what was wished for meanwhile", async () => {

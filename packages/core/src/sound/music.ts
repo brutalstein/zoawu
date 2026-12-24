@@ -1,4 +1,5 @@
 import { MUSIC_STATES, type Mission, type MusicCue } from "@zoawu/contracts";
+import { seedOf } from "./things.js";
 
 export interface MusicBook {
   caption: string;
@@ -13,8 +14,6 @@ export function musicCues({ title, place, briefing }: Mission, book: MusicBook):
   return MUSIC_STATES.map((id) => {
     const { caption, seconds, loop } = book.states[id];
     const words = `${caption} ${context}`;
-    let seed = 2166136261;
-    for (let i = 0; i < words.length; i++) seed = Math.imul(seed ^ words.charCodeAt(i), 16777619);
-    return { id, caption: words, bpm: book.bpm, key: book.key, seconds, seed: seed & 0x7fffffff, loop };
+    return { id, caption: words, bpm: book.bpm, key: book.key, seconds, seed: seedOf(words), loop };
   });
 }

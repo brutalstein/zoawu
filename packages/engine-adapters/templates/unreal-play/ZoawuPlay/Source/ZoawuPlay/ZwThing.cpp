@@ -152,7 +152,7 @@ float AZwThing::Use(AZwPerson* Who)
 	{
 		bUsed = true;
 		After = Who->Handle(TEXT("use"), Middle());
-		Game->Sound(TEXT("use"), GetActorLocation());
+		Game->Sound(TEXT("use"), GetActorLocation(), Spec.UseSound);
 		if (Spec.Kind == TEXT("trap")) Game->Arm(this);
 		if (!Spec.Says.IsEmpty()) Game->Tell(Spec.Says);
 	}

@@ -62,7 +62,9 @@ describe("a mission", () => {
     const header = readFileSync("packages/engine-adapters/templates/unreal-play/ZoawuPlay/Source/ZoawuPlay/ZwMission.h", "utf8");
     const known = new Map([...header.matchAll(/struct (FZw\w+)\s*\{([\s\S]*?)\n\};/g)].map(([, name, body]) => [name!, new Set([...body!.matchAll(/UPROPERTY\(\) [\w<>, ]+? (\w+)(?: =.*)?;/g)].map((m) => m[1]!))]));
     const same = (struct: string, value: object) => expect([struct, Object.keys(value).filter((k) => !known.get(struct)!.has(k))]).toEqual([struct, []]);
-    const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true), sounds: chooseSounds(heard, "sea", () => true), lines: [{ person: "guard-gate", of: "what", says: "What was that?", how: "" }] });
+    const staged = stageMission(yard(), { ...nothing, moves: chooseMoves(book, () => true), sounds: chooseSounds(heard, "sea", () => true), lines: [{ person: "guard-gate", of: "what", says: "What was that?", how: "" }], things: { "glass-use": "yard/sounds/glass-use.wav", "glass-works": "yard/sounds/glass-works.wav" } });
+    expect(staged.Things.find((t) => t.Id === "glass")).toMatchObject({ UseSound: "yard/sounds/glass-use.wav", WorkSound: "yard/sounds/glass-works.wav" });
+    expect(staged.Things.find((t) => t.Id !== "glass")).toMatchObject({ UseSound: "", WorkSound: "" });
     same("FZwMission", staged);
     same("FZwPersonSpec", staged.Hero);
     for (const [struct, list] of [["FZwOutfit", staged.Outfits], ["FZwZone", staged.Zones], ["FZwSpot", staged.Spots], ["FZwPersonSpec", staged.People], ["FZwThingSpec", staged.Things], ["FZwStory", staged.Stories], ["FZwGoal", staged.Goals], ["FZwPath", staged.Paths]] as const) for (const each of list) same(struct, each);

@@ -17,6 +17,7 @@ import { recordVoices, spokenLines, type Speaker } from "./voices.js";
 import { HANDS, lastDeed, PLAIN_QUESTIONS, report, say, settled, type Answer, type Question, type Said, type ToolLine } from "./talk.js";
 import { keepPaper, noted, openPapers, papersFolder, type Paper } from "./papers.js";
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
+import { recordSounds, stagedSounds, type Foley } from "./things.js";
 
 /** Two wishes that are done in one go. The later one says who does it. */
 export const joined = (a: Wish, b: Wish): Wish => {
@@ -191,7 +192,7 @@ export class Plays {
     private readonly store: string,
     private readonly write: Writer,
     private readonly voices: { program: () => { voice: VoiceProgram; ear: VoiceProgram | null } | null; speak: Speaker },
-    private readonly music: { program: () => MusicProgram | null; compose: Composer },
+    private readonly music: { program: () => MusicProgram | null; compose: Composer; effects: () => VoiceProgram | null; make: Foley },
     private readonly play: Player = playUnreal,
     private readonly adapter = () => new RealUnrealEngineAdapter(),
     private readonly launch = openUnreal,
@@ -600,9 +601,12 @@ export class Plays {
       return recordVoices(this.root(projectId), id, this.read(projectId, id).mission, this.voices.speak, { ...program, signal, tell: (said) => this.tell(this.key(projectId, id), said) });
     },
     music: async (projectId, id, signal) => {
-      const program = this.music.program();
-      if (!program) return this.without(projectId, id), "no music program on this computer; existing cues are kept";
-      return recordMusic(this.root(projectId), id, this.read(projectId, id).mission, program, this.music.compose, signal, (said) => this.tell(this.key(projectId, id), said));
+      const program = this.music.program(), effects = this.music.effects();
+      if (!program && !effects) return this.without(projectId, id), "no music program on this computer; existing cues are kept";
+      const root = this.root(projectId), { mission } = this.read(projectId, id), tell = (said: string) => this.tell(this.key(projectId, id), said), made: string[] = [];
+      if (program) made.push(await recordMusic(root, id, mission, program, this.music.compose, signal, tell));
+      if (effects) made.push(await recordSounds(root, id, mission, effects, this.music.make, signal, tell));
+      return made.join(" · ");
     },
     packs: async (projectId, id) => {
       const root = this.root(projectId), adapter = this.adapter();
@@ -706,7 +710,7 @@ export class Plays {
     const sounds = chooseSounds(playBook("sounds") as SoundBook, "sea", (asset) => hasAsset(root)(asset));
     const target = root.resolveRelative(`Content/Zoawu/Play/${id}.json`);
     mkdirSync(path.dirname(target), { recursive: true });
-    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds, lines: spokenLines(root, id, mission), music: stagedMusic(root, id, mission, this.music.program()) })));
+    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds, lines: spokenLines(root, id, mission), music: stagedMusic(root, id, mission, this.music.program()), things: stagedSounds(root, id, mission, this.music.effects()) })));
     return `${people ? "dressed people" : "people without clothes (their pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
   }
 

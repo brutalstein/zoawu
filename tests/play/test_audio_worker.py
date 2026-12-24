@@ -1,7 +1,8 @@
 """Exercise process cleanup with sleeping children and no audio models."""
 
 import array
-from contextlib import redirect_stdout
+import base64
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
@@ -19,6 +20,7 @@ from unittest import mock
 import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "workers" / "voice"))
+import effects
 import lines
 import say
 
@@ -195,6 +197,77 @@ class VoxTest(unittest.TestCase):
     def test_half_the_samples_keep_a_low_tone_and_lose_a_hiss(self):
         self.assertEqual(set(lines.halved(array.array("h", [1000] * 400))[4:-4]), {1000})
         self.assertLess(max(map(abs, lines.halved(array.array("h", [1000, -1000] * 200))[4:-4])), 40)
+
+
+class EffectsTest(unittest.TestCase):
+    def make(self, folder, orders, sounds):
+        """Runs the worker against a server that answers with these sounds, and returns what it was asked."""
+        asked, plans = [], []
+        sounds = iter(sounds)
+
+        class Server(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+
+            def do_POST(self):
+                asked.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                clip = io.BytesIO()
+                with wave.open(clip, "wb") as w:
+                    w.setparams((1, 2, 48000, 0, "NONE", ""))
+                    w.writeframes(next(sounds).tobytes())
+                body = json.dumps({"audio": base64.b64encode(clip.getvalue()).decode(), "timing": None}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        class Program:
+            def __init__(self, command, **_):
+                plans.append(json.loads(Path(command[command.index("--config") + 1]).read_text(encoding="utf-8")))
+                self.server = ThreadingHTTPServer(("127.0.0.1", plans[-1]["port"]), Server)
+                Thread(target=self.server.serve_forever, daemon=True).start()
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                self.server.shutdown()
+                self.server.server_close()
+
+            def wait(self, *_):
+                return 0
+
+        listing = Path(folder) / "orders.json"
+        listing.write_text(json.dumps(orders), encoding="utf-8")
+        env = {"ZOAWU_VOICE_CLI": "audiocpp_server.exe", "ZOAWU_VOICE_MODEL": os.path.join("somewhere", "moss.gguf"), "ZOAWU_VOICE_LICENSE": "apache_2_0"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(lines.subprocess, "Popen", Program), mock.patch.object(lines, "tie"), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            return effects.main(str(listing)), asked, plans
+
+    def test_a_sound_begins_at_once_ends_softly_and_is_made_only_once(self):
+        orders = [{"id": "winch-use", "caption": "A winch.", "seconds": 2, "seed": 7}, {"id": "lamp-use", "caption": "A lamp.", "seconds": 2, "seed": 8}]
+        late = array.array("h", [0] * 24000 + [9000, -9000] * 24000)
+        with tempfile.TemporaryDirectory() as folder:
+            # The second one is silent, which does not cost the first one.
+            code, asked, plans = self.make(folder, orders, [late, array.array("h", [0] * 9600)])
+            self.assertEqual(code, 1)
+            self.assertEqual(asked[0], ("/v1/tasks/run", {"model": "voice", "request": {"text": "A winch.", "seed": 7, "duration_sec": 2}}))
+            self.assertEqual((plans[0]["host"], plans[0]["models"][0]["family"], plans[0]["models"][0]["task"]), ("127.0.0.1", "moss_soundeffect", "gen"))
+            file = Path(folder) / "winch-use.wav"
+            with wave.open(str(file)) as w:
+                self.assertEqual((w.getnchannels(), w.getframerate()), (1, 48000))
+                sound = array.array("h", w.readframes(w.getnframes()))
+            self.assertLess(next(i for i, v in enumerate(sound) if v), 48000 * 0.05)
+            self.assertEqual(sound[-1], 0)
+            slip = json.loads(Path(str(file) + ".json").read_text(encoding="utf-8"))
+            self.assertEqual({k: slip[k] for k in ("id", "model", "license", "sha256")}, {"id": "winch-use", "model": "moss.gguf", "license": "apache_2_0", "sha256": hashlib.sha256(file.read_bytes()).hexdigest()})
+            self.assertEqual(sorted(p.name for p in Path(folder).iterdir()), ["orders.json", "winch-use.wav", "winch-use.wav.json"])
+            code, asked, _ = self.make(folder, orders, [late])
+            self.assertEqual((code, [a[1]["request"]["text"] for a in asked]), (0, ["A lamp."]))
+            self.assertEqual(self.make(folder, orders, [])[1:], ([], []))
 
 
 class VoiceLinesTest(unittest.TestCase):

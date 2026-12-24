@@ -58,6 +58,7 @@ def tie(program):
 class Speaker:
     """breeze-server, for as long as there is something to say."""
 
+    patience = 180  # seconds for one answer
     kind = None  # a voice that another program made is not taken over, since its license goes with it
 
     def __init__(self, voices):
@@ -91,11 +92,11 @@ class Speaker:
                 time.sleep(0.5)
         raise SystemExit("The voice program did not start.")
 
-    def ask(self, body, kind):
-        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/audio/speech", body, {"Content-Type": kind})
+    def ask(self, body, kind, to="audio/speech"):
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/{to}", body, {"Content-Type": kind})
         for _ in range(60):
             try:
-                with urllib.request.urlopen(request, timeout=180) as answer:
+                with urllib.request.urlopen(request, timeout=self.patience) as answer:
                     return answer.read()
             except urllib.error.HTTPError as error:
                 if error.code not in (409, 503):
@@ -135,11 +136,12 @@ class Vox(Speaker):
     """audiocpp_server with VoxCPM2. It takes the manner in brackets before the words, and a recording as the voice."""
 
     kind = "voxcpm2"
+    family, task = "voxcpm2", "tts"
 
     def command(self, cli, model):
         plan = os.path.join(self.voices, "server.json")
         with open(plan, "w", encoding="utf-8") as f:
-            json.dump({"host": "127.0.0.1", "port": self.port, "backend": "vulkan", "models": [{"id": "voice", "family": "voxcpm2", "path": model, "task": "tts", "mode": "offline"}]}, f)
+            json.dump({"host": "127.0.0.1", "port": self.port, "backend": "vulkan", "models": [{"id": "voice", "family": self.family, "path": model, "task": self.task, "mode": "offline"}]}, f)
         return [cli, "--config", plan, "--no-ui"]
 
     def say(self, text, seed, instruction="", voice_id=None):

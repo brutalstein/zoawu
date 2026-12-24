@@ -2,6 +2,7 @@ import { ITEM_KINDS, type Mission, type MissionProblem, type MusicCue } from "@z
 import type { Dress } from "../cast/dress.js";
 import type { SpokenLine } from "../cast/voices.js";
 import { OrchestratorError } from "../orchestration/orchestrator.js";
+import { useSound, workSound } from "../sound/things.js";
 
 type Vector = readonly [number, number, number];
 const isItem = (kind: string) => (ITEM_KINDS as readonly string[]).includes(kind);
@@ -111,6 +112,8 @@ export interface Staging {
   lines?: Array<SpokenLine & { file?: string }>;
   /** Music files next to the mission, by the state that calls for them. */
   music?: Partial<Record<MusicCue["id"], string>>;
+  /** Sounds that things have of their own, by `useSound` and `workSound`: files next to the mission. */
+  things?: Partial<Record<string, string>>;
 }
 
 /** The clips there are to choose from: for each act the best one first. */
@@ -208,6 +211,7 @@ export function stageMission(mission: Mission, staging: Staging) {
     })),
     Things: mission.things.map((t) => ({
       Id: t.id, Name: t.name, Kind: t.kind, At: vector(t.at), Yaw: t.yaw, Mesh: t.mesh ?? "", Scale: t.scale, Does: t.does, Illegal: t.illegal, Count: t.count, Silenced: t.silenced, Says: t.says,
+      UseSound: staging.things?.[useSound(t.id)] ?? "", WorkSound: staging.things?.[workSound(t.id)] ?? "",
       ...(t.needs && { Needs: t.needs }), ...(t.spot && { Spot: t.spot }), ...(t.size && { Size: vector(t.size) }),
     })),
     Stories: mission.stories.map((s) => ({ Id: s.id, Name: s.name, Steps: s.steps.map((step) => ({ Say: step.say, When: step.when, Then: step.then ? `${step.then.person}>${step.then.spot}` : "" })) })),

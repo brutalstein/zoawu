@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -27,7 +27,7 @@ const unpack = async (_zip: string, to: string) => {
 };
 const free = async () => 20e9;
 
-beforeEach(() => { home = mkdtempSync(path.join(os.tmpdir(), "zoawu-kits-")); });
+beforeEach(() => { home = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "zoawu-kits-"))); }); // The runner of the CI has a short name for it.
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
 it("finishes a kit in order, continuing the partial file with Range", async () => {

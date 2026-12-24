@@ -90,7 +90,7 @@ export class StockRoom {
       ["voice", "Voice studio", "Spoken lines are recorded with it."],
       ["ear", "Speech check", "Listens to recorded lines and finds words that went wrong."],
       ["music", "Music studio", "Missions get their music from it."],
-      ["effects", "Sound effects", "Makes short sounds."],
+      ["effects", "Sound effects", "Traps and switches get sounds of their own from it."],
       ["pictures", "Pictures", "Draws pictures."],
       ["shapes", "Shapes", "Makes 3D models."],
     ] as const;

@@ -139,6 +139,9 @@ struct FZwThingSpec
 	UPROPERTY() bool Silenced = false;
 	/** What the hero hears or reads. */
 	UPROPERTY() FString Says;
+	/** Sounds of its own, in files next to the mission: when it is used, and when it works as a trap. */
+	UPROPERTY() FString UseSound;
+	UPROPERTY() FString WorkSound;
 	UPROPERTY() FVector Size = FVector(100, 12, 220);
 };
 

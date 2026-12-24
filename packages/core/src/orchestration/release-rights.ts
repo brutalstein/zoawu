@@ -118,6 +118,7 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
   for (const id of files("Content/Zoawu/Play").filter((name) => CastIdSchema.safeParse(name).success)) {
     checkRecordings(`Content/Zoawu/Play/${id}`, (file) => `Voice recording ${file}`);
     checkRecordings(`Content/Zoawu/Play/${id}/music`, (file) => `Music recording ${file}`);
+    checkRecordings(`Content/Zoawu/Play/${id}/sounds`, (file) => `Sound ${file}`);
   }
   // The local film has no record of which takes, clothes or scans went into its frames.
   for (const id of files("Saved/Film").filter((name) => CastIdSchema.safeParse(name).success)) {
