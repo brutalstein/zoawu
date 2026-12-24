@@ -9,7 +9,9 @@ import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
 import { z } from "zod";
 import { joined, type Wish } from "../play/play.js";
 import { report, say, settled, type Answer, type Question, type Said, type ToolLine } from "../play/talk.js";
+import { hidePaths } from "../play/takes.js";
 import type { Foley } from "../play/things.js";
+import type { Line } from "../runtime/line.js";
 import { program } from "../runtime/tools.js";
 import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
@@ -82,7 +84,7 @@ export class Arcade {
   /** Serializes first-time Android keystore creation across projects. */
   private keying: Promise<void> = Promise.resolve();
 
-  constructor(private readonly engine: ZoawuEngine, private readonly home: string, private readonly hands: ArcadeHands) {}
+  constructor(private readonly engine: ZoawuEngine, private readonly home: string, private readonly hands: ArcadeHands, private readonly line: Line) {}
 
   busy = (projectId: string): boolean => this.running.has(projectId);
 
@@ -132,7 +134,7 @@ export class Arcade {
       this.keep(root, state);
       try {
         await this.card(root, state, "sounds", "Sound effects", "makes the game's own sounds", async (tell) => [
-          (await makeArcadeSounds(root, game.design, effects, make, signal, tell, regenerate)) ?? "The sounds are ready.", undefined,
+          (await makeArcadeSounds(root, game.design, effects, (order) => this.alone(signal, tell, () => make(order)), signal, tell, regenerate)) ?? "The sounds are ready.", undefined,
         ], signal);
         if (this.files(root, game.design).some(({ kind }) => kind === "html")) {
           const html = await this.html(root, game, true);
@@ -141,7 +143,7 @@ export class Arcade {
           this.dropApps(root, game.design);
         }
       } catch (error) {
-        state.problem = signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+        state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
       }
       state.now = !signal.aborted && this.next.has(projectId) ? "write" : null;
       this.keep(root, state, true);
@@ -239,6 +241,10 @@ export class Arcade {
   }
 
   private root = (projectId: string): SafePathBroker => this.engine.getProjectPathBroker(projectId);
+  /** What goes wrong is told without the folders of this computer. */
+  private plain = (root: SafePathBroker, error: unknown): string => hidePaths(error instanceof Error ? error.message : String(error), [root.canonicalRoot, this.home]);
+  /** The graphics card does one thing at a time, here and in every other room. */
+  private alone = <T>(signal: AbortSignal, tell: (said: string) => void, work: () => Promise<T>): Promise<T> => this.line.take(signal, () => tell("Waits until the computer is done with something else"), work);
   private effects = (design?: ArcadeDesign) => design?.sounds?.length && this.hands.makeSounds ? program(this.home, "effects") : null;
   private html = (root: SafePathBroker, game: ArcadeGame, release = false) =>
     webGame(game.design, game.code, path.join(this.home, "tools", "web"), soundsForPage(arcadeSounds(root, game.design, this.effects(game.design)), release));
@@ -326,7 +332,7 @@ export class Arcade {
       done(true, said);
       return answer;
     } catch (error) {
-      done(false, signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error));
+      done(false, signal.aborted ? "Stopped." : this.plain(root, error));
       throw error;
     }
   }
@@ -364,7 +370,7 @@ export class Arcade {
       if (!asks.length && !this.next.has(projectId)) return await this.make(projectId, "write", state.wish, signal);
       state.asks = asks;
     } catch (error) {
-      state.problem = signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+      state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
     }
     if (!signal.aborted && this.next.has(projectId)) {
       state.now = "write";
@@ -393,7 +399,7 @@ export class Arcade {
     /** Plays it, and has what was found put right, until it holds. */
     const holds = async (tell: (said: string) => void, draftOnly = false): Promise<ArcadeTrial> => {
       for (let i = 0; ; i++) {
-        const trial = await this.hands.play(await this.html(root, game!), game!.design, signal, tell);
+        const trial = await this.alone(signal, tell, async () => this.hands.play(await this.html(root, game!), game!.design, signal, tell));
         signal.throwIfAborted();
         if (!trial.faults.length || !draftOnly) this.shots(root, trial);
         if (!trial.faults.length) return trial;
@@ -434,7 +440,7 @@ export class Arcade {
           better = await this.hands.change(state.wish!, good, LOOK(names), input(tell), names.map((n) => this.picture(projectId, n).bytes));
         } catch (error) {
           signal.throwIfAborted();
-          return `Nobody could look at the pictures: ${error instanceof Error ? error.message : String(error)}`; // the game holds without it
+          return `Nobody could look at the pictures: ${this.plain(root, error)}`; // the game holds without it
         }
         if (better.code === good.code && JSON.stringify(better.design) === JSON.stringify(good.design)) return "It looks right as it is";
         game = better;
@@ -446,14 +452,14 @@ export class Arcade {
           // What held before is not given up for a finer look.
           game = good;
           signal.throwIfAborted();
-          tell(error instanceof Error ? error.message.split("\n")[0]! : String(error));
+          tell(this.plain(root, error).split("\n")[0]!);
           return "The polish did not hold, so the game stays as it was";
         }
       },
       export: async (tell) => {
         const { design } = game!, effects = this.effects(design);
         if (effects && this.hands.makeSounds) {
-          const said = await makeArcadeSounds(root, design, effects, this.hands.makeSounds, signal, tell);
+          const said = await makeArcadeSounds(root, design, effects, (order) => this.alone(signal, tell, () => this.hands.makeSounds!(order)), signal, tell);
           if (said) {
             tell(said);
             this.dropApps(root, design);
@@ -518,7 +524,7 @@ export class Arcade {
         state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
       }
     } catch (error) {
-      state.problem = signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+      state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
     }
     state.now = !signal.aborted && this.next.has(projectId) ? "write" : null;
     this.keep(root, state);

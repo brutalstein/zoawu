@@ -40,7 +40,7 @@ export class World extends Rooms<WorldRecipe, WorldDesk> {
     const root = this.root(projectId);
     return {
       stage: Boolean(this.projectFile(root)),
-      places: this.ids(root).map((id) => ({ id, name: this.parsed(this.recipeBytes(root, id)).name, open: this.isOpen(root, id) })),
+      places: this.ids(root).map((id) => ({ id, name: this.readable(root, id)?.name ?? id, open: this.isOpen(root, id) })),
     };
   }
 

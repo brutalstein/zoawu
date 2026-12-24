@@ -64,7 +64,7 @@ Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem 
 
 - Bir görevin adımları sırayla yürür. Her adımın süresi ve sonucu saklanır.
 - Bir adım bozulursa zincir orada durur. Düzeltip **aynı adımdan** devam edilir.
-- Ses kaydı, dünya kurma, deneme gibi ekran kartını isteyen işlerden aynı anda yalnızca biri çalışır. İkinci görev sırada bekler ve bunu söyler.
+- Ses kaydı, dünya kurma, deneme gibi ekran kartını isteyen işlerden aynı anda yalnızca biri çalışır. Bu sıra bütün odalar için ortaktır: Unreal görevleri, hafif oyunun denemesi ve sesleri, model yapımı, Cast ve Film kayıtları. Sırası gelmeyen iş bekler ve bunu söyler.
 - Bilgisayarın tek bir Unreal düzenleyicisi vardır. World, Cast ve Film odaları onu paylaşır.
 - Unity yolunda işler veritabanında tutulur. Program çökerse kaldığı yerden sürer.
 
@@ -77,5 +77,5 @@ Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem 
 | Anahtarlar açıkta durmaz | Windows'un kendi şifrelemesiyle (DPAPI) saklanır |
 | Sürpriz fatura yok | Yerel ya da abonelikli bir araçtan ücretliye kendiliğinden geçilmez. Claude ve Codex çağrılırken ücretli API anahtarları ortamdan çıkarılır |
 | Bilgin izinsiz gitmez | İnternete bir şey gönderen her araç kapalı gelir, sen açarsın. Bir projeyi "bilgisayarımda kalsın" yaparsan açık araçlar da onu göremez |
-| Hakkı belirsiz içerik yayınlanmaz | Yayın denetimi lisansı bilinmeyen ya da ticari olmayan içeriği durdurur |
+| Hakkı belirsiz içerik yayınlanmaz | Unity yolundaki yayın paketi, lisansı bilinmeyen ya da ticari olmayan içerik varsa hazırlanmaz. Unreal görevinin *Windows build* adımı oyunu yine paketler, ama satışa uygun olmayan şey sayısını yanına yazar |
 | Hafif oyun dışarı bağlanamaz | Sayfa ağ bağlantısına kapalıdır; Android uygulaması internet izni istemez |

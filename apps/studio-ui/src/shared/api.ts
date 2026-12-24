@@ -166,6 +166,8 @@ export interface CastState {
   measures?: Record<string, number>;
   revision: string;
   recording: boolean;
+  /** The recording has not begun: something else has the computer. */
+  recording_waits?: boolean;
   problem: string | null;
   drawing: Sketch | null;
   /** File name of each picture, film and recording to the time it was made. */
@@ -248,6 +250,8 @@ export interface FilmState {
   notes: Array<{ shot: string; says: string }>;
   revision: string;
   recording: boolean;
+  /** The recording has not begun: something else has the computer. */
+  recording_waits?: boolean;
   problem: string | null;
   drawing: Sketch | null;
   /** When the film was made, and when the scene was last changed. */

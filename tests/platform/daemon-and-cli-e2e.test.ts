@@ -57,6 +57,23 @@ describe("C06 & C07: Loopback Daemon API, Asset Validation (A03/A04) & Local CLI
     }
   });
 
+  it("does not take a Studio that is busy for one that is gone", async () => {
+    const homeDir = makeTempDir("zoawu-daemon-busy-");
+    const busy = createServer(() => undefined); // takes the call and never answers
+    await new Promise<void>((resolve) => busy.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(busy.address() as AddressInfo).port}`;
+    mkdirSync(path.join(homeDir, "run"));
+    writeFileSync(path.join(homeDir, "run", "endpoint.json"), JSON.stringify({ url, pid: process.ppid, token: "x" }));
+    const engine = new ZoawuEngine({ dbPath: path.join(homeDir, "zoawu.db"), artifactsDir: path.join(homeDir, "artifacts"), offlineMode: true });
+    try {
+      await expect(startLocalDaemon({ homeDir, engine, services: testServices(engine) }).then((d) => d.close())).rejects.toThrow(url);
+    } finally {
+      busy.closeAllConnections();
+      busy.close();
+      engine.close();
+    }
+  });
+
   it("runs authenticated loopback daemon E2E: project -> DAG -> import -> events cursor -> audit export", async () => {
     const homeDir = makeTempDir("zoawu-daemon-home-");
     const gameRoot = path.join(homeDir, "signal-below");

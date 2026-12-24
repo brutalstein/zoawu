@@ -9,6 +9,7 @@ import { ArcadeDesignSchema } from "@zoawu/contracts";
 import { MemorySecretVault, SafePathBroker, type SecretVault, type ZoawuEngine } from "@zoawu/core";
 import { webGame } from "@zoawu/engine-adapters";
 import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
+import { Line } from "../../services/local-daemon/src/runtime/line.js";
 import { RECIPES, recipesFor } from "../../services/local-daemon/src/arcade/recipes.js";
 import { tryArcade, type ArcadeTrial } from "../../services/local-daemon/src/arcade/tester.js";
 import { codeProblems, edited, type ArcadeGame } from "../../services/local-daemon/src/arcade/writer.js";
@@ -75,7 +76,7 @@ function player(page: string) {
 
 const persistentVault = (): SecretVault => Object.assign(new MemorySecretVault(), { backendName: "test-persistent-vault" });
 
-function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemorySecretVault()) {
+function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemorySecretVault(), line = new Line()) {
   const roots = new Map<string, string>([["p", root]]);
   const engine = {
     getProject: (id: string) => ({ project_id: id }),
@@ -96,7 +97,7 @@ function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemoryS
     windows: () => ({ missing: "the Windows C# compiler" }),
     ...hands,
   } satisfies ArcadeHands;
-  return { arcade: new Arcade(engine, home, all), hands: all };
+  return { arcade: new Arcade(engine, home, all, line), hands: all };
 }
 
 describe("the way of a light game", () => {
@@ -269,6 +270,38 @@ describe("the way of a light game", () => {
     await expect(arcade.tune("p", { colors: { main: "red;}" } })).rejects.toThrow();
     await expect(arcade.tune("p", { id: "other" })).rejects.toThrow();
     expect(hands.change).toHaveBeenCalledTimes(asked);
+  });
+
+  it("tries the game and makes its sounds only when nothing else has the computer, and can be stopped while it waits", async () => {
+    kit();
+    const line = new Line(), free = Promise.withResolvers<void>();
+    const sounds = vi.fn<NonNullable<ArcadeHands["makeSounds"]>>(async () => undefined);
+    const { arcade, hands } = make({ ask: async () => [], write: async () => ({ design: design({ sounds: [croak] }), code: FLAT }), makeSounds: sounds }, undefined, line);
+    const heavy = line.take(new AbortController().signal, () => undefined, () => free.promise);
+    const waits = () => vi.waitFor(() => expect(JSON.stringify(arcade.state("p").talk?.at(-1))).toContain("Waits until the computer is done with something else"));
+    const wished = arcade.wish("p", { ask: "A frog jumps", mind });
+    await waits();
+    expect(hands.play).not.toHaveBeenCalled();
+    await arcade.stop("p");
+    await wished;
+    expect(arcade.state("p").problem).toBe("Stopped.");
+    const again = arcade.soundsAgain("p");
+    await waits();
+    expect(sounds).not.toHaveBeenCalled();
+    free.resolve();
+    await Promise.all([heavy, again]);
+    expect(sounds).toHaveBeenCalledOnce();
+    await arcade.again("p", "try");
+    expect(hands.play).toHaveBeenCalled();
+  });
+
+  it("tells what went wrong without the folders of this computer", async () => {
+    const { arcade } = make({ ask: async () => [], play: async () => { throw new Error(`EPERM: open '${path.join(root, "arcade", "x.jpg")}' and C:\\Users\\somebody\\tool.exe`); } });
+    await arcade.wish("p", { ask: "A frog jumps", mind });
+    const told = JSON.stringify(arcade.state("p"));
+    expect(told).toContain("EPERM");
+    expect(told).toContain("tool.exe");
+    expect(told).not.toMatch(/somebody|zoawu-arcade-/);
   });
 
   it("stops at a word, keeps what there is, and goes on from there", async () => {

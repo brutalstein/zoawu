@@ -7,8 +7,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FilmRecipeSchema, type FilmRecipe } from "@zoawu/contracts";
 import { ZoawuEngine } from "@zoawu/core";
-import { sceneOf, startLocalDaemon, wavSeconds, type StartedDaemon } from "@zoawu/local-daemon";
+import { Recordings, sceneOf, startLocalDaemon, wavSeconds, type StartedDaemon } from "@zoawu/local-daemon";
 import { fakeEditor, testServices } from "../support/doubles.js";
+import { Line } from "../../services/local-daemon/src/runtime/line.js";
 import * as minds from "../../services/local-daemon/src/runtime/minds.js";
 
 /** A recording of so many seconds: 8000 samples of one byte each. */
@@ -262,6 +263,15 @@ describe("the scenes of a game", () => {
     expect((await call("POST", "/film/meeting/desk", { make: true })).json.error.code).toBe("FILM_EMPTY");
   });
 
+  it("lists the other places, people and scenes when the file of one cannot be read", async () => {
+    await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
+    for (const folder of ["world", "cast", "film"]) writeFileSync(path.join(root, folder, "broken.json"), '{"name": 4}');
+    const names = async (route: string, of: string) => ((await call("GET", route)).json[of] as Array<{ id: string }>).map((x) => x.id);
+    expect(await names("/world", "places")).toEqual(["alley", "broken"]);
+    expect(await names("/cast", "people")).toEqual(["ada", "bo", "broken"]);
+    expect(await names("/film", "scenes")).toEqual(["broken", "meeting"]);
+  });
+
   it("knows which lines still have to be recorded, and which pictures there are", async () => {
     await call("POST", "/film", { id: "meeting", name: "Meeting", place: "alley" });
     let { recipe, revision } = await scene();
@@ -379,6 +389,20 @@ describe("a scene that a mind wrote", () => {
     expect(recipe.beats[0]).toMatchObject({ tension: 1, rest: 20, walk: [50, 60, 12] });
     expect(recipe.beats[0]!.to).toBeUndefined();
   });
+});
+
+it("records only when nothing else has the computer, says that it waits, and names no folder when it fails", async () => {
+  const line = new Line(), free = Promise.withResolvers<void>();
+  const recorder = vi.fn(async () => Promise.reject(new Error("Cannot open C:\\Users\\somebody\\voice.exe")));
+  const recordings = new Recordings(recorder, line);
+  const heavy = line.take(new AbortController().signal, () => undefined, () => free.promise);
+  const work = recordings.begin("scene", { name: "Test", cli: "v", model: "m", license: "mit" }, () => "list.json", () => undefined);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(recorder).not.toHaveBeenCalled();
+  expect(recordings.of("scene")).toEqual({ running: true, waits: true, problem: null });
+  free.resolve();
+  await Promise.all([heavy, work]);
+  expect(recordings.of("scene")).toEqual({ running: false, waits: false, problem: "The line was not recorded: Cannot open voice.exe" });
 });
 
 it("reads the length of a recording, and is not fooled by a file that is none", () => {

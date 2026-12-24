@@ -47,7 +47,8 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     return {
       stage: Boolean(this.projectFile(root)),
       scenes: this.ids(root).map((id) => {
-        const recipe = this.parsed(this.recipeBytes(root, id));
+        const recipe = this.readable(root, id);
+        if (!recipe) return { id, name: id, place: "", people: [], open: this.isOpen(root, id), film: this.filmed(root, id), picture: null };
         const { name, place, story, people, shots } = recipe;
         const takes = this.takes(root, id, recipe);
         const file = shots.map((s) => stillOf(s.id)).find((still) => takes[still]);
@@ -143,6 +144,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
       ...status,
       problem: status.problem ?? recording.problem,
       recording: recording.running,
+      recording_waits: recording.waits,
       sheet,
       notes: filmProblems(recipe, sheet),
       filmed: this.filmed(root, id),

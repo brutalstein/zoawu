@@ -35,6 +35,7 @@ import { makeSounds } from "../play/things.js";
 import { notePapers } from "../play/papers.js";
 import { openQuestions } from "../play/talk.js";
 import { writePlan } from "../play/writer.js";
+import { Line } from "../runtime/line.js";
 import { freeFolder, pickFolder } from "../runtime/folders.js";
 import { BodyTooLarge, briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
 import { Library } from "../library/library.js";
@@ -45,6 +46,7 @@ import { Maker, MakeSchema, type RunProgram } from "../library/maker.js";
 import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
+import { hidePaths } from "../play/takes.js";
 import { StockRoom } from "../runtime/stock.js";
 import { earProgram, musicProgram, program, voiceProgram } from "../runtime/tools.js";
 import { castRoute } from "../routes/cast.js";
@@ -144,17 +146,28 @@ function tryServeUiAsset(
   return true;
 }
 
+const lives = (pid: number): boolean => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Starts the authenticated 127.0.0.1 loopback daemon (zero public binding).
  */
 /** The address of a Studio of another process that works in this home already. Two would take the editor and the files from each other. */
 async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
+  let url: string, pid: number;
   try {
-    const { url, pid } = JSON.parse(readFileSync(endpointFile, "utf8")) as { url: string; pid: number };
+    ({ url, pid } = JSON.parse(readFileSync(endpointFile, "utf8")) as { url: string; pid: number });
     if (pid === process.pid || new URL(url).hostname !== "127.0.0.1") return undefined;
     const answer = await fetch(`${url}/v1/health`, { signal: AbortSignal.timeout(1500) });
     return ((await answer.json()) as { service?: string }).service === "zoawu-local-daemon" ? url : undefined;
-  } catch {
+  } catch (error) {
+    // It listens and does not answer: it is in the middle of something long, not closed.
+    if (error instanceof Error && error.name === "TimeoutError" && lives(pid!)) return url!;
     return undefined; // no file, or nobody there: it was closed without a goodbye
   }
 }
@@ -793,7 +806,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         sendJson(res, status, { error: { code: err.code, message: safeMessage } });
         return;
       }
-      const message = err instanceof ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" ") : safeMessage;
+      const message = err instanceof ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" ") : hidePaths(safeMessage);
       sendJson(res, 400, { error: { code: "BAD_REQUEST", message } });
     }
   });
@@ -803,7 +816,9 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const live = new Live(server);
   const stage = new Stage(programs.openEditor ?? openUnreal, () => live.address("editor"), () => live.watched);
   live.onWatched = () => stage.watched();
-  const recordings = new Recordings(programs.record);
+  /** Missions, light games, models and voices share the graphics card, so they share one line. */
+  const line = new Line();
+  const recordings = new Recordings(programs.record, line);
   const cast = new Cast(engine, stage, options.homeDir, recordings, services.tools);
   const library = programs.library ?? new Library(engine, services.tools, options.homeDir);
   const world = new World(engine, stage, library, programs.bringPlayer);
@@ -817,8 +832,8 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     },
     speak: speakLines,
   }, { program: () => musicProgram(options.homeDir), compose: composeMusic, effects: () => program(options.homeDir, "effects"), make: makeSounds }, undefined, undefined, undefined, (projectId, { ask, mind }, signal) => openQuestions(services, mind, { project: engine.getProject(projectId), ask, signal }),
-    (projectId, { ask, mind }, papers, signal) => notePapers(services, mind, { project: engine.getProject(projectId), ask, papers, signal }));
-  const maker = new Maker(models, (kind) => program(options.homeDir, kind), plays.line, programs.make);
+    (projectId, { ask, mind }, papers, signal) => notePapers(services, mind, { project: engine.getProject(projectId), ask, papers, signal }), line);
+  const maker = new Maker(models, (kind) => program(options.homeDir, kind), line, programs.make);
   const arcade = new Arcade(engine, options.homeDir, {
     ask: (project, { ask, mind }, signal) => openQuestions(services, mind, { project, ask, signal }, LIGHT),
     read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: LIGHT.of }),
@@ -827,7 +842,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     play: tryArcade,
     makeSounds,
     ...programs.arcade,
-  });
+  }, line);
   const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast)), playRoute(plays, inBackground), arcadeRoute(arcade, inBackground)];
 
   await new Promise<void>((resolve, reject) => {

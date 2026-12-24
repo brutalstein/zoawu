@@ -236,8 +236,6 @@ export class Plays {
   private readonly talks = new Map<string, Said[]>();
   /** What was asked for while something else was being made. */
   private readonly next = new Map<string, Wish>();
-  /** Those who have the computer for a heavy step, or wait for it, one behind the other. */
-  readonly line = new Line();
   private inLine = 0;
 
   constructor(
@@ -253,6 +251,8 @@ export class Plays {
     private readonly launch = openUnreal,
     private readonly asker: Asker = () => Promise.resolve(PLAIN_QUESTIONS),
     private readonly reader: PaperReader = (_projectId, _wish, papers) => Promise.resolve(papers.map((p) => ("text" in p ? p.text : p.name)).join("\n")),
+    /** Those who have the computer for a heavy step, or wait for it, one behind the other. */
+    private readonly line = new Line(),
   ) {}
 
   list(projectId: string) {
@@ -262,7 +262,9 @@ export class Plays {
     return ids.map((id) => {
       const state = this.state(projectId, id);
       if (existsSync(this.fileOf(root, id))) {
-        const { plan } = this.read(projectId, id);
+        const plan = this.readable(projectId, id)?.plan;
+        // One broken file must not take the other missions out of sight.
+        if (!plan) return { id, title: id, people: 0, stories: 0, picture: undefined, ...state, problem: "The file of this mission cannot be read. It was changed by hand or comes from another version. Put it right, or remove the mission." };
         return { id, title: plan.title, people: plan.people.length, stories: plan.stories.length, picture: this.pictures(projectId, id).at(-1), ...state };
       }
       const title = state.wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission";
@@ -274,6 +276,15 @@ export class Plays {
     const file = this.fileOf(this.root(projectId), id);
     if (!existsSync(file)) throw new OrchestratorError("PLAY_NOT_FOUND", `There is no mission called ${id}.`);
     return PlayFileSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  }
+
+  /** A mission whose file was changed by hand, or comes from another version, may not be readable any more. */
+  private readable(projectId: string, id: string): z.infer<typeof PlayFileSchema> | undefined {
+    try {
+      return this.read(projectId, id);
+    } catch {
+      return undefined;
+    }
   }
 
   /** The plan that stood before the last new one, if there is one. */
@@ -385,9 +396,9 @@ export class Plays {
     if (!hasPlan && !existsSync(this.stateFile(root, id))) throw new OrchestratorError("PLAY_NOT_FOUND", `There is no mission called ${id}.`);
     const { name, files } = hasPlan
       ? (() => {
-          const { plan, mission } = this.read(projectId, id);
-          const seen = ["plain", ...mission.stories.map((s) => s.id)].map((way) => `Saved/Play/${id}-${way}`);
-          return { name: plan.title, files: [`play/${id}.json`, `play/earlier/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
+          const file = this.readable(projectId, id);
+          const seen = ["plain", ...(file?.mission.stories.map((s) => s.id) ?? [])].map((way) => `Saved/Play/${id}-${way}`);
+          return { name: file?.plan.title ?? id, files: [`play/${id}.json`, `play/earlier/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
         })()
       : { name: this.state(projectId, id).wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission", files: [`Saved/Play/${id}.json`, papersFolder(id)] };
     const removed = trash.put(root, { what: "mission", of: id, name }, files);
@@ -761,7 +772,8 @@ export class Plays {
       const exe = root.resolveRelative(`${folder}/Windows/${projectName}/Binaries/Win64/${projectName}.exe`);
       const trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name: `${id}-packed`, log: root.resolveRelative(`Saved/Logs/play-${id}-packed.log`), signal, exe });
       if (!trial.won) throw new OrchestratorError("PLAY_LOST", `The packed game could not be ended: ${trial.told.at(-1) ?? "it did not start"}`);
-      return `${folder}/Windows, played to the end`;
+      const { rights_blockers: rights } = this.engine.exportAuditReport(projectId);
+      return `${folder}/Windows, played to the end${rights.length ? `. Not for sale yet, ${rights.length} ${rights.length === 1 ? "thing has" : "things have"} no commercial rights: ${rights[0]}` : ""}`;
     },
   };
 

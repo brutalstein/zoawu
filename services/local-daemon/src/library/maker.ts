@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { OrchestratorError } from "@zoawu/core";
 import { z } from "zod";
+import { hidePaths } from "../play/takes.js";
 import type { Line } from "../runtime/line.js";
 import type { VoiceProgram } from "../runtime/tools.js";
 import type { Models } from "./models.js";
@@ -103,7 +104,7 @@ export class Maker {
         () => void mine.delete(making.id),
         (error: unknown) => {
           if (signal.aborted) mine.delete(making.id);
-          else making.problem = error instanceof Error ? error.message : String(error);
+          else making.problem = hidePaths(error instanceof Error ? error.message : String(error));
         },
       );
     return this.list(projectId).find((m) => m.id === making.id)!;
