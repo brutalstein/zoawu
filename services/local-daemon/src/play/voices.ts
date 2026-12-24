@@ -37,6 +37,11 @@ export function spokenLines(root: SafePathBroker, id: string, mission: Mission):
   return castVoices(mission, playBook("barks") as BarkBook).lines.map((line) => {
     const file = root.resolveRelative(`${folderOf(id)}/${fileOf(line)}`);
     if (!existsSync(file) || !existsSync(`${file}.json`)) return line;
-    return (JSON.parse(readFileSync(`${file}.json`, "utf8")) as { says?: string }).says === line.says ? { ...line, file: `${id}/${fileOf(line)}` } : line;
+    try {
+      const slip = JSON.parse(readFileSync(`${file}.json`, "utf8")) as { says?: unknown } | null;
+      return slip?.says === line.says ? { ...line, file: `${id}/${fileOf(line)}` } : line;
+    } catch {
+      return line; // a truncated or unreadable receipt is treated as missing
+    }
   });
 }

@@ -58,4 +58,17 @@ describe("the writer of missions", () => {
     const { services } = writer(Array.from({ length: 4 }, () => ({})));
     await expect(writePlan(services, { tool: "claude" }, { project, ask: "An atoll" })).rejects.toThrow(/does not hang together/);
   });
+
+  it("recovers from malformed or id-less items during repair and skips blank streaming partials", async () => {
+    const base = atoll();
+    const broken = { ...base, people: [{ ...base.people[0]!, id: undefined }, base.people[1]!, base.people[1]!, ...base.people.slice(2)] };
+    const none = { buildings: [], grounds: [], outfits: [], people: [], things: [], stories: [], goals: [], gone: [] };
+    const { services } = writer([broken, { ...none, people: [base.people[0]!, base.people[1]!] }]);
+    const told: string[] = [];
+    const plan = await writePlan(services, { tool: "claude" }, { project, ask: "An atoll", tell: (said) => told.push(said) });
+    expect(plan.people.map((p) => p.id)).toEqual(expect.arrayContaining(base.people.map((p) => p.id)));
+    expect(plan.people).toHaveLength(base.people.length);
+    expect(told.every((line) => line.trim().length > 0 && !line.endsWith(" "))).toBe(true);
+    expect(changePlan(base, [])).toEqual(base);
+  });
 });

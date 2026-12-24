@@ -16,11 +16,19 @@ export function checkMission(mission: Mission): MissionProblem[] {
   const people = new Map(mission.people.map((p) => [p.id, p]));
   const things = new Map(mission.things.map((t) => [t.id, t]));
   const items = new Set(mission.things.filter((t) => isItem(t.kind)).map((t) => t.id));
-  const obtainable = new Set([...mission.start_with, ...mission.people.flatMap((p) => p.carries)]);
+  const startWith = new Set(mission.start_with);
+  const obtainable = new Set(startWith);
   for (let before = -1; before !== obtainable.size;) {
     before = obtainable.size;
     for (const t of mission.things) if (items.has(t.id) && (!t.needs || obtainable.has(t.needs))) obtainable.add(t.id);
   }
+  const targetSpots = new Set(mission.people.filter((p) => p.role === "target").flatMap((p) => p.route.map((s) => s.spot)));
+  const wearable = new Set([
+    mission.hero.outfit,
+    ...mission.people.map((p) => p.outfit),
+    ...mission.things.filter((t) => t.kind === "outfit" && (!t.needs || obtainable.has(t.needs))).map((t) => t.does),
+  ]);
+  const hasContainer = mission.things.some((t) => t.kind === "container" && (!t.needs || obtainable.has(t.needs)));
   const known = (where: string, what: string, id: string, set: { has(id: string): boolean }) => {
     if (!set.has(id)) say(where, `There is no ${what} called ${id}.`);
   };
@@ -37,6 +45,16 @@ export function checkMission(mission: Mission): MissionProblem[] {
     if (person.guards) known(person.id, "person", person.guards, people);
     if (!person.route.length && !person.guards) say(person.id, `${person.name} has nowhere to be.`);
     if (person.guards === person.id) say(person.id, `${person.name} cannot guard themselves.`);
+    else if (person.guards) {
+      const seen = new Set([person.id]);
+      for (let at: string | undefined = person.guards; at; at = people.get(at)?.guards) {
+        if (seen.has(at)) {
+          say(person.id, `${person.name} is in a guard loop.`);
+          break;
+        }
+        seen.add(at);
+      }
+    }
   }
   for (const thing of mission.things) {
     if (thing.needs) known(thing.id, "item", thing.needs, items);
@@ -44,7 +62,7 @@ export function checkMission(mission: Mission): MissionProblem[] {
     if (thing.kind === "outfit") known(thing.id, "outfit", thing.does, outfits);
     if (thing.kind === "trap") {
       if (!["poison", "crush", "shock", "drown", "blast"].includes(thing.does)) say(thing.id, `${thing.name} does nothing.`);
-      if (!thing.spot || !mission.people.some((p) => p.role === "target" && p.route.some((s) => s.spot === thing.spot))) say(thing.id, `No target ever comes to ${thing.name}.`);
+      if (!thing.spot || !targetSpots.has(thing.spot)) say(thing.id, `No target ever comes to ${thing.name}.`);
     }
   }
 
@@ -59,8 +77,20 @@ export function checkMission(mission: Mission): MissionProblem[] {
     if (required && thing?.needs && items.has(thing.needs) && (kind === "has" && items.has(of) && !obtainable.has(of) || kind === "used" && !obtainable.has(thing.needs))) {
       say(where, `${thing.name} is locked behind an item that cannot be obtained.`);
     }
+    if (required && kind === "wears" && outfits.has(of) && !wearable.has(of)) {
+      say(where, `Nobody wears ${of} and it cannot be obtained.`);
+    }
+    if (required && kind === "hid" && people.has(of) && !hasContainer) {
+      say(where, `There is nowhere to hide ${people.get(of)!.name}.`);
+    }
+    if (required && kind === "used" && startWith.has(of)) {
+      say(where, `${thing?.name ?? of} is already carried from the start and cannot be used as a step.`);
+    }
   };
+  const storyIds = new Set<string>();
   for (const story of mission.stories) {
+    if (storyIds.has(story.id)) say(story.id, `Two stories are called ${story.id}.`);
+    storyIds.add(story.id);
     for (const step of story.steps) {
       facts(story.id, step.when);
       if (step.then) {
@@ -69,17 +99,21 @@ export function checkMission(mission: Mission): MissionProblem[] {
       }
     }
   }
-  for (const goal of mission.goals) facts(goal.id, goal.when, !goal.optional);
-  for (const person of mission.people) {
-    if (person.role === "target" && !mission.goals.some((g) => g.when === `dead:${person.id}`)) say(person.id, `${person.name} is a target, and no goal asks for them.`);
+  const goalIds = new Set<string>();
+  for (const goal of mission.goals) {
+    if (goalIds.has(goal.id)) say(goal.id, `Two goals are called ${goal.id}.`);
+    goalIds.add(goal.id);
+    facts(goal.id, goal.when, !goal.optional);
   }
-  if (!mission.goals.some((g) => !g.optional)) say("goals", "Nothing has to be done.");
+  for (const person of mission.people) {
+    if (person.role === "target" && !mission.goals.some((g) => !g.optional && g.when === `dead:${person.id}`)) say(person.id, `${person.name} is a target, and no goal asks for them.`);
+  }
+  if (!mission.goals.some((g) => !g.optional && g.when !== "left")) say("goals", "Nothing has to be done.");
   if (!mission.things.some((t) => t.kind === "exit" && !t.needs)) say("things", "There is no way out that is always open.");
 
-  // An outfit is worn by somebody or lies somewhere. Otherwise nobody can put it on.
-  const worn = new Set([mission.hero.outfit, ...mission.people.map((p) => p.outfit), ...mission.things.filter((t) => t.kind === "outfit").map((t) => t.does)]);
+  // An outfit is worn by somebody or lies somewhere obtainable. Otherwise nobody can put it on.
   for (const zone of mission.zones) {
-    if (zone.rule !== "public" && zone.allows.length && !zone.allows.some((id) => worn.has(id))) say(zone.id, `Nobody wears what ${zone.name} allows.`);
+    if (zone.rule !== "public" && zone.allows.length && !zone.allows.some((id) => wearable.has(id))) say(zone.id, `Nobody wears what ${zone.name} allows.`);
   }
   return problems;
 }
@@ -190,7 +224,19 @@ const colour = (hex: string) => {
 export function stageMission(mission: Mission, staging: Staging) {
   const [problem] = checkMission(mission);
   if (problem) throw new OrchestratorError("MISSION_BROKEN", `${problem.where}: ${problem.say}`);
-  const spoken = (person: string, says: string) => staging.lines?.find((l) => l.person === person && !l.of && l.says === says)?.file ?? "";
+  const spokenByKey = new Map<string, string>();
+  const barksByPerson = new Map<string, Array<{ Of: string; Says: string; Voice: string }>>();
+  for (const line of staging.lines ?? []) {
+    if (line.of) {
+      const list = barksByPerson.get(line.person) ?? [];
+      list.push({ Of: line.of, Says: line.says, Voice: line.file ?? "" });
+      barksByPerson.set(line.person, list);
+    } else {
+      const key = `${line.person}\0${line.says}`;
+      if (!spokenByKey.has(key)) spokenByKey.set(key, line.file ?? "");
+    }
+  }
+  const spoken = (person: string, says: string) => spokenByKey.get(`${person}\0${says}`) ?? "";
   const bodyOf = (id: string, outfit: string) => staging.bodies[id] ?? staging.bodies[outfit] ?? "";
   return {
     Title: mission.title,
@@ -207,7 +253,7 @@ export function stageMission(mission: Mission, staging: Staging) {
       Id: p.id, Name: p.name, Role: p.role, Outfit: p.outfit, Body: bodyOf(p.id, p.outfit), Dress: dressed(staging.dress?.[p.id]), Armed: p.armed, Knows: p.knows, Carries: p.carries,
       ...(p.guards && { Guards: p.guards }),
       Route: p.route.map((s) => ({ Spot: s.spot, Seconds: s.seconds, Says: s.says, Voice: spoken(p.id, s.says) })),
-      Barks: (staging.lines ?? []).filter((l) => l.person === p.id && l.of).map((l) => ({ Of: l.of, Says: l.says, Voice: l.file ?? "" })),
+      Barks: barksByPerson.get(p.id) ?? [],
     })),
     Things: mission.things.map((t) => ({
       Id: t.id, Name: t.name, Kind: t.kind, At: vector(t.at), Yaw: t.yaw, Mesh: t.mesh ?? "", Scale: t.scale, Does: t.does, Illegal: t.illegal, Count: t.count, Silenced: t.silenced, Says: t.says,

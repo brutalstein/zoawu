@@ -4,8 +4,8 @@ export interface Good {
   scan?: string | undefined;
   size: [number, number, number];
   yaw?: number | undefined;
-  /** How high each of its open boards lies, for what can stand on them. */
-  boards?: number[] | undefined;
+  /** Its open boards, for what can stand on them: how high each lies, and for one that is not as deep as the whole also how deep it is and how far its middle lies before the middle of the foot. */
+  boards?: Array<number | [high: number, deep: number, before: number]> | undefined;
   /** Drawers and doors that a pack keeps apart from the piece they close: `at` is the middle of the foot of each, from the middle of the foot of the piece. */
   parts?: Array<Good & { at: [number, number, number] }> | undefined;
 }

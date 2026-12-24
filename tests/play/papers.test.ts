@@ -33,6 +33,13 @@ describe("the files of a wish", () => {
     expect(() => openPapers(root, "villa", ["../../x.txt"])).toThrow();
     expect(() => openPapers(root, "villa", ["gone.txt"])).toThrow("not there any more");
   });
+
+  it("strips local computer paths from attached filenames and error messages", () => {
+    expect(keepPaper(root, "villa", "C:\\Users\\alice\\Desktop\\Mood board.png", JPEG)).toBe("mood-board.jpg");
+    expect(keepPaper(root, "villa", "/Users/alice/docs/Brief.txt", Buffer.from("Sea"))).toBe("brief.txt");
+    expect(() => keepPaper(root, "villa", "C:\\Users\\alice\\secret.exe", Buffer.from([0x4d, 0x5a, 0, 0]))).toThrow(/^secret\.exe is neither/);
+    expect(() => keepPaper(root, "villa", "/home/alice/empty.txt", Buffer.alloc(0))).toThrow(/^empty\.txt is empty\.$/);
+  });
 });
 
 describe("what files say", () => {

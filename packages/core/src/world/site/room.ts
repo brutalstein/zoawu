@@ -72,14 +72,15 @@ class Groups {
   }
   /** What stands on the boards of a shelf, side by side with a gap here and there. */
   private fill(g: Group, { size: [w, d, h], boards = [] }: Good, x: number, y: number, yaw: number, z: number) {
-    boards.forEach((board, n) => {
-      const high = (boards[n + 1] ?? h) - board - 4;
+    const open = boards.map((b): [number, number, number] => (typeof b === "number" ? [b, d, 0] : b));
+    open.forEach(([board, deep, before], n) => {
+      const high = (open[n + 1]?.[0] ?? h) - board - 4;
       for (let at = -w / 2 + 6, i = 0; at < w / 2 - 12; i++) {
         const words = `ware ${g.puts.length} ${n} ${i}`, left = w / 2 - 6 - at;
         if (chance(`${words} gap ${this.words}`) < 0.22) { at += 14; continue; }
-        const good = this.lying.filter(({ size }) => size[0] <= left && size[1] <= d - 2 && size[2] <= high);
+        const good = this.lying.filter(({ size }) => size[0] <= left && size[1] <= deep - 2 && size[2] <= high);
         if (!good.length) break;
-        const one = good[Math.floor(chance(`${words} ${this.words}`) * good.length)]!, [dx, dy] = turned(at + one.size[0] / 2, 0, yaw);
+        const one = good[Math.floor(chance(`${words} ${this.words}`) * good.length)]!, [dx, dy] = turned(at + one.size[0] / 2, before, yaw);
         g.wares.push({ good: one, x: x + dx, y: y + dy, z: z + board, yaw: yaw + (one.yaw ?? 0) });
         at += one.size[0] + 2 + 6 * chance(`${words} side ${this.words}`);
       }
@@ -334,9 +335,10 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
       out.puts.push({ role: works ? "clock" : "picture", good: picture, x, y, z: (works ? 215 : 158) - picture.size[2] / 2, yaw: YAWS[side] + (picture.yaw ?? 0) });
     }
   }
+  const blocked = [...taken, ...free];
   for (let x = room.x0 + 60; x <= room.x1 - 60; x += 60) for (let y = room.y0 + 60; y <= room.y1 - 60; y += 60) {
     const box = { x0: x - 38, x1: x + 38, y0: y - 38, y1: y + 38 };
-    if (![...taken, ...free].some((t) => over(box, t))) out.free.push({ x, y });
+    if (!blocked.some((t) => over(box, t))) out.free.push({ x, y });
   }
   return { ...out, spots: out.spots.filter((s) => s.x > room.x0 + 25 && s.x < room.x1 - 25 && s.y > room.y0 + 25 && s.y < room.y1 - 25 && (seated(s.act) || !taken.some((t) => over({ x0: s.x - 18, x1: s.x + 18, y0: s.y - 18, y1: s.y + 18 }, t)))) };
 }

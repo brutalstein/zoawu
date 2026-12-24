@@ -16,6 +16,20 @@ export interface Takes {
 
 const HOME = "Content/Zoawu/Play";
 
+/** Strips local computer paths from messages shown to the user, keeping relative paths, URLs and Unreal `/Game/` paths. */
+export function hidePaths(text: string, roots: readonly string[] = []): string {
+  let out = text;
+  for (const root of [...roots].sort((a, b) => b.length - a.length)) {
+    const clean = root.replace(/[\\/]+$/, "");
+    if (!clean) continue;
+    const escaped = clean.split(/[\\/]/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]");
+    out = out.replace(new RegExp(`${escaped}[\\\\/]?`, process.platform === "win32" ? "gi" : "g"), "");
+  }
+  out = out.replace(/(?:\\\\\?\\)?(?<![A-Za-z0-9_])[A-Za-z]:[\\/](?:[^'"\r\n<>|*?:\\/()]+[\\/])*([^\s'"<>|*?:\\/()]+)/g, "$1");
+  out = out.replace(/(?<![:\w])\/(?:Users|home|tmp|var|private|opt|usr|etc|mnt|root)(?:\/[^\s'"<>|,\r\n()/]+)*\/([^\s'"<>|,\r\n()/]+)/g, "$1");
+  return out;
+}
+
 /** The slip must fit both the order and the bytes it was written with. */
 export function readTake(root: SafePathBroker, file: string, order: object, maxBytes?: number) {
   try {
@@ -40,19 +54,20 @@ export function stagedTakes({ root, home = HOME, at, orders, by, maxBytes }: Tak
 /** Has everything recorded that is not there yet, and says how much there is. `what` is what they are called. */
 export async function recordTakes(takes: Takes, what: string, record: (list: string, done: () => void) => Promise<void>, signal: AbortSignal, tell: (said: string) => void): Promise<string> {
   const { root, home = HOME, at, orders } = takes, kept = Object.keys(stagedTakes(takes)).length;
+  // Validate every output path before catching worker errors so path-escape checks are never swallowed.
+  const list = root.resolveRelative(`${home}/${at}/orders.json`);
+  for (const { id } of orders) {
+    root.resolveRelative(`${home}/${at}/${id}.wav`);
+    root.resolveRelative(`${home}/${at}/${id}.wav.json`);
+  }
   let done = 0, problem = "";
   try {
-    const list = root.resolveRelative(`${home}/${at}/orders.json`);
-    for (const { id } of orders) {
-      root.resolveRelative(`${home}/${at}/${id}.wav`);
-      root.resolveRelative(`${home}/${at}/${id}.wav.json`);
-    }
     mkdirSync(path.dirname(list), { recursive: true });
     writeFileAtomicSync(list, JSON.stringify(orders, null, 1));
     await record(list, () => tell(`${++done} of ${orders.length} ${what}`));
   } catch (error) {
     signal.throwIfAborted();
-    problem = error instanceof Error ? error.message : String(error);
+    problem = hidePaths(error instanceof Error ? error.message : String(error), [root.canonicalRoot]);
   }
   return `${Object.keys(stagedTakes(takes)).length} of ${orders.length} ${what} (${kept} kept)${problem ? ` · ${problem}` : ""}`;
 }

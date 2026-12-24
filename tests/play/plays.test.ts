@@ -8,14 +8,15 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
-import { SafePathBroker, ZoawuEngine, type ThingSound } from "@zoawu/core";
+import { SafePathBroker, SecurityPathError, ZoawuEngine, type ThingSound } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { recordLines } from "../../services/local-daemon/src/film/recordings.js";
 import { Plays, readTrial, type Asker, type PaperReader, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
 import { playRoute } from "../../services/local-daemon/src/routes/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
-import { speakLines, type Speaker } from "../../services/local-daemon/src/play/voices.js";
+import { speakLines, spokenLines, type Speaker } from "../../services/local-daemon/src/play/voices.js";
 import { composeMusic, type Composer } from "../../services/local-daemon/src/play/music.js";
+import { hidePaths, recordTakes } from "../../services/local-daemon/src/play/takes.js";
 import { makeSounds, type Foley } from "../../services/local-daemon/src/play/things.js";
 import { musicProgram, program } from "../../services/local-daemon/src/runtime/tools.js";
 import type { World } from "../../services/local-daemon/src/world/world.js";
@@ -82,6 +83,14 @@ it.each(["voice", "music", "effects", "film"] as const)("waits for the %s worker
     worker.emit("close", 1);
     await expect(work).rejects.toThrow();
   }
+});
+
+it("rejects immediately when an audio worker fails to spawn without emitting close, and hides local paths", async () => {
+  const worker = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  vi.mocked(spawn).mockReturnValueOnce(worker as unknown as ChildProcess);
+  const work = speakLines({ list: path.join(root, "lines.json"), voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null, signal: new AbortController().signal, done: () => undefined });
+  worker.emit("error", new Error("spawn C:\\Users\\alice\\Python\\python.exe ENOENT"));
+  await expect(work).rejects.toThrow("spawn python.exe ENOENT");
 });
 
 const pack = (name: string) => {
@@ -849,5 +858,91 @@ describe("a mission on its way from a plan to a game", () => {
     expect(wishes.length).toBeGreaterThan(0);
     for (const ask of wishes) expect(ask).toContain("The villa is red.");
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves existing packed build and skips opening Unreal when stopped during close or reserve", async () => {
+    let releaseGone!: () => void, goneStarted!: () => void;
+    const goneGate = new Promise<void>((resolve) => (releaseGone = resolve));
+    const goneHit = new Promise<void>((resolve) => (goneStarted = resolve));
+    let releaseReserve!: () => void, reserveStarted!: () => void;
+    const reserveGate = new Promise<void>((resolve) => (releaseReserve = resolve));
+    const reserveHit = new Promise<void>((resolve) => (reserveStarted = resolve));
+    const opened = vi.fn();
+    const customWorld = {
+      list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
+      create: (_: string, id: string, recipe: WorldRecipe) => recipes.set(id, recipe),
+      save: (_: string, id: string, __: string, recipe: WorldRecipe) => recipes.set(id, recipe),
+      read: (_: string, id: string) => ({ recipe: recipes.get(id), revision: "r" }),
+      open: opened,
+      close: () => undefined,
+      gone: async () => { goneStarted(); await goneGate; },
+      reserve: async (_: string, open?: () => void) => { reserveStarted(); await reserveGate; open?.(); },
+      release: () => undefined,
+      status: () => status,
+    } as unknown as World;
+    const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors: [] }), packageWindowsBuild: vi.fn(async () => ({ passed: true, outputTail: "" })) } as unknown as RealUnrealEngineAdapter;
+    const all = new Plays(engine, customWorld, store, async () => atoll(), { program: () => null, speak }, { program: () => null, compose: async () => undefined, effects: () => null, make: foley }, async () => ({ won: true, told: ["end won=1"], seconds: 1 }), () => adapter);
+    all.lay(projectId, "atoll", atoll());
+    const map = path.join(root, "Content/Zoawu/Worlds/atoll.umap"), existing = path.join(root, "Builds/atoll/Windows/existing.pak");
+    for (const file of [map, existing]) { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, "keep"); }
+
+    const packing = all.make(projectId, "atoll", "pack");
+    await reserveHit;
+    releaseReserve();
+    await goneHit;
+    all.stop(projectId, "atoll");
+    releaseGone();
+    expect((await packing).problem).toBe("Stopped.");
+    expect(existsSync(existing)).toBe(true);
+    expect(adapter.packageWindowsBuild).not.toHaveBeenCalled();
+
+    const reserveGate2 = new Promise<void>((resolve) => (releaseReserve = resolve));
+    const reserveHit2 = new Promise<void>((resolve) => (reserveStarted = resolve));
+    const worldCustom = { ...customWorld, reserve: async (_: string, open?: () => void) => { reserveStarted(); await reserveGate2; open?.(); } } as unknown as World;
+    const all2 = new Plays(engine, worldCustom, store, async () => atoll(), { program: () => null, speak }, { program: () => null, compose: async () => undefined, effects: () => null, make: foley }, async () => ({ won: true, told: ["end won=1"], seconds: 1 }), () => adapter);
+    const building = all2.make(projectId, "atoll", "world");
+    await reserveHit2;
+    all2.stop(projectId, "atoll");
+    releaseReserve();
+    expect((await building).problem).toBe("Stopped.");
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("keeps the earlier plan if back fails, blocks duplicate remove while settling, tolerates corrupt voice slips, rejects unsafe take ids and hides local paths", async () => {
+    const all = plays();
+    const mission = all.lay(projectId, "atoll", atoll());
+    // 1. Corrupt earlier plan fails back() without overwriting play/earlier/atoll.json.
+    const earlier = path.join(root, "play/earlier/atoll.json");
+    mkdirSync(path.dirname(earlier), { recursive: true });
+    const badEarlier = JSON.stringify({ plan: { ...atoll(), hero: { ...atoll().hero, start: "missing-ground" } }, mission });
+    writeFileSync(earlier, badEarlier);
+    expect(() => all.back(projectId, "atoll")).toThrow(/no ground/);
+    expect(readFileSync(earlier, "utf8")).toBe(badEarlier);
+
+    // 2. Corrupt voice receipt is ignored rather than crashing spokenLines.
+    const voiceDir = path.join(root, "Content/Zoawu/Play/atoll");
+    mkdirSync(voiceDir, { recursive: true });
+    const firstBark = spokenLines(broker, "atoll", mission).find((l) => l.of)!;
+    const wav = path.join(voiceDir, `${firstBark.person}-${firstBark.of}.wav`);
+    writeFileSync(wav, "RIFF");
+    writeFileSync(`${wav}.json`, "{");
+    expect(() => spokenLines(broker, "atoll", mission)).not.toThrow();
+    expect(spokenLines(broker, "atoll", mission).find((l) => l.person === firstBark.person && l.of === firstBark.of)?.file).toBeUndefined();
+
+    // 3. recordTakes never swallows SecurityPathError.
+    await expect(recordTakes({ root: broker, at: "atoll/sounds", orders: [{ id: "../escape" }], by: {} }, "sounds", async () => undefined, new AbortController().signal, () => undefined)).rejects.toThrow(SecurityPathError);
+
+    // 4. Local computer paths are stripped from reported problems while Unreal and relative paths stay readable.
+    expect(hidePaths("ENOENT: open 'C:\\Users\\alice\\game\\Saved\\Play\\atoll.json'", ["C:\\Users\\alice\\game"])).toBe("ENOENT: open 'Saved\\Play\\atoll.json'");
+    expect(hidePaths("Failed to load /Game/Zoawu/Worlds/atoll from /Users/alice/secret/tool.py")).toBe("Failed to load /Game/Zoawu/Worlds/atoll from tool.py");
+    errors = ["C:\\Users\\alice\\MyGame\\Plugins\\ZoawuPlay\\Source\\ZoawuPlay\\ZwGame.cpp(12): error C2065"];
+    const failed = await all.make(projectId, "atoll", "plugin");
+    expect(failed.problem).toBe("ZwGame.cpp(12): error C2065");
+
+    // 5. A second remove() while the first is still moving files throws PLAY_REMOVING.
+    const trash = new Trash();
+    all.remove(projectId, "atoll", trash);
+    expect(() => all.remove(projectId, "atoll", trash)).toThrow(/still being put away/);
+    await trash.settled();
   });
 });

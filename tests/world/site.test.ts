@@ -24,7 +24,7 @@ describe("a site", () => {
       wares.forEach((w, i) => {
         const under = puts.find(({ good, x, y, z, yaw }) => {
           const b = box(good, x, y, yaw);
-          return w.x > b.x0 && w.x < b.x1 && w.y > b.y0 && w.y < b.y1 && [good.size[2], ...(good.boards ?? [])].some((h) => Math.abs(z + h - w.z) < 0.1);
+          return w.x > b.x0 && w.x < b.x1 && w.y > b.y0 && w.y < b.y1 && [good.size[2], ...(good.boards ?? []).map((b) => (typeof b === "number" ? b : b[0]))].some((h) => Math.abs(z + h - w.z) < 0.1);
         });
         expect(under, `${use} ${w.good.scan ?? w.good.asset}`).toBeDefined();
         const a = box(w.good, w.x, w.y, w.yaw);
@@ -405,6 +405,93 @@ describe("a site", () => {
     expect(checkSite(plan).join()).toContain(`nobody can ever get to ${key.id}`);
     guard.round[0]!.in = plan.hero.start;
     expect(checkSite(plan).join()).not.toContain(`nobody can ever get to ${key.id}`);
+  });
+
+  it("finds a key carried by a bodyguard whose charge never leaves locked rooms", () => {
+    const plan = atoll();
+    const target = plan.people.find((p) => p.id === "idris")!;
+    const bodyguard = plan.people.find((p) => p.id === "omar")!;
+    const keller = plan.people.find((p) => p.id === "keller")!;
+    keller.carries = [];
+    bodyguard.carries = ["study-key"];
+    target.round = [{ in: "study", act: "type", seconds: 60, says: "" }];
+    plan.things = plan.things.filter((t) => t.kind !== "trap");
+    plan.stories = [];
+    expect(checkSite(plan).join()).toContain("nobody can ever get to study-key");
+    target.round.push({ in: "salon", act: "sit", seconds: 40, says: "" });
+    expect(checkSite(plan)).toEqual([]);
+  });
+
+  it("rejects duplicate story or goal ids and guard loops in a site plan", () => {
+    const plan = atoll();
+    plan.stories.push({ ...plan.stories[0]! });
+    plan.goals.push({ ...plan.goals[0]! });
+    plan.people.push(
+      { ...plan.people[2]!, id: "loop-a", name: "Loop A", round: [], carries: [], guards: "loop-b" },
+      { ...plan.people[2]!, id: "loop-b", name: "Loop B", round: [], carries: [], guards: "loop-a" },
+    );
+    expect(checkSite(plan)).toEqual(expect.arrayContaining([
+      "Two stories are called last-order.",
+      "Two goals are called kill-vale.",
+      "loop-a is in a guard loop.",
+      "loop-b is in a guard loop.",
+    ]));
+  });
+
+  it("gives single-room guard posts and keyed public rooms proper locked doors", () => {
+    const post = layHouse({
+      stands: "inland",
+      roof: "flat",
+      rooms: [{ id: "gatehouse", name: "Gatehouse", use: "security", area: 24, storey: 0, rule: "hostile", allows: ["guard"], key: "works-key" }],
+    });
+    expect(post.doors).toHaveLength(1);
+    expect(post.rooms[0]!.holes.some((h) => h.way)).toBe(true);
+
+    const openKeyed = layHouse({
+      stands: "inland",
+      roof: "thatch",
+      rooms: [
+        { id: "vip-bar", name: "VIP Bar", use: "bar", area: 36, storey: 0, rule: "public", allows: [], key: "works-key" },
+        { id: "store", name: "Store", use: "storage", area: 16, storey: 0, rule: "private", allows: ["guard"], key: "" },
+      ],
+    });
+    expect(openKeyed.doors.filter((d) => d.room === "vip-bar")).toHaveLength(1);
+    const barOpenings = openKeyed.drawing.walls.flatMap((w) => w.open ?? []);
+    expect(barOpenings.filter((o) => o.kind === "gap" && o.wide > 150)).toEqual([]);
+  });
+
+  it("avoids zone and door id collisions, orders charges before guards, binds multi-target traps and turns long-room talkers", () => {
+    const plan = atoll();
+    // 1. Room named <building>-hall and thing named <room>-door must not collide with generated hall/door ids.
+    const residence = plan.buildings.find((b) => b.id === "residence")!;
+    residence.rooms.push({ id: "residence-hall", name: "Inner Hall", use: "storage", area: 16, storey: 0, rule: "hostile", allows: ["bodyguard"], key: "" });
+    plan.things.push({ id: "study-door", name: "Study Door Note", kind: "clue", in: "lobby", by: "", needs: "", does: "", illegal: false, silenced: false, count: 1, says: "Locked." });
+    // 2. Bodyguard listed before non-target charge must be emitted after the charge.
+    const escort = { ...plan.people.find((p) => p.id === "omar")!, id: "escort", name: "Escort", round: [], carries: [], guards: "clara" };
+    plan.people.unshift(escort);
+    // 3. Second target sharing drink in private-bar with a story sending them to a second trap.
+    const secondTarget = { ...plan.people.find((p) => p.id === "idris")!, id: "nadia", name: "Nadia Vale", round: [{ in: "private-bar", act: "drink" as const, seconds: 40, says: "" }] };
+    plan.people.push(secondTarget);
+    plan.goals.push({ id: "kill-nadia", say: "Eliminate Nadia Vale", when: "dead:nadia", optional: false });
+    plan.things.push({ id: "nadia-glass", name: "Nadia's Glass", kind: "trap", in: "private-bar", by: "drink", needs: "rat-poison", does: "poison", illegal: true, silenced: false, count: 1, says: "" });
+    plan.stories.push({ id: "second-toast", name: "Second Toast", steps: [
+      { say: "Poison Nadia's glass", when: "used:nadia-glass", who: "nadia", in: "private-bar", act: "drink" },
+      { say: "Let her drink", when: "dead:nadia", who: "", in: "", act: "" },
+    ] });
+    // 4. Two talkers in a room id longer than 29 chars still face each other.
+    const longId = "grand-ballroom-north-terrace-veranda";
+    plan.buildings.find((b) => b.id === "pavilion")!.rooms.push({ id: longId, name: "Veranda", use: "living", area: 50, storey: 0, rule: "public", allows: [], key: "" });
+    plan.people.find((p) => p.id === "clara")!.round.push({ in: longId, act: "talk", seconds: 30, says: "" });
+    plan.people.find((p) => p.id === "edwin")!.round.push({ in: longId, act: "talk", seconds: 30, says: "" });
+
+    const { mission } = build(plan);
+    expect(checkMission(mission)).toEqual([]);
+    expect(mission.people.findIndex((p) => p.id === "clara")).toBeLessThan(mission.people.findIndex((p) => p.id === "escort"));
+    const nadiaSpot = mission.people.find((p) => p.id === "nadia")!.route[0]!.spot;
+    expect(mission.things.find((t) => t.id === "nadia-glass")!.spot).toBe(nadiaSpot);
+    const claraSpot = mission.spots.find((s) => s.id === mission.people.find((p) => p.id === "clara")!.route.at(-1)!.spot)!;
+    const edwinSpot = mission.spots.find((s) => s.id === mission.people.find((p) => p.id === "edwin")!.route.at(-1)!.spot)!;
+    expect(Math.abs(((claraSpot.yaw - edwinSpot.yaw + 540) % 360) - 180)).toBeGreaterThan(179);
   });
 
   it("makes the land as large as what stands on it needs, whatever the plan says", () => {

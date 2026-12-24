@@ -22,10 +22,11 @@ export const papersFolder = (id: string) => `play/papers/${id}`;
 
 /** Lays a file beside the mission and answers with the name that it has there. */
 export function keepPaper(root: SafePathBroker, id: string, given: string, bytes: Buffer): string {
-  if (!bytes.length) throw new Error(`${given || "The file"} is empty.`);
+  const base = given.split(/[\\/]/).at(-1) ?? "";
+  if (!bytes.length) throw new Error(`${base || "The file"} is empty.`);
   const picture = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  if (!picture && bytes.includes(0)) throw new Error(`${given || "The file"} is neither text nor a JPEG picture.`);
-  const slug = given.replace(/\.[^.]*$/, "").toLowerCase().replace(/ı/g, "i").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-$/, "") || "file";
+  if (!picture && bytes.includes(0)) throw new Error(`${base || "The file"} is neither text nor a JPEG picture.`);
+  const slug = base.replace(/\.[^.]*$/, "").toLowerCase().replace(/ı/g, "i").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-$/, "") || "file";
   for (let n = 1; ; n++) {
     const name = `${slug}${n > 1 ? `-${n}` : ""}.${picture ? "jpg" : "txt"}`, file = root.resolveRelative(`${papersFolder(id)}/${name}`);
     if (existsSync(file)) {

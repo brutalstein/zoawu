@@ -111,7 +111,7 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
           x = end;
           return;
         }
-        const { room } = cell, shown = room.rule === "public" && OPEN.has(room.use), inner = front ? hallFront : hallBack, outer = front ? north : south;
+        const { room } = cell, shown = !room.key && room.rule === "public" && OPEN.has(room.use), inner = front ? hallFront : hallBack, outer = front ? north : south;
         const outside = front ? "n" as const : "s" as const, inward = front ? "s" as const : "n" as const;
         const hole = (list: Opening[], side: Hole["side"], at: number, w: number, kind: Opening["kind"], tall: number, sill = 0) => {
           list.push({ at: at - x0, wide: w, high: tall, kind, ...(sill && { sill }) });
@@ -126,15 +126,15 @@ export function layHouse(building: Pick<SiteBuilding, "rooms" | "roof" | "stands
           else leaf(hole(inner, inward, room.use === "bathroom" ? mid : x + Math.min(wide / 2, 125), DOOR, "door", 215), y, DOOR);
         }
         // Out to the deck: open for all where all may be, a door for a private room, and only glass where a key is asked for.
-        const deck = s === 0 || front, wall = front ? y1 : y0;
+        const deck = s === 0 || front, wall = front ? y1 : y0, blind = BLIND.has(room.use) || room.use === "bathroom";
         if (front && deck && shown) {
           const gap = Math.min(300, wide * 0.45);
           hole(outer, outside, mid, gap, "gap", 265);
           for (const t of [-1, 1]) if (wide / 2 - gap / 2 > 150) hole(outer, outside, mid + t * (gap / 2 + (wide / 2 - gap / 2) / 2), wide / 2 - gap / 2 - 60, "glass", 265);
-        } else if (deck && !room.key && !BLIND.has(room.use) && room.use !== "bathroom" && (front || room.use === "kitchen" || room.use === "staff")) {
+        } else if (!hall || (deck && !room.key && !blind && (front || room.use === "kitchen" || room.use === "staff"))) {
           leaf(hole(outer, outside, end - 95, DOOR, "door", 215), wall, DOOR);
-          if (wide > 330) hole(outer, outside, x + (wide - 150) / 2, Math.min(420, wide - 230), front ? "glass" : "window", front ? 235 : 130, front ? 0 : 100);
-        } else hole(outer, outside, mid, front ? Math.min(420, wide - 90) : BLIND.has(room.use) || room.use === "bathroom" ? 90 : Math.min(220, wide - 90), "window", BLIND.has(room.use) || room.use === "bathroom" ? 50 : 140, BLIND.has(room.use) || room.use === "bathroom" ? 190 : 90);
+          if (wide > 330) hole(outer, outside, x + (wide - 150) / 2, blind ? 90 : Math.min(420, wide - 230), front && !blind ? "glass" : "window", blind ? 50 : front ? 235 : 130, blind ? 190 : front ? 0 : 100);
+        } else hole(outer, outside, mid, front ? Math.min(420, wide - 90) : blind ? 90 : Math.min(220, wide - 90), "window", blind ? 50 : 140, blind ? 190 : 90);
         rooms.push({ id: room.id, use: room.use, z, rect, holes });
         x = end;
       });

@@ -17,6 +17,7 @@ import { recordVoices, spokenLines, type Speaker } from "./voices.js";
 import { HANDS, lastDeed, PLAIN_QUESTIONS, report, say, settled, type Answer, type Question, type Said, type ToolLine } from "./talk.js";
 import { keepPaper, noted, openPapers, papersFolder, type Paper } from "./papers.js";
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
+import { hidePaths } from "./takes.js";
 import { recordSounds, stagedSounds, type Foley } from "./things.js";
 
 /** Two wishes that are done in one go. The later one says who does it. */
@@ -135,6 +136,7 @@ const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, ex
         { stdio: "ignore", detached: process.platform !== "win32" },
       );
       let settled = false;
+      let timedOut = false;
       let killTimer: ReturnType<typeof setTimeout> | undefined;
       let stopTimer: ReturnType<typeof setTimeout> | undefined;
       const cleanup = (): void => {
@@ -150,14 +152,25 @@ const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, ex
         if (err !== undefined) reject(err);
         else resolve(message);
       };
+      const kill = (): void => {
+        if (killTimer) clearTimeout(killTimer);
+        killTimer = killProcessTree(game);
+      };
       const onAbort = (): void => {
         aborted = true;
-        killTimer = killProcessTree(game);
-        stopTimer = setTimeout(() => done(signal?.reason ?? new Error("Stopped.")), STOP_MS);
-        stopTimer.unref();
+        kill();
+        if (!stopTimer) {
+          stopTimer = setTimeout(() => done(signal?.reason ?? new Error("Stopped.")), STOP_MS);
+          stopTimer.unref();
+        }
       };
       const trialTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
-        killTimer = killProcessTree(game);
+        timedOut = true;
+        kill();
+        if (!stopTimer) {
+          stopTimer = setTimeout(() => done(undefined, "The self-player timed out."), STOP_MS);
+          stopTimer.unref();
+        }
       }, TRIAL_MS);
       trialTimer.unref();
       if (signal?.aborted) onAbort();
@@ -165,6 +178,7 @@ const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, ex
       game.once("error", (err) => done(err));
       game.once("exit", (code, killed) => {
         if (aborted) done(signal?.reason ?? new Error("Stopped."));
+        else if (timedOut) done(undefined, "The self-player timed out.");
         else done(undefined, code === 0 ? undefined : `The self-player exited with ${killed ?? `code ${code}`}.`);
       });
     });
@@ -270,16 +284,22 @@ export class Plays {
     if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
     this.notLeaving(projectId, id);
     if (!this.hasEarlier(projectId, id)) throw new OrchestratorError("PLAY_NO_EARLIER", "There is no plan before this one.");
-    const { plan } = PlayFileSchema.parse(JSON.parse(readFileSync(this.earlierOf(this.root(projectId), id), "utf8")));
-    this.keepEarlier(projectId, id);
+    const root = this.root(projectId);
+    const { plan } = PlayFileSchema.parse(JSON.parse(readFileSync(this.earlierOf(root, id), "utf8")));
+    const current = this.readCurrentBytes(root, id);
     this.layPlan(projectId, id, plan);
+    this.saveEarlier(root, id, current);
   }
 
-  private keepEarlier(projectId: string, id: string): void {
-    const root = this.root(projectId), now = this.fileOf(root, id);
-    if (!existsSync(now)) return;
+  private readCurrentBytes(root: SafePathBroker, id: string): Buffer | undefined {
+    const now = this.fileOf(root, id);
+    return existsSync(now) ? readFileSync(now) : undefined;
+  }
+
+  private saveEarlier(root: SafePathBroker, id: string, bytes: Buffer | undefined): void {
+    if (!bytes) return;
     mkdirSync(root.resolveRelative("play/earlier"), { recursive: true });
-    writeFileAtomicSync(this.earlierOf(root, id), readFileSync(now));
+    writeFileAtomicSync(this.earlierOf(root, id), bytes);
   }
 
   /** Measures a plan out into a place and its mission, and lays both down. */
@@ -360,6 +380,7 @@ export class Plays {
   remove(projectId: string, id: string, trash: Trash): Removed {
     const root = this.root(projectId), key = this.key(projectId, id);
     if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is still being made. Stop it first.`);
+    this.notLeaving(projectId, id);
     const hasPlan = existsSync(this.fileOf(root, id));
     if (!hasPlan && !existsSync(this.stateFile(root, id))) throw new OrchestratorError("PLAY_NOT_FOUND", `There is no mission called ${id}.`);
     const { name, files } = hasPlan
@@ -408,7 +429,7 @@ export class Plays {
         run.end.signal.throwIfAborted();
         this.finish(card, true, asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "Everything is said");
       } catch (error) {
-        const stopped = run.end.signal.aborted, wrong = stopped ? "Stopped." : error instanceof Error ? error.message : String(error);
+        const stopped = run.end.signal.aborted, wrong = stopped ? "Stopped." : this.plain(root, error);
         if (card) this.finish(card, false, wrong);
         // The person can still be asked: the questions that always fit cost nothing. But files that were not read are not passed over.
         if (stopped || !card) state.problem = wrong;
@@ -482,7 +503,7 @@ export class Plays {
       this.finish(card, true, `${papers.length} ${papers.length === 1 ? "file" : "files"} read`);
       return { ...rest, ask: noted(wish.ask, notes) };
     } catch (error) {
-      this.finish(card, false, signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error));
+      this.finish(card, false, signal.aborted ? "Stopped." : this.plain(this.root(projectId), error));
       throw error;
     }
   }
@@ -555,7 +576,7 @@ export class Plays {
         this.finish(card, true, said);
       }
     } catch (error) {
-      state.problem = end.signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+      state.problem = end.signal.aborted ? "Stopped." : this.plain(root, error);
       if (card) this.finish(card, false, state.problem);
     } finally {
       this.doing.delete(key);
@@ -612,7 +633,8 @@ export class Plays {
       return await this.line.take(signal, () => this.tell(key, "Waits until the computer is done with something else"), async () => {
         this.doing.delete(key);
         const why = `${this.read(projectId, id).plan.title} is being made, and that takes the whole computer. Wait until it is done, or stop it in Play.`;
-        await this.world.reserve(why, step === "world" ? () => this.world.open(projectId, id) : undefined);
+        await this.world.reserve(why, step === "world" ? () => { if (!signal.aborted) this.world.open(projectId, id); } : undefined);
+        signal.throwIfAborted();
         return await this.steps[step](projectId, id, signal);
       });
     } finally {
@@ -625,11 +647,13 @@ export class Plays {
     plan: async (projectId, id, signal) => {
       const { wish } = this.state(projectId, id);
       if (!wish) throw new OrchestratorError("PLAY_NO_WISH", "Say first what the mission should be.");
-      const old = existsSync(this.fileOf(this.root(projectId), id)) ? this.read(projectId, id).plan : undefined;
+      const root = this.root(projectId);
+      const old = existsSync(this.fileOf(root, id)) ? this.read(projectId, id).plan : undefined;
       const plan = await this.write(projectId, wish, old, signal, (said) => this.tell(this.key(projectId, id), said));
       signal.throwIfAborted();
-      this.keepEarlier(projectId, id);
+      const current = this.readCurrentBytes(root, id);
       this.layPlan(projectId, id, plan);
+      this.saveEarlier(root, id, current);
       return `${plan.title}: ${plan.buildings.length} buildings, ${plan.people.length} people, ${plan.stories.length} stories`;
     },
     place: async (projectId, id) => {
@@ -684,7 +708,7 @@ export class Plays {
           if (s.missing?.length && (s.missing_retries ?? 0) >= MESH_RETRIES) throw new Error(`Missing static meshes for pieces ${s.missing.join(", ")}.`);
           if (s.status === "ready" && s.ways && !s.owed?.length && !s.missing?.length) return `${s.built?.[1] ?? 0} pieces`;
           if (s.built?.[1]) this.tell(this.key(projectId, id), `${s.built[0]} of ${s.built[1]} pieces stand`);
-          await sleep(1000);
+          await sleep(1000, undefined, { signal });
         }
       } finally {
         this.world.close(projectId, id);
@@ -701,6 +725,7 @@ export class Plays {
         // Somebody may come round the corner at the worst moment, as with any player: a story that can be won is won when it is begun again.
         let trial: Trial;
         for (let tries = 1; ; tries++) {
+          signal.throwIfAborted();
           this.tell(this.key(projectId, id), `Way ${ways.indexOf(way) + 1} of ${ways.length}${tries > 1 ? ", tried again" : ""}`);
           rmSync(root.resolveRelative(`Saved/Play/${name}`), { recursive: true, force: true });
           trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name, way, log: root.resolveRelative(`Saved/Logs/play-${name}.log`), signal, tell: (said) => this.tell(this.key(projectId, id), said) });
@@ -724,6 +749,7 @@ export class Plays {
       if (available < PACK_BYTES && available + reclaimable(root.resolveRelative(folder), statSync(root.canonicalRoot, { bigint: true }).dev) < PACK_BYTES) throw noSpace();
       this.world.close(projectId, id);
       await this.world.gone(projectId, id);
+      signal.throwIfAborted();
       const { packs } = playBook("people") as Wardrobe;
       bringPlay(root, id, packs.filter((p) => existsSync(root.resolveRelative(`Plugins/${p}/${p}.uplugin`)))); // the game begins with this mission
       rmSync(root.resolveRelative(folder), { recursive: true, force: true });
@@ -757,6 +783,10 @@ export class Plays {
 
   notLeaving(projectId: string, id: string) {
     if (this.removing.has(this.key(projectId, id))) throw new OrchestratorError("PLAY_REMOVING", `The files of ${id} are still being put away. Try again in a moment.`);
+  }
+
+  private plain(root: SafePathBroker, error: unknown): string {
+    return hidePaths(error instanceof Error ? error.message : String(error), [root.canonicalRoot, this.store, WORKERS]);
   }
 
   private key = (projectId: string, id: string) => `${projectId}/${id}`;

@@ -47,6 +47,42 @@ describe("a mission", () => {
     expect(checkMission(m)).toEqual([]);
   });
 
+  it("rejects unwinnable outfits, guard loops, optional target goals, duplicate ids and impossible steps", () => {
+    const m = yard();
+    m.outfits.push({ id: "pilot", name: "Pilot", look: "", colour: "#ffffff" });
+    m.things.push({ id: "pilot-suit", name: "Pilot Suit", kind: "outfit", at: [0, 0, 0], yaw: 0, scale: 1, needs: "office-key", does: "pilot", illegal: false, count: 1, silenced: false, says: "" });
+    m.things.find((t) => t.id === "office-key")!.needs = "ledger";
+    m.things.find((t) => t.id === "ledger")!.needs = "office-key";
+    m.zones[1]!.allows = ["pilot"];
+    m.people.push(
+      { id: "loop-a", name: "Loop A", role: "guard", outfit: "guard", look: "", route: [], armed: true, knows: [], carries: [], guards: "loop-b" },
+      { id: "loop-b", name: "Loop B", role: "guard", outfit: "guard", look: "", route: [], armed: true, knows: [], carries: [], guards: "loop-a" },
+    );
+    m.things = m.things.filter((t) => t.kind !== "container");
+    m.stories.push(
+      { id: "one-for-the-road", name: "Duplicate", steps: [
+        { say: "Wear pilot", when: "wears:pilot" },
+        { say: "Hide Viktor", when: "hid:viktor" },
+        { say: "Use starting pistol", when: "used:pistol" },
+      ] },
+    );
+    m.goals.find((g) => g.id === "viktor")!.optional = true;
+    m.goals.push({ id: "leave", say: "Leave again", when: "left", optional: false });
+    const said = checkMission(m).map((p) => `${p.where}: ${p.say}`);
+    expect(said).toEqual(expect.arrayContaining([
+      "house: Nobody wears what House allows.",
+      "loop-a: Loop A is in a guard loop.",
+      "loop-b: Loop B is in a guard loop.",
+      "one-for-the-road: Two stories are called one-for-the-road.",
+      "one-for-the-road: Nobody wears pilot and it cannot be obtained.",
+      "one-for-the-road: There is nowhere to hide Viktor Sorel.",
+      "one-for-the-road: Silenced pistol is already carried from the start and cannot be used as a step.",
+      "leave: Two goals are called leave.",
+      "viktor: Viktor Sorel is a target, and no goal asks for them.",
+      "goals: Nothing has to be done.",
+    ]));
+  });
+
   it("is staged in the words of the engine", () => {
     const staged = stageMission(yard(), { ...nothing, bodies: { guard: "/Game/G", viktor: "/Game/V" }, lines: [{ person: "viktor", says: "Another one. And colder this time.", how: "", file: "yard/v.wav" }, { person: "guard-gate", of: "what", says: "What was that?", how: "" }] });
     expect(staged.Start).toEqual({ X: -1800, Y: 0, Z: 0 });

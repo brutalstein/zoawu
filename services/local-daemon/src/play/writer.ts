@@ -55,16 +55,31 @@ const CHANGE = "Answer with what is different. A list holds only what is new or 
 
 /** Neither side is sure to have its shape: a mind wrote both. */
 export function changePlan(plan: unknown, change: unknown): Record<string, unknown> {
-  const [old, next] = [plan, change].map((x) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>) as [Record<string, unknown>, Record<string, unknown>];
-  const list = (of: Record<string, unknown>, key: string) => (Array.isArray(of[key]) ? (of[key] as Array<{ id?: unknown }>) : []);
-  const gone = new Set((list(next, "gone") as Array<{ of?: unknown; id?: unknown }>).map((g) => `${g?.of}/${g?.id}`));
+  const obj = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
+  const [old, next] = [obj(plan), obj(change)];
+  const list = (of: Record<string, unknown>, key: string) => (Array.isArray(of[key]) ? (of[key] as Array<Record<string, unknown> | null | undefined>) : []);
+  const hasId = (item: unknown): item is { id: string } => Boolean(item && typeof item === "object" && !Array.isArray(item) && typeof (item as { id?: unknown }).id === "string" && (item as { id: string }).id.length > 0);
+  const gone = new Set(list(next, "gone").flatMap((g) => (g && typeof g === "object" && typeof g.of === "string" && typeof g.id === "string" ? [`${g.of}/${g.id}`] : [])));
   const merged = LISTS.map((key) => {
-    const fresh = new Map(list(next, key).map((item) => [item?.id, item]));
-    const kept = list(old, key).filter((item) => !gone.has(`${key}/${item?.id}`)).map((item) => {
-      const now = fresh.get(item?.id) ?? item;
-      fresh.delete(item?.id);
-      return now;
-    });
+    const fresh = new Map<string, unknown>();
+    for (const item of list(next, key)) if (hasId(item)) fresh.set(item.id, item);
+    const replaced = new Set<string>();
+    const dropBroken = Array.isArray(next[key]);
+    const kept: unknown[] = [];
+    for (const item of list(old, key)) {
+      if (!hasId(item)) {
+        if (!dropBroken) kept.push(item);
+        continue;
+      }
+      if (gone.has(`${key}/${item.id}`) || replaced.has(item.id)) continue;
+      if (fresh.has(item.id)) {
+        kept.push(fresh.get(item.id));
+        fresh.delete(item.id);
+        replaced.add(item.id);
+      } else {
+        kept.push(item);
+      }
+    }
     return [key, [...kept, ...fresh.values()]] as const;
   });
   return Object.fromEntries([...["title", "briefing", "land", "hero"].map((key) => [key, next[key] ?? old[key]] as const), ...merged]);
@@ -103,7 +118,7 @@ export async function writePlan(
   input: { project: Project; ask: string; plan?: SitePlan | undefined; signal?: AbortSignal | undefined; tell?: ((said: string) => void) | undefined },
 ): Promise<SitePlan> {
   const question = `${RULES}\n\nThe brief: ${input.ask}`;
-  const ask = (schema: z.ZodType, more: string, told = "") => askJson(services, mind, { project: input.project, schema, raw: true, signal: input.signal, heard: input.tell && ((part) => input.tell!(told + soFar(part))), prompt: `${question}\n\n${more}` });
+  const ask = (schema: z.ZodType, more: string, told = "") => askJson(services, mind, { project: input.project, schema, raw: true, signal: input.signal, heard: input.tell && ((part) => { const text = soFar(part); if (text) input.tell!(told + text); }), prompt: `${question}\n\n${more}` });
   let plan: unknown = input.plan
     ? changePlan(input.plan, await ask(PlanChangeSchema, `The mission as it is now:\n${JSON.stringify(input.plan)}\n\nChange what the brief asks for, and what follows from that. ${CHANGE}`, "Changes "))
     : await ask(SitePlanSchema, "Write the whole plan.");
