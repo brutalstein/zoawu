@@ -1,0 +1,84 @@
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { ArcadeDesign } from "@zoawu/contracts";
+import { writeFileAtomicSync } from "@zoawu/core";
+import { build, transform } from "esbuild";
+
+const TEMPLATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "templates", "web-game");
+const { resolve } = createRequire(import.meta.url);
+
+/** What draws the game, as one plain script. three.js comes as modules only, so it is put together once and kept. */
+async function engine({ depth, physics }: ArcadeDesign, cache: string): Promise<string> {
+  const solid = physics === "solid";
+  if (depth === "2d") return readFileSync(path.join(path.dirname(resolve("phaser/package.json")), "dist", solid ? "phaser.min.js" : "phaser-arcade-physics.min.js"), "utf8");
+  const home = path.dirname(resolve("three")), { version } = JSON.parse(readFileSync(path.join(home, "..", "package.json"), "utf8")) as { version: string };
+  const kept = path.join(cache, `three-${version}${solid ? "-solid" : ""}-1.js`);
+  if (existsSync(kept)) return readFileSync(kept, "utf8");
+  const made = await build({ stdin: { contents: `import * as THREE from "three"; import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"; ${solid ? 'import * as CANNON from "cannon-es"; window.CANNON = CANNON;' : ""} window.THREE = { ...THREE, RoundedBoxGeometry };`, resolveDir: path.dirname(fileURLToPath(import.meta.url)) }, bundle: true, minify: true, format: "iife", write: false, legalComments: "inline" });
+  mkdirSync(cache, { recursive: true });
+  writeFileAtomicSync(kept, made.outputFiles[0]!.text);
+  return made.outputFiles[0]!.text;
+}
+
+const FLUENT = "@iconify-json/fluent-emoji";
+let names: Set<string> | undefined;
+const pictures = () => (names ??= new Set(JSON.parse(readFileSync(path.join(TEMPLATE, "art.json"), "utf8")) as string[]));
+
+/** Names of pictures that do not exist, each with the ones that come nearest. */
+export function unknownArt(art: readonly string[]): string[] {
+  return art.filter((name) => !pictures().has(name)).map((name) => {
+    const words = name.split("-").filter((w) => w.length > 2);
+    const near = [...pictures()].map((n) => [n, n.split("-").filter((w) => words.includes(w)).length / n.split("-").length] as const).filter(([, fits]) => fits > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([n]) => n);
+    return `There is no ready picture "${name}".${near.length ? ` Near it: ${near.join(", ")}.` : " Paint it with Z.picture."}`;
+  });
+}
+
+/** The ready pictures of a game. The set is a hundred megabytes, so what was once taken out of it is kept by itself. */
+function artOf(art: readonly string[], cache: string): Record<string, string> {
+  const file = (name: string) => path.join(cache, "art", `${name}.svg`), fresh = art.filter((name) => pictures().has(name) && !existsSync(file(name)));
+  if (fresh.length) {
+    const { icons } = JSON.parse(readFileSync(resolve(`${FLUENT}/icons.json`), "utf8")) as { icons: Record<string, { body: string }> };
+    mkdirSync(path.join(cache, "art"), { recursive: true });
+    for (const name of fresh) if (icons[name]) writeFileAtomicSync(file(name), `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 32 32">${icons[name].body}</svg>`);
+  }
+  return Object.fromEntries(art.filter((name) => existsSync(file(name))).map((name) => [name, readFileSync(file(name), "utf8")]));
+}
+
+/** Nothing in a script may end the element that it stands in. */
+const inside = (script: string) => script.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
+
+const data = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
+
+/** What is wrong with the way a script is written, or nothing. */
+export async function misspelt(code: string): Promise<string | undefined> {
+  try {
+    await transform(code, { loader: "js", target: "es2022", logLevel: "silent" });
+    return undefined;
+  } catch (error) {
+    const [first] = (error as { errors?: Array<{ text: string; location: { line: number; lineText: string } | null }> }).errors ?? [];
+    return first ? `Line ${first.location?.line}: ${first.text}\n${first.location?.lineText ?? ""}` : String(error);
+  }
+}
+
+/**
+ * A light game as one page that needs nothing else: no server, no network, no other file. The page forbids itself every
+ * connection, so what a mind wrote can draw, sound and listen to hands, and nothing more.
+ */
+export async function webGame(design: ArcadeDesign, code: string, cache: string): Promise<string> {
+  const [css, shell, drawn] = [readFileSync(path.join(TEMPLATE, "shell.css"), "utf8"), readFileSync(path.join(TEMPLATE, "shell.js"), "utf8"), await engine(design, cache)];
+  const title = design.title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<!doctype html>
+<html lang="${design.language}"><head><meta charset="utf-8"><title>${title}</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="${design.colors.back}">
+<style>${css}</style></head><body><div id="stage"></div><div id="ui"></div>
+<script>window.DESIGN=${data(design)};window.ART=${data(artOf(design.art, cache))};</script>
+<script>${inside(drawn)}</script>
+<script>${inside(shell)}</script>
+<script>"use strict";(()=>{
+${inside(code)}
+})();</script>
+</body></html>`;
+}

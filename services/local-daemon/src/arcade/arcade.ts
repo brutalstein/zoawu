@@ -1,0 +1,375 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ArcadeDesignSchema, type ArcadeDesign, type Project } from "@zoawu/contracts";
+import { OrchestratorError, writeFileAtomicSync, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
+import { findAndroid, newKeyPassword, packAndroid, webGame } from "@zoawu/engine-adapters";
+import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
+import { z } from "zod";
+import { joined, type Wish } from "../play/play.js";
+import { report, say, settled, type Answer, type Question, type Said, type ToolLine } from "../play/talk.js";
+import type { ArcadeTrial } from "./tester.js";
+import { FAULTS, LOOK, type ArcadeAsk, type ArcadeGame } from "./writer.js";
+
+/** The way from a wish to a light game that is known to work, on a phone and on a computer. */
+export const ARCADE_STEPS = ["write", "try", "look", "export"] as const;
+export type ArcadeStep = (typeof ARCADE_STEPS)[number];
+const HANDS: Record<ArcadeStep, readonly [tool: string, command: string]> = {
+  write: ["", "writes the game"],
+  try: ["zoawu", "plays it on a phone and a computer"],
+  look: ["", "looks at the pictures as a player"],
+  export: ["zoawu", "web page, Android app"],
+};
+export interface ArcadeState {
+  now: ArcadeStep | "ask" | null;
+  went: Array<{ step: ArcadeStep; seconds: number; said: string }>;
+  problem: string | null;
+  wish?: Wish | undefined;
+  asks?: Question[] | undefined;
+  talk?: Said[] | undefined;
+}
+export interface ArcadeView extends ArcadeState {
+  design?: ArcadeDesign | undefined;
+  /** Grows with every change of the game, so that the page knows when to load it anew. */
+  version: number;
+  /** What can be taken along. */
+  files: Array<{ kind: "html" | "apk"; name: string; bytes: number }>;
+}
+/** Everything around the maker that thinks, plays or runs a program. Tests put their own in place. */
+export interface ArcadeHands {
+  ask(project: Project, wish: Wish, signal: AbortSignal): Promise<Question[]>;
+  read(project: Project, wish: Wish, papers: readonly Paper[], signal: AbortSignal): Promise<string>;
+  write(wish: Wish, input: ArcadeAsk): Promise<ArcadeGame>;
+  change(wish: Wish, game: ArcadeGame, why: string, input: ArcadeAsk, pictures?: readonly Buffer[]): Promise<ArcadeGame>;
+  play(html: string, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<ArcadeTrial>;
+  android?: typeof findAndroid;
+  pack?: typeof packAndroid;
+}
+
+const { colors, music, title } = ArcadeDesignSchema.shape;
+const TuneSchema = z.strictObject({ colors: colors.partial(), music: music.partial(), title }).partial();
+const HOME = "arcade";
+const ID = "game";
+const REPAIRS = 3;
+const STOP_MS = 5_000;
+export const LIGHT_QUESTIONS: Question[] = [
+  { ask: "How does a round go?", options: ["Endless, for the best score", "Level by level", "Short duels"] },
+  { ask: "How does it feel?", options: ["Quick and funny", "Calm", "Hard and precise"] },
+  { ask: "How does it look?", options: ["Bright and round", "Pixels", "Dark with neon"] },
+];
+
+interface Run {
+  end: AbortController;
+  over: Promise<void>;
+}
+
+/** The light game of a project: from words to a page that plays anywhere, and an app for phones. */
+export class Arcade {
+  private readonly running = new Map<string, Run>();
+  private readonly talks = new Map<string, Said[]>();
+  /** What the person said while work went on. It is done right after. */
+  private readonly next = new Map<string, Wish>();
+
+  constructor(private readonly engine: ZoawuEngine, private readonly home: string, private readonly hands: ArcadeHands) {}
+
+  busy = (projectId: string): boolean => this.running.has(projectId);
+
+  state(projectId: string): ArcadeView {
+    const root = this.root(projectId), kept = this.kept(root), game = this.game(root);
+    const state: ArcadeState = { ...kept.state, talk: this.talks.get(projectId) ?? kept.state.talk };
+    if (state.now && !this.busy(projectId)) Object.assign(state, { now: null, problem: state.problem ?? "It was stopped before it was done." });
+    return { ...state, version: kept.version, design: game?.design, files: game ? this.files(root, game.design) : [] };
+  }
+
+  /** The game as the page shows it: it is played there in a closed frame. */
+  async page(projectId: string): Promise<Buffer> {
+    const game = this.game(this.root(projectId));
+    if (!game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
+    return Buffer.from(await this.html(game));
+  }
+
+  file(projectId: string, kind: string): { bytes: Buffer; type: string } {
+    const root = this.root(projectId), game = this.game(root), found = game && this.files(root, game.design).find((f) => f.kind === kind);
+    if (!found) throw new OrchestratorError("ARCADE_NOT_FOUND", "This was not made yet.");
+    return { bytes: readFileSync(root.resolveRelative(`${HOME}/out/${found.name}`)), type: kind === "apk" ? "application/vnd.android.package-archive" : "application/octet-stream" };
+  }
+
+  pictures(projectId: string): string[] {
+    const at = this.root(projectId).resolveRelative(`${HOME}/shots`);
+    return existsSync(at) ? readdirSync(at).filter((n) => /^[a-z]+-\d-[a-z]+\.jpg$/.test(n)).sort() : [];
+  }
+  picture(projectId: string, name: string): { bytes: Buffer; type: string } {
+    if (!this.pictures(projectId).includes(name)) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no such picture.");
+    return { bytes: readFileSync(this.root(projectId).resolveRelative(`${HOME}/shots/${name}`)), type: "image/jpeg" };
+  }
+
+  bring = (projectId: string, name: string, bytes: Buffer): string => keepPaper(this.root(projectId), ID, name, bytes);
+
+  hear(projectId: string, wish: Wish): void {
+    say(this.talk(projectId), { at: Date.now(), who: "you", text: wish.ask, ...(wish.papers?.length && { papers: wish.papers }) });
+  }
+
+  /** Words of the person: the first ones are asked about, later ones change the game. */
+  async wish(projectId: string, wish: Wish): Promise<void> {
+    if (this.busy(projectId)) return void this.next.set(projectId, this.next.has(projectId) ? joined(this.next.get(projectId)!, wish) : wish);
+    await this.run(projectId, async (signal) => {
+      if (this.game(this.root(projectId))) await this.make(projectId, "write", wish, signal);
+      else await this.ask(projectId, wish, signal);
+    });
+  }
+
+  async answered(projectId: string, answers: readonly Answer[]): Promise<void> {
+    if (this.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being made already.");
+    const { wish, asks } = this.state(projectId), talk = this.talk(projectId);
+    if (!wish || !asks) throw new OrchestratorError("PLAY_NO_QUESTION", "Nothing is asked at the moment.");
+    for (const { ask, answer } of answers) {
+      say(talk, { at: Date.now(), who: "zoawu", text: ask });
+      say(talk, { at: Date.now(), who: "you", text: answer });
+    }
+    if (answers.length < asks.length) say(talk, { at: Date.now(), who: "you", text: answers.length ? "The rest is up to you." : "Decide for me." });
+    await this.run(projectId, (signal) => this.make(projectId, "write", { ...wish, ask: settled(wish.ask, answers) }, signal));
+  }
+
+  /** Colours, music and title by hand: seen at once, and no mind is asked. */
+  async tune(projectId: string, change: unknown): Promise<void> {
+    if (this.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being changed already.");
+    const root = this.root(projectId), game = this.game(root), { state } = this.kept(root);
+    if (!game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
+    const { colors, music, title } = TuneSchema.parse(change), { design } = game;
+    const next = { ...game, design: ArcadeDesignSchema.parse({ ...design, title: title ?? design.title, colors: { ...design.colors, ...colors }, music: { ...design.music, ...music } }) };
+    const html = await this.html(next);
+    if (this.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being changed already.");
+    this.keepGame(root, next);
+    this.keepPage(root, next.design, html);
+    this.keep(root, state, true);
+  }
+
+  /** Once more from where it stopped, or from a step that somebody names. */
+  async again(projectId: string, from?: ArcadeStep): Promise<void> {
+    if (this.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being made already.");
+    const { wish, went, design, talk } = this.state(projectId);
+    if (!wish) throw new OrchestratorError("PLAY_NO_WISH", "Nothing was asked for yet.");
+    const last = talk?.findLast((s) => s.who === "tool");
+    await this.run(projectId, (signal) => {
+      if (!design && last?.who === "tool" && (last.step === "ask" || last.step === "papers") && last.ok !== true) return this.ask(projectId, wish, signal);
+      return this.make(projectId, from ?? ARCADE_STEPS.find((s) => !went.some((w) => w.step === s)) ?? "try", undefined, signal);
+    });
+  }
+
+  async stop(projectId?: string): Promise<void> {
+    const all = [...this.running].filter(([id]) => projectId === undefined || id === projectId);
+    for (const [id, { end }] of all) (this.next.delete(id), end.abort());
+    await Promise.race([Promise.all(all.map(([, { over }]) => over)), sleep(STOP_MS, undefined, { ref: false })]);
+  }
+
+  private root = (projectId: string): SafePathBroker => this.engine.getProjectPathBroker(projectId);
+  private html = (game: ArcadeGame) => webGame(game.design, game.code, path.join(this.home, "tools", "web"));
+  private talk(projectId: string): Said[] {
+    const talk = this.talks.get(projectId) ?? this.kept(this.root(projectId)).state.talk ?? [];
+    this.talks.set(projectId, talk);
+    return talk;
+  }
+
+  private kept(root: SafePathBroker): { state: ArcadeState; version: number } {
+    const file = root.resolveRelative(`${HOME}/state.json`);
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { state: ArcadeState; version: number } : { state: { now: null, went: [], problem: null }, version: 0 };
+  }
+  private keep(root: SafePathBroker, state: ArcadeState, grown = false): void {
+    mkdirSync(root.resolveRelative(HOME), { recursive: true });
+    writeFileAtomicSync(root.resolveRelative(`${HOME}/state.json`), JSON.stringify({ state, version: this.kept(root).version + (grown ? 1 : 0) }));
+  }
+
+  private game(root: SafePathBroker): ArcadeGame | undefined {
+    const [design, code] = ["design.json", "game.js"].map((name) => root.resolveRelative(`${HOME}/${name}`));
+    return existsSync(design!) && existsSync(code!) ? { design: ArcadeDesignSchema.parse(JSON.parse(readFileSync(design!, "utf8"))), code: readFileSync(code!, "utf8") } : undefined;
+  }
+  private keepGame(root: SafePathBroker, { design, code }: ArcadeGame): void {
+    mkdirSync(root.resolveRelative(HOME), { recursive: true });
+    writeFileAtomicSync(root.resolveRelative(`${HOME}/design.json`), JSON.stringify(design, null, 2));
+    writeFileAtomicSync(root.resolveRelative(`${HOME}/game.js`), code);
+    // What was made of the game before is not this game.
+    rmSync(root.resolveRelative(`${HOME}/out`), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+  private keepPage(root: SafePathBroker, { id }: ArcadeDesign, html: string): void {
+    mkdirSync(root.resolveRelative(`${HOME}/out`), { recursive: true });
+    writeFileAtomicSync(root.resolveRelative(`${HOME}/out/${id}.html`), html);
+  }
+  private files(root: SafePathBroker, { id }: ArcadeDesign): ArcadeView["files"] {
+    return (["html", "apk"] as const).flatMap((kind) => {
+      const name = `${id}.${kind}`, file = root.resolveRelative(`${HOME}/out/${name}`);
+      return existsSync(file) ? [{ kind, name, bytes: readFileSync(file).byteLength }] : [];
+    });
+  }
+
+  /** One work at a time for a game. What was said meanwhile follows at once. */
+  private async run(projectId: string, work: (signal: AbortSignal) => Promise<void>): Promise<void> {
+    let over!: () => void;
+    const run: Run = { end: new AbortController(), over: new Promise((resolve) => (over = resolve)) };
+    this.running.set(projectId, run);
+    try {
+      await work(run.end.signal);
+      for (let wish = this.next.get(projectId); wish && !run.end.signal.aborted; wish = this.next.get(projectId)) {
+        this.next.delete(projectId);
+        const { asks, wish: open } = this.kept(this.root(projectId)).state;
+        await this.make(projectId, "write", asks && open ? joined(open, wish) : wish, run.end.signal);
+      }
+    } finally {
+      this.running.delete(projectId);
+      this.next.delete(projectId);
+      over();
+    }
+  }
+
+  private async card<T>(state: ArcadeState, step: ToolLine["step"], tool: string, command: string, work: (tell: (said: string) => void) => Promise<[said: string, answer: T]>, signal: AbortSignal): Promise<T> {
+    const card: ToolLine = { at: Date.now(), who: "tool", step, tool, command, lines: [] };
+    say(state.talk!, card);
+    const done = (ok: boolean, line: string) => {
+      report(card, line);
+      Object.assign(card, { ok, seconds: Math.round((Date.now() - card.at) / 1000) });
+    };
+    try {
+      const [said, answer] = await work((line) => card.ok === undefined && report(card, line));
+      signal.throwIfAborted();
+      done(true, said);
+      return answer;
+    } catch (error) {
+      done(false, signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  }
+
+  /**
+   * The files are read once. From then on what they say is a part of the wish. Pictures of a change are not put into words:
+   * whoever changes the game sees them.
+   */
+  private async readPapers(projectId: string, state: ArcadeState, signal: AbortSignal, changes = false): Promise<Buffer[]> {
+    const { papers: names, ...wish } = state.wish!;
+    const all = names?.length ? openPapers(this.root(projectId), ID, names) : [];
+    const pictures = changes ? all.flatMap((p) => ("picture" in p && p.picture ? [p.picture] : [])) : [];
+    const papers = pictures.length ? all.filter((p) => !("picture" in p && p.picture)) : all;
+    if (!papers.length) return pictures;
+    const notes = await this.card(state, "papers", wish.mind.tool, "reads what you attached", async () => [`${papers.length} ${papers.length === 1 ? "file" : "files"} read`, await this.hands.read(this.engine.getProject(projectId), wish, papers, signal)], signal);
+    // The pictures stay named until the change is made, so that a second try has them too.
+    state.wish = { ...wish, ask: noted(wish.ask, notes), ...(pictures.length && { papers: all.filter((p) => !papers.includes(p)).map((p) => p.name) }) };
+    return pictures;
+  }
+
+  private async ask(projectId: string, wish: Wish, signal: AbortSignal): Promise<void> {
+    const root = this.root(projectId), state: ArcadeState = { now: "ask", went: [], problem: null, wish, talk: this.talk(projectId) };
+    this.keep(root, state);
+    try {
+      await this.readPapers(projectId, state, signal);
+      this.keep(root, state);
+      const asks = await this.card(state, "ask", wish.mind.tool, "asks what is open", async () => {
+        const asks = await this.hands.ask(this.engine.getProject(projectId), state.wish!, signal);
+        return [asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "Everything is said", asks];
+      }, signal).catch((error: unknown) => {
+        if (signal.aborted) throw error;
+        return LIGHT_QUESTIONS; // these cost nothing
+      });
+      if (!asks.length) return await this.make(projectId, "write", state.wish, signal);
+      state.asks = asks;
+    } catch (error) {
+      state.problem = signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+    }
+    state.now = null;
+    this.keep(root, state);
+  }
+
+  private async make(projectId: string, from: ArcadeStep, wish: Wish | undefined, signal: AbortSignal): Promise<void> {
+    const root = this.root(projectId), project = this.engine.getProject(projectId), before = this.kept(root).state, first = ARCADE_STEPS.indexOf(from);
+    const state: ArcadeState = { now: from, went: before.went.filter((w) => ARCADE_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, talk: this.talk(projectId) };
+    if (!state.wish) throw new OrchestratorError("PLAY_NO_WISH", "Nothing was asked for yet.");
+    let game = this.game(root), pictures: Buffer[] = [];
+    const take = (next: ArcadeGame) => {
+      game = next;
+      this.keepGame(root, next);
+      this.keep(root, state, true);
+    };
+    const input = (tell: (said: string) => void): ArcadeAsk => ({ project, signal, tell });
+
+    /** Plays it, and has what was found put right, until it holds. */
+    const holds = async (tell: (said: string) => void): Promise<ArcadeTrial> => {
+      for (let i = 0; ; i++) {
+        const trial = await this.hands.play(await this.html(game!), game!.design, signal, tell);
+        signal.throwIfAborted();
+        this.shots(root, trial);
+        if (!trial.faults.length) return trial;
+        if (i === REPAIRS) throw new Error(`The game still has faults:\n${trial.faults.slice(0, 3).join("\n")}`);
+        tell(`Puts right: ${trial.faults[0]!.split("\n")[0]!.slice(0, 120)}`);
+        take(await this.hands.change(state.wish!, game!, FAULTS(trial.faults), input(tell)));
+      }
+    };
+    const steps: Record<ArcadeStep, (tell: (said: string) => void) => Promise<string>> = {
+      write: async (tell) => {
+        const next = game ? await this.hands.change(state.wish!, game, `The person who plays it says:\n${state.wish!.ask}\n\n${pictures.length ? "They sent the pictures along. A ring in one marks the place that they mean.\n\n" : ""}Do that, and what follows from it.`, input(tell), pictures) : await this.hands.write(state.wish!, input(tell));
+        signal.throwIfAborted();
+        const { papers: _, ...done } = state.wish!;
+        state.wish = done;
+        take(next);
+        return `${next.design.title}: ${next.design.kind}`;
+      },
+      try: async (tell) => (await holds(tell)).told,
+      look: async (tell) => {
+        const good = game!, names = this.pictures(projectId).filter((n) => /play/.test(n)).filter((n) => /-[24]-/.test(n)).slice(0, 4);
+        let better: ArcadeGame;
+        try {
+          better = await this.hands.change(state.wish!, good, LOOK(names), input(tell), names.map((n) => this.picture(projectId, n).bytes));
+        } catch (error) {
+          signal.throwIfAborted();
+          return `Nobody could look at the pictures: ${error instanceof Error ? error.message : String(error)}`; // the game holds without it
+        }
+        if (better.code === good.code && JSON.stringify(better.design) === JSON.stringify(good.design)) return "It looks right as it is";
+        take(better);
+        try {
+          return `Polished. ${(await holds(tell)).told}`;
+        } catch (error) {
+          // What held before is not given up for a finer look.
+          take(good);
+          signal.throwIfAborted();
+          tell(error instanceof Error ? error.message.split("\n")[0]! : String(error));
+          return "The polish did not hold, so the game stays as it was";
+        }
+      },
+      export: async (tell) => {
+        const { design } = game!, html = await this.html(game!), out = root.resolveRelative(`${HOME}/out`);
+        this.keepPage(root, design, html);
+        const kit = (this.hands.android ?? findAndroid)();
+        if ("missing" in kit) return `Web page for every phone and computer. An Android app needs ${kit.missing}`;
+        tell("Builds the Android app");
+        const { vault } = this.engine, name = "android.key";
+        const password = vault.get(name) ?? newKeyPassword();
+        vault.set(name, password);
+        await (this.hands.pack ?? packAndroid)({ kit, design, projectId, html, out: path.join(out, `${design.id}.apk`), key: { file: path.join(this.home, "keys", "android.p12"), password }, signal });
+        return "Web page for every phone and computer, and an Android app";
+      },
+    };
+
+    this.keep(root, state);
+    try {
+      if (first === 0) pictures = await this.readPapers(projectId, state, signal, Boolean(game));
+      for (const step of ARCADE_STEPS.slice(first)) {
+        state.now = step;
+        this.keep(root, state);
+        const began = Date.now(), [tool, command] = HANDS[step];
+        if (step !== "write" && !game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
+        const said = await this.card(state, step, tool || state.wish.mind.tool, step === "write" && game ? "changes the game" : command, async (tell) => {
+          const said = await steps[step](tell);
+          return [said, said];
+        }, signal);
+        state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
+      }
+    } catch (error) {
+      state.problem = signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+    }
+    state.now = null;
+    this.keep(root, state);
+  }
+
+  private shots(root: SafePathBroker, { pictures }: ArcadeTrial): void {
+    const at = root.resolveRelative(`${HOME}/shots`);
+    rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    mkdirSync(at, { recursive: true });
+    for (const { name, jpeg } of pictures) writeFileSync(root.resolveRelative(`${HOME}/shots/${name}.jpg`), jpeg);
+  }
+}

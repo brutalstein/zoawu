@@ -1,28 +1,41 @@
 import { ArrowUp, Check, CircleNotch, Play as PlayIcon, Stop, Warning } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import type { PlayState, PlayStep, Said } from "../shared/api";
+import type { ArcadeState, PlayState, Said } from "../shared/api";
 import { AttachButton, PaperNames, PaperShelf, usePapers } from "../shared/papers";
 import { Sign, SignPicker } from "../shared/Sign";
 import type { Words } from "../shared/words";
-import { STEPS, time } from "./steps";
+import { time } from "./steps";
 
 type ToolLine = Extract<Said, { who: "tool" }>;
 type Answer = { ask: string; answer: string };
 
-const labelOf = (step: ToolLine["step"]) => (step === "ask" ? "Questions" : step === "papers" ? "Your files" : STEPS.find(([s]) => s === step)![1]);
-const EXAMPLES = [
-  ["Private island", "One target on a private island in the Maldives. He leaves at sunset. Many ways to get to him, and nobody may know I was there."],
-  ["Diving station", "A smuggler hides behind a diving school on a small reef. Tonight he sells his last secret. I arrive as one of the divers."],
-  ["Beach wedding", "The bride's father is the target, at sunset, in front of all the guests. It has to look like an accident."],
-] as const;
+/** What a kind of game says of itself in the chat. */
+export interface ChatAbout {
+  /** The names of its steps. */
+  labels: Readonly<Record<string, string>>;
+  hello: string;
+  examples: ReadonlyArray<readonly [label: string, text: string]>;
+  done: string;
+  begin: string;
+  change: string;
+}
+
+/** A place in the game that the person pointed at. */
+export interface Mark {
+  picture: File;
+  /** Where it is and what stands there, for whoever changes the game. */
+  where: string;
+}
 
 interface ChatProps {
-  state: PlayState;
+  mark?: Mark | undefined;
+  about: ChatAbout;
+  state: PlayState | ArcadeState;
   words: Words;
   /** Before anything was asked for: words to begin with. */
   brief: string | null;
   pending: boolean;
-  /** The mission can be played by the person. */
+  /** The game can be played by the person. */
   ready: boolean;
   answer: (answers: Answer[]) => void;
   start: () => void;
@@ -31,11 +44,12 @@ interface ChatProps {
 }
 
 /**
- * The talk about a mission: what the person wants, what is still open, and every tool at its work while it works.
+ * The talk about a game: what the person wants, what is still open, and every tool at its work while it works.
  * What the tools tell comes from the tools, not from a mind. Only the questions and the plan cost one something.
  */
-export function Chat({ state, words, brief, pending, ready, answer, start, stop, again }: ChatProps) {
+export function Chat({ about, mark, state, words, brief, pending, ready, answer, start, stop, again }: ChatProps) {
   const { now, asks, problem, talk = [] } = state;
+  const labelOf = (step: ToolLine["step"]) => (step === "ask" ? "Questions" : step === "papers" ? "Your files" : (about.labels[step] ?? step));
   const list = useRef<HTMLDivElement>(null);
   const low = useRef(true);
   const wasTop = useRef(0);
@@ -103,10 +117,10 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
         {fresh && (
           <div className="chat-hello">
             <h1>What do you want to play?</h1>
-            <p>Say it once. I ask what is still open, then you watch every tool at work until the game was played to its end.</p>
+            <p>{about.hello}</p>
             {words.mind && (
               <div className="chips">
-                {EXAMPLES.map(([label, text]) => (
+                {about.examples.map(([label, text]) => (
                   <button type="button" className="btn" key={label} disabled={words.busy} onClick={() => void words.say(text)}>
                     {label}
                   </button>
@@ -117,7 +131,7 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
         )}
         {talk.map((said, i) =>
           said.who === "tool" ? (
-            <Work key={keyOf(said)} card={said} live={Boolean(now) && i === talk.findLastIndex((s) => s.who === "tool")} />
+            <Work key={keyOf(said)} label={labelOf(said.step)} card={said} live={Boolean(now) && i === talk.findLastIndex((s) => s.who === "tool")} />
           ) : (
             <p key={keyOf(said)} className="chat-said" data-who={said.who}>
               <span className="only-heard">{said.who === "you" ? "You: " : "Zoawu: "}</span>
@@ -129,7 +143,7 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
         {asks && !now && <Questions key={asks.map((q) => q.ask).join()} asks={asks} pending={pending} answer={answer} />}
         {mode === "ready" && talk.length > 0 && (
           <div className="chat-end">
-            <p>It was played to its end by every way. Play it, or tell me what should change.</p>
+            <p>{about.done}</p>
             <button type="button" className="btn primary" disabled={pending} onClick={start}>
               <PlayIcon aria-hidden weight="fill" /> Play the game
             </button>
@@ -144,13 +158,13 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
           </div>
         )}
       </div>
-      <Composer words={words} first={fresh ? (brief ?? "") : ""} hint={fresh ? "Where are we, who is the target, how should it feel?" : now ? "Goes in as soon as this is done" : "Add a story at the pool, make it night"} asked={Boolean(asks)} />
+      <Composer words={words} first={fresh ? (brief ?? "") : ""} hint={fresh ? about.begin : now ? "Goes in as soon as this is done" : about.change} asked={Boolean(asks)} mark={mark} />
     </div>
   );
 }
 
 /** One tool at work: what runs, how long already, what it said last. All that it said opens below. */
-function Work({ card, live }: { card: ToolLine; live: boolean }) {
+function Work({ label, card, live }: { label: string; card: ToolLine; live: boolean }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!live) return;
@@ -171,7 +185,7 @@ function Work({ card, live }: { card: ToolLine; live: boolean }) {
       <summary>
         <Sign of={card.tool} />
         <span>
-          <strong>{labelOf(card.step)}</strong>
+          <strong>{label}</strong>
           {card.command && <code>{card.command}</code>}
         </span>
         {seconds !== undefined && <time aria-live="off">{time(seconds)}</time>}
@@ -286,9 +300,17 @@ function Questions({ asks, pending, answer }: { asks: NonNullable<PlayState["ask
   );
 }
 
-function Composer({ words, first, hint, asked }: { words: Words; first: string; hint: string; asked: boolean }) {
+function Composer({ words, first, hint, asked, mark }: { words: Words; first: string; hint: string; asked: boolean; mark: Mark | undefined }) {
   const [text, setText] = useState(first);
   const papers = usePapers();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const { add } = papers;
+  useEffect(() => {
+    if (!mark) return;
+    void add([mark.picture]);
+    field.current?.focus();
+  }, [mark, add]);
+  const pointed = mark && papers.papers.some((p) => p.name.startsWith(mark.picture.name.replace(/\.\w+$/, "")));
   if (!words.mind) {
     return (
       <p className="chat-write hint">
@@ -301,7 +323,7 @@ function Composer({ words, first, hint, asked }: { words: Words; first: string; 
   async function send() {
     const ask = text.trim();
     if (ask.length < 3 || words.busy || asked || papers.reading) return;
-    if (await words.say(ask, papers.papers)) {
+    if (await words.say(pointed ? `${ask}\n\n(${mark.where})` : ask, papers.papers)) {
       setText("");
       papers.clear();
     }
@@ -317,12 +339,13 @@ function Composer({ words, first, hint, asked }: { words: Words; first: string; 
     >
       <PaperShelf from={papers} />
       <textarea
+        ref={field}
         name="ask"
         rows={1}
         aria-label="Your words"
         maxLength={4000}
         disabled={asked}
-        placeholder={asked ? "Answer the question above first" : hint}
+        placeholder={asked ? "Answer the question above first" : pointed ? "What should change there?" : hint}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {

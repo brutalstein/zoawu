@@ -6,6 +6,7 @@ import { BibleEntrySchema } from "./bible.js";
 import { CastDeskSchema, CastRecipeSchema } from "./cast.js";
 import { CreateCrowdSchema, CrowdInputSchema, CrowdStockSchema } from "./crowd.js";
 import { WorldDeskSchema, WorldRecipeSchema } from "./world.js";
+import { ArcadeDesignSchema } from "./arcade.js";
 import { MissionSchema } from "./mission.js";
 import { MusicCueSchema } from "./music.js";
 import { SitePlanSchema } from "./site.js";
@@ -45,9 +46,11 @@ export * from "./task.js";
 export * from "./provider.js";
 export * from "./tools.js";
 export * from "./handling.js";
+export * from "./arcade.js";
 
 export const CONTRACT_REGISTRY = {
   Project: ProjectSchema,
+  ArcadeDesign: ArcadeDesignSchema,
   CreateProjectInput: CreateProjectInputSchema,
   GddRevision: GddRevisionSchema,
   AssetRevision: AssetRevisionSchema,

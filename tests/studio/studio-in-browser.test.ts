@@ -7,6 +7,8 @@ import { ZoawuEngine } from "@zoawu/core";
 import { MINDS, type Tool } from "@zoawu/engine-adapters";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
 import { MindProvider } from "@zoawu/providers";
+import type { ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
+import { design, FLAT } from "../support/arcade.js";
 import { atoll } from "../support/atoll.js";
 import { fakeEditor, testServices } from "../support/doubles.js";
 
@@ -36,6 +38,17 @@ const browser = wanted || existsSync(path.join(dist, "index.html")) ? await open
 
 it.runIf(wanted)("has a browser to look with", () => expect(browser).toBeDefined());
 
+const picture = Buffer.from(PIXEL, "base64");
+const changes: Array<{ why: string; pictures: number }> = [];
+/** Hands that make a light game at once. */
+const LIGHT: Partial<ArcadeHands> = {
+  ask: async () => [{ ask: "How does a round go?", options: ["Endless", "Level by level"] }],
+  write: async () => ({ design: design({ goals: [{ say: "Pass 50 walls", stat: "walls", count: 50 }] }), code: FLAT.replace("Z.add(1);", 'Z.add(1); Z.count("walls");') }),
+  change: async (_, old, why, __, pictures) => (changes.push({ why, pictures: pictures?.length ?? 0 }), old),
+  play: async () => ({ faults: [], told: "Best score 7", pictures: [{ name: "phone-2-play", jpeg: picture }] }),
+  android: () => ({ missing: "the Android SDK" }),
+};
+
 describe.skipIf(!browser)("the Studio in a browser", () => {
   let home: string;
   let engine: ZoawuEngine;
@@ -51,10 +64,10 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     home = mkdtempSync(path.join(os.tmpdir(), "zoawu-browser-"));
     engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: false });
     const ready = (id: string, name: string, group: Tool["group"]): Tool => ({ id, name, group, does: "Works.", get: "https://example.com", ...(group === "mind" && { sends: "Your words." }), probe: async () => ({ state: "ready" }) });
-    const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("metahuman", "MetaHuman", "people")]);
+    const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("web", "Light games", "engine"), ready("metahuman", "MetaHuman", "people")]);
     services.prepareProject = async (project) => writeFileSync(path.join(engine.getProjectPathBroker(project.project_id).canonicalRoot, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
     services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? READING : /Ask up to 4 questions/.test(prompt) ? { questions: OPEN } : atoll()))));
-    daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined } });
+    daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
     page.setDefaultTimeout(10_000);
@@ -220,6 +233,42 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("main");
+  }, SLOW);
+
+  it("makes a light game from one sentence, and plays it in a closed frame", async () => {
+    await room("new");
+    await page.getByLabel("Describe the game").fill("A 2D one-tap game: a bird through gaps in walls.");
+    await page.getByRole("radio", { name: "Light: 2D, casual, mobile" }).check({ force: true });
+    await page.getByRole("radio", { name: "Phone", exact: true }).check({ force: true });
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/light-new.png` });
+    await page.unroute("**/v1/projects/create");
+    await page.route("**/v1/projects/create", (route) => route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), root_path: path.join(home, "hop") }) }));
+    await page.getByLabel("Describe the game").press("Enter");
+    await page.getByRole("button", { name: "Endless" }).click();
+    const frame = page.frameLocator("iframe[title='Sky Hop']");
+    await frame.getByRole("button", { name: "Play", exact: true }).click();
+    await frame.locator("#card").waitFor({ state: "hidden" });
+    expect(await page.locator("iframe").getAttribute("sandbox")).toBe("allow-scripts");
+    await page.getByRole("button", { name: /Web page/ }).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.waitForTimeout(1200).then(() => page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/light.png` }));
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /Web page/ }).click()]);
+    expect(file.suggestedFilename()).toBe("sky-hop.html");
+    // The mouse is a finger there, a colour changes at once, and a place that is pointed at goes along as a picture.
+    expect(await frame.locator("#finger").evaluate((f) => getComputedStyle(f).display)).toBe("block");
+    await page.locator(".arcade-colors input").first().fill("#3a1d5c");
+    await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>(".arcade iframe")?.srcdoc.includes("#3a1d5c"));
+    await frame.locator("#card").waitFor({ state: "hidden" }); // it was being played, so it goes on
+    await page.waitForTimeout(700);
+    await page.getByRole("button", { name: "Point", exact: true }).click();
+    await frame.locator("html.mark").waitFor();
+    await frame.locator("#stage").click({ position: { x: 105, y: 400 } });
+    await page.getByRole("list", { name: "Attached files" }).getByRole("listitem").waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/point.png` });
+    await page.getByLabel("Your words").fill("Make it bigger");
+    await page.getByLabel("Your words").press("Enter");
+    await expect.poll(() => changes.find((c) => c.why.includes("bigger"))).toMatchObject({ pictures: 1, why: expect.stringMatching(/% from the left/) });
+    // A light game has one room. The others are for worlds and people.
+    expect(await page.getByRole("navigation", { name: "Main" }).getByRole("link").count()).toBe(1);
   }, SLOW);
 
   it("had no fault on the way that a person did not hear of", () => expect(faults).toEqual([]));

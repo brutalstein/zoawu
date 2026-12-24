@@ -1,6 +1,5 @@
 import { FilePdf, FileText, ImageSquare, Paperclip, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { playApi } from "./api";
 
 /** A file that goes along with a wish: a small picture or plain text, whatever it was before. */
 export interface Paper {
@@ -178,9 +177,9 @@ export function usePapers() {
 }
 export type Papers = ReturnType<typeof usePapers>;
 
-/** Brings the files to the mission. The answer is what they are called there. */
-export const handOver = (projectId: string, id: string, papers: readonly Paper[]) =>
-  papers.reduce(async (before, p) => (await before).add((await playApi.bring(projectId, id, p.name, p.data)).name), Promise.resolve(new Set<string>())).then((names) => [...names]);
+/** Brings the files to where a game is made. The answer is what they are called there. */
+export const handOver = (bring: (name: string, data: Blob) => Promise<{ name: string }>, papers: readonly Paper[]) =>
+  papers.reduce(async (before, p) => (await before).add((await bring(p.name, p.data)).name), Promise.resolve(new Set<string>())).then((names) => [...names]);
 
 export function AttachButton({ from, disabled }: { from: Papers; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);

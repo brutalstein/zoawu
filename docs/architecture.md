@@ -26,6 +26,7 @@ A layer uses only the layers above it in this table.
 | `world` | land, `site` (plan to place and mission) | places | `world` | `tests/world` |
 | `film` | camera, direction | scenes, stories, recordings | `film` | `tests/film` |
 | `play` | weapons, missions, moves, sounds, music cues in `sound` | missions written, made and played | `play` | `tests/play` |
+| `arcade` | which wish is a light game, in `orchestration` | light games written, played on two devices, polished and packed | `arcade` | `tests/arcade` |
 | `library` | | scans and own models | `create` | `tests/providers` |
 
 What serves every department has its own folders: `storage` and `orchestration` in the core, `server` and `runtime` in the daemon, `app` and `shared` in the Studio, `tests/platform` and `tests/engines`. `season` in the Studio holds the seasonal scenery.

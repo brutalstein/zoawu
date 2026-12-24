@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
 import { fakeEditor, testServices } from "../support/doubles.js";
+import { design, FLAT } from "../support/arcade.js";
 import { atoll } from "../support/atoll.js";
 import * as writer from "../../services/local-daemon/src/play/writer.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
@@ -86,6 +87,23 @@ describe("the doors of the daemon", () => {
     });
     expect(reply.status).toBe(400);
     expect(engine.getProject(game)).toEqual(before);
+  });
+
+  it("makes a light game by its own route, and never runs it under the address of the Studio", async () => {
+    const id = engine.createProject({ name: "Hop", root_path: path.join(home, "hop"), engine: { id: "web", version: "1" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
+    const at = `/v1/projects/${id}/arcade`, get = (more = "") => knock("GET", `${at}${more}`, { token: daemon.token });
+    expect((await knock("GET", at)).status).toBe(401);
+    expect(JSON.parse((await get()).text)).toMatchObject({ now: null, went: [], version: 0, files: [], pictures: [] });
+    for (const nothing of ["/page", "/out/apk", "/shots/phone-1-title.jpg", "/shots/..%2f..%2fstate.json", "/nonsense"]) expect((await get(nothing)).status, nothing).toBeGreaterThanOrEqual(400);
+    expect((await post(`${at}/make`, {})).status).toBeGreaterThanOrEqual(400);
+    mkdirSync(path.join(home, "hop", "arcade"), { recursive: true });
+    writeFileSync(path.join(home, "hop", "arcade", "design.json"), JSON.stringify(design()));
+    writeFileSync(path.join(home, "hop", "arcade", "game.js"), FLAT);
+    const page = await fetch(`${daemon.url}${at}/page`, { headers: { authorization: `Bearer ${daemon.token}` } });
+    expect(page.headers.get("content-type")).toContain("text/plain");
+    expect(page.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await page.text()).toContain("Zoawu.game");
+    expect(JSON.parse((await get()).text)).toMatchObject({ design: { title: "Sky Hop" } });
   });
 
   it("rejects mission requests before accepting work that cannot start", async () => {

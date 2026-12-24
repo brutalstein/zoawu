@@ -134,7 +134,8 @@ export async function runCli(argv: string[], services = createLocalServices): Pr
       }
       const engineId = (typeof flags.engine === "string" ? flags.engine : "unreal") as
         | "unreal"
-        | "unity";
+        | "unity"
+        | "web";
       const budgetMicros =
         typeof flags["budget-micros"] === "string" ? Number(flags["budget-micros"]) : 0;
 

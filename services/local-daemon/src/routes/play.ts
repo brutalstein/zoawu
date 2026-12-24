@@ -9,7 +9,7 @@ import type { Route } from "./rooms.js";
 
 const ADDRESS = /^\/v1\/projects\/([^/]+)\/play(?:\/([^/]+)(?:\/([a-z]+)(?:\/(.+))?)?)?$/;
 
-const wishOf = (body: Record<string, unknown>): Wish => ({ ask: briefOf({ brief: body.ask }), mind: mindOf(body), ...(body.papers !== undefined && { papers: PapersSchema.parse(body.papers) }) });
+export const wishOf = (body: Record<string, unknown>): Wish => ({ ask: briefOf({ brief: body.ask }), mind: mindOf(body), ...(body.papers !== undefined && { papers: PapersSchema.parse(body.papers) }) });
 
 /**
  * `/v1/projects/<project>/play`: the missions, and a new one from a plan, or from a brief (`ask`) that is then made to the end.

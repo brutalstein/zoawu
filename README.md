@@ -2,7 +2,7 @@
 
 # Zoawu
 
-**Describe a game. Get an editable Unreal or Unity project, built and play-tested on your own computer.**
+**Describe a game. Get an editable Unreal or Unity project, or a light game for phone and PC, built and play-tested on your own computer.**
 
 [![CI](https://github.com/brutalstein/zoawu/actions/workflows/ci.yml/badge.svg)](https://github.com/brutalstein/zoawu/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2f81f7)](LICENSE)
@@ -80,7 +80,16 @@ A language model writes only the plan. Fixed code measures the layout, checks th
 | **Cast** | Faces, bodies, clothes and crowds | MetaHuman, Fab |
 | **Film** | Scenes with direction, a solved camera and voices | Unreal Engine |
 | **Play** | Missions with guards, disguises, traps and several ways to finish | ZoawuPlay, an Unreal plugin in this repository |
+| **Light games** | 2D, casual and simple 3D games for phone and PC | Phaser, three.js |
 | **Create** | Props with textures and detail levels | Blender |
+
+## Light games
+
+2D, hypercasual, puzzle, arcade and simple 3D games take another way. The model writes one script for a shell that Zoawu brings along: screens, touch and keys, physics, ready pictures and scenery, music and sounds in one key, goals, and a pace that grows. Zoawu then plays the game on a slowed phone and on a computer with the game's own player, sends faults and pictures back to the model, and writes one HTML file and, where the Android SDK is installed, a signed Android app.
+
+In the Studio the game runs in a phone or a computer frame while you talk about it. The mouse is a finger there. Press *Point*, touch a place in the game and say what should change; colours and music change by hand at once, without a model.
+
+This way is checked by automated tests with small example games. No game that a model wrote through it has been tried and judged yet.
 
 ## Measured results
 

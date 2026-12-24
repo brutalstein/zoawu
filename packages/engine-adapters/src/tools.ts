@@ -231,6 +231,14 @@ export function localTools({ voice, music }: { voice: () => string | undefined; 
       },
     },
     {
+      id: "web",
+      name: "Light games",
+      group: "engine",
+      does: "Makes 2D, hypercasual and simple 3D games for phones, browsers and computers, with Phaser and three.js.",
+      get: "https://phaser.io",
+      probe: async () => ({ state: "ready", note: "Comes with Zoawu." }),
+    },
+    {
       id: "metahuman",
       name: "MetaHuman",
       group: "make",

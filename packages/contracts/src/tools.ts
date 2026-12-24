@@ -36,16 +36,18 @@ const Need = z.number().int().min(0).max(3);
 export const GameReadingSchema = z.object({
   /** Such as `third-person stealth action`. */
   kind: z.string().trim().min(1).max(60),
-  view: z.enum(["first", "third", "fixed"]),
+  view: z.enum(["first", "third", "fixed", "side", "top"]),
   space: z.enum(["room", "building", "open"]),
   people: Need.describe("0 nobody, 1 seen from afar, 2 in play, 3 faces in close-up"),
   realism: Need.describe("0 stylized and simple, 3 as close to a photograph as a game gets"),
   speech: Need.describe("0 no words, 3 acted scenes with voices"),
   film: Need.describe("0 no scenes, 3 directed film scenes"),
   combat: Need.describe("0 none, 3 the core of play"),
+  /** Projects from before light games have no word on it. */
+  light: Need.default(0).describe("3 a light game: hypercasual, 2D, puzzle, arcade, cards, or made for a phone. 0 a world to walk through with lifelike people"),
 });
 export type GameReading = z.infer<typeof GameReadingSchema>;
-export type GameNeed = "people" | "realism" | "speech" | "film" | "combat";
+export type GameNeed = "people" | "realism" | "speech" | "film" | "combat" | "light";
 
 /** What the Studio works with for one game: how it was read, and one tool per craft. */
 export const ToolsetSchema = z.object({
