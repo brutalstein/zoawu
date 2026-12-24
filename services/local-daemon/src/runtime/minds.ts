@@ -72,7 +72,13 @@ export async function askJson<S extends z.ZodType>(
         if (Date.now() - last < LISTEN_MS) return;
         last = Date.now();
         const part = asFar(soFar);
-        if (part !== undefined) heard(part);
+        if (part !== undefined) {
+          try {
+            heard(part);
+          } catch {
+            // Streaming partial callbacks must not throw out of the stdout listener.
+          }
+        }
       },
     }),
   });

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { deflateRawSync } from "node:zlib";
+import { crc32, deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { findProgram } from "@zoawu/engine-adapters";
 import { AmbientCg, PolyHaven, type MapPacker } from "@zoawu/providers";
@@ -13,11 +13,14 @@ function zip(files: Record<string, string>, deep = false): Buffer {
   for (const [name, text] of Object.entries(files)) {
     const [raw, title] = [Buffer.from(text), Buffer.from(name)];
     const bytes = deep ? deflateRawSync(raw) : raw;
+    const sum = crc32(raw);
     const [head, entry] = [Buffer.alloc(30), Buffer.alloc(46)];
     head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt32LE(sum, 14);
     head.writeUInt16LE(title.length, 26);
     entry.writeUInt32LE(0x02014b50, 0);
     entry.writeUInt16LE(deep ? 8 : 0, 10);
+    entry.writeUInt32LE(sum, 16);
     entry.writeUInt32LE(bytes.length, 20);
     entry.writeUInt32LE(raw.length, 24);
     entry.writeUInt16LE(title.length, 28);
@@ -69,6 +72,50 @@ describe("the surfaces of ambientCG", () => {
     await expect(library(Buffer.from("no zip")).scan("textures", "acg-Sand1")).rejects.toThrow(/damaged/);
     await expect(library(zip({})).scan("textures", "acg-Sand1")).rejects.toThrow(/has no Roughness/);
     await expect(library(zip(MAPS)).scan("textures", "acg-../x")).rejects.toThrow(/not a surface/);
+
+    // 3xx without Location
+    const noLoc = new AmbientCg(pack, async () => new Response(null, { status: 302 }));
+    await expect(noLoc.scan("textures", "acg-Sand1")).rejects.toThrow(/redirect target/i);
+
+    // Chunked / undeclared oversized download
+    const capped = new AmbientCg(
+      pack,
+      async (input) =>
+        String(input).includes("/get?")
+          ? new Response(null, { status: 302, headers: { location: "https://acg-download.struffelproductions.com/a.zip" } })
+          : new Response(new Uint8Array(zip(MAPS))),
+      64,
+    );
+    await expect(capped.scan("textures", "acg-Sand1")).rejects.toThrow(/larger than a surface/);
+
+    // Truncated response shorter than declared content-length
+    const truncatedHttp = new AmbientCg(pack, async (input) =>
+      String(input).includes("/get?")
+        ? new Response(null, { status: 302, headers: { location: "https://acg-download.struffelproductions.com/a.zip" } })
+        : new Response(new Uint8Array(zip(MAPS)), { headers: { "content-length": String(zip(MAPS).length + 50) } }),
+    );
+    await expect(truncatedHttp.scan("textures", "acg-Sand1")).rejects.toThrow(/ended early/);
+
+    // Unsupported compression method (how = 9)
+    const badMethod = Buffer.from(zip(MAPS));
+    const cd = badMethod.readUInt32LE(badMethod.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])) + 16);
+    badMethod.writeUInt16LE(9, cd + 10);
+    await expect(library(badMethod).scan("textures", "acg-Sand1")).rejects.toThrow(/damaged/);
+
+    // Bit-flipped CRC32 mismatch
+    const badCrc = Buffer.from(zip(MAPS));
+    badCrc.writeUInt32LE(badCrc.readUInt32LE(cd + 16) ^ 1, cd + 16);
+    await expect(library(badCrc).scan("textures", "acg-Sand1")).rejects.toThrow(/damaged/);
+
+    // Truncated stored entry (from + packed > zip.length)
+    const truncatedEntry = Buffer.from(zip(MAPS));
+    truncatedEntry.writeUInt32LE(truncatedEntry.length, cd + 20);
+    await expect(library(truncatedEntry).scan("textures", "acg-Sand1")).rejects.toThrow(/damaged/);
+
+    // Out-of-bounds central directory offset yields ProviderAdapterError, not RangeError
+    const badOffset = Buffer.from(zip(MAPS));
+    badOffset.writeUInt32LE(badOffset.length + 100, badOffset.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])) + 16);
+    await expect(library(badOffset).scan("textures", "acg-Sand1")).rejects.toMatchObject({ name: "ProviderAdapterError", kind: "transient" });
   });
 
   const ffmpeg = findProgram("ffmpeg");

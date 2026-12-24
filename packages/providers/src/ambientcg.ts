@@ -1,4 +1,4 @@
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import { CONTRACT_SCHEMA_VERSION, type ProviderManifest } from "@zoawu/contracts";
 import { ProviderAdapterError } from "@zoawu/provider-sdk";
 import type { ScanCard, ScanFile, ScanKind, ScanSource } from "./scan-source.js";
@@ -47,6 +47,7 @@ export class AmbientCg implements ScanSource {
   constructor(
     private readonly pack: MapPacker,
     private readonly fetchFn: typeof fetch = fetch,
+    private readonly maxBytes = MOST_BYTES,
   ) {}
 
   has = (id: string) => id.startsWith(MINE);
@@ -74,7 +75,7 @@ export class AmbientCg implements ScanSource {
   async scan(kind: ScanKind, id: string, resolution = "2k"): Promise<ScanFile[]> {
     if (kind !== "textures" || !ID.test(id)) throw new ProviderAdapterError("unsupported_input", `'${id}' is not a surface of ambientCG.`);
     const name = `${id.slice(MINE.length)}_${resolution.toUpperCase()}-JPG`;
-    const maps = unpack(await this.load(`https://ambientcg.com/get?file=${name}.zip`), name);
+    const maps = unpack(await this.load(`https://ambientcg.com/get?file=${name}.zip`), name, this.maxBytes);
     const need = (map: string) => {
       const bytes = maps.get(map);
       if (!bytes) throw new ProviderAdapterError("invalid_output", `ambientCG has no ${map} of ${id}.`);
@@ -93,9 +94,44 @@ export class AmbientCg implements ScanSource {
   private async load(url: string): Promise<Buffer> {
     const first = await this.get(url, true);
     const to = first.headers.get("location");
+    if (first.status >= 300 && first.status < 400 && !to) {
+      throw new ProviderAdapterError("transient", `ambientCG answered HTTP ${first.status} without a redirect target.`, true);
+    }
     const answer = to ? await this.get(new URL(to, url).href) : first;
-    if (Number(answer.headers.get("content-length") ?? 0) > MOST_BYTES) throw new ProviderAdapterError("invalid_output", "The download is larger than a surface can be.");
-    return Buffer.from(await answer.arrayBuffer());
+    const rawLength = answer.headers.get("content-length");
+    const declared = rawLength !== null && /^\d+$/.test(rawLength.trim()) ? Number(rawLength.trim()) : undefined;
+    if (declared !== undefined && declared > this.maxBytes) {
+      throw new ProviderAdapterError("invalid_output", "The download is larger than a surface can be.");
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    if (answer.body) {
+      const reader = answer.body.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > this.maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            throw new ProviderAdapterError("invalid_output", "The download is larger than a surface can be.");
+          }
+          chunks.push(value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+    } else {
+      const buf = Buffer.from(await answer.arrayBuffer());
+      if (buf.length > this.maxBytes) throw new ProviderAdapterError("invalid_output", "The download is larger than a surface can be.");
+      chunks.push(buf);
+      total = buf.length;
+    }
+    const bytes = Buffer.concat(chunks, total);
+    if (declared !== undefined && bytes.length !== declared) {
+      throw new ProviderAdapterError("transient", "The download ended early.", true);
+    }
+    return bytes;
   }
 
   private async get(url: string, sentOn = false): Promise<Response> {
@@ -113,19 +149,42 @@ function allowed(url: string): boolean {
 }
 
 /** The pictures `<name>_<map>.jpg` of a zip, by map. Nothing is written to disk, so no name in it can lead anywhere. */
-function unpack(zip: Buffer, name: string): Map<string, Buffer> {
+function unpack(zip: Buffer, name: string, maxBytes: number): Map<string, Buffer> {
+  const damaged = () => new ProviderAdapterError("transient", `${name} arrived damaged.`, true);
   const maps = new Map<string, Buffer>();
   const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
-  if (end < 0) throw new ProviderAdapterError("transient", `${name} arrived damaged.`, true);
+  if (end < 0 || end + 22 > zip.length) throw damaged();
   let at = zip.readUInt32LE(end + 16);
   for (let left = zip.readUInt16LE(end + 10); left > 0; left--) {
-    const [how, packed, full, long, extra, note, head] = [zip.readUInt16LE(at + 10), zip.readUInt32LE(at + 20), zip.readUInt32LE(at + 24), zip.readUInt16LE(at + 28), zip.readUInt16LE(at + 30), zip.readUInt16LE(at + 32), zip.readUInt32LE(at + 42)];
+    if (at < 0 || at + 46 > zip.length || zip.readUInt32LE(at) !== 0x02014b50) throw damaged();
+    const [how, expectedCrc, packed, full, long, extra, note, head] = [
+      zip.readUInt16LE(at + 10),
+      zip.readUInt32LE(at + 16),
+      zip.readUInt32LE(at + 20),
+      zip.readUInt32LE(at + 24),
+      zip.readUInt16LE(at + 28),
+      zip.readUInt16LE(at + 30),
+      zip.readUInt16LE(at + 32),
+      zip.readUInt32LE(at + 42),
+    ];
+    if (at + 46 + long + extra + note > zip.length) throw damaged();
     const file = zip.toString("utf8", at + 46, at + 46 + long);
     at += 46 + long + extra + note;
     const map = file.startsWith(`${name}_`) && file.endsWith(".jpg") ? file.slice(name.length + 1, -4) : undefined;
-    if (!map || full > MOST_BYTES) continue;
-    const from = head + 30 + zip.readUInt16LE(head + 26) + zip.readUInt16LE(head + 28), bytes = zip.subarray(from, from + packed);
-    maps.set(map, how === 8 ? inflateRawSync(bytes, { maxOutputLength: MOST_BYTES }) : bytes);
+    if (!map || full > maxBytes) continue;
+    if (how !== 0 && how !== 8) throw damaged();
+    if (head + 30 > zip.length || zip.readUInt32LE(head) !== 0x04034b50) throw damaged();
+    const from = head + 30 + zip.readUInt16LE(head + 26) + zip.readUInt16LE(head + 28);
+    if (from < 0 || from + packed > zip.length) throw damaged();
+    const bytes = zip.subarray(from, from + packed);
+    let out: Buffer;
+    try {
+      out = how === 8 ? inflateRawSync(bytes, { maxOutputLength: maxBytes }) : bytes;
+    } catch {
+      throw damaged();
+    }
+    if (out.length !== full || crc32(out) !== expectedCrc) throw damaged();
+    maps.set(map, out);
   }
   return maps;
 }

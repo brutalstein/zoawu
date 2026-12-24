@@ -19,6 +19,9 @@ export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: {
 export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, quick } = {}) => {
   const call = launch(mind.program, mind.script);
   if (!call) throw new ProviderAdapterError("permanent", `${mind.tool} is not installed on this computer.`);
+  if (!(await mind.signedIn(call)).yes) {
+    throw new ProviderAdapterError("auth", `${mind.tool} is not signed in with a subscription.`);
+  }
   const folder = mkdtempSync(path.join(os.tmpdir(), "zoawu-mind-"));
   try {
     const ask = { schema: JSON.stringify(schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick };
@@ -32,8 +35,8 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, qu
     };
     // A whole street takes the best of them several minutes to write down.
     const { ok, out, err } = await run(call, mind.args(ask), { input: prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: 900_000, signal, ...(heard && mind.adds && { heard: listen }) });
-    const answer = mind.answer(out, existsSync(ask.answerFile) ? readFileSync(ask.answerFile, "utf8") : "");
-    if (!answer) {
+    const answer = ok ? mind.answer(out, existsSync(ask.answerFile) ? readFileSync(ask.answerFile, "utf8") : "") : "";
+    if (!ok || !answer) {
       const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no use left for now" : /\b503\b|overloaded/i.test(err + out) ? "its service is busy" : ok ? "it gave no answer" : "it stopped";
       throw new ProviderAdapterError("transient", `${mind.tool} did not answer: ${reason}.`, true);
     }

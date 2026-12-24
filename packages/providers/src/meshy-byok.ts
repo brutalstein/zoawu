@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
   CONTRACT_SCHEMA_VERSION,
+  NonNegativeMicrosSchema,
   type AccessMode,
   type ProviderManifest,
   type Quote,
@@ -41,7 +42,9 @@ export class MeshyByokProvider implements ProviderAdapter {
   constructor(options: MeshyByokProviderOptions) {
     this.vault = options.vault;
     this.baseUrl = (options.baseUrl ?? "https://api.meshy.ai").replace(/\/$/, "");
-    this.estimatedUnitMicros = options.estimatedUnitMicros ?? 250_000; // $0.25 provisional estimate
+    this.estimatedUnitMicros = NonNegativeMicrosSchema.parse(
+      options.estimatedUnitMicros ?? 250_000, // $0.25 provisional estimate
+    );
     this.fetchFn = options.fetchFn ?? fetch;
 
     this.manifest = {

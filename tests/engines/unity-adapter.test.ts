@@ -125,6 +125,45 @@ describe("Unity adapter with an offline editor runner", () => {
     const mcp = await adapter.probeMcpEndpoint({ port: 8080 });
     expect(mcp.running).toBe(true);
     expect(mcp.blockedCapabilities).toContain("execute_code");
+  });
 
+  it("aborts sibling playthrough processes when one fails", async () => {
+    const dir = makeTempDir("zoawu-unity-abort-");
+    const broker = new SafePathBroker(dir);
+    const fakeUnity: UnityInstallation = {
+      version: "6000.4.8f1",
+      editorDir: dir,
+      editorExe: path.join(dir, "Unity.exe"),
+      playbackEngines: ["windowsstandalonesupport"],
+    };
+    const adapter = new RealUnityEngineAdapter({ installations: [fakeUnity] });
+    adapter.createNativeUnityProject({ pathBroker: broker, editorVersion: "6000.4.8f1" });
+    mkdirSync(path.join(dir, "Assets/Zoawu/Cinematics"), { recursive: true });
+    writeFileSync(
+      path.join(dir, "Assets/Zoawu/Cinematics/intro-camera.json"),
+      JSON.stringify({ length_s: 2, shots: [{ name: "s1", subject: "room" }] }),
+    );
+    const siblingSignals: Array<AbortSignal | undefined> = [];
+    const runnerAdapter = new RealUnityEngineAdapter({
+      installations: [fakeUnity],
+      runner: async (exe, args, opts) => {
+        if (exe === fakeUnity.editorExe) {
+          mkdirSync(path.join(dir, "Builds/Win64"), { recursive: true });
+          writeFileSync(path.join(dir, "Builds/Win64/Game.exe"), "game");
+          return { exitCode: 0, stdout: "", stderr: "" };
+        }
+        if (args.includes("-zoawu-camera")) {
+          siblingSignals.push(opts.signal);
+          if (opts.signal?.aborted) return { exitCode: 1, stdout: "", stderr: "aborted" };
+          return new Promise((resolve) => {
+            opts.signal?.addEventListener("abort", () => resolve({ exitCode: 1, stdout: "", stderr: "aborted" }), { once: true });
+          });
+        }
+        return { exitCode: 1, stdout: "", stderr: "failed" };
+      },
+    });
+    await expect(runnerAdapter.buildSlice("package", broker, true)).rejects.toThrow(/did not reach its ending/);
+    expect(siblingSignals).toHaveLength(1);
+    expect(siblingSignals[0]?.aborted).toBe(true);
   });
 });

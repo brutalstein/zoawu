@@ -176,17 +176,24 @@ ${go}`;
         sky: laid.sky || !answer.sky ? now.sky : answer.sky,
         pieces,
       };
+      const recipe = make(now, next).recipe;
+      input.grown(recipe);
       laid = { pieces: laid.pieces + pieces.length, sky: laid.sky || Boolean(answer.sky) };
-      input.grown(make(now, next).recipe);
     };
     const answer = await ask(world, `${go} The person watches: do not work it all out beforehand, decide and write it down.`, (part) => {
-      const answer = part as Partial<Answer>;
-      if ((answer.pieces?.length ?? 0) <= laid.pieces) return;
-      // The piece that is being written may still lack fields.
-      const incomplete = answer.pieces!.findIndex((p) => !PieceSchema.safeParse(p).success);
-      const pieces = incomplete < 0 ? answer.pieces! : answer.pieces!.slice(0, incomplete);
-      const sky = AnswerSchema.shape.sky.safeParse(answer.sky);
-      if (pieces.length > laid.pieces) lay({ ...(answer.name && { name: answer.name }), ...(sky.success && { sky: sky.data }), pieces }, false);
+      try {
+        if (!part || typeof part !== "object") return;
+        const answer = part as Record<string, unknown>;
+        if (!Array.isArray(answer.pieces) || answer.pieces.length <= laid.pieces) return;
+        // The piece that is being written may still lack fields.
+        const incomplete = answer.pieces.findIndex((p) => !PieceSchema.safeParse(p).success);
+        const pieces = (incomplete < 0 ? answer.pieces : answer.pieces.slice(0, incomplete)) as Answer["pieces"];
+        const sky = AnswerSchema.shape.sky.safeParse(answer.sky);
+        const name = typeof answer.name === "string" && answer.name ? answer.name : undefined;
+        if (pieces.length > laid.pieces) lay({ ...(name && { name }), ...(sky.success && { sky: sky.data }), pieces }, false);
+      } catch {
+        return;
+      }
     });
     lay(answer, true);
     say = answer.say;

@@ -13,6 +13,70 @@ import {
   type ProviderSubmitRequest,
 } from "@zoawu/provider-sdk";
 
+const RESTRICTION_RE =
+  /\b(?:non-?commercial|research(?:\s+purposes)?\s+only|additional\s+restriction|acceptable\s+use|prohibited|forbidden|gpl|lgpl|agpl|polyform|cc-by-nc|creative\s+commons|evaluation\s+only|personal\s+use\s+only|monthly\s+active\s+users)\b/i;
+
+const MIT_FULL_RE =
+  /^(?:(?:the )?mit license(?:\s*\(mit\))?\s+)?(?:copyright\b.{0,200}?\s+)?permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files \(the ["']software["']\), to deal in the software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and\/or sell copies of the software, and to permit persons to whom the software is furnished to do so, subject to the following conditions:\s*the above copyright notice and this permission notice shall be included in all copies or substantial portions of the software\.\s*the software is provided ["']as is["'], without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement\. in no event shall the authors or copyright holders be liable for any claim, damages or other liability, whether in an action of contract, tort or otherwise, arising from, out of or in connection with the software or the use or other dealings in the software\.$/i;
+
+const APACHE_NOTICE_RE =
+  /^(?:copyright\b.{0,200}?\s+)?licensed under the apache license, version 2\.0 \(the ["']license["']\); you may not use this file except in compliance with the license\. you may obtain a copy of the license at https?:\/\/www\.apache\.org\/licenses\/license-2\.0(?:\s+unless required by applicable law or agreed to in writing, software distributed under the license is distributed on an ["']as is["'] basis, without warranties or conditions of any kind, either express or implied\. see the license for the specific language governing permissions and limitations under the license\.)?$/i;
+
+const APACHE_APPENDIX_LEAD_RE =
+  /^appendix: how to apply the apache license to your work\. to apply the apache license to your work, attach the following boilerplate notice, with the fields enclosed by brackets "\[\]" replaced with your own identifying information\. \(don't include the brackets!\) the text should be enclosed in the appropriate comment syntax for the file format\. we also recommend that a file or class name and description of purpose be included on the same "printed page" as the copyright notice for easier identification within third-party archives\.\s+/i;
+
+const APACHE_SECTIONS = [
+  "1. definitions.",
+  "2. grant of copyright license.",
+  "3. grant of patent license.",
+  "4. redistribution.",
+  "5. submission of contributions.",
+  "6. trademarks.",
+  "7. disclaimer of warranty.",
+  "8. limitation of liability.",
+  "9. accepting warranty or additional liability.",
+];
+
+function classifyModelLicense(raw: unknown): "apache_2_0" | "mit" | "unknown" {
+  if (typeof raw !== "string") return "unknown";
+  const norm = raw.replace(/\s+/g, " ").trim();
+  if (!norm || norm.length > 16_000 || RESTRICTION_RE.test(norm)) return "unknown";
+  if (/^apache(?: license(?:,)? version 2\.0|-2\.0)$/i.test(norm)) return "apache_2_0";
+  if (/^mit(?: license)?$/i.test(norm)) return "mit";
+  if (MIT_FULL_RE.test(norm)) return "mit";
+  if (APACHE_NOTICE_RE.test(norm)) return "apache_2_0";
+  if (
+    /^(?:copyright\b.{0,200}?\s+)?apache license\s+version 2\.0, january 2004\s+https?:\/\/www\.apache\.org\/licenses\/?\s+terms and conditions for use, reproduction, and distribution\s+1\. definitions\./i.test(
+      norm,
+    )
+  ) {
+    const lower = norm.toLowerCase();
+    let pos = 0;
+    for (const heading of APACHE_SECTIONS) {
+      const next = lower.indexOf(heading, pos);
+      if (next < 0) return "unknown";
+      pos = next + heading.length;
+    }
+    if (lower.includes("10.", pos)) return "unknown";
+    const endIdx = lower.indexOf("end of terms and conditions", pos);
+    if (endIdx >= 0) {
+      const tail = norm.slice(endIdx + "end of terms and conditions".length).trim();
+      if (!tail || APACHE_NOTICE_RE.test(tail)) return "apache_2_0";
+      const appendixLead = APACHE_APPENDIX_LEAD_RE.exec(tail);
+      if (appendixLead && APACHE_NOTICE_RE.test(tail.slice(appendixLead[0].length))) {
+        return "apache_2_0";
+      }
+      return "unknown";
+    }
+    const tail = norm.slice(pos);
+    const noticeStart = tail.search(/\bcopyright\b|\blicensed under the apache license/i);
+    if (noticeStart >= 0 && noticeStart <= 600 && APACHE_NOTICE_RE.test(tail.slice(noticeStart))) {
+      return "apache_2_0";
+    }
+  }
+  return "unknown";
+}
+
 function assertLoopbackUrl(rawUrl: string): URL {
   const parsed = new URL(rawUrl);
   const host = parsed.hostname.toLowerCase();
@@ -93,30 +157,33 @@ export class LocalLlmProvider implements ProviderAdapter {
     }
   }
 
+  private async modelLicense(model: string): Promise<"apache_2_0" | "mit" | "unknown"> {
+    try {
+      const res = await this.fetchFn(`${this.baseUrl}/api/show`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model }),
+      });
+      if (!res.ok) return "unknown";
+      const body = (await res.json()) as { license?: unknown };
+      return classifyModelLicense(body.license);
+    } catch {
+      return "unknown";
+    }
+  }
+
   /** Installed models and the license each one ships with. Empty when Ollama is not running. */
   async listModels(): Promise<Array<{ name: string; license: "apache_2_0" | "mit" | "unknown" }>> {
     let models: Array<{ name: string }>;
     try {
       const res = await this.fetchFn(`${this.baseUrl}/api/tags`, { signal: AbortSignal.timeout(2000) });
+      if (!res.ok) return [];
       models = ((await res.json()) as { models?: Array<{ name: string }> }).models ?? [];
     } catch {
       return [];
     }
     return Promise.all(
-      models.map(async ({ name }) => {
-        const res = await this.fetchFn(`${this.baseUrl}/api/show`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ model: name }),
-        });
-        const text = ((await res.json()) as { license?: string }).license?.slice(0, 400) ?? "";
-        const license = /apache license\s+version 2/i.test(text)
-          ? ("apache_2_0" as const)
-          : /mit license|permission is hereby granted, free of charge/i.test(text)
-            ? ("mit" as const)
-            : ("unknown" as const);
-        return { name, license };
-      }),
+      models.map(async ({ name }) => ({ name, license: await this.modelLicense(name) })),
     );
   }
 
@@ -153,6 +220,13 @@ export class LocalLlmProvider implements ProviderAdapter {
     }
 
     const model = typeof req.params.model === "string" ? req.params.model : this.model;
+    const license = await this.modelLicense(model);
+    if (license === "unknown") {
+      throw new ProviderAdapterError(
+        "rights",
+        `Local model '${model}' does not state a verified Apache 2.0 or MIT license.`,
+      );
+    }
     const res = await this.fetchFn(`${this.baseUrl}/api/generate`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -170,9 +244,12 @@ export class LocalLlmProvider implements ProviderAdapter {
       throw new ProviderAdapterError("transient", `Local Ollama generate failed (HTTP ${res.status}).`, true);
     }
 
-    const body = (await res.json()) as { response?: string };
+    const body = (await res.json()) as { response?: unknown; done?: unknown };
+    if (body.done !== true || typeof body.response !== "string" || body.response.length === 0) {
+      throw new ProviderAdapterError("transient", `Local Ollama returned an incomplete response for '${model}'.`, true);
+    }
     const payload = Buffer.from(
-      JSON.stringify({ model, response: body.response ?? "" }, null, 2),
+      JSON.stringify({ model, response: body.response }, null, 2),
       "utf8",
     );
     const jobId = `ollama_${randomUUID().replace(/-/g, "").slice(0, 12)}`;

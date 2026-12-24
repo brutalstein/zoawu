@@ -1,4 +1,4 @@
-import type { ProviderManifest } from "@zoawu/contracts";
+import type { LicenseClassification, ProviderManifest } from "@zoawu/contracts";
 import type { ScanPart } from "./scan-parts.js";
 
 /** What a library lends out: whole things, and the surfaces that things are made of. */
@@ -17,6 +17,7 @@ export interface ScanCard {
   parts?: ScanPart[];
   picture: string;
   by: string[];
+  license?: LicenseClassification;
 }
 export interface ScanFile {
   /** Where it goes in the folder of the scan. */

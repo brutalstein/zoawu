@@ -134,9 +134,41 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
     stop.abort();
     expect((await run).exitCode).not.toBe(0);
     const child = Number(readFileSync(note, "utf8"));
-    if (process.platform === "win32") await expect.poll(() => { try { return process.kill(child, 0); } catch { return false; } }, { timeout: 5_000 }).toBe(false);
-    else process.kill(child);
+    await expect.poll(() => { try { return process.kill(child, 0); } catch { return false; } }, { timeout: 5_000 }).toBe(false);
     rmSync(folder, { recursive: true, force: true });
+  });
+
+  it("stops spawned child trees on maxBuffer overflow and escalates to SIGKILL on POSIX", async () => {
+    const folder = makeTempDir("zoawu-maxbuf-");
+    const note = path.join(folder, "pid");
+    const wait = "setInterval(() => {}, 1000)";
+    const script = `const c = require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(wait)}], { stdio: "ignore" }); require("fs").writeFileSync(${JSON.stringify(note)}, String(c.pid)); setTimeout(() => process.stdout.write("x".repeat(4096)), 50); ${wait}`;
+    let res: Awaited<ReturnType<typeof defaultCommandRunner>>;
+    if (process.platform === "win32") {
+      const bat = path.join(folder, "run.cmd");
+      const js = path.join(folder, "run.js");
+      writeFileSync(js, script);
+      writeFileSync(bat, `@echo off\r\n"${process.execPath}" "${js}"\r\n`);
+      res = await defaultCommandRunner(bat, [], { maxBuffer: 1024, timeoutMs: 10_000 });
+    } else {
+      res = await defaultCommandRunner(process.execPath, ["-e", script], { maxBuffer: 1024, timeoutMs: 10_000 });
+    }
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr).toMatch(/maxBuffer/i);
+    const child = Number(readFileSync(note, "utf8"));
+    await expect.poll(() => { try { return process.kill(child, 0); } catch { return false; } }, { timeout: 5_000 }).toBe(false);
+
+    if (process.platform !== "win32") {
+      const ready = path.join(folder, "ready");
+      const stop = new AbortController();
+      const stubborn = `process.on("SIGTERM", () => {}); require("fs").writeFileSync(${JSON.stringify(ready)}, String(process.pid)); setInterval(() => {}, 1000);`;
+      const hanging = defaultCommandRunner(process.execPath, ["-e", stubborn], { signal: stop.signal, timeoutMs: 10_000 });
+      await expect.poll(() => existsSync(ready), { timeout: 5_000 }).toBe(true);
+      const pid = Number(readFileSync(ready, "utf8"));
+      stop.abort();
+      expect((await hanging).exitCode).not.toBe(0);
+      await expect.poll(() => { try { return process.kill(pid, 0); } catch { return false; } }, { timeout: 5_000 }).toBe(false);
+    }
   });
 
   it("U03: checks the Blender worker's Python syntax", ({ skip }) => {
@@ -232,8 +264,12 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
     );
     const ollama = new LocalLlmProvider({
       baseUrl: "http://127.0.0.1:11434",
-      fetchFn: async () =>
-        new Response(JSON.stringify({ response: '{"title":"Signal Below"}' }), { status: 200 }),
+      fetchFn: async (url) => {
+        if (String(url).endsWith("/api/show")) {
+          return new Response(JSON.stringify({ license: "Apache License Version 2.0" }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ response: '{"title":"Signal Below"}', done: true }), { status: 200 });
+      },
     });
     const llmJob = await ollama.submit({
       projectId: "p1",
@@ -246,8 +282,85 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
     const llmOut = await ollama.download(llmJob.providerJobId);
     expect(llmOut.bytes.toString("utf8")).toContain("Signal Below");
 
-    // 3. Meshy BYOK reads key from vault, never leaks key, handles 429 & happy path
+    // Local LLM license verification rejects non-OK /api/show, trailing restrictions past 400 chars, and unverified submit()
+    const mitCanonical = `MIT License\n\nCopyright (c) 2026 Example Inc.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`;
+    const repoApache = readFileSync(path.resolve("LICENSE"), "utf8");
+    const licensesByModel: Record<string, { status: number; license?: string }> = {
+      "clean-apache": { status: 200, license: repoApache },
+      "clean-mit": { status: 200, license: mitCanonical },
+      "late-restriction": { status: 200, license: `${mitCanonical}\n\nAdditional restriction: Non-commercial use only.` },
+      "short-plus-extra": { status: 200, license: `Apache License Version 2.0\n${" ".repeat(450)}Non-commercial research only.` },
+      "broken-show": { status: 500, license: "MIT License" },
+    };
+    const generated: string[] = [];
+    const strictOllama = new LocalLlmProvider({
+      baseUrl: "http://127.0.0.1:11434",
+      fetchFn: async (url, init) => {
+        const s = String(url);
+        if (s.endsWith("/api/tags")) {
+          return Response.json({ models: Object.keys(licensesByModel).map((name) => ({ name })) });
+        }
+        if (s.endsWith("/api/show")) {
+          const { model } = JSON.parse(String(init?.body)) as { model: string };
+          const entry = licensesByModel[model] ?? { status: 404 };
+          return new Response(JSON.stringify({ license: entry.license }), { status: entry.status });
+        }
+        generated.push(String(init?.body));
+        return Response.json({ response: '{"ok":true}', done: false });
+      },
+    });
+    expect(await strictOllama.listModels()).toEqual([
+      { name: "clean-apache", license: "apache_2_0" },
+      { name: "clean-mit", license: "mit" },
+      { name: "late-restriction", license: "unknown" },
+      { name: "short-plus-extra", license: "unknown" },
+      { name: "broken-show", license: "unknown" },
+    ]);
+    await expect(
+      strictOllama.submit({
+        projectId: "p1",
+        taskId: "t3b",
+        idempotencyKey: "llm-bad-lic",
+        capability: "gdd_draft",
+        accessMode: "LOCAL",
+        params: { model: "late-restriction", prompt: "hi" },
+      }),
+    ).rejects.toMatchObject({ kind: "rights" });
+    expect(generated).toEqual([]);
+    await expect(
+      strictOllama.submit({
+        projectId: "p1",
+        taskId: "t3c",
+        idempotencyKey: "llm-incomplete",
+        capability: "gdd_draft",
+        accessMode: "LOCAL",
+        params: { model: "clean-mit", prompt: "hi" },
+      }),
+    ).rejects.toMatchObject({ kind: "transient" });
+    const emptyOllama = new LocalLlmProvider({
+      baseUrl: "http://127.0.0.1:11434",
+      fetchFn: async (url) =>
+        String(url).endsWith("/api/show")
+          ? Response.json({ license: "MIT License" })
+          : Response.json({ response: "", done: true }),
+    });
+    await expect(
+      emptyOllama.submit({
+        projectId: "p1",
+        taskId: "t3d",
+        idempotencyKey: "llm-empty",
+        capability: "gdd_draft",
+        accessMode: "LOCAL",
+        params: { prompt: "hi" },
+      }),
+    ).rejects.toMatchObject({ kind: "transient" });
+
+    // 3. Meshy BYOK rejects non-integer / negative money estimates, reads key from vault, never leaks key, handles 429 & happy path
     const vault = new MemorySecretVault();
+    expect(() => new MeshyByokProvider({ vault, estimatedUnitMicros: 0.25 })).toThrow();
+    expect(() => new MeshyByokProvider({ vault, estimatedUnitMicros: -1 })).toThrow();
+    expect(() => new MeshyByokProvider({ vault, estimatedUnitMicros: Number.NaN })).toThrow();
+    expect(new MeshyByokProvider({ vault, estimatedUnitMicros: 0 }).manifest.price.amount_micros).toBe(0);
     const meshyMissing = new MeshyByokProvider({ vault });
     await expect(
       meshyMissing.submit({
