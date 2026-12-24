@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import type { Project, WorldRecipe } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
@@ -78,11 +79,34 @@ export class Library {
     const { privacy } = this.engine.getProject(projectId);
     for (const { kind, id } of needs(world)) {
       const folder = root.resolveRelative(`Scans/${id}`);
-      if (existsSync(path.join(folder, "source.json")) || this.under.get(folder) === null) continue;
+      if (this.complete(root, kind, id) || this.under.get(folder) === null) continue;
       this.under.set(folder, null);
       this.queue.push({ privacy, root, kind, id });
     }
     this.next();
+  }
+
+  private complete(root: SafePathBroker, kind: ScanKind, id: string): boolean {
+    const sourceFile = root.resolveRelative(`Scans/${id}/source.json`);
+    if (!existsSync(sourceFile)) return false;
+    let meta: { files?: unknown };
+    try {
+      meta = JSON.parse(readFileSync(sourceFile, "utf8")) as { files?: unknown };
+    } catch {
+      return false;
+    }
+    const expected = Array.isArray(meta.files) && meta.files.length > 0 && meta.files.every((f): f is string => typeof f === "string" && f.length > 0)
+      ? meta.files
+      : kind === "models"
+        ? [`${id}.gltf`]
+        : [`T_${id}_diff.jpg`, `T_${id}_nor_dx.jpg`, `T_${id}_arm.jpg`];
+    return expected.every((name) => {
+      try {
+        return existsSync(root.resolveRelative(`Scans/${id}/${name}`));
+      } catch {
+        return false;
+      }
+    });
   }
 
   /** What is still on its way, and what did not come. */
@@ -119,18 +143,39 @@ export class Library {
     const source = this.sources.find((each) => each.has(id));
     if (!source) throw new OrchestratorError("SCAN_UNKNOWN", `No library has ${id}.`);
     this.permit(source, privacy);
-    const files = await source.scan(kind, id);
-    // The model file last: the editor takes a thing in as soon as that is there.
-    for (const { path: name, bytes } of files.reverse()) {
-      const file = root.resolveRelative(`Scans/${id}/${name}`);
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileAtomicSync(file, bytes);
+    const [card, files] = [
+      (await this.listOf(source, kind)).find((c) => c.id === id),
+      await source.scan(kind, id),
+    ];
+    const target = root.resolveRelative(`Scans/${id}`);
+    const stagingRel = `Scans/.${id}.${randomBytes(4).toString("hex")}.tmp`;
+    const staging = root.resolveRelative(stagingRel);
+    mkdirSync(staging, { recursive: true });
+    try {
+      const written: string[] = [];
+      for (const { path: name, bytes } of files) {
+        // Validate against both final and staging roots so no entry can escape Scans/<id>.
+        const finalFile = root.resolveRelative(`Scans/${id}/${name}`);
+        const relInside = path.relative(target, finalFile);
+        if (!relInside || relInside.startsWith("..") || path.isAbsolute(relInside)) {
+          throw new OrchestratorError("SCAN_PATH_INVALID", `Scan file '${name}' escapes its folder.`);
+        }
+        const stagedFile = root.resolveRelative(`${stagingRel}/${name}`);
+        mkdirSync(path.dirname(stagedFile), { recursive: true });
+        writeFileAtomicSync(stagedFile, bytes);
+        written.push(name);
+      }
+      const license = card?.license ?? source.manifest.rights.output_license ?? "unknown";
+      writeFileAtomicSync(
+        root.resolveRelative(`${stagingRel}/source.json`),
+        `${JSON.stringify({ source: source.page(id), license, by: card?.by ?? [], files: written, fetched_at: new Date().toISOString() }, null, 1)}\n`,
+      );
+      if (existsSync(target)) rmSync(target, { recursive: true, force: true });
+      renameSync(staging, target);
+    } catch (error) {
+      rmSync(staging, { recursive: true, force: true });
+      throw error;
     }
-    const card = (await this.listOf(source, kind)).find((c) => c.id === id);
-    writeFileAtomicSync(
-      root.resolveRelative(`Scans/${id}/source.json`),
-      `${JSON.stringify({ source: source.page(id), license: "cc0", by: card?.by ?? [], fetched_at: new Date().toISOString() }, null, 1)}\n`,
-    );
   }
 
   private permit(source: ScanSource, privacy: Project["privacy"] = "hybrid-consent"): void {

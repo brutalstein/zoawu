@@ -38,6 +38,7 @@ const WORDS_DIR = "Assets/Zoawu/Resources/Words";
 const FRAMES_DIR = "Builds/frames";
 const OPENING = "Assets/Zoawu/Cinematics/intro-camera.json";
 
+const EXCLUDED_PACKAGE = /ivanmurzak|wasd-engine|chongdashu\/unreal-mcp/i;
 /** Third-party packages the generated project uses. Unity's own modules come with the editor. */
 const PACKAGE_LICENSES: Record<string, string> = {
   "com.unity.cloud.gltfast": "Apache-2.0",
@@ -475,12 +476,29 @@ export class RealUnityEngineAdapter implements EnginePort {
     const name = fileNameOf(title);
     const [source, game] = [`Release/${name}-Source.zip`, `Release/${name}-Win64.zip`];
 
-    const { dependencies } = JSON.parse(readFileSync(path.join(root, "Packages", "manifest.json"), "utf8")) as {
-      dependencies: Record<string, string>;
+    const { dependencies = {} } = JSON.parse(readFileSync(path.join(root, "Packages", "manifest.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
     };
-    const packages = Object.keys(dependencies)
+    const lockFile = path.join(root, "Packages", "packages-lock.json");
+    const locked = existsSync(lockFile)
+      ? ((JSON.parse(readFileSync(lockFile, "utf8")) as { dependencies?: Record<string, { version?: string; url?: string }> }).dependencies ?? {})
+      : {};
+    const packageIds = [...new Set([...Object.keys(dependencies), ...Object.keys(locked)])]
       .filter((id) => !id.startsWith("com.unity.modules."))
-      .map((id) => `${id}: ${PACKAGE_LICENSES[id] ?? "license not known to Zoawu, check it before you publish"}`);
+      .sort();
+    const blocked: string[] = [];
+    for (const id of packageIds) {
+      const specs = [dependencies[id], locked[id]?.version, locked[id]?.url].filter((v): v is string => typeof v === "string");
+      if (EXCLUDED_PACKAGE.test(id) || specs.some((s) => EXCLUDED_PACKAGE.test(s))) {
+        blocked.push(`${id} (excluded license/source)`);
+      } else if (!Object.hasOwn(PACKAGE_LICENSES, id)) {
+        blocked.push(`${id} (unknown license)`);
+      }
+    }
+    if (blocked.length > 0) {
+      throw new Error(`Unity release blocked by unverified or excluded packages: ${blocked.join(", ")}.`);
+    }
+    const packages = packageIds.map((id) => `${id}: ${PACKAGE_LICENSES[id]}`);
     const allNotices = Buffer.from(
       `${title}\n\n${notices}\n\nUnity packages\n${packages.join("\n")}\n\nThe game contains the Unity runtime, under the Unity Editor Software Terms.\n`,
     );
@@ -557,12 +575,21 @@ NOTICES.txt lists where every asset came from and its license.
     rmSync(pathBroker.resolveRelative(FRAMES_DIR), { recursive: true, force: true });
     const opening = JSON.parse(readFileSync(pathBroker.resolveRelative(OPENING), "utf8")) as CameraPath;
     const [main, ...others] = this.readWords(pathBroker);
-    const [first, camera, ...rest] = await Promise.all([
-      this.playThrough(pathBroker, opening, FRAMES_DIR, main, "medium"),
-      inFull ? this.measureCamera(pathBroker, opening) : undefined,
-      // At the largest size, which is where a longer language would run out of room.
-      ...(inFull ? others : []).map((words) => this.playThrough(pathBroker, opening, `${FRAMES_DIR}/${words.language}`, words, "large")),
-    ]);
+    const stop = new AbortController();
+    let first: Awaited<ReturnType<RealUnityEngineAdapter["playThrough"]>>;
+    let camera: CameraProof | undefined;
+    let rest: Array<Awaited<ReturnType<RealUnityEngineAdapter["playThrough"]>>>;
+    try {
+      [first, camera, ...rest] = await Promise.all([
+        this.playThrough(pathBroker, opening, FRAMES_DIR, main, "medium", stop.signal),
+        inFull ? this.measureCamera(pathBroker, opening, stop.signal) : undefined,
+        // At the largest size, which is where a longer language would run out of room.
+        ...(inFull ? others : []).map((words) => this.playThrough(pathBroker, opening, `${FRAMES_DIR}/${words.language}`, words, "large", stop.signal)),
+      ]);
+    } catch (err) {
+      stop.abort();
+      throw err;
+    }
     const subtitles = [first, ...rest].flatMap((run) => run.subtitles ?? []);
     return {
       // The other languages show the same places. Their last shot before play is there for the subtitles.
@@ -574,7 +601,7 @@ NOTICES.txt lists where every asset came from and its license.
   }
 
   /** Starts the packaged game and waits until it has played itself to the end. */
-  private async runGame(pathBroker: SafePathBroker, name: string, opening: CameraPath, folder: string, args: string[]): Promise<void> {
+  private async runGame(pathBroker: SafePathBroker, name: string, opening: CameraPath, folder: string, args: string[], signal?: AbortSignal): Promise<void> {
     const log = path.join(pathBroker.canonicalRoot, "Logs", `zoawu-${name}.log`);
     const play = await this.runner(
       pathBroker.resolveRelative(SLICE_BUILD),
@@ -582,7 +609,7 @@ NOTICES.txt lists where every asset came from and its license.
         ...["-screen-fullscreen", "0", "-screen-width", "1600", "-screen-height", "900", "-logFile", log],
         ...["-zoawu-playthrough", folder, ...args],
       ],
-      { timeoutMs: 240_000 + 3000 * opening.length_s, visible: true }, // a hidden window renders black
+      { timeoutMs: 240_000 + 3000 * opening.length_s, visible: true, signal }, // a hidden window renders black
     );
     if (play.exitCode === 0) return;
     const text = existsSync(log) ? readFileSync(log, "utf8") : "";
@@ -590,10 +617,10 @@ NOTICES.txt lists where every asset came from and its license.
     throw new Error(`The packaged game did not reach its ending (${name}). ${reason ?? `Exit code ${play.exitCode}.`}`);
   }
 
-  private async measureCamera(pathBroker: SafePathBroker, opening: CameraPath): Promise<CameraProof> {
+  private async measureCamera(pathBroker: SafePathBroker, opening: CameraPath, signal?: AbortSignal): Promise<CameraProof> {
     const folder = pathBroker.resolveRelative(`${FRAMES_DIR}/camera`);
     mkdirSync(folder, { recursive: true });
-    await this.runGame(pathBroker, "camera", opening, folder, ["-zoawu-camera"]);
+    await this.runGame(pathBroker, "camera", opening, folder, ["-zoawu-camera"], signal);
     const file = path.join(folder, "camera.json");
     if (!existsSync(file)) throw new Error("The packaged game kept no record of its camera.");
     const proof = proveCamera(JSON.parse(readFileSync(file, "utf8")) as CameraRecord, opening);
@@ -607,12 +634,13 @@ NOTICES.txt lists where every asset came from and its license.
     folder: string,
     words: WordFile | undefined,
     size: string,
+    signal?: AbortSignal,
   ): Promise<{ frames: string[]; recording?: string; subtitles?: SubtitleProof[] }> {
     const shots = pathBroker.resolveRelative(folder);
     mkdirSync(shots, { recursive: true });
     const inLanguage = words ? ` in ${words.name}` : "";
     const settings = words ? ["-zoawu-language", words.language, "-zoawu-subtitles", size] : [];
-    await this.runGame(pathBroker, `playthrough${words ? `-${words.language}` : ""}`, opening, shots, settings);
+    await this.runGame(pathBroker, `playthrough${words ? `-${words.language}` : ""}`, opening, shots, settings, signal);
 
     // One picture per shot of the opening, then play and the ending.
     const names = [...opening.shots.filter((s) => s.subject !== "player").map((s) => `${s.name}.png`), "play.png", "ending.png"];

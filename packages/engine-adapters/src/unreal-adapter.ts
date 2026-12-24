@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -18,7 +18,7 @@ export interface CommandExecutionResult {
 export type CommandRunner = (
   executable: string,
   args: string[],
-  options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; visible?: boolean; signal?: AbortSignal | undefined },
+  options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; visible?: boolean; signal?: AbortSignal | undefined; maxBuffer?: number },
 ) => Promise<CommandExecutionResult>;
 
 export const defaultCommandRunner: CommandRunner = (executable, args, options) =>
@@ -26,33 +26,99 @@ export const defaultCommandRunner: CommandRunner = (executable, args, options) =
     // Windows starts a batch file only through its shell, which reads the whole line: so each part stands in quotes of its own.
     const batch = /\.(?:bat|cmd)$/i.test(executable);
     if (batch && [executable, ...args].some((part) => /["%\r\n]/.test(part))) throw new Error("This cannot be handed to a batch file.");
-    // What a program started goes with it: a batch file that ends alone leaves an engine behind that fills the memory.
-    const end = () => {
-      if (process.platform === "win32" && child.pid) execFile("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true }, () => undefined);
-      else child.kill();
-    };
-    const clock = setTimeout(end, options.timeoutMs ?? 600_000);
-    const child = execFile(
+    const maxBuffer = options.maxBuffer ?? 32 * 1024 * 1024;
+    const child = spawn(
       batch ? "cmd.exe" : executable,
       batch ? ["/d", "/s", "/c", `"${[executable, ...args].map((part) => `"${part}"`).join(" ")}"`] : args,
       {
         windowsVerbatimArguments: batch,
         cwd: options.cwd,
-        encoding: "utf8",
         windowsHide: !options.visible,
         env: options.env ?? process.env,
-        maxBuffer: 32 * 1024 * 1024,
-      },
-      (error, stdout, stderr) => {
-        clearTimeout(clock);
-        options.signal?.removeEventListener("abort", end);
-        resolve({
-          exitCode: error ? (typeof error.code === "number" ? error.code : 1) : 0,
-          stdout,
-          stderr: stderr || (error?.message ?? ""),
-        });
+        detached: process.platform !== "win32",
+        stdio: ["ignore", "pipe", "pipe"],
       },
     );
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+    let outBytes = 0;
+    let errBytes = 0;
+    let overflowError: string | undefined;
+    let ended = false;
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    // What a program started goes with it: a batch file or shell that ends alone leaves an engine behind that fills the memory.
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      const pid = child.pid;
+      if (!pid) return;
+      if (process.platform === "win32") {
+        execFile("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true }, () => undefined);
+      } else {
+        try {
+          process.kill(-pid, "SIGTERM");
+        } catch {
+          try {
+            child.kill("SIGTERM");
+          } catch {}
+        }
+        killTimer = setTimeout(() => {
+          try {
+            process.kill(-pid, "SIGKILL");
+          } catch {
+            try {
+              child.kill("SIGKILL");
+            } catch {}
+          }
+        }, 1_000);
+        killTimer.unref();
+      }
+    };
+    const finish = (exitCode: number, errMsg = "") => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(clock);
+      options.signal?.removeEventListener("abort", end);
+      if (killTimer && child.pid && process.platform !== "win32") {
+        try {
+          process.kill(-child.pid, 0);
+        } catch {
+          clearTimeout(killTimer);
+        }
+      }
+      resolve({
+        exitCode,
+        stdout: Buffer.concat(outChunks).toString("utf8"),
+        stderr: Buffer.concat(errChunks).toString("utf8") || errMsg,
+      });
+    };
+    const take = (chunks: Buffer[], chunk: Buffer, kind: "stdout" | "stderr") => {
+      if (overflowError) return;
+      const next = kind === "stdout" ? (outBytes += chunk.length) : (errBytes += chunk.length);
+      if (next > maxBuffer) {
+        overflowError = `${kind} maxBuffer length exceeded`;
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        end();
+        return;
+      }
+      chunks.push(chunk);
+    };
+    child.stdout?.on("data", (chunk: Buffer) => take(outChunks, chunk, "stdout"));
+    child.stderr?.on("data", (chunk: Buffer) => take(errChunks, chunk, "stderr"));
+    child.on("error", (error) => {
+      end();
+      finish(1, error.message);
+    });
+    child.on("close", (code, sig) => {
+      if (ended || overflowError) {
+        finish(code && code !== 0 ? code : 1, overflowError ?? (sig ? `Process terminated by ${sig}` : "Process terminated"));
+        return;
+      }
+      finish(code ?? (sig ? 1 : 0), sig ? `Process terminated by ${sig}` : "");
+    });
+    const clock = setTimeout(end, options.timeoutMs ?? 600_000);
     if (options.signal?.aborted) end();
     else options.signal?.addEventListener("abort", end, { once: true });
   });

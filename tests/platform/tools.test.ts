@@ -3,10 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { chooseTools, readGame, ZoawuEngine } from "@zoawu/core";
-import type { Tool } from "@zoawu/engine-adapters";
+import { MINDS, withoutPaidKeys, type Mind, type Tool } from "@zoawu/engine-adapters";
 import { freeFolder, startLocalDaemon } from "@zoawu/local-daemon";
-import { MINDS } from "@zoawu/engine-adapters";
-import { MindProvider } from "@zoawu/providers";
+import { askMind, MindProvider } from "@zoawu/providers";
 import { testServices } from "../support/doubles.js";
 
 const ready = (...ids: string[]) => ids.map((id) => ({ id, state: "ready" as const }));
@@ -118,5 +117,90 @@ describe("connected tools", () => {
     cleanups.push(() => rmSync(home, { recursive: true, force: true }));
     expect(freeFolder('Cold: "Water"?', home)).toBe(path.join(home, "Zoawu Games", "Cold Water"));
     expect(freeFolder("..", home)).toBe(path.join(home, "Zoawu Games", "New game"));
+  });
+
+  it("strips cloud-billing and custom base-URL env vars, requires a subscription on Claude, and blocks askMind when not signed in", async () => {
+    const vars = [
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_USE_FOUNDRY",
+      "ANTHROPIC_FOUNDRY_API_KEY",
+      "ANTHROPIC_BASE_URL",
+      "OPENAI_BASE_URL",
+    ] as const;
+    const saved = Object.fromEntries(vars.map((k) => [k, process.env[k]]));
+    const savedPath = process.env.PATH;
+    try {
+      for (const k of vars) process.env[k] = "1";
+      const cleaned = withoutPaidKeys();
+      for (const k of vars) expect(cleaned[k]).toBeUndefined();
+
+      const claude = MINDS.find((m) => m.tool === "claude")!;
+      const statusCall = (payload: unknown) => ({ exe: process.execPath, args: ["-e", `console.log(${JSON.stringify(JSON.stringify(payload))})`] });
+      expect(await claude.signedIn(statusCall({ loggedIn: true }))).toEqual({ yes: false });
+      expect(await claude.signedIn(statusCall({ loggedIn: true, subscriptionType: "  " }))).toEqual({ yes: false });
+      expect(await claude.signedIn(statusCall({ loggedIn: true, subscriptionType: "max" }))).toEqual({ yes: true, plan: "max" });
+
+      process.env.PATH = `${path.dirname(process.execPath)}${path.delimiter}${savedPath ?? ""}`;
+      let invoked = false;
+      const unsigned: Mind = {
+        tool: "fake",
+        program: path.basename(process.execPath, ".exe"),
+        signedIn: async () => ({ yes: false }),
+        args: () => {
+          invoked = true;
+          return ["-e", "console.log('{}')"];
+        },
+        answer: (out) => out,
+        login: "fake login",
+      };
+      await expect(askMind(unsigned, "hi", {})).rejects.toMatchObject({ kind: "auth" });
+      expect(invoked).toBe(false);
+    } finally {
+      for (const k of vars) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
+
+  it("rejects failed CLI exits and Claude is_error results in askMind", async () => {
+    const claude = MINDS.find((m) => m.tool === "claude")!;
+    expect(claude.answer(JSON.stringify({ type: "result", is_error: true, result: '{"ok":true}' }), "")).toBe("");
+
+    const savedPath = process.env.PATH;
+    try {
+      process.env.PATH = `${path.dirname(process.execPath)}${path.delimiter}${savedPath ?? ""}`;
+      const program = path.basename(process.execPath, ".exe");
+
+      const failedWithFile: Mind = {
+        tool: "codex-fail",
+        program,
+        signedIn: async () => ({ yes: true }),
+        args: ({ answerFile }) => [
+          "-e",
+          `require("fs").writeFileSync(${JSON.stringify(answerFile)}, '{"ok":true}'); process.exit(1);`,
+        ],
+        answer: (_printed, written) => written,
+        login: "codex login",
+      };
+      await expect(askMind(failedWithFile, "hi", {})).rejects.toMatchObject({ kind: "transient" });
+
+      const claudeError: Mind = {
+        ...claude,
+        program,
+        signedIn: async () => ({ yes: true, plan: "max" }),
+        args: () => [
+          "-e",
+          `console.log(${JSON.stringify(JSON.stringify({ type: "result", is_error: true, result: "503 overloaded" }))})`,
+        ],
+      };
+      await expect(askMind(claudeError, "hi", {})).rejects.toMatchObject({ kind: "transient" });
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
   });
 });

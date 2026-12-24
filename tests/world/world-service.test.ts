@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { WebSocket } from "ws";
 import { WorldRecipeSchema, type WorldPiece, type WorldRecipe } from "@zoawu/contracts";
 import { ZoawuEngine } from "@zoawu/core";
 import { EMPTY_WORLD, Library, recipeOf, scanMeasures, startLocalDaemon, type StartedDaemon, type Tools } from "@zoawu/local-daemon";
-import { PolyHaven, type ScanCard } from "@zoawu/providers";
+import { PolyHaven, type ScanCard, type ScanSource } from "@zoawu/providers";
 import * as minds from "../../services/local-daemon/src/runtime/minds.js";
 import { checkPlace, drawSky, settlePlace } from "../../services/local-daemon/src/world/place.js";
 import { fakeEditor, testServices } from "../support/doubles.js";
@@ -138,6 +138,56 @@ describe("a place, from the panel to the editor", () => {
     }
     expect((await call("GET", `/alley/file/${encodeURIComponent("../../../../x.png")}`)).status).toBe(403);
   });
+
+  it("leaves no partial scan on fetch failure, re-fetches missing files, and records the source license", async () => {
+    project("hybrid-consent");
+    await call("POST", "", { id: "alley" });
+    const { recipe, revision } = (await call("GET", "/alley")).json;
+
+    // 1. If catalog lookup fails during fetch, no partial Scans/<id> files are left behind.
+    const failCatalog = vi.spyOn(shelf, "catalog").mockRejectedValueOnce(new Error("catalog offline"));
+    recipe.pieces.push(crate);
+    const firstSave = (await call("PUT", "/alley", { recipe, revision })).json;
+    expect((await until((s) => s.failed.crate)).failed.crate).toContain("catalog offline");
+    expect(existsSync(path.join(root, "Scans", "crate"))).toBe(false);
+    expect(existsSync(path.join(root, "Scans")) ? readdirSync(path.join(root, "Scans")) : []).toEqual([]);
+    failCatalog.mockRestore();
+
+    // 2. Retry succeeds, and deleting an asset file while source.json remains triggers a re-fetch.
+    const secondSave = (await call("PUT", "/alley", { recipe, revision: firstSave.revision })).json;
+    expect((await until((s) => s.coming.length === 0 && !s.failed.crate)).failed).toEqual({});
+    expect(existsSync(path.join(root, "Scans", "crate", "crate.gltf"))).toBe(true);
+    const fetchedBefore = shelf.fetched.length;
+    rmSync(path.join(root, "Scans", "crate", "crate.gltf"));
+    await call("PUT", "/alley", { recipe, revision: secondSave.revision });
+    await expect.poll(() => existsSync(path.join(root, "Scans", "crate", "crate.gltf")), { timeout: 5_000 }).toBe(true);
+    expect(shelf.fetched.length).toBeGreaterThan(fetchedBefore);
+
+    // 3. Library.fetch records the source's output_license rather than hardcoding "cc0".
+    const ccBySource: ScanSource = {
+      tool: "ccby-lib",
+      manifest: {
+        ...shelf.manifest,
+        id: "ccby.library",
+        provider: "ccby-lib",
+        rights: { ...shelf.manifest.rights, output_license: "cc_by", commercial_use: "allowed_with_attribution", attribution_required: true },
+      },
+      has: (id) => id === "statue",
+      page: (id) => `https://example.invalid/${id}`,
+      catalog: async () => [{ id: "statue", name: "Statue", about: "", tags: [], size: [50, 50, 120], whole: [50, 50, 120], picture: "", by: ["Sculptor"] }],
+      scan: async (_kind, id) => [{ path: `${id}.gltf`, bytes: Buffer.from("{}") }],
+    };
+    const ccByLib = new Library(engine, { allowed: () => new Set(["ccby-lib"]) } as unknown as Tools, home, [ccBySource]);
+    const projectId = base.split("/")[5]!;
+    const statueWorld: WorldRecipe = { ...EMPTY_WORLD, pieces: [...EMPTY_WORLD.pieces, { id: "s1", what: "scan", scan: "statue", at: [0, 0, 0] }] };
+    ccByLib.want(projectId, statueWorld);
+    await expect.poll(() => existsSync(path.join(root, "Scans", "statue", "source.json")), { timeout: 5_000 }).toBe(true);
+    expect(JSON.parse(readFileSync(path.join(root, "Scans", "statue", "source.json"), "utf8"))).toMatchObject({
+      license: "cc_by",
+      by: ["Sculptor"],
+      files: ["statue.gltf"],
+    });
+  });
 });
 
 describe("a place from words", () => {
@@ -250,6 +300,32 @@ describe("a place from words", () => {
     }, things, surfaces);
     expect(recipe.pieces.find((p) => p.id === "rack-copy")).toMatchObject({ asset: mesh.asset, bounds: mesh.bounds, at: [0, 230, 0] });
     expect(unknown).toEqual(["/Game/Elsewhere"]);
+  });
+
+  it("ignores malformed or out-of-range streaming partials without losing the final pieces", async () => {
+    project("local-only");
+    await call("POST", "", { id: "alley" });
+    const initial = (await call("GET", "/alley")).json;
+    initial.recipe.pieces.push({ ...crate, id: "existing", scan: "crate", at: [300, 300, 0] });
+    await call("PUT", "/alley", initial);
+    const finalPiece = { ...none, id: "good-crate", kind: "scan" as const, scan: "crate", x: 100, y: 100, z: 0 };
+    const finalAnswer = { ...answer, name: "Safe Alley", pieces: [finalPiece], remove: [] };
+    const ask = vi.spyOn(minds, "askJson").mockImplementationOnce(async (_s, _m, opts) => {
+      opts.heard?.(null);
+      opts.heard?.({ pieces: "not-an-array", name: 42 });
+      opts.heard?.({
+        name: 123,
+        sky: { ...EMPTY_WORLD.sky, sun_height: 120 },
+        pieces: [{ ...none, id: "bad-box", kind: "box", x: 3e6, width: 100, depth: 100, height: 100 }],
+      });
+      return finalAnswer;
+    }).mockResolvedValueOnce({ ...finalAnswer, pieces: [] });
+    expect((await call("POST", "/alley/draw", { ask: "Add a crate." })).status).toBe(202);
+    const state = await until((s) => s.drawing?.said !== undefined || s.drawing?.problem);
+    expect(state.drawing.problem).toBeUndefined();
+    expect(ask).toHaveBeenCalled();
+    const saved = (await call("GET", "/alley")).json;
+    expect(saved.recipe.pieces.some((p: WorldPiece) => p.id === "good-crate")).toBe(true);
   });
 });
 

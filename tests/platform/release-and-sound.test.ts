@@ -248,4 +248,59 @@ describe("release archives", () => {
     expect(readdirSync(path.join(root, "Release"))).toEqual([]);
     expect(existsSync(builtIn())).toBe(false);
   });
+
+  it("blocks Unity release for unknown or excluded packages in manifest.json or packages-lock.json", async () => {
+    // Unknown top-level package in manifest.json
+    const a = fakeUnity(0);
+    writeFileSync(
+      path.join(a.root, "Packages", "manifest.json"),
+      JSON.stringify({ dependencies: { "com.unity.timeline": "1.8.9", "com.example.mystery": "1.0.0" } }),
+    );
+    await expect(a.adapter.exportRelease(new SafePathBroker(a.root), details)).rejects.toThrow(/com\.example\.mystery.*unknown license/i);
+    expect(existsSync(path.join(a.root, "Release"))).toBe(false);
+
+    // Transitive unknown package only in packages-lock.json
+    const b = fakeUnity(0);
+    writeFileSync(
+      path.join(b.root, "Packages", "packages-lock.json"),
+      JSON.stringify({
+        dependencies: {
+          "com.unity.timeline": { version: "1.8.9" },
+          "com.example.transitive": { version: "2.0.0" },
+        },
+      }),
+    );
+    await expect(b.adapter.exportRelease(new SafePathBroker(b.root), details)).rejects.toThrow(/com\.example\.transitive.*unknown license/i);
+    expect(existsSync(path.join(b.root, "Release"))).toBe(false);
+
+    // Excluded package source even under a known package ID or in packages-lock.json
+    const c = fakeUnity(0);
+    writeFileSync(
+      path.join(c.root, "Packages", "packages-lock.json"),
+      JSON.stringify({
+        dependencies: {
+          "com.coplaydev.unity-mcp": { version: "https://github.com/IvanMurzak/Unity-MCP.git" },
+        },
+      }),
+    );
+    await expect(c.adapter.exportRelease(new SafePathBroker(c.root), details)).rejects.toThrow(/excluded/i);
+    expect(existsSync(path.join(c.root, "Release"))).toBe(false);
+
+    // Table-listed packages and built-in com.unity.modules.* pass even with packages-lock.json
+    const d = fakeUnity(0);
+    writeFileSync(
+      path.join(d.root, "Packages", "packages-lock.json"),
+      JSON.stringify({
+        dependencies: {
+          "com.unity.timeline": { version: "1.8.9" },
+          "com.unity.cloud.gltfast": { version: "6.22.0" },
+          "com.unity.modules.audio": { version: "1.0.0" },
+        },
+      }),
+    );
+    expect(await d.adapter.exportRelease(new SafePathBroker(d.root), details)).toEqual([
+      "Release/Cold-Orbit-Source.zip",
+      "Release/Cold-Orbit-Win64.zip",
+    ]);
+  });
 });

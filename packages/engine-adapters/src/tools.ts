@@ -69,7 +69,20 @@ function terminal(command: string): void {
 }
 
 /** The keys that would make a signed-in program charge per use instead of using the subscription. */
-const PAID_KEYS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"];
+const PAID_KEYS = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_FOUNDRY_API_KEY",
+  "ANTHROPIC_BASE_URL",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "OPENAI_API_KEY",
+  "OPENAI_BASE_URL",
+  "CODEX_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+];
 export function withoutPaidKeys(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !PAID_KEYS.includes(key.toUpperCase())));
 }
@@ -97,11 +110,13 @@ export const MINDS: Mind[] = [
     signedIn: async (call) => {
       const { out } = await run(call, ["auth", "status"], { env: withoutPaidKeys() });
       const status = parsed(out) as { loggedIn?: boolean; subscriptionType?: string } | undefined;
-      return { yes: Boolean(status?.loggedIn), ...(status?.subscriptionType && { plan: status.subscriptionType }) };
+      const plan = typeof status?.subscriptionType === "string" ? status.subscriptionType.trim() : "";
+      return { yes: Boolean(status?.loggedIn && plan), ...(plan && { plan }) };
     },
     args: ({ schema, quick }) => ["-p", ...(quick ? ["--effort", "low"] : []), "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--json-schema", schema, "--tools", "", "--setting-sources", "", "--no-session-persistence", "--system-prompt", "You plan games. Answer only with the structure asked for."],
     answer: (printed) => {
-      const reply = parsed(printed.trimEnd().split("\n").findLast((line) => line.includes('"type":"result"')) ?? "") as { structured_output?: unknown; result?: string } | undefined;
+      const reply = parsed(printed.trimEnd().split("\n").findLast((line) => line.includes('"type":"result"')) ?? "") as { is_error?: boolean; structured_output?: unknown; result?: string } | undefined;
+      if (reply?.is_error) return "";
       return reply?.structured_output ? JSON.stringify(reply.structured_output) : (reply?.result ?? "");
     },
     adds: (line) => (line.includes("input_json_delta") ? ((parsed(line) as { event?: { delta?: { partial_json?: string } } } | undefined)?.event?.delta?.partial_json ?? "") : ""),

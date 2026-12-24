@@ -94,7 +94,7 @@ def scan_mesh(folder, name):
     place = f"{SCANS}/{slug}"
     if not unreal.EditorAssetLibrary.does_directory_exist(place) or not meshes(place):
         file = os.path.join(folder, slug, slug + ".gltf")
-        if not os.path.exists(file):
+        if not os.path.exists(file) or not os.path.exists(os.path.join(folder, slug, "source.json")):
             return None  # still on its way from the library
         take_in([file], place)
     found = meshes(place)
@@ -115,7 +115,7 @@ def surface_map(folder, slug, kind):
     if asset:
         return asset
     file = os.path.join(folder, slug, f"T_{slug}_{kind}.jpg")
-    if not os.path.exists(file):
+    if not os.path.exists(file) or not os.path.exists(os.path.join(folder, slug, "source.json")):
         return None
     take_in([file], place)
     asset = unreal.load_asset(f"{place}/T_{slug}_{kind}")
