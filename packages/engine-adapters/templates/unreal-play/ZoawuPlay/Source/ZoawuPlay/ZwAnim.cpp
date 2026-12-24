@@ -286,13 +286,14 @@ void UZwAnim::Feel(float DeltaSeconds)
 		Sense.Slope[i] = bFound ? Hit.ImpactNormal : FVector::UpVector;
 	}
 	const bool bSeatedNow = bSits || (IsActing() && Playing.Last().Clip.bSeat);
-	if (!bSeatedNow) { bSeat = false; SeatHigh = 0; }
-	else if (!Body.Hips.IsZero() && (!bSeat || FVector::DistSquared2D(Sense.Root.GetLocation(), SeatFrom) > 100.f))
+	if (!bSeatedNow) { bSeat = false; SeatHigh = SeatFor = 0; }
+	else if (!Body.Hips.IsZero() && (!bSeat || SeatFor < 3 || FVector::DistSquared2D(Sense.Root.GetLocation(), SeatFrom) > 100.f))
 	{
-		// The seat stays put once somebody sits on it.
+		// The seat stays put once somebody sits on it: until then the hips are still on their way down.
 		FHitResult Hit;
 		SeatHigh = Below(Body.Hips, 85, 22, Hit) ? Hit.ImpactPoint.Z - Under : 0;
 		SeatFrom = Sense.Root.GetLocation();
+		SeatFor += DeltaSeconds;
 		bSeat = true;
 	}
 	Sense.Seat = SeatHigh;

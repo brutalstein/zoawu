@@ -105,7 +105,12 @@ describe("C04: Durable Task DAG, CAS Revisions, Editor Locks & Crash Restart Rec
         expect.soft(engine.listAssetRevisions(project.project_id)).toEqual([]);
         const imports = engine.getProjectPathBroker(project.project_id).resolveRelative("Assets/Imported");
         expect.soft(existsSync(imports) ? readdirSync(imports) : []).toEqual([]);
-        expect.soft(engine.ledger.getSummary(project.project_id)).toMatchObject({ available_micros: 80, reserved_micros: 20, settled_micros: 0 });
+        expect.soft(engine.ledger.getSummary(project.project_id)).toMatchObject(
+          // A price the provider confirmed is a charge, also when the work fails later. Without one the hold stays for a person.
+          ["submit timeout", "missing cost", "over reserve"].includes(caseName)
+            ? { available_micros: 80, reserved_micros: 20, settled_micros: 0 }
+            : { available_micros: 80, reserved_micros: 0, settled_micros: 20 },
+        );
         const summary = engine.ledger.getSummary.bind(engine.ledger);
         vi.spyOn(engine.ledger, "getSummary").mockImplementationOnce((id) => {
           expect.soft(engine.zdb.db.isTransaction).toBe(true);

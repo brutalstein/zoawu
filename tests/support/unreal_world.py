@@ -244,6 +244,7 @@ class WorldTests(unittest.TestCase):
             self.assertEqual(state["owed"], ["bench"])
             self.assertEqual(self.actors, [])
             work.watch_hands = Mock()
+            work.looking_for = 0
             list(work.turn())
             self.assertEqual(read(self.root / "state.json")["missing_retries"], 1)
             work.looking_for = 0

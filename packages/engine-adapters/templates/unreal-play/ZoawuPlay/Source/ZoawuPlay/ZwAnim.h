@@ -148,7 +148,7 @@ private:
 	FZwGauge Sum;
 	float Lowered = 0, Gripping = 0, Out = 0;
 	FVector SeatFrom = FVector::ZeroVector;
-	float SeatHigh = 0;
+	float SeatHigh = 0, SeatFor = 0;
 	bool bSeat = false;
 
 	TArray<FPlaying> Playing;
