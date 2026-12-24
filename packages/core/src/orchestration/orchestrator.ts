@@ -97,12 +97,37 @@ export class ZoawuEngine {
 
   createProject(rawInput: CreateProjectInput): Project {
     const input = CreateProjectInputSchema.parse(rawInput);
+    const rootKey = (dir: string) => {
+      const resolved = path.resolve(dir);
+      return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    };
+    const takenBy = (key: string) => {
+      const rows = this.zdb.db
+        .prepare("SELECT name, local_root_path FROM projects")
+        .all() as Array<{ name: string; local_root_path: string }>;
+      return rows.find((row) => rootKey(row.local_root_path) === key);
+    };
+    const early = takenBy(rootKey(input.root_path));
+    if (early) {
+      throw new OrchestratorError(
+        "PROJECT_FOLDER_TAKEN",
+        `This folder already belongs to '${early.name}'. Pick another folder.`,
+      );
+    }
     const broker = new SafePathBroker(input.root_path);
     const projectId = input.project_id ?? `proj_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const rootHandle = `root_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const now = new Date().toISOString();
 
     this.zdb.transaction(() => {
+      // Checked inside the transaction so existing duplicate folders still open while new clashes are blocked.
+      const clash = takenBy(rootKey(broker.canonicalRoot));
+      if (clash) {
+        throw new OrchestratorError(
+          "PROJECT_FOLDER_TAKEN",
+          `This folder already belongs to '${clash.name}'. Pick another folder.`,
+        );
+      }
       this.zdb.db
         .prepare(
           `INSERT INTO projects
@@ -177,14 +202,25 @@ export class ZoawuEngine {
     });
   }
 
-  getProjectPathBroker(projectId: string): SafePathBroker {
+  getProjectRootPath(projectId: string): string {
     const row = this.zdb.db
       .prepare("SELECT local_root_path FROM projects WHERE project_id = ?")
       .get(projectId) as { local_root_path: string } | undefined;
     if (!row) {
       throw new OrchestratorError("PROJECT_NOT_FOUND", `Project not found: ${projectId}`);
     }
-    return new SafePathBroker(row.local_root_path);
+    return row.local_root_path;
+  }
+
+  listProjectRoots(): string[] {
+    const rows = this.zdb.db
+      .prepare("SELECT local_root_path FROM projects")
+      .all() as Array<{ local_root_path: string }>;
+    return rows.map((r) => r.local_root_path);
+  }
+
+  getProjectPathBroker(projectId: string): SafePathBroker {
+    return new SafePathBroker(this.getProjectRootPath(projectId));
   }
 
   listProjects(removed = false): Project[] {

@@ -377,17 +377,17 @@ export class RealUnityEngineAdapter implements EnginePort {
     };
   }
 
-  async compileAndCheck(projectRoot: string): Promise<{
+  async compileAndCheck(projectRoot: string, signal?: AbortSignal): Promise<{
     mode: "real";
     passed: boolean;
     errors: string[];
   }> {
-    const errors = await this.runEditor(projectRoot, "zoawu-batch-compile.log", []);
+    const errors = await this.runEditor(projectRoot, "zoawu-batch-compile.log", [], signal);
     return { mode: "real", passed: errors.length === 0, errors };
   }
 
   /** Runs the editor headless and returns what went wrong, or an empty list. */
-  private async runEditor(projectRoot: string, logName: string, args: string[]): Promise<string[]> {
+  private async runEditor(projectRoot: string, logName: string, args: string[], signal?: AbortSignal): Promise<string[]> {
     const { installation } = this.resolveInstallationForProject(projectRoot);
     const logFile = path.join(projectRoot, "Logs", logName);
     mkdirSync(path.dirname(logFile), { recursive: true });
@@ -396,7 +396,7 @@ export class RealUnityEngineAdapter implements EnginePort {
     const res = await this.runner(
       installation.editorExe,
       ["-batchmode", "-nographics", "-quit", "-projectPath", projectRoot, ...args, "-logFile", logFile],
-      { cwd: projectRoot, timeoutMs: 900_000 },
+      { cwd: projectRoot, timeoutMs: 900_000, ...(signal ? { signal } : {}) },
     );
 
     const logText = existsSync(logFile)
@@ -441,7 +441,7 @@ export class RealUnityEngineAdapter implements EnginePort {
   }
 
   /** `inFull` plays a packaged game in all its languages and measures its camera, not only once to its ending. */
-  async buildSlice(step: SliceStep, pathBroker: SafePathBroker, inFull = true): Promise<SliceStepResult> {
+  async buildSlice(step: SliceStep, pathBroker: SafePathBroker, inFull = true, signal?: AbortSignal): Promise<SliceStepResult> {
     const root = pathBroker.canonicalRoot;
     if (step === "prepare" || step === "scene") {
       this.resolveInstallationForProject(root);
@@ -460,16 +460,18 @@ export class RealUnityEngineAdapter implements EnginePort {
       root,
       `zoawu-${step}.log`,
       method ? ["-executeMethod", `Zoawu.Editor.ZoawuBuildRunner.${method}`] : [],
+      signal,
     );
     if (errors.length > 0) throw new Error(errors.join("; "));
     const missing = outputs.filter((file) => !existsSync(pathBroker.resolveRelative(file)));
     if (missing.length > 0) throw new Error(`Unity finished without writing ${missing.join(", ")}.`);
-    return { mode: "real", outputs, frames: [], ...(step === "package" && (await this.playSlice(pathBroker, inFull))) };
+    return { mode: "real", outputs, frames: [], ...(step === "package" && (await this.playSlice(pathBroker, inFull, signal))) };
   }
 
   async exportRelease(
     pathBroker: SafePathBroker,
     { title, notices }: { title: string; notices: string },
+    signal?: AbortSignal,
   ): Promise<string[]> {
     const root = pathBroker.canonicalRoot;
     const { descriptor } = this.resolveInstallationForProject(root);
@@ -533,13 +535,13 @@ NOTICES.txt lists where every asset came from and its license.
         process.platform === "win32"
           ? ["-xf", pathBroker.resolveRelative(source), "-C", away]
           : ["-q", pathBroker.resolveRelative(source), "-d", away],
-        { timeoutMs: 300_000 },
+        { timeoutMs: 300_000, ...(signal ? { signal } : {}) },
       );
       if (unpacked.exitCode !== 0) throw new Error(`The source package could not be unpacked: ${unpacked.stderr}`);
       const copy = new SafePathBroker(path.join(away, name));
       // The compiler writes the folder's path, and with it the user's name, into the game's DLL.
       writeFileSync(copy.resolveRelative("Assets/csc.rsp"), `-pathmap:"${copy.canonicalRoot}"=${name}\n`);
-      await this.buildSlice("package", copy, false);
+      await this.buildSlice("package", copy, false, signal);
       await writeZip(
         pathBroker.resolveRelative(game),
         [
@@ -571,11 +573,14 @@ NOTICES.txt lists where every asset came from and its license.
    * ending. One more time it takes no pictures and measures its camera. They play next to each other:
    * a playthrough mostly waits for its own clock. `inFull` is false for a copy of a game already proved.
    */
-  private async playSlice(pathBroker: SafePathBroker, inFull: boolean): Promise<Omit<SliceStepResult, "mode" | "outputs">> {
+  private async playSlice(pathBroker: SafePathBroker, inFull: boolean, signal?: AbortSignal): Promise<Omit<SliceStepResult, "mode" | "outputs">> {
     rmSync(pathBroker.resolveRelative(FRAMES_DIR), { recursive: true, force: true });
     const opening = JSON.parse(readFileSync(pathBroker.resolveRelative(OPENING), "utf8")) as CameraPath;
     const [main, ...others] = this.readWords(pathBroker);
     const stop = new AbortController();
+    const forward = () => stop.abort(signal?.reason);
+    if (signal?.aborted) forward();
+    else signal?.addEventListener("abort", forward, { once: true });
     let first: Awaited<ReturnType<RealUnityEngineAdapter["playThrough"]>>;
     let camera: CameraProof | undefined;
     let rest: Array<Awaited<ReturnType<RealUnityEngineAdapter["playThrough"]>>>;
@@ -589,6 +594,8 @@ NOTICES.txt lists where every asset came from and its license.
     } catch (err) {
       stop.abort();
       throw err;
+    } finally {
+      signal?.removeEventListener("abort", forward);
     }
     const subtitles = [first, ...rest].flatMap((run) => run.subtitles ?? []);
     return {

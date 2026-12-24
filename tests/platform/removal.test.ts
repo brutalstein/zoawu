@@ -214,4 +214,60 @@ describe("what is removed", () => {
     expect((await call("PUT", `/${id}`, { name: "Trial two" })).json.project.name).toBe("Trial two");
     expect((await call("GET", "")).json.projects).toHaveLength(1);
   });
+
+  it("removes and lists a project even when its folder is gone or cannot be created", async () => {
+    const blockedRoot = path.join(home, "blocked-game");
+    mkdirSync(blockedRoot);
+    const target = { platform: "windows-x64" as const, resolution: [1920, 1080] as [number, number], fps_goal: 60 };
+    const blocked = engine.adoptProject({ name: "Blocked", root_path: blockedRoot, engine: { id: "unreal", version: "5.9" }, target, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } });
+    const blockedFolder = engine.getProjectRootPath(blocked.project_id);
+    // Replacing the folder with a regular file makes mkdirSync fail like an inaccessible drive.
+    rmSync(blockedRoot, { recursive: true, force: true });
+    writeFileSync(blockedRoot, "not-a-dir");
+
+    const deletedRoot = path.join(home, "deleted-game");
+    mkdirSync(deletedRoot);
+    const deleted = engine.adoptProject({ name: "Deleted", root_path: deletedRoot, engine: { id: "unreal", version: "5.9" }, target, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } });
+    const deletedFolder = engine.getProjectRootPath(deleted.project_id);
+    rmSync(deletedRoot, { recursive: true, force: true });
+
+    const delBlocked = await call("DELETE", `/${blocked.project_id}`);
+    expect(delBlocked).toEqual({ status: 200, json: { folder: blockedFolder } });
+    const delDeleted = await call("DELETE", `/${deleted.project_id}`);
+    expect(delDeleted).toEqual({ status: 200, json: { folder: deletedFolder } });
+    expect(existsSync(deletedRoot)).toBe(false);
+
+    const listed = await call("GET", "?removed=1");
+    expect(listed.status).toBe(200);
+    expect(listed.json.projects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ project_id: blocked.project_id, folder: blockedFolder }),
+        expect.objectContaining({ project_id: deleted.project_id, folder: deletedFolder }),
+      ]),
+    );
+    expect(existsSync(deletedRoot)).toBe(false);
+  });
+
+  it("rejects concurrent restore and forget on a pending trash item and fails if files are gone", async () => {
+    const broker = engine.getProjectPathBroker(id);
+    lay("world/alley.json", "recipe");
+    lay("Saved/World/alley/take.png", "pic");
+    const gate = Promise.withResolvers<void>();
+    const pendingTrash = new Trash();
+    const removed = pendingTrash.put(broker, { what: "place", of: "alley", name: "Alley" }, ["world/alley.json", "Saved/World/alley"], gate.promise);
+
+    const forgetting = pendingTrash.forget(broker, removed.id);
+    await expect(pendingTrash.bringBack(broker, removed.id)).rejects.toMatchObject({ code: "TRASH_BUSY" });
+    gate.resolve();
+    await forgetting;
+    expect(existsSync(at("world/alley.json"))).toBe(false);
+    await expect(pendingTrash.bringBack(broker, removed.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    // Even when thing.json remains, bringBack must fail if the backed-up files were removed.
+    lay("world/plaza.json", "recipe");
+    const plaza = pendingTrash.put(broker, { what: "place", of: "plaza", name: "Plaza" }, ["world/plaza.json"]);
+    await pendingTrash.settled(plaza.id);
+    rmSync(at(`.zoawu-trash/${plaza.id}/files`), { recursive: true, force: true });
+    await expect(pendingTrash.bringBack(broker, plaza.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
 });

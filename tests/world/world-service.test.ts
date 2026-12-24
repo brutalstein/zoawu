@@ -1,12 +1,13 @@
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { createServer, request } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { WorldRecipeSchema, type WorldPiece, type WorldRecipe } from "@zoawu/contracts";
 import { PolicyBroker, SafePathBroker, ZoawuEngine } from "@zoawu/core";
-import { EMPTY_WORLD, Library, recipeOf, scanMeasures, startLocalDaemon, type StartedDaemon, type Tools } from "@zoawu/local-daemon";
+import { EMPTY_WORLD, Library, Live, recipeOf, scanMeasures, startLocalDaemon, type StartedDaemon, type Tools } from "@zoawu/local-daemon";
 import { PolyHaven, type ScanCard, type ScanSource } from "@zoawu/providers";
 import * as minds from "../../services/local-daemon/src/runtime/minds.js";
 import { checkPlace, drawSky, settlePlace } from "../../services/local-daemon/src/world/place.js";
@@ -479,6 +480,27 @@ describe("the live picture", () => {
     expect((await left).playerId).toBe(playerId);
     expect(watched()).toBe(false);
     editor.close();
+  });
+
+  it("turns away an upgrade after the server closes without crashing", async () => {
+    const server = createServer();
+    const live = new Live(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+    let written = "";
+    const fakeSocket = Object.assign(new EventEmitter(), {
+      destroy: vi.fn(),
+      end: vi.fn((chunk?: string) => {
+        written += chunk ?? "";
+      }),
+    });
+    expect(() =>
+      server.emit("upgrade", { headers: { host: "127.0.0.1:0" }, url: "/v1/live/watch/x" }, fakeSocket, Buffer.alloc(0)),
+    ).not.toThrow();
+    expect(written).toContain("403 Forbidden");
+    live.close();
+    expect(server.listenerCount("upgrade")).toBe(0);
+    await closed;
   });
 
   it("takes in a model of the person's own, once, and asks nobody outside for it", async () => {

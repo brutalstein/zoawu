@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CastIdSchema, MissionSchema, SitePlanSchema, type Mission, type SitePlan } from "@zoawu/contracts";
 import { buildSite, chooseMoves, chooseSounds, dressPeople, OrchestratorError, stageMission, writeFileAtomicSync, type Goods, type MoveBook, type SafePathBroker, type SiteLook, type SoundBook, type Wardrobe, type ZoawuEngine } from "@zoawu/core";
-import { bringPacks, bringPlay, bringPlugins, hasAsset, packsOf, playBook, RealUnrealEngineAdapter, readUProject } from "@zoawu/engine-adapters";
+import { bringPacks, bringPlay, bringPlugins, hasAsset, killProcessTree, packsOf, playBook, RealUnrealEngineAdapter, readUProject } from "@zoawu/engine-adapters";
 import { z } from "zod";
 import type { MindChoice } from "../runtime/minds.js";
 import { Line } from "../runtime/line.js";
@@ -121,18 +121,59 @@ function follow(file: string, tell: (said: string) => void): () => void {
 }
 
 const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, exe, tell }) => {
+  signal?.throwIfAborted();
   const began = Date.now(), current = `${log}.${randomUUID()}.log`;
   rmSync(log, { force: true });
   const unfollow = tell && follow(current, tell);
-  const failed = await new Promise<string | undefined>((resolve, reject) => {
-    const game = spawn(
-      exe ?? unreal().editorExe,
-      [...(exe ? [map] : [projectFile, map, "-game"]), "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-ExecCmds=r.MotionBlur.Amount 0", "-LogCmds=LogTemp Verbose", `-abslog=${current}`],
-      { stdio: "ignore", timeout: TRIAL_MS, ...(signal && { signal }) },
-    );
-    game.once("error", reject);
-    game.once("exit", (code, killed) => resolve(code === 0 ? undefined : `The self-player exited with ${killed ?? `code ${code}`}.`));
-  }).finally(unfollow);
+  let aborted = false;
+  let failed: string | undefined;
+  try {
+    failed = await new Promise<string | undefined>((resolve, reject) => {
+      const game = spawn(
+        exe ?? unreal().editorExe,
+        [...(exe ? [map] : [projectFile, map, "-game"]), "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-ExecCmds=r.MotionBlur.Amount 0", "-LogCmds=LogTemp Verbose", `-abslog=${current}`],
+        { stdio: "ignore", detached: process.platform !== "win32" },
+      );
+      let settled = false;
+      let killTimer: ReturnType<typeof setTimeout> | undefined;
+      let stopTimer: ReturnType<typeof setTimeout> | undefined;
+      const cleanup = (): void => {
+        clearTimeout(trialTimer);
+        if (killTimer) clearTimeout(killTimer);
+        if (stopTimer) clearTimeout(stopTimer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const done = (err?: unknown, message?: string): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (err !== undefined) reject(err);
+        else resolve(message);
+      };
+      const onAbort = (): void => {
+        aborted = true;
+        killTimer = killProcessTree(game);
+        stopTimer = setTimeout(() => done(signal?.reason ?? new Error("Stopped.")), STOP_MS);
+        stopTimer.unref();
+      };
+      const trialTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
+        killTimer = killProcessTree(game);
+      }, TRIAL_MS);
+      trialTimer.unref();
+      if (signal?.aborted) onAbort();
+      else signal?.addEventListener("abort", onAbort, { once: true });
+      game.once("error", (err) => done(err));
+      game.once("exit", (code, killed) => {
+        if (aborted) done(signal?.reason ?? new Error("Stopped."));
+        else done(undefined, code === 0 ? undefined : `The self-player exited with ${killed ?? `code ${code}`}.`);
+      });
+    });
+  } catch (error) {
+    rmSync(current, { force: true, maxRetries: 5, retryDelay: 50 });
+    throw error;
+  } finally {
+    unfollow?.();
+  }
   const text = existsSync(current) ? readFileSync(current, "utf8") : "";
   if (existsSync(current)) renameSync(current, log);
   const trial = readTrial(text, (Date.now() - began) / 1000);

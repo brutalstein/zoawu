@@ -147,6 +147,10 @@ export class Tools {
     this.kits.stop(id);
   }
 
+  stopAll(): Promise<void> {
+    return this.kits.stopAll();
+  }
+
   /** Opens the program's own way to uninstall it. The person confirms there. */
   remove(id: string): void {
     const { installer, name } = this.find(id);

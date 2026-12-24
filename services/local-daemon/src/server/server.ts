@@ -177,6 +177,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const detectedUiDir = candidateUiDirs.find((dir) => existsSync(path.join(dir, "index.html")));
   const uiDistDir = options.uiDistDir ?? detectedUiDir;
 
+  const shutdown = new AbortController();
   const departments = new Departments(services, `daemon-worker-${process.pid}`);
   /** Work that Studio follows in the task list instead of waiting for the answer. */
   const inBackground = (projectId: string, work: Promise<unknown>) =>
@@ -307,7 +308,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       if (method === "GET" && url.pathname === "/v1/projects") {
         const removed = url.searchParams.has("removed");
         const projects = engine.listProjects(removed);
-        sendJson(res, 200, { projects: removed ? projects.map((p) => ({ ...p, folder: engine.getProjectPathBroker(p.project_id).canonicalRoot })) : projects });
+        sendJson(res, 200, { projects: removed ? projects.map((p) => ({ ...p, folder: engine.getProjectRootPath(p.project_id) })) : projects });
         return;
       }
 
@@ -351,7 +352,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         (url.pathname === "/v1/projects/create" || url.pathname === "/v1/projects/adopt")
       ) {
         const body = await readJsonBody(req);
-        if (!body.root_path) body.root_path = freeFolder(String(body.name ?? ""));
+        if (!body.root_path) body.root_path = freeFolder(String(body.name ?? ""), undefined, engine.listProjectRoots());
         const toolset = body.toolset === undefined ? undefined : ToolsetSchema.parse(body.toolset);
         const brief = body.brief === undefined ? undefined : briefOf(body);
         const project = url.pathname.endsWith("/adopt")
@@ -370,14 +371,18 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       const projMatch = /^\/v1\/projects\/([^/]+)$/.exec(url.pathname);
       if (method === "DELETE" && projMatch?.[1]) {
         const projectId = projMatch[1];
-        for (const { id, open } of world.list(projectId).places) if (open) world.close(projectId, id);
-        for (const { id, open } of cast.list(projectId).people) if (open) cast.close(projectId, id);
-        for (const { id, open } of films.list(projectId).scenes) if (open) films.close(projectId, id);
-        await plays.stopAll(projectId);
-        await arcade.stop(projectId);
-        await maker.stopAll(projectId);
+        const folder = engine.getProjectRootPath(projectId);
+        stage.closeProject(folder);
+        easel.dropProject(projectId);
+        await Promise.all([
+          departments.stopAll(projectId),
+          plays.stopAll(projectId),
+          arcade.stop(projectId),
+          maker.stopAll(projectId),
+          recordings.stopAll(folder),
+        ]);
         engine.setProjectRemoved(projectId, true);
-        sendJson(res, 200, { folder: engine.getProjectPathBroker(projectId).canonicalRoot });
+        sendJson(res, 200, { folder });
         return;
       }
       if (method === "GET" && projMatch?.[1]) {
@@ -458,7 +463,21 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
       if (method === "POST" && url.pathname === "/v1/pick-folder") {
-        sendJson(res, 200, { folder: await pickFolder() });
+        const pickEnd = new AbortController();
+        const abort = () => pickEnd.abort();
+        const onClose = () => {
+          if (!res.writableEnded) abort();
+        };
+        if (shutdown.signal.aborted) abort();
+        else shutdown.signal.addEventListener("abort", abort, { once: true });
+        res.once("close", onClose);
+        try {
+          const folder = await pickFolder(pickEnd.signal);
+          if (!res.writableEnded && !res.destroyed) sendJson(res, 200, { folder });
+        } finally {
+          shutdown.signal.removeEventListener("abort", abort);
+          res.off("close", onClose);
+        }
         return;
       }
 
@@ -759,6 +778,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         error: { code: "NOT_FOUND", message: `Unknown route: ${method} ${url.pathname}` },
       });
     } catch (err) {
+      if (res.writableEnded || res.destroyed) return;
       const safeMessage = redactSecrets(err instanceof Error ? err.message : String(err), [token]);
       if (err instanceof BodyTooLarge) {
         sendJson(res, 413, { error: { code: "BODY_TOO_LARGE", message: safeMessage } });
@@ -842,9 +862,10 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     endpointFile,
     close: async () => {
       try {
+        shutdown.abort();
         live.close();
         easel.close();
-        await Promise.all([plays.stopAll(), arcade.stop(), maker.stopAll(), recordings.stopAll()]);
+        await Promise.all([departments.stopAll(), services.tools.stopAll(), plays.stopAll(), arcade.stop(), maker.stopAll(), recordings.stopAll()]);
         await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
           server.close((err) => (err ? reject(err) : resolve()));
         })]);

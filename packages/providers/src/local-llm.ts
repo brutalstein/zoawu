@@ -282,6 +282,7 @@ export class LocalLlmProvider implements ProviderAdapter {
     if (!buf) {
       throw new ProviderAdapterError("permanent", `Unknown local LLM job: ${providerJobId}`);
     }
+    this.outputs.delete(providerJobId);
     return {
       bytes: buf,
       sha256: createHash("sha256").update(buf).digest("hex"),

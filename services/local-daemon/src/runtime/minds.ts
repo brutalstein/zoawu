@@ -83,7 +83,14 @@ export async function askJson<S extends z.ZodType>(
       },
     }),
   });
-  const { response } = JSON.parse((await adapter.download(job.providerJobId)).bytes.toString("utf8")) as { response: string };
+  let bytes: Buffer;
+  try {
+    ({ bytes } = await adapter.download(job.providerJobId));
+  } finally {
+    // Drop any response buffer kept in the adapter, including after failed downloads.
+    await adapter.cancel(job.providerJobId).catch(() => undefined);
+  }
+  const { response } = JSON.parse(bytes.toString("utf8")) as { response: string };
   let json: unknown;
   try {
     json = JSON.parse(response);

@@ -40,13 +40,27 @@ const at = (frames: number[], share: number) => [...frames].sort((a, b) => a - b
  * Plays a light game as hands would: on a slow phone and on a computer, once by its own player and once by nobody.
  * What a game must do whatever it is about is checked here; how it looks is judged from the pictures.
  */
-export async function tryArcade(html: string, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void, spans = { plays: PLAYS_MS, idles: IDLES_MS }): Promise<ArcadeTrial> {
+export async function tryArcade(
+  html: string,
+  design: ArcadeDesign,
+  signal: AbortSignal,
+  tell: (said: string) => void,
+  spans: { plays: number; idles: number; limit?: number } = { plays: PLAYS_MS, idles: IDLES_MS },
+  open: () => Promise<Browser> = openBrowser,
+): Promise<ArcadeTrial> {
   signal.throwIfAborted();
-  const browser = await openBrowser();
-  const stop = () => void browser.close();
+  const browser = await open();
+  if (signal.aborted) {
+    await browser.close().catch(() => undefined);
+    signal.throwIfAborted();
+  }
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new Error("The game froze.")), spans.limit ?? spans.plays * 3 + 30_000).unref();
+  const stop = () => void browser.close().catch(() => undefined);
   signal.addEventListener("abort", stop, { once: true });
+  deadline.signal.addEventListener("abort", stop, { once: true });
   const faults: string[] = [], pictures: ArcadeTrial["pictures"] = [];
-  const open = async ({ name, ...device }: typeof PHONE | typeof DESK, seed: number) => {
+  const openPage = async ({ name, ...device }: typeof PHONE | typeof DESK, seed: number) => {
     const context = await browser.newContext(device), page = await context.newPage();
     await context.route("**/*", (route) => route.abort()); // it needs nothing from anywhere
     page.on("console", (said) => said.type() === "error" && faults.push(`On a ${name}, the console says: ${said.text().slice(0, 400)}`));
@@ -60,7 +74,7 @@ export async function tryArcade(html: string, design: ArcadeDesign, signal: Abor
   const look = (page: Page) => page.evaluate(() => window.__zw.look());
 
   const played = async (device: typeof PHONE | typeof DESK) => {
-    const { page, ready } = await open(device, 7);
+    const { page, ready } = await openPage(device, 7);
     if (!ready) return undefined;
     await page.waitForTimeout(500);
     await picture(page, `${device.name}-1-title`);
@@ -95,7 +109,7 @@ export async function tryArcade(html: string, design: ArcadeDesign, signal: Abor
     return { best, rounds, most, frames: frames.slice(20) };
   };
   const idled = async () => {
-    const { page, ready } = await open(DESK, 7);
+    const { page, ready } = await openPage(DESK, 7);
     if (!ready) return undefined;
     await page.evaluate(() => window.__zw.begin());
     let score = 0, over = false;
@@ -107,8 +121,26 @@ export async function tryArcade(html: string, design: ArcadeDesign, signal: Abor
     return { score, over };
   };
 
+  let cancelAbort = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    const fail = () => reject(signal.aborted ? signal.reason : deadline.signal.reason);
+    cancelAbort = () => {
+      signal.removeEventListener("abort", fail);
+      deadline.signal.removeEventListener("abort", fail);
+    };
+    if (signal.aborted || deadline.signal.aborted) fail();
+    else {
+      signal.addEventListener("abort", fail, { once: true });
+      deadline.signal.addEventListener("abort", fail, { once: true });
+    }
+  });
+  void aborted.catch(() => undefined);
+
   try {
-    const [phone, desk, idle] = await Promise.all([played(design.shape === "portrait" ? PHONE : FLAT_PHONE), played(DESK), idled()]);
+    const [phone, desk, idle] = await Promise.race([
+      Promise.all([played(design.shape === "portrait" ? PHONE : FLAT_PHONE), played(DESK), idled()]),
+      aborted,
+    ]);
     signal.throwIfAborted();
     for (const [name, trial] of [["phone", phone], ["computer", desk]] as const) {
       if (!trial) continue;
@@ -124,9 +156,19 @@ export async function tryArcade(html: string, design: ArcadeDesign, signal: Abor
     return { faults: [...new Set(faults)].slice(0, 10), told, pictures: pictures.sort((a, b) => b.name.localeCompare(a.name) * -1) };
   } catch (error) {
     signal.throwIfAborted();
+    if (deadline.signal.aborted) {
+      return {
+        faults: [...new Set([...faults, "The game froze and stopped answering (possible infinite loop in create, update, or bot)."])].slice(0, 10),
+        told: "The game froze",
+        pictures: pictures.sort((a, b) => a.name.localeCompare(b.name)),
+      };
+    }
     throw error;
   } finally {
+    clearTimeout(timer);
+    cancelAbort();
     signal.removeEventListener("abort", stop);
+    deadline.signal.removeEventListener("abort", stop);
     await browser.close().catch(() => undefined);
   }
 }

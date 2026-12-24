@@ -1,12 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ArcadeDesign } from "@zoawu/contracts";
+import { writeFileAtomicSync } from "@zoawu/core";
 import { findProgram, run } from "./tools.js";
 import { filesUnder, writeZip } from "./zip.js";
 
 const LEAST_ANDROID = 26;
+/** One keytool run per keystore file so concurrent exports never corrupt it. */
+const makingKey = new Map<string, Promise<void>>();
 
 export interface AndroidKit {
   /** Folder of the build tools, the platform's `android.jar`, its number, and where Java's programs are. */
@@ -135,13 +138,39 @@ export async function packAndroid(input: { kit: AndroidKit; design: ArcadeDesign
     await step("translating", kit.java("java"), ["-cp", path.join(kit.tools, "lib", "d8.jar"), "com.android.tools.r8.D8", "--release", "--lib", kit.platform, "--min-api", String(LEAST_ANDROID), "--output", ".", ...classes]);
     await step("adding the program", tool("aapt"), ["add", "bare.apk", "classes.dex"]);
     await step("aligning", tool("zipalign"), ["-f", "-p", "4", "bare.apk", "game.apk"]);
+    const keyId = process.platform === "win32" ? path.resolve(key.file).toLowerCase() : path.resolve(key.file);
+    while (makingKey.has(keyId)) {
+      await makingKey.get(keyId)?.catch(() => undefined);
+      signal?.throwIfAborted();
+    }
     if (!existsSync(key.file)) {
-      mkdirSync(path.dirname(key.file), { recursive: true });
-      await step("making a key", kit.java("keytool"), ["-genkeypair", "-keystore", key.file, "-storetype", "PKCS12", "-alias", "game", "-keyalg", "RSA", "-keysize", "3072", "-validity", "12000", "-dname", "CN=Zoawu game", "-storepass:env", "ZW_KEY"]);
+      const createKey = (async () => {
+        mkdirSync(path.dirname(key.file), { recursive: true });
+        const tempKey = path.join(path.dirname(key.file), `.${path.basename(key.file)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`);
+        try {
+          await step("making a key", kit.java("keytool"), ["-genkeypair", "-keystore", tempKey, "-storetype", "PKCS12", "-alias", "game", "-keyalg", "RSA", "-keysize", "3072", "-validity", "12000", "-dname", "CN=Zoawu game", "-storepass:env", "ZW_KEY"]);
+          try {
+            // Hard link publishes atomically without ever replacing a key that already exists.
+            linkSync(tempKey, key.file);
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException)?.code;
+            if (code === "EEXIST") return;
+            if (!existsSync(key.file)) renameSync(tempKey, key.file);
+          }
+        } finally {
+          rmSync(tempKey, { force: true });
+        }
+      })();
+      makingKey.set(keyId, createKey);
+      try {
+        await createKey;
+      } finally {
+        if (makingKey.get(keyId) === createKey) makingKey.delete(keyId);
+      }
     }
     await step("signing", kit.java("java"), ["-jar", path.join(kit.tools, "lib", "apksigner.jar"), "sign", "--ks", key.file, "--ks-key-alias", "game", "--ks-pass", "env:ZW_KEY", "game.apk"]);
     await step("checking the signature", kit.java("java"), ["-jar", path.join(kit.tools, "lib", "apksigner.jar"), "verify", "game.apk"]);
-    copyFileSync(path.join(at, "game.apk"), out);
+    writeFileAtomicSync(out, readFileSync(path.join(at, "game.apk")));
     if (bundle) {
       await step("linking the Play Store bundle", tool("aapt2"), ["link", "--proto-format", "-o", "linked.apk", ...link]);
       const linked = path.join(at, "linked");
@@ -160,7 +189,7 @@ export async function packAndroid(input: { kit: AndroidKit; design: ArcadeDesign
       ]);
       await step("signing the Play Store bundle", kit.java("jarsigner"), ["-keystore", key.file, "-storepass:env", "ZW_KEY", archive, "game"]);
       await step("checking the bundle signature", kit.java("jarsigner"), ["-verify", archive]);
-      copyFileSync(archive, bundle);
+      writeFileAtomicSync(bundle, readFileSync(archive));
     }
   } finally {
     rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

@@ -31,17 +31,19 @@ export class Live {
   /** Hears when the first page begins to watch, and when the last one leaves. */
   onWatched: (watched: boolean) => void = () => undefined;
 
+  private readonly onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // Nobody else listens here: an error of a caller that hangs up would end the daemon.
+    socket.on("error", () => socket.destroy());
+    const part = this.admit(request);
+    if (!part) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    this.sockets.handleUpgrade(request, socket, head, (ws) => (part === "editor" ? this.stream(ws) : this.watch(ws)));
+  };
+
   constructor(private readonly server: Server) {
-    server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-      // Nobody else listens here: an error of a caller that hangs up would end the daemon.
-      socket.on("error", () => socket.destroy());
-      const part = this.admit(request);
-      if (!part) {
-        socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
-        return;
-      }
-      this.sockets.handleUpgrade(request, socket, head, (ws) => (part === "editor" ? this.stream(ws) : this.watch(ws)));
-    });
+    server.on("upgrade", this.onUpgrade);
   }
 
   /** Where the editor sends its picture, and where a page of the Studio finds it. */
@@ -59,13 +61,16 @@ export class Live {
   }
 
   close(): void {
+    this.server.off("upgrade", this.onUpgrade);
     for (const ws of this.sockets.clients) ws.terminate();
     this.sockets.close();
   }
 
   /** Only somebody with the ticket, and no page of another site: a browser says where a page is from. */
   private admit(request: IncomingMessage): "editor" | "watch" | undefined {
-    const { port } = this.server.address() as AddressInfo;
+    const addr = this.server.address();
+    if (!addr || typeof addr === "string") return undefined;
+    const { port } = addr;
     const homes = [`127.0.0.1:${port}`, `localhost:${port}`];
     if (!homes.includes(request.headers.host ?? "")) return undefined;
     const from = request.headers.origin;

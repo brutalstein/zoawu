@@ -34,6 +34,8 @@ const WAIT_MS = 500;
 export class Trash {
   /** Files that an editor still holds follow later. */
   private readonly moving = new Map<string, Promise<void>>();
+  /** Items being restored or deleted right now, so the two cannot race on resume(). */
+  private readonly busy = new Set<string>();
 
   constructor(private readonly tries = TRIES, private readonly waitMs = WAIT_MS) {}
 
@@ -104,24 +106,41 @@ export class Trash {
   async bringBack(root: SafePathBroker, id: string): Promise<Removed> {
     const entry = this.read(root, id);
     if (!this.started(root, entry)) throw new OrchestratorError("NOT_FOUND", "This is not among the removed things any more.");
-    await this.resume(root, entry);
-    const { files, pending: _pending, identities: _identities, ...removed } = entry;
-    const there = files.filter((file) => existsSync(root.resolveRelative(`${HOME}/${id}/files/${file}`)));
-    if (there.some((file) => existsSync(root.resolveRelative(file)))) {
-      throw new OrchestratorError("NAME_TAKEN", `There is something new under the name of ${removed.name} now. Remove that first, then bring this back.`);
+    const folder = root.resolveRelative(`${HOME}/${id}`);
+    if (this.busy.has(folder)) throw new OrchestratorError("TRASH_BUSY", "This removed item is already being restored or deleted.");
+    this.busy.add(folder);
+    try {
+      await this.resume(root, entry);
+      const fresh = this.read(root, id);
+      const { files, pending: _pending, identities: _identities, ...removed } = fresh;
+      const there = files.filter((file) => existsSync(root.resolveRelative(`${HOME}/${id}/files/${file}`)));
+      if (there.length === 0) throw new OrchestratorError("NOT_FOUND", "This is not among the removed things any more.");
+      if (there.some((file) => existsSync(root.resolveRelative(file)))) {
+        throw new OrchestratorError("NAME_TAKEN", `There is something new under the name of ${removed.name} now. Remove that first, then bring this back.`);
+      }
+      // What it is known by comes last: until then it is still here, and can be asked for again.
+      for (const file of there.toReversed()) move(root.resolveRelative(`${HOME}/${id}/files/${file}`), root.resolveRelative(file));
+      rmSync(folder, { recursive: true, force: true });
+      return removed;
+    } finally {
+      this.busy.delete(folder);
     }
-    // What it is known by comes last: until then it is still here, and can be asked for again.
-    for (const file of there.toReversed()) move(root.resolveRelative(`${HOME}/${id}/files/${file}`), root.resolveRelative(file));
-    rmSync(root.resolveRelative(`${HOME}/${id}`), { recursive: true, force: true });
-    return removed;
   }
 
   /** For good. */
   async forget(root: SafePathBroker, id: string): Promise<void> {
     const entry = this.read(root, id);
     if (!this.started(root, entry)) throw new OrchestratorError("NOT_FOUND", "This is not among the removed things any more.");
-    await this.resume(root, entry);
-    rmSync(root.resolveRelative(`${HOME}/${id}`), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    const folder = root.resolveRelative(`${HOME}/${id}`);
+    if (this.busy.has(folder)) throw new OrchestratorError("TRASH_BUSY", "This removed item is already being restored or deleted.");
+    this.busy.add(folder);
+    try {
+      await this.resume(root, entry);
+      this.read(root, id);
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } finally {
+      this.busy.delete(folder);
+    }
   }
 
   /** Everything is where it belongs. */

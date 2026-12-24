@@ -4,12 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Browser } from "playwright-core";
 import { ArcadeDesignSchema } from "@zoawu/contracts";
-import { MemorySecretVault, SafePathBroker, type ZoawuEngine } from "@zoawu/core";
+import { MemorySecretVault, SafePathBroker, type SecretVault, type ZoawuEngine } from "@zoawu/core";
 import { webGame } from "@zoawu/engine-adapters";
 import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
 import { RECIPES, recipesFor } from "../../services/local-daemon/src/arcade/recipes.js";
-import type { ArcadeTrial } from "../../services/local-daemon/src/arcade/tester.js";
+import { tryArcade, type ArcadeTrial } from "../../services/local-daemon/src/arcade/tester.js";
 import { codeProblems, edited, type ArcadeGame } from "../../services/local-daemon/src/arcade/writer.js";
 import { design, FLAT } from "../support/arcade.js";
 
@@ -72,8 +73,19 @@ function player(page: string) {
   return { play: (window as typeof window & { play: (id: string) => void }).play, oscillated, played };
 }
 
-function make(hands: Partial<ArcadeHands> = {}) {
-  const engine = { getProject: () => ({ project_id: "p" }), getProjectPathBroker: () => new SafePathBroker(root), vault: new MemorySecretVault() } as unknown as ZoawuEngine;
+const persistentVault = (): SecretVault => Object.assign(new MemorySecretVault(), { backendName: "test-persistent-vault" });
+
+function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemorySecretVault()) {
+  const roots = new Map<string, string>([["p", root]]);
+  const engine = {
+    getProject: (id: string) => ({ project_id: id }),
+    getProjectPathBroker: (id: string) => {
+      const dir = roots.get(id) ?? path.join(home, `game-${id}`);
+      roots.set(id, dir);
+      return new SafePathBroker(dir);
+    },
+    vault,
+  } as unknown as ZoawuEngine;
   const all = {
     ask: vi.fn(async () => LIGHT_QUESTIONS.slice(0, 1)),
     read: vi.fn(async () => "notes"),
@@ -276,7 +288,7 @@ describe("the way of a light game", () => {
       }),
       windows: () => "csc.exe",
       packWindows: vi.fn(async ({ out }) => writeFileSync(out, "exe")),
-    });
+    }, persistentVault());
     expect(arcade.state("p")).toMatchObject({ now: null, problem: expect.stringContaining("stopped") });
     await arcade.again("p");
     await arcade.again("p", "export");
@@ -286,6 +298,139 @@ describe("the way of a light game", () => {
     expect(arcade.state("p").went.at(-1)?.said).toContain("Windows game (unsigned)");
     expect(JSON.stringify(arcade.state("p"))).not.toContain(keys[0]);
     expect(existsSync(path.join(root, "arcade", "out", "sky-hop.apk"))).toBe(true);
+  });
+
+  it("refuses ephemeral or unlocked Android keystores and serializes first-time key creation", async () => {
+    const kit = { tools: "", platform: "", level: 36, java: () => "" };
+    const keyFile = path.join(home, "keys", "android.p12");
+
+    // 1. Ephemeral vault refuses to create a persistent keystore.
+    const packEphemeral = vi.fn(async () => undefined);
+    const ephemeral = make({ ask: async () => [], android: () => kit, pack: packEphemeral });
+    await ephemeral.arcade.wish("p", { ask: "A jumper", mind });
+    expect(ephemeral.arcade.state("p").problem).toMatch(/persistent vault/i);
+    expect(packEphemeral).not.toHaveBeenCalled();
+    expect(existsSync(keyFile)).toBe(false);
+
+    // 2. An existing keystore without a password in the vault is neither overwritten nor deleted.
+    mkdirSync(path.dirname(keyFile), { recursive: true });
+    writeFileSync(keyFile, "existing-keystore");
+    const packLocked = vi.fn(async () => undefined);
+    const locked = make({ ask: async () => [], android: () => kit, pack: packLocked }, persistentVault());
+    await locked.arcade.again("p", "export");
+    expect(locked.arcade.state("p").problem).toMatch(/not in this computer's vault/i);
+    expect(packLocked).not.toHaveBeenCalled();
+    expect(readFileSync(keyFile, "utf8")).toBe("existing-keystore");
+
+    // 3. Concurrent first-time exports serialize keystore creation and share one password.
+    rmSync(keyFile, { force: true });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const passwords: string[] = [];
+    const firstEntered = Promise.withResolvers<void>();
+    const releaseFirst = Promise.withResolvers<void>();
+    const packConcurrent = vi.fn(async ({ out, bundle, key }: Parameters<NonNullable<ArcadeHands["pack"]>>[0]) => {
+      maxInFlight = Math.max(maxInFlight, ++inFlight);
+      passwords.push(key.password);
+      try {
+        if (passwords.length === 1) {
+          firstEntered.resolve();
+          await releaseFirst.promise;
+        }
+        if (!existsSync(key.file)) {
+          mkdirSync(path.dirname(key.file), { recursive: true });
+          writeFileSync(key.file, "created-once");
+        }
+        writeFileSync(out, "apk");
+        if (bundle) writeFileSync(bundle, "aab");
+      } finally {
+        inFlight--;
+      }
+    });
+    const both = make({ ask: async () => [], android: () => ({ missing: "the Android SDK" }), pack: packConcurrent }, persistentVault());
+    await both.arcade.wish("p", { ask: "First game", mind });
+    await both.arcade.wish("q", { ask: "Second game", mind });
+    both.hands.android = () => kit;
+    const exportP = both.arcade.again("p", "export");
+    await firstEntered.promise;
+    const exportQ = both.arcade.again("q", "export");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(maxInFlight).toBe(1);
+    releaseFirst.resolve();
+    await Promise.all([exportP, exportQ]);
+    expect(maxInFlight).toBe(1);
+    expect(passwords).toHaveLength(2);
+    expect(passwords[1]).toBe(passwords[0]);
+    expect(both.arcade.state("p").problem).toBeNull();
+    expect(both.arcade.state("q").problem).toBeNull();
+  });
+
+  it("blocks concurrent hand tuning and runs a wish queued during tune on the tuned design", async () => {
+    let seenMain: string | undefined;
+    const { arcade } = make({
+      ask: vi.fn(async () => []),
+      change: vi.fn(async (_: unknown, old: ArcadeGame, why: string) => {
+        if (why.includes("Make it faster")) seenMain = old.design.colors.main;
+        return old;
+      }),
+    });
+    await arcade.wish("p", { ask: "A jumper", mind });
+    const originalBpm = arcade.state("p").design!.music.bpm;
+
+    const first = arcade.tune("p", { colors: { main: "#112233" } });
+    const clash = arcade.tune("p", { music: { bpm: 90 } });
+    const queued = arcade.wish("p", { ask: "Make it faster", mind });
+    await expect(clash).rejects.toMatchObject({ code: "PLAY_BUSY" });
+    await first;
+    await queued;
+    await vi.waitFor(() => expect(seenMain).toBe("#112233"));
+    await vi.waitFor(() => expect(arcade.busy("p")).toBe(false));
+    expect(arcade.state("p").design?.colors.main).toBe("#112233");
+    expect(arcade.state("p").design?.music.bpm).toBe(originalBpm);
+  });
+
+  it("closes the browser if stopped while opening, and stops a frozen game on its deadline", async () => {
+    const closeAborted = vi.fn(async () => undefined);
+    const opening = Promise.withResolvers<Browser>();
+    const stop = new AbortController();
+    const abortedRun = tryArcade(
+      "<html></html>",
+      design(),
+      stop.signal,
+      () => undefined,
+      { plays: 50, idles: 50, limit: 200 },
+      () => opening.promise,
+    );
+    stop.abort(new Error("Stopped."));
+    opening.resolve({ close: closeAborted } as unknown as Browser);
+    await expect(abortedRun).rejects.toThrow("Stopped.");
+    expect(closeAborted).toHaveBeenCalledTimes(1);
+
+    const closeFrozen = vi.fn(async () => undefined);
+    const hungPage = {
+      on: () => undefined,
+      setContent: async () => undefined,
+      waitForFunction: async () => undefined,
+      evaluate: () => new Promise<never>(() => undefined),
+      context: () => ({ route: async () => undefined, close: async () => undefined, newCDPSession: async () => ({ send: async () => undefined }) }),
+      waitForTimeout: async () => undefined,
+      screenshot: async () => Buffer.from([1]),
+      locator: () => ({ click: async () => undefined }),
+    };
+    const frozenBrowser = {
+      newContext: async () => ({ route: async () => undefined, newPage: async () => hungPage, close: async () => undefined }),
+      close: closeFrozen,
+    } as unknown as Browser;
+    const frozen = await tryArcade(
+      "<html></html>",
+      design(),
+      new AbortController().signal,
+      () => undefined,
+      { plays: 20, idles: 20, limit: 60 },
+      async () => frozenBrowser,
+    );
+    expect(closeFrozen).toHaveBeenCalled();
+    expect(frozen.faults[0]).toMatch(/froze/i);
   });
 });
 

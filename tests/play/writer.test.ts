@@ -14,6 +14,7 @@ const writer = (answers: unknown[]) => {
     manifest: {},
     submit: async ({ params, heard }: { params: { prompt: string; schema: unknown }; heard?: (soFar: string) => void }) => (asked.push(params.prompt), schemas.push(params.schema), heard?.("{"), { providerJobId: "job" }),
     download: async () => ({ bytes: Buffer.from(JSON.stringify({ response: JSON.stringify(answers.shift()) })) }),
+    cancel: async () => ({}),
   };
   const services = { providers: new Map([["claude.subscription", adapter]]), localLlm: { manifest: { id: "local" } }, tools: { allowed: () => new Set(["claude"]) }, engine: { offlineMode: false, policy: { evaluateProvider: () => undefined } } };
   return { asked, schemas, services: services as unknown as LocalRuntimeServices };
