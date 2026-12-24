@@ -3,8 +3,8 @@ import { chance, over, pick, turned, type Goods, type Rect } from "./goods.js";
 
 /** Something that stands: `x`, `y` and `z` are the middle of its underside, in the frame of whoever asked. */
 export interface Put { role: string; asset: string; x: number; y: number; z: number; yaw: number }
-/** `z` where the floor is not at 0. */
-export interface Spot { act: SiteAct; x: number; y: number; z?: number; yaw: number }
+/** `z` where the floor is not at 0. `does`: what the hands do there, where the act alone does not tell. */
+export interface Spot { act: SiteAct; does?: string; x: number; y: number; z?: number; yaw: number }
 export interface Lamp { x: number; y: number; z: number; lumens: number; kelvin: number }
 type Point = { x: number; y: number; z?: number };
 export interface Furnished {
@@ -24,6 +24,11 @@ export interface Hole { side: "s" | "e" | "n" | "w"; from: number; to: number; w
 
 /** A group that belongs together. Its back is at y = 0 and it faces +y; for a group in the middle, 0 is its middle. */
 interface Group extends Pick<Furnished, "puts" | "spots" | "tops" | "lamps"> { rect: Rect; tall: number }
+
+/** What hands do before each piece of furniture: an act of `moves.json`. */
+const DOES: Partial<Record<string, string>> = { rack: "shelve", shelf: "shelve", wardrobe: "shelve", sideboard: "tend", bath: "scrub" };
+/** Work that one place offers as well as another. It needs something to work on. */
+export const handy = (act: SiteAct) => act === "valve" || act === "use" || act === "search";
 
 class Groups {
   constructor(private readonly goods: Goods, private readonly words: string) {}
@@ -58,7 +63,7 @@ class Groups {
       const x = s * (w / 2 + nw / 2 + 8);
       this.add(g, "nightstand", x, nd / 2 + 4);
       const lamp = this.add(g, "table-lamp", x, nd / 2 + 4, 0, nh);
-      if (lamp) g.lamps.push({ x, y: nd / 2 + 4, z: nh + lamp[2] * 0.7, lumens: 380, kelvin: 3900 });
+      if (lamp) g.lamps.push({ x, y: nd / 2 + 4, z: nh + lamp[2] * 0.7, lumens: 380, kelvin: 4500 });
       g.tops.push({ x: x + 9, y: nd / 2 + 15, z: nh });
     }
     g.spots.push({ act: "stand", x: 0, y: d + 45, yaw: -90 });
@@ -97,7 +102,7 @@ class Groups {
     this.add(g, "desk", 0, y + d / 2);
     this.add(g, "laptop", 0, y + 26, 180, h);
     const lamp = this.add(g, "table-lamp", -w / 2 + 28, y + d - 30, 0, h);
-    if (lamp) g.lamps.push({ x: -w / 2 + 28, y: y + d - 30, z: h + lamp[2] * 0.7, lumens: 380, kelvin: 3900 });
+    if (lamp) g.lamps.push({ x: -w / 2 + 28, y: y + d - 30, z: h + lamp[2] * 0.7, lumens: 380, kelvin: 4500 });
     this.add(g, "books", w / 2 - 34, y + d - 32, -20, h);
     g.tops.push({ x: w / 2 - 40, y: y + 24, z: h }, { x: w / 4, y: y + d - 24, z: h });
     this.seat(g, "type", 0, y - cd / 2 - 4, cd - 30);
@@ -126,10 +131,10 @@ class Groups {
     const g = this.start(), size = this.size(role);
     this.add(g, role, 0, size[1] / 2);
     const top = on ? this.add(g, on, 0, size[1] / 2, 0, size[2]) : undefined;
-    if (top && on === "table-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] + top[2] * 0.7, lumens: 380, kelvin: 3900 });
-    if (act) g.spots.push({ act, x: 0, y: size[1] + 38, yaw: -90 });
+    if (top && on === "table-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] + top[2] * 0.7, lumens: 380, kelvin: 4500 });
+    if (act) g.spots.push({ act, ...(handy(act) && DOES[role] && { does: DOES[role] }), x: 0, y: size[1] + 38, yaw: -90 });
     if (size[2] < 120) g.tops.push({ x: size[0] * 0.28, y: size[1] / 2, z: size[2] });
-    if (role === "floor-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] * 0.86, lumens: 620, kelvin: 3900 });
+    if (role === "floor-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] * 0.86, lumens: 620, kelvin: 4500 });
     return g;
   }
 }

@@ -21,6 +21,18 @@ describe("who wears what", () => {
     expect(slot(a, "Head").item).not.toBe(slot(b, "Head").item);
   });
 
+  it("reads the colour of each part, and how light it is said to be", () => {
+    const said = [
+      { id: "bar", look: "Teal short-sleeved shirt with palm print, cut-off whites, bottle opener on a lanyard.", colour: "#1f6f6b" },
+      { id: "maid", look: "Pale blue tunic and trousers", colour: "#c9d8e4" },
+      { id: "maid-dark", look: "blue tunic and trousers", colour: "#c9d8e4" },
+    ];
+    const { a, b, c } = dressPeople([who("a", "bar", "man"), who("b", "maid", "woman"), who("c", "maid-dark", "woman")], said, wardrobe) as Record<"a" | "b" | "c", ReturnType<typeof dressPeople>[string]>;
+    expect([slot(a, "Top Garment"), slot(a, "Bottom Garment")].map((p) => p.dyes!.PrimaryColor)).toEqual(["#2c5f63", "#eeece6"]);
+    expect(slot(b, "Bottom Garment").dyes).toEqual(slot(b, "Top Garment").dyes);
+    expect(parseInt(slot(b, "Top Garment").dyes!.PrimaryColor!.slice(1, 3), 16)).toBeGreaterThan(parseInt(slot(c, "Top Garment").dyes!.PrimaryColor!.slice(1, 3), 16) + 60);
+  });
+
   it("listens to what somebody looks like", () => {
     const { a, b, c } = dressPeople([who("a", "guest", "woman, tall, African", true), who("b", "waiter", "man, 60, Japanese, heavy, grey hair"), who("c", "guest", "man, bald", true)], outfits, wardrobe) as Record<"a" | "b" | "c", ReturnType<typeof dressPeople>[string]>;
     expect(slot(a, "Head").item).toMatch(/^TallFemale/);

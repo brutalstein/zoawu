@@ -24,18 +24,18 @@
     "surface": "oak_wood_planks",
     "tile": 240,
     "tone": [
-     0.95,
-     0.9,
-     0.84
+     1.08,
+     1.54,
+     1.98
     ]
    },
    "frame": {
     "surface": "oak_veneer_01",
     "tile": 180,
     "tone": [
-     0.55,
-     0.46,
-     0.38
+     0.58,
+     0.61,
+     0.84
     ]
    },
    "roof": {
@@ -49,7 +49,12 @@
    },
    "ceiling": {
     "surface": "bamboo_wall",
-    "tile": 240
+    "tile": 240,
+    "tone": [
+     1.1,
+     1.25,
+     1.45
+    ]
    },
    "stone": {
     "surface": "white_sandstone_blocks_02",

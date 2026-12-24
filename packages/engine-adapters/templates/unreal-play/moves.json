@@ -189,6 +189,7 @@
     "/Game/FreeAnimationsPack2/Animations/AS_DrinkingWineFromGlass"
    ],
    "loop": true,
+   "upper": true,
    "hold": {
     "mesh": "/Game/TropicalGardenLounge/Glasses/StaticMeshes/SM_GlassWine",
     "up": 0.55
@@ -242,6 +243,27 @@
   "valve": {
    "clips": [
     "/Game/FreeAnimationLibrary/Animations/Interaction/anim_OpeningValve_R"
+   ],
+   "loop": true
+  },
+  "tend": {
+   "clips": [
+    "/Game/Free/Animations/A_Inn_Wipe_Counter"
+   ],
+   "or": [
+    "/Game/Free/Animations/A_Bake_Knead_Loop"
+   ],
+   "loop": true
+  },
+  "shelve": {
+   "clips": [
+    "/Game/Free/Animations/A_Lib_Shelve_Loop"
+   ],
+   "loop": true
+  },
+  "scrub": {
+   "clips": [
+    "/Game/Free/Animations/A_Maid_Scrub"
    ],
    "loop": true
   }

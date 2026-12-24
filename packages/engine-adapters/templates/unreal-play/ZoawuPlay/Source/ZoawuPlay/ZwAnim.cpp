@@ -376,6 +376,7 @@ void UZwAnim::Feel(float DeltaSeconds)
 	// The ground is looked for where somebody may see the feet.
 	const float Under = Sense.Root.GetLocation().Z - 1;
 	FCollisionQueryParams Without(FName(TEXT("ZwFeet")), false, Pawn);
+	Without.AddIgnoredActor(Mesh->GetOwner()); // a dressed body is an actor of its own, with shoes to stand on
 	const FCollisionObjectQueryParams Hard(FCollisionObjectQueryParams::InitType(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)));
 	const auto Below = [&](const FVector& At, float From, float To, FHitResult& Hit)
 	{
@@ -383,7 +384,8 @@ void UZwAnim::Feel(float DeltaSeconds)
 	};
 	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
 	const float Away = Player && Player->PlayerCameraManager ? FVector::Dist(Player->PlayerCameraManager->GetCameraLocation(), Sense.Root.GetLocation()) : 0;
-	bSeen = Away < 3500 && Mesh->WasRecentlyRendered(0.3f);
+	// The mesh that leads a dressed body is not drawn itself, only the parts beside it are.
+	bSeen = Away < 3500 && Mesh->GetOwner()->WasRecentlyRendered(0.3f);
 	bClose = bSeen && Away < 1800;
 	for (int32 i = 0; i < 2; ++i)
 	{

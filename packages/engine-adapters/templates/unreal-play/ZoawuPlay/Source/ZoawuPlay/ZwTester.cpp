@@ -204,6 +204,7 @@ void AZwTester::Show(float DeltaSeconds)
 		{
 			if (FString(Scenes[FMath::Min<int32>(Scene, UE_ARRAY_COUNT(Scenes) - 1)].Name) != First) continue;
 			Hero->TeleportTo(Stage, FRotator::ZeroRotator);
+			Laws.Put(Hero);
 			Hand->SetControlRotation(FRotator::ZeroRotator);
 		}
 		if (Scene >= UE_ARRAY_COUNT(Scenes) || (Scene >= Alone && Scene - Alone >= Others.Num())) { Measure(); Stop(TEXT("everything was shown")); return; }
@@ -250,6 +251,7 @@ void AZwTester::Show(float DeltaSeconds)
 			{
 				AZwPerson* Who = Game->People.Last();
 				Who->TeleportTo(Hero->GetActorLocation() + Hero->GetActorForwardVector() * 85, FRotator(0, Hero->GetActorRotation().Yaw + 180, 0), false, true);
+				Laws.Put(Who);
 				Who->Fall(false, true, Hero->GetActorForwardVector() * 60);
 			}
 			if (When(1.f) && Game->People.Num()) Game->Drag(Game->People.Last());
@@ -274,12 +276,17 @@ void AZwTester::Show(float DeltaSeconds)
 		const FVector Middle = Who->GetActorLocation() - FVector(0, 0, 4);
 		if (bNew)
 		{
-			// From the side where nothing stands between.
+			// From the side with the most room, and never from behind what stands there.
+			FCollisionQueryParams Without(FName(TEXT("ZwShow")), false, Who);
+			if (Who->Skin) Without.AddIgnoredActor(Who->Skin);
+			float Most = 0;
 			for (const float Turn : { 35.f, -35.f, 75.f, -75.f, 120.f, -120.f, 180.f })
 			{
-				Beside = FRotator(0, Who->GetActorRotation().Yaw + Turn, 0).RotateVector(FVector(290, 0, 35));
+				// From the head: what a body leans on or works at stands lower.
+				const FVector Head = Who->Eyes(), Off = FRotator(0, Who->GetActorRotation().Yaw + Turn, 0).RotateVector(FVector(290, 0, 10));
 				FHitResult Wall;
-				if (!GetWorld()->LineTraceSingleByChannel(Wall, Middle, Middle + Beside * 1.1f, ECC_Visibility, FCollisionQueryParams(FName(TEXT("ZwShow")), false, Who))) break;
+				const float Free = GetWorld()->SweepSingleByChannel(Wall, Head, Head + Off, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(14), Without) ? Wall.Time : 1;
+				if (Free > Most + 0.05f) { Most = Free; Beside = Head + Off * Free - Middle; }
 			}
 			Note(FString::Printf(TEXT("%s is %s, who does %s"), *Name, *Who->Spec.Id.ToString(), *Who->Anim()->Acting().ToString()));
 		}
@@ -421,7 +428,8 @@ bool AZwTester::Evade(float DeltaSeconds, FZwWill& Will)
 	{
 		// Whoever has had to turn back this often goes through with it. Whoever only waits has nothing to go through with.
 		const bool bIdle = Game->IsTrapSet() && Plan.Last().StartsWith(TEXT("dead:"));
-		if (!Against.Num() || (Evaded >= 8 && !bIdle)) return false;
+		// So does whoever is turned back by the same one again and again: that one stands there for good.
+		if (!Against.Num() || (!bIdle && (Evaded >= 8 || TurnedBy.FindRef(Against[0]->Spec.Id) >= 3))) return false;
 		// Try nearest spots first so the first clear refuge ends the search.
 		TArray<TPair<double, const FZwSpot*>> Spots;
 		for (const FZwSpot& Spot : Game->Mission->Spots)
@@ -450,6 +458,7 @@ bool AZwTester::Evade(float DeltaSeconds, FZwWill& Will)
 		}
 		if (!bFound) return false;
 		++Evaded;
+		++TurnedBy.FindOrAdd(Against[0]->Spec.Id);
 		Hiding = 60;
 		PeekIn = 0;
 		bBarred = false;
@@ -686,6 +695,7 @@ void AZwTester::Tick(float DeltaSeconds)
 		Plan.Pop();
 		On = 0;
 		Evaded = 0;
+		TurnedBy.Reset();
 		Waited = 0;
 		Halted = 0;
 		Side = 0;

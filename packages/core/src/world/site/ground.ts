@@ -78,7 +78,7 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
       out.tops.push({ x: x + 12, y: -34, z: 110 });
       put("glass", x + 40, -40, 0, 110, false);
     }
-    for (const x of [-120, 100]) out.spots.push({ act: "use", x, y: -140, yaw: 90 });
+    for (const x of [-120, 100]) out.spots.push({ act: "use", does: "tend", x, y: -140, yaw: 90 });
     for (const x of [-260, 0, 260]) put("shelf", x, -340, 0);
     for (const x of [-330, 330]) table(x, 220);
     out.lamps.push({ x: -170, y: 0, z: 262, lumens: 900, kelvin: 3500 }, { x: 170, y: 0, z: 262, lumens: 900, kelvin: 3500 });
@@ -114,7 +114,7 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
       out.spots.push({ act: "rest", x: beside, y: y + 520, z: top, yaw: 90 });
     }
     for (const x of [-315, 315]) out.tops.push({ x, y: y + 440, z: top + put("side-table", x, y + 440, 0, top)[2] });
-    out.spots.push({ act: "valve", x: -760, y: y - 420, z: top, yaw: 180 });
+    out.spots.push({ act: "valve", does: "scrub", x: -760, y: y - 420, z: top, yaw: 180 });
     for (const s of [-1, 1]) { lamp(s * (ew - 60), y - ed + 60, top); put("plant", s * (ew - 110), y + ed - 110, 0, top); }
     out.free.push(...[-700, -500, 500, 700].map((x) => ({ x, y: y - 500, z: top })));
   }
@@ -134,7 +134,8 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
     for (const x of [-650, -230]) for (const y of [-530, -370]) drawing.posts.push({ at: [x, y], from: 0, to: 240, wide: 12 });
     drawing.roof = { kind: "thatch", at: [-440, -450], size: [460, 200], base: 240, over: 50, pitch: 24 };
     for (const [x, y] of [[-590, -400], [-545, -405], [-300, -400]] as const) put("basket", x, y, chance(`${words} ${x}`) * 30, 6);
-    out.spots.push({ act: "search", x: -440, y: -400, yaw: -90 }, { act: "valve", x: 560, y: 0, yaw: 0 });
+    put("rack", 640, 0, 90);
+    out.spots.push({ act: "search", does: "shelve", x: -440, y: -400, yaw: -90 }, { act: "valve", does: "shelve", x: 560, y: 0, yaw: 0 });
     lamp(620, -480);
     table(0, 250, 0, "yard-");
   }

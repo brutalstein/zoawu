@@ -40,7 +40,10 @@ namespace
 			At.X = FMath::RoundToFloat(At.X * Space.Scale) / Space.Scale;
 			At.Y = FMath::RoundToFloat(At.Y * Space.Scale) / Space.Scale;
 			const float Down = FMath::Max(1.f, FMath::RoundToFloat(1.5f * Unit * Space.Scale)) / Space.Scale;
-			FSlateDrawElement::MakeText(Out, ++Layer, Space.ToPaintGeometry(Extent, FSlateLayoutTransform(At + FVector2f(0, Down))), Words, Type, ESlateDrawEffect::None, FLinearColor(0, 0, 0, Colour.A * 0.55f));
+			// Words stand on leaves and on white sand alike: a dark rim keeps them readable on both.
+			FSlateFontInfo Dark = Type;
+			Dark.OutlineSettings = FFontOutlineSettings(2, FLinearColor(0, 0, 0, Colour.A * 0.4f));
+			FSlateDrawElement::MakeText(Out, ++Layer, Space.ToPaintGeometry(Extent, FSlateLayoutTransform(At + FVector2f(0, Down))), Words, Dark, ESlateDrawEffect::None, FLinearColor(0, 0, 0, Colour.A * 0.6f));
 			FSlateDrawElement::MakeText(Out, ++Layer, Space.ToPaintGeometry(Extent, FSlateLayoutTransform(At)), Words, Type, ESlateDrawEffect::None, Colour);
 			return Extent.X;
 		}

@@ -297,6 +297,18 @@ describe("a site", () => {
     expect(inside).toEqual([]);
   });
 
+  it("lets hands work only on something that stands before them", () => {
+    const plan = atoll(), acts = Object.keys((read("moves.json") as { acts: object }).acts);
+    // One more person for every kind of handwork in every room: more than there are things to work on.
+    const round = (act: "valve" | "search") => plan.buildings.flatMap((b) => b.rooms).slice(0, 12).map((r) => ({ in: r.id, act, seconds: 30, says: "" }));
+    for (const act of ["valve", "search"] as const) plan.people.push({ ...plan.people.find((p) => p.role === "staff")!, id: `worker-${act}`, name: act, carries: [], round: round(act) });
+    const { mission } = build(plan), own = new Set(mission.people.filter((p) => p.id.startsWith("worker-")).flatMap((p) => p.route.map((r) => r.spot)));
+    const done = mission.spots.filter((s) => own.has(s.id)).map((s) => s.act);
+    expect(done.filter((act) => act !== "stand" && !acts.includes(act))).toEqual([]);
+    expect(done).toEqual(expect.arrayContaining(["shelve", "tend", "stand"]));
+    expect(done.filter((act) => act === "valve" || act === "search")).toEqual([]);
+  });
+
   it("puts houses on dry land and boats in the water", () => {
     const land = new Land(built.recipe.pieces.find((p) => p.what === "land")!);
     for (const id of ["pavilion", "residence", "spa", "works"]) {
