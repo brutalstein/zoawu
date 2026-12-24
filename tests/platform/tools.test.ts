@@ -3,9 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { asksForRoom, chooseTools, readGame, ZoawuEngine } from "@zoawu/core";
-import { MINDS, withoutPaidKeys, type Mind, type Tool } from "@zoawu/engine-adapters";
+import { MINDS, withoutPaidKeys, type Mind, type TokenUse, type Tool } from "@zoawu/engine-adapters";
 import { freeFolder, startLocalDaemon } from "@zoawu/local-daemon";
-import { askMind, loadForgeKits, MindProvider } from "@zoawu/providers";
+import { askMind, loadForgeKits, LocalLlmProvider, MindProvider } from "@zoawu/providers";
+import { SitePlanSchema } from "@zoawu/contracts";
+import { askJson } from "../../services/local-daemon/src/runtime/minds.js";
 import { testServices } from "../support/doubles.js";
 
 const ready = (...ids: string[]) => ids.map((id) => ({ id, state: "ready" as const }));
@@ -81,15 +83,16 @@ describe("tool set", () => {
 });
 
 describe("connected tools", () => {
-  async function studio(answer: string) {
+  async function studio(answer: string, used?: TokenUse) {
     const home = mkdtempSync(path.join(os.tmpdir(), "zoawu-tools-"));
     const engine = new ZoawuEngine({ dbPath: path.join(home, "z.db"), artifactsDir: path.join(home, "a"), offlineMode: false });
     const claude: Tool = { id: "claude", name: "Claude", group: "mind", does: "Reads.", get: "https://claude.com", sends: "The brief", probe: async () => ({ state: "ready" }) };
     const services = testServices(engine, home, [claude]);
     const asked: string[] = [];
     services.providers.register(
-      new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt) => {
+      new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, _schema, heard) => {
         asked.push(prompt);
+        if (used) heard?.used?.(used);
         return answer;
       }),
     );
@@ -107,9 +110,46 @@ describe("connected tools", () => {
       });
       return { status: res.status, body: (await res.json()) as Record<string, any> };
     };
-    return { home, call, asked };
+    return { home, call, asked, engine, services };
   }
   const reading = { kind: "Third-person action", view: "third", space: "open", people: 3, realism: 3, speech: 2, film: 2, combat: 3 };
+
+  it("counts what the minds of a project took, also when the answer was of no use", async () => {
+    const told = await studio("no answer at all", { input: 1200, cached: 1000, output: 300 });
+    await told.call("POST", "/tools/claude/allow", { on: true });
+    const project = told.engine.createProject({ name: "Count", root_path: path.join(told.home, "game"), engine: { id: "unreal", version: "5.9" }, privacy: "hybrid-consent", budget: { currency: "USD", max_micros: 0 } });
+    const ask = () => askJson(told.services, { tool: "claude" }, { project, prompt: "hi", schema: SitePlanSchema });
+    await expect(ask()).rejects.toThrow(/no usable answer/);
+    await expect(ask()).rejects.toThrow();
+    told.engine.noteTokens(project.project_id, { tool: "codex" });
+    const sum = { asked: 3, untold: 1, input: 2400, cached: 2000, output: 600 };
+    expect((await told.call("GET", `/projects/${project.project_id}`)).body.tokens).toEqual(sum);
+    expect(told.engine.exportAuditReport(project.project_id).tokens).toEqual(sum);
+  });
+
+  it("reads what a question took out of what each program prints", () => {
+    const [claude, codex] = ["claude", "codex"].map((tool) => MINDS.find((m) => m.tool === tool)!);
+    expect(claude!.used!(`{"type":"system"}\n${JSON.stringify({ type: "result", is_error: true, usage: { input_tokens: 4, cache_creation_input_tokens: 100, cache_read_input_tokens: 900, output_tokens: 50 } })}\n`)).toEqual({ input: 1004, cached: 900, output: 50 });
+    expect(codex!.used!(`{"type":"turn.started"}\n${JSON.stringify({ type: "turn.completed", usage: { input_tokens: 700, cached_input_tokens: 600, output_tokens: 20 } })}\n`)).toEqual({ input: 700, cached: 600, output: 20 });
+    for (const mind of [claude!, codex!]) expect(mind.used!("it stopped")).toBeUndefined();
+  });
+
+  it("hears a local model while it writes, and says what is wrong when it cannot", async () => {
+    const ask = (answer: () => Promise<Response>, more: object = {}) => new LocalLlmProvider({ fetchFn: async (url) => (String(url).endsWith("/api/show") ? Response.json({ license: "MIT License" }) : answer()) })
+      .submit({ projectId: "p", taskId: "t", idempotencyKey: "k", capability: "gdd_draft", accessMode: "LOCAL", params: { prompt: "hi" }, ...more });
+    const heard: string[] = [], used: unknown[] = [];
+    // The pieces of a line do not have to come together, nor those of a letter.
+    const bytes = Buffer.from([{ response: '{"a":' }, { response: '"ğ"}' }, { response: "", done: true, prompt_eval_count: 30, eval_count: 7 }].map((part) => JSON.stringify(part)).join("\n"));
+    const stream = new ReadableStream({ start(to) { for (const byte of bytes) to.enqueue(Uint8Array.of(byte)); to.close(); } });
+    await ask(async () => new Response(stream), { heard: (soFar: string) => heard.push(soFar), used: (tokens: unknown) => used.push(tokens) });
+    expect([heard, used]).toEqual([['{"a":', '{"a":"ğ"}'], [{ input: 30, cached: 0, output: 7 }]]);
+    await expect(ask(async () => { throw new TypeError("fetch failed"); })).rejects.toMatchObject({ kind: "transient", message: expect.stringContaining("Ollama does not answer") });
+    await expect(ask(async () => new Response('{"error":"model requires more system memory"}', { status: 500 }))).rejects.toThrow(/memory .* is full/);
+    await expect(ask(async () => Response.json({ error: "CUDA error: out of memory" }))).rejects.toThrow(/memory .* is full/);
+    const end = new AbortController();
+    end.abort(new Error("Stopped."));
+    await expect(ask(async () => { throw new TypeError("aborted"); }, { signal: end.signal })).rejects.toThrow("Stopped.");
+  });
 
   it("asks an online tool only after the person turned it on", async () => {
     const { home, call, asked } = await studio(JSON.stringify({ title: "Cold Water", ...reading }));

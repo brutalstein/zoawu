@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArcadeDesign } from "@zoawu/contracts";
 import { Chat, type ChatAbout, type Mark } from "../play/Chat";
 import { time } from "../play/steps";
-import { arcadeApi, retryLoad, UNREACHABLE, type ArcadeFileKind, type ArcadeState } from "../shared/api";
+import { arcadeApi, retryLoad, UNREACHABLE, type ArcadeFileKind, type ArcadeState, type TokenSum } from "../shared/api";
 import { settled } from "../shared/Menu";
 import { handOver } from "../shared/papers";
 import { Segments, Slider } from "../shared/parts";
@@ -44,6 +44,7 @@ const MOST_MARK = 3_000_000;
 interface ArcadeProps {
   projectId: string;
   name: string;
+  tokens: TokenSum;
   brief: string | null;
   minds: readonly Mind[];
   picked: string | undefined;
@@ -201,6 +202,7 @@ export function Arcade(props: ArcadeProps) {
       mark={mark}
       state={state}
       words={words}
+      tokens={props.tokens}
       brief={state.wish ? null : props.brief}
       pending={pending}
       ready={holds}

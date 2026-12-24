@@ -42,6 +42,8 @@ export interface ProviderSubmitRequest {
   heard?: (soFar: string) => void;
   /** Somebody watches it being written: rather soon than thought through to the end. */
   quick?: boolean | undefined;
+  /** Hears what the question took, also when no good answer came of it. Not every provider can tell. */
+  used?: ((tokens: { input: number; cached: number; output: number }) => void) | undefined;
   /** Nobody waits for the answer any more. */
   signal?: AbortSignal | undefined;
 }

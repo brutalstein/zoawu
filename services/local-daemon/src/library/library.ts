@@ -1,15 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Project, WorldRecipe } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
-import { AmbientCg, PolyHaven, type ScanCard, type ScanKind, type ScanSource } from "@zoawu/providers";
+import { ProviderAdapterError } from "@zoawu/provider-sdk";
+import { AmbientCg, PolyHaven, type ScanCard, type ScanFile, type ScanKind, type ScanSource } from "@zoawu/providers";
 import { isOwn } from "./models.js";
 import { packMaps } from "./maps.js";
 import type { Tools } from "../runtime/tools.js";
 
 const DAY_MS = 86_400_000;
 const AT_ONCE = 3;
+const TRIES = 3;
 
 interface Wanted {
   projectId: string;
@@ -45,6 +48,7 @@ export class Library {
     private readonly tools: Tools,
     private readonly homeDir: string,
     private readonly sources: readonly ScanSource[] = [new PolyHaven(), new AmbientCg(packMaps)],
+    private readonly waitMs = 1500,
   ) {}
 
   /** What every library that is on has. One that does not answer leaves the others to be used. */
@@ -160,7 +164,7 @@ export class Library {
     this.permit(source, privacy);
     const [card, files] = [
       (await this.listOf(source, kind)).find((c) => c.id === id),
-      await source.scan(kind, id),
+      await this.scan(source, wanted),
     ];
     if (!this.coming.has(wanted)) return;
     const target = root.resolveRelative(`Scans/${id}`);
@@ -191,6 +195,23 @@ export class Library {
     } catch (error) {
       rmSync(staging, { recursive: true, force: true });
       throw error;
+    }
+  }
+
+  /** A free file may be asked for again. A line that is gone comes back in a moment, or it is said in plain words. */
+  private async scan(source: ScanSource, wanted: Wanted): Promise<ScanFile[]> {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await source.scan(wanted.kind, wanted.id);
+      } catch (error) {
+        const lost = error instanceof TypeError && /fetch failed|terminated|network/i.test(error.message);
+        const again = lost || (error instanceof ProviderAdapterError && error.retryable);
+        if (again && tries < TRIES && this.coming.has(wanted)) {
+          await sleep(this.waitMs * tries, undefined, { ref: false });
+          continue;
+        }
+        throw lost ? new ProviderAdapterError("transient", `${source.manifest.provider} cannot be reached. Look at your internet connection, then open the place again.`, true) : error;
+      }
     }
   }
 

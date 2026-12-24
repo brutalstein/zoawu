@@ -26,6 +26,14 @@ export interface BudgetSummary {
   available_micros: number;
 }
 
+export interface TokenSum {
+  asked: number;
+  untold: number;
+  input: number;
+  cached: number;
+  output: number;
+}
+
 export type GddItem = GddRevision;
 
 export interface LocalModel {
@@ -365,7 +373,7 @@ export const studioApi = {
   doctor: () => request<DoctorData>("/v1/doctor"),
   listProjects: () => request<{ projects: ProjectSummary[] }>("/v1/projects"),
   getProject: (id: string) =>
-    request<{ project: ProjectSummary; budget: BudgetSummary; gdd: GddItem | null; brief: string | null; toolset: Toolset | null }>(
+    request<{ project: ProjectSummary; budget: BudgetSummary; tokens: TokenSum; gdd: GddItem | null; brief: string | null; toolset: Toolset | null }>(
       `/v1/projects/${encodeURIComponent(id)}`,
     ),
   removedProjects: () => request<{ projects: Array<ProjectSummary & { folder: string }> }>("/v1/projects?removed=1"),

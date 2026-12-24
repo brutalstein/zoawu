@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { CONTRACT_SCHEMA_VERSION, type AccessMode, type ProviderManifest, type Quote } from "@zoawu/contracts";
-import { launch, MINDS, run, withoutPaidKeys, type Mind } from "@zoawu/engine-adapters";
+import { launch, MINDS, run, withoutPaidKeys, type Mind, type TokenUse } from "@zoawu/engine-adapters";
 import {
   ProviderAdapterError,
   type ProviderAdapter,
@@ -13,10 +13,10 @@ import {
 } from "@zoawu/provider-sdk";
 
 /** Asks one program one question. Tests answer in its place. */
-export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
+export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; used?: ((tokens: TokenUse) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
 
 /** The program runs in an empty folder of its own, so it sees nothing of the computer but the question. */
-export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, quick, pictures = [] } = {}) => {
+export const askMind: AskMind = async (mind, prompt, schema, { heard, used, signal, quick, pictures = [] } = {}) => {
   const call = launch(mind.program, mind.script);
   if (!call) throw new ProviderAdapterError("permanent", `${mind.tool} is not installed on this computer.`);
   if (!(await mind.signedIn(call)).yes) {
@@ -36,6 +36,8 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, qu
     };
     // A whole street takes the best of them several minutes to write down.
     const { ok, out, err } = await run(call, mind.args(ask), { input: pictures.length && mind.input ? mind.input(prompt, pictures) : prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: 900_000, signal, ...(heard && mind.adds && { heard: listen }) });
+    const tokens = mind.used?.(out);
+    if (tokens) used?.(tokens);
     const answer = ok ? mind.answer(out, existsSync(ask.answerFile) ? readFileSync(ask.answerFile, "utf8") : "") : "";
     if (!ok || !answer) {
       const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no use left for now" : /\b503\b|overloaded/i.test(err + out) ? "its service is busy" : ok ? "it gave no answer" : "it stopped";
@@ -99,7 +101,7 @@ export class MindProvider implements ProviderAdapter {
   }
 
   async submit(req: ProviderSubmitRequest): Promise<ProviderJobHandle> {
-    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, signal: req.signal, quick: req.quick, pictures: req.pictures });
+    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, used: req.used, signal: req.signal, quick: req.quick, pictures: req.pictures });
     const providerJobId = `${this.mind.tool}_${randomUUID().slice(0, 8)}`;
     this.answers.set(providerJobId, Buffer.from(JSON.stringify({ response })));
     return { providerJobId, status: "succeeded", actualMicros: 0 };

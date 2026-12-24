@@ -7,9 +7,10 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runProgram } from "../../services/local-daemon/src/library/maker.js";
 import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, SecurityPathError, ZoawuEngine, type ThingSound } from "@zoawu/core";
-import { bringPacks, bringPlay, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
+import { bringPacks, bringPlay, memoryFull, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { recordLines } from "../../services/local-daemon/src/film/recordings.js";
 import { Plays, readTrial, type Asker, type PaperReader, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
 import { playRoute } from "../../services/local-daemon/src/routes/play.js";
@@ -93,6 +94,18 @@ it("rejects immediately when an audio worker fails to spawn without emitting clo
   await expect(work).rejects.toThrow("spawn python.exe ENOENT");
 });
 
+it("says a full graphics card in plain words, whatever the program calls it", async () => {
+  const worker = Object.assign(new EventEmitter(), { pid: 1, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  vi.mocked(spawn).mockReturnValueOnce(worker as unknown as ChildProcess);
+  const work = composeMusic({ list: "list.json", program: { name: "Test", python: "python", root: ".", model: "m", license: "MIT" }, signal: new AbortController().signal, done: () => undefined });
+  worker.stderr.emit("data", Buffer.from("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.\nSee the documentation\n"));
+  worker.emit("close", 1);
+  await expect(work).rejects.toThrow(/^The memory of the graphics card or the computer is full/);
+  await expect(runProgram(process.execPath, ["-e", "console.error('load failed: out of device memory'); process.exit(1)"], new AbortController().signal)).rejects.toThrow(/^The memory of the graphics card/);
+  for (const said of ["ggml_vulkan: vk::Device::allocateMemory: ErrorOutOfDeviceMemory", "model requires more system memory (12 GiB) than is available", "std::bad_alloc", "failed to allocate buffer"]) expect(memoryFull(said)).toBeTruthy();
+  for (const said of ["memory: 8 GiB free", "The music program stopped."]) expect(memoryFull(said)).toBeUndefined();
+});
+
 const pack = (name: string) => {
   mkdirSync(path.join(store, "Content", name, "Meshes"), { recursive: true });
   writeFileSync(path.join(store, "Content", name, "Meshes", "Chair.uasset"), name);
@@ -140,6 +153,7 @@ describe("a trial", () => {
     expect(readTrial([line("begin people=2"), line("end won=1 seconds=80")].join("\r\n"), 80.4)).toEqual({ won: true, told: ["begin people=2", "end won=1 seconds=80"], seconds: 80 });
     expect(readTrial(line("end won=0"), 1).won).toBe(false);
     expect(readTrial(`${line("end won=1")}\nFatal error: [File:x]`, 1).won).toBe(false);
+    expect(readTrial(`${line("begin people=2")}\nLogRHI: Error: Out of video memory trying to allocate a rendering resource`, 1)).toMatchObject({ won: false, told: ["begin people=2", expect.stringMatching(/^The memory of the graphics card/)] });
     expect(readTrial("", 1)).toEqual({ won: false, told: [], seconds: 1 });
   });
   it("tells how long the pictures took", () => {

@@ -57,6 +57,16 @@ export interface RunEnd {
   input_hashes?: string[];
 }
 
+/** What the minds of a project took. `untold` questions went to a program that did not say how much. */
+export interface TokenSum {
+  asked: number;
+  untold: number;
+  input: number;
+  /** The part of `input` that came from a cache. */
+  cached: number;
+  output: number;
+}
+
 export interface AuditExportBundle {
   schema_version: typeof CONTRACT_SCHEMA_VERSION;
   exported_at: string;
@@ -66,6 +76,7 @@ export interface AuditExportBundle {
   assets: AssetRevision[];
   approvals: Approval[];
   evidence: EvidenceRecord[];
+  tokens: TokenSum;
   release_rights_passed: boolean;
   rights_blockers: string[];
 }
@@ -964,6 +975,19 @@ export class ZoawuEngine {
     }));
   }
 
+  noteTokens(projectId: string, asked: { tool: string; model?: string | undefined; tokens?: { input: number; cached: number; output: number } | undefined }): void {
+    if (!this.zdb.db.isOpen) return; // an answer that came after the end
+    this.appendEvent(projectId, null, "mind.asked", { tool: asked.tool, ...(asked.model && { model: asked.model }), ...asked.tokens });
+  }
+
+  tokensOf(projectId: string): TokenSum {
+    const of = (what: string) => `json_extract(payload_json, '$.${what}')`;
+    const row = this.zdb.db
+      .prepare(`SELECT COUNT(*) AS asked, COALESCE(SUM(${of("input")} IS NULL), 0) AS untold, COALESCE(SUM(${of("input")}), 0) AS input, COALESCE(SUM(${of("cached")}), 0) AS cached, COALESCE(SUM(${of("output")}), 0) AS output FROM job_events WHERE project_id = ? AND event_type = 'mind.asked'`)
+      .get(projectId) as unknown as TokenSum;
+    return { ...row };
+  }
+
   exportAuditReport(projectId: string): AuditExportBundle {
     const { project, budget, tasks, assets, approvals, evidence } = this.zdb.transaction(() => {
       const project = this.getProject(projectId);
@@ -1008,6 +1032,7 @@ export class ZoawuEngine {
       assets,
       approvals,
       evidence,
+      tokens: this.tokensOf(projectId),
       release_rights_passed: rightsBlockers.length === 0,
       rights_blockers: rightsBlockers,
     };

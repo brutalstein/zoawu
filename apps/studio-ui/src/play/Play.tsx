@@ -1,7 +1,7 @@
 import type { SitePlan } from "@zoawu/contracts";
 import { ArrowClockwise, ArrowCounterClockwise, Check, Circle, CircleNotch, Play as PlayIcon, Plus, Warning } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { playApi, retryLoad, type PlayState, type PlayStep } from "../shared/api";
+import { playApi, retryLoad, type PlayState, type PlayStep, type TokenSum } from "../shared/api";
 import { missionActs } from "../shared/acts";
 import { More } from "../shared/Menu";
 import { handOver } from "../shared/papers";
@@ -35,6 +35,7 @@ const fresh = (missions: ReadonlyArray<{ id: string }>) => {
 interface PlayProps {
   projectId: string;
   name: string;
+  tokens: TokenSum;
   brief: string | null;
   minds: readonly Mind[];
   picked: string | undefined;
@@ -167,6 +168,7 @@ export function Play(props: PlayProps) {
       about={MISSION}
       state={state}
       words={words}
+      tokens={props.tokens}
       brief={missions.length ? null : props.brief}
       pending={pending}
       ready={won}

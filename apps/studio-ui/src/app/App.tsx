@@ -12,6 +12,7 @@ import {
   type LocalModel,
   type ProjectSummary,
   type TaskItem,
+  type TokenSum,
   UNREACHABLE,
 } from "../shared/api";
 import { Cast } from "../cast/Cast";
@@ -62,6 +63,7 @@ interface ProjectData {
   id: string;
   project: ProjectSummary;
   budget: BudgetSummary;
+  tokens: TokenSum;
   brief: string | null;
   toolset: Toolset | null;
   gdd: GddItem | null;
@@ -132,6 +134,7 @@ export function App() {
         id: projectId,
         project: project.project,
         budget: project.budget,
+        tokens: project.tokens,
         brief: project.brief,
         toolset: project.toolset,
         gdd: project.gdd,
@@ -284,7 +287,7 @@ export function App() {
               }}
             />
           ) : ready && light ? (
-            <Arcade key={ready.id} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
+            <Arcade key={ready.id} tokens={ready.tokens} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : !ready || kits.length === 0 ? (
             <div className="loading" role="status" aria-label="Loading" />
           ) : view === "game" && ready.project.engine.id === "unreal" && !ready.gdd ? (
@@ -311,7 +314,7 @@ export function App() {
           ) : view === "film" ? (
             <Film key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : view === "play" ? (
-            <Play key={ready.id} open={route.assetId} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
+            <Play key={ready.id} tokens={ready.tokens} open={route.assetId} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : view === "create" ? (
             <Create
               key={ready.id}

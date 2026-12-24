@@ -5,6 +5,7 @@ import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { OrchestratorError } from "@zoawu/core";
+import { memoryFull } from "@zoawu/engine-adapters";
 import { z } from "zod";
 import { hidePaths } from "../play/takes.js";
 import type { Line } from "../runtime/line.js";
@@ -37,7 +38,7 @@ export const runProgram: RunProgram = (exe, args, signal) =>
     execFile(exe, args, { cwd: path.dirname(exe), windowsHide: true, timeout: LONGEST_MS, maxBuffer: 64 * 1024 * 1024, signal }, (error, out, err) => {
       if (!error) resolve();
       else if (signal.aborted) reject(signal.reason);
-      else reject(new Error(`${err}\n${out}`.trim().split("\n").findLast((line) => /error|fail|memory/i.test(line))?.trim().slice(0, 300) || "The program stopped before it was done."));
+      else reject(new Error(memoryFull(`${err}\n${out}`) ?? (`${err}\n${out}`.trim().split("\n").findLast((line) => /error|fail|memory/i.test(line))?.trim().slice(0, 300) || "The program stopped before it was done.")));
     });
   });
 

@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { CastIdSchema, MissionSchema, SitePlanSchema, type Mission, type SitePlan, type WorldRecipe } from "@zoawu/contracts";
 import { buildSite, chooseMoves, chooseSounds, dressPeople, OrchestratorError, stageMission, writeFileAtomicSync, type Goods, type MoveBook, type SafePathBroker, type SiteLook, type SoundBook, type Wardrobe, type ZoawuEngine } from "@zoawu/core";
-import { bringPacks, bringPlay, bringPlugins, hasAsset, killProcessTree, packsOf, playBook, RealUnrealEngineAdapter, readUProject } from "@zoawu/engine-adapters";
+import { bringPacks, bringPlay, bringPlugins, hasAsset, killProcessTree, memoryFull, packsOf, playBook, RealUnrealEngineAdapter, readUProject } from "@zoawu/engine-adapters";
 import { z } from "zod";
 import type { MindChoice } from "../runtime/minds.js";
 import { Line } from "../runtime/line.js";
@@ -252,6 +252,9 @@ export function readTrial(log: string, seconds: number): Trial {
   const told = [...log.matchAll(/ZoawuPlay (.+)$/gm)].map((m) => m[1]!.trim());
   const faults = [...log.matchAll(/(?:Zoawu: |Fatal error|Assertion failed).*$/gm)].map((m) => m[0].trim());
   faults.push(...clumsy(told));
+  // Unreal writes much about memory. Only this line ends a game.
+  const full = /^.*out of video memory.*$/im.exec(log);
+  if (full) faults.push(memoryFull(full[0])!);
   const pace = paceOf(told);
   return { won: faults.length === 0 && told.some((t) => /^end won=1/.test(t)), told: [...told, ...faults].slice(-60), seconds: Math.round(seconds), ...(pace && { pace }) };
 }

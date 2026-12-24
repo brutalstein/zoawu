@@ -195,6 +195,27 @@ describe("a place, from the panel to the editor", () => {
   });
 });
 
+it("asks again when the line is gone for a moment, and says so when it stays gone", async () => {
+  let tries = 0, back = 3;
+  const shaky: ScanSource = {
+    tool: "polyhaven", manifest: shelf.manifest, has: () => true, page: (id) => `https://example.invalid/${id}`, catalog: async () => [],
+    scan: async (_kind, id) => {
+      if (++tries < back) throw new TypeError("fetch failed");
+      return [{ path: `${id}.gltf`, bytes: Buffer.from("{}") }];
+    },
+  };
+  project("hybrid-consent");
+  const projectId = base.split("/")[5]!, root_ = engine.getProjectPathBroker(projectId), library = new Library(engine, { allowed: () => allowed } as unknown as Tools, home, [shaky], 1);
+  const world = (scan: string): WorldRecipe => ({ ...EMPTY_WORLD, pieces: [{ id: "one", what: "scan", scan, at: [0, 0, 0] }] });
+  library.want(projectId, world("lamp"));
+  await expect.poll(() => existsSync(path.join(root, "Scans", "lamp", "source.json"))).toBe(true);
+  expect(tries).toBe(3);
+  [tries, back] = [0, Infinity];
+  library.want(projectId, world("chair"));
+  await expect.poll(() => library.arriving(root_, world("chair")).failed.chair).toMatch(/cannot be reached. Look at your internet connection/);
+  expect([tries, existsSync(path.join(root, "Scans", "chair"))]).toEqual([3, false]);
+});
+
 it("fetches nothing more into a project that was removed, and begins again when it is back", async () => {
   const held: Array<() => void> = [], asked: string[] = [];
   const slow: ScanSource = {

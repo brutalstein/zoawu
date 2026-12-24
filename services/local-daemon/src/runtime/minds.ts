@@ -1,5 +1,6 @@
 import type { Project } from "@zoawu/contracts";
 import { OrchestratorError } from "@zoawu/core";
+import type { TokenUse } from "@zoawu/engine-adapters";
 import { mindProviderId } from "@zoawu/providers";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "./executor.js";
@@ -58,6 +59,8 @@ export async function askJson<S extends z.ZodType>(
     }
   }
   let last = Date.now();
+  // Counted once for each question, also when it fails or its program does not say how much it took.
+  let tokens: TokenUse | undefined;
   const job = await adapter.submit({
     projectId: project?.project_id ?? "none",
     taskId: "read",
@@ -68,6 +71,7 @@ export async function askJson<S extends z.ZodType>(
     signal,
     quick,
     pictures,
+    used: (took) => (tokens = took),
     ...(heard && {
       heard: (soFar: string) => {
         if (Date.now() - last < LISTEN_MS) return;
@@ -82,6 +86,8 @@ export async function askJson<S extends z.ZodType>(
         }
       },
     }),
+  }).finally(() => {
+    if (project) services.engine.noteTokens(project.project_id, { tool: mind.tool, model: mind.model, tokens });
   });
   let bytes: Buffer;
   try {

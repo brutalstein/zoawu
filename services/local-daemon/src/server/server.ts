@@ -443,6 +443,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         sendJson(res, 200, {
           project,
           budget,
+          tokens: engine.tokensOf(project.project_id),
           gdd,
           brief: words?.kind === "brief" ? words.text : null,
           toolset: tools?.kind === "tools" ? { reading: tools.reading, picks: tools.picks } : null,

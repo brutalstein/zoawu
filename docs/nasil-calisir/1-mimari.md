@@ -73,6 +73,9 @@ Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem 
 - Görevin dosyası projeyle birlikte taşınır. Veritabanı ise bu bilgisayarın geçmişidir.
 - Görevin kaydında planı kimin yazdığı, sesleri hangi modellerin ürettiği ve hangi paketin hangi sürümünün kullanıldığı da yazar. Bunlar yalnızca bilgidir, değişmeleri yeni deneme istemez.
 - Bir proje silinirse onun için süren indirmeler de biter.
+- Ücretsiz bir indirme sırasında bağlantı koparsa Zoawu üç kez dener. Yine olmazsa bunu yazar, yeri yeniden açtığında indirme tekrar başlar. Ücretli bir istek kendiliğinden ikinci kez gönderilmez.
+- Ekran kartının ya da bilgisayarın belleği dolarsa bunu açıkça söyler. Başka programları kapatıp aynı adımdan devam edersin, biten kayıtlar yeniden yapılmaz.
+- Yapay zekâya sorulan her sorunun kaç token tuttuğu projeye yazılır. Toplam, sohbet kutusunun altında ve denetim raporunda görünür. Sayıyı yazıyı üreten programın kendisi verir; vermezse "bildirmedi" diye sayılır.
 
 ## Güvenlik kuralları
 

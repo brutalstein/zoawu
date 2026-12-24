@@ -96,6 +96,14 @@ export function withoutPaidKeys(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !PAID_KEYS.includes(key.toUpperCase())));
 }
 
+/** What one question took, as the program itself counts it. `input` holds what came from its cache too. */
+export interface TokenUse {
+  input: number;
+  cached: number;
+  output: number;
+}
+const count = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0);
+
 export interface Mind {
   tool: string;
   program: string;
@@ -108,6 +116,8 @@ export interface Mind {
   input?(prompt: string, pictures: readonly Buffer[]): string;
   /** Its answer as JSON text, from what it printed or wrote. */
   answer(printed: string, written: string): string;
+  /** What it took, if the program says so. An answer that failed took something too. */
+  used?(printed: string): TokenUse | undefined;
   /** What a printed line adds to the answer, for a program that answers piece by piece. */
   adds?(line: string): string;
   login: string;
@@ -131,6 +141,11 @@ export const MINDS: Mind[] = [
       if (reply?.is_error) return "";
       return reply?.structured_output ? JSON.stringify(reply.structured_output) : (reply?.result ?? "");
     },
+    used: (printed) => {
+      const { usage } = (parsed(printed.trimEnd().split("\n").findLast((line) => line.includes('"type":"result"')) ?? "") ?? {}) as { usage?: Record<string, unknown> };
+      const cached = count(usage?.cache_read_input_tokens);
+      return usage && { input: count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + cached, cached, output: count(usage.output_tokens) };
+    },
     adds: (line) => (line.includes("input_json_delta") ? ((parsed(line) as { event?: { delta?: { partial_json?: string } } } | undefined)?.event?.delta?.partial_json ?? "") : ""),
     login: "claude auth login",
   },
@@ -142,8 +157,13 @@ export const MINDS: Mind[] = [
       const { out, err } = await run(call, ["login", "status"], { env: withoutPaidKeys() });
       return { yes: /logged in using chatgpt/i.test(out + err), plan: "ChatGPT" };
     },
-    args: ({ schemaFile, answerFile, quick, pictures = [] }) => ["exec", ...pictures.map((p) => `--image=${p}`), ...(quick ? ["-c", "model_reasoning_effort=low"] : []), "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--output-schema", schemaFile, "-o", answerFile, "-"],
+    args: ({ schemaFile, answerFile, quick, pictures = [] }) => ["exec", ...pictures.map((p) => `--image=${p}`), ...(quick ? ["-c", "model_reasoning_effort=low"] : []), "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--json", "--output-schema", schemaFile, "-o", answerFile, "-"],
     answer: (_printed, written) => written,
+    used: (printed) => {
+      const turns = printed.split("\n").flatMap((line) => (line.includes('"turn.completed"') ? [(parsed(line) as { usage?: Record<string, unknown> } | undefined)?.usage] : []));
+      const sum = (of: string) => turns.reduce((all, turn) => all + count(turn?.[of]), 0);
+      return turns.some(Boolean) ? { input: sum("input_tokens"), cached: sum("cached_input_tokens"), output: sum("output_tokens") } : undefined;
+    },
     login: "codex login",
   },
 ];

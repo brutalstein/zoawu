@@ -1,7 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { killProcessTree } from "@zoawu/engine-adapters";
+import { killProcessTree, memoryFull } from "@zoawu/engine-adapters";
 import { WORKERS } from "../runtime/room.js";
 import { hidePaths } from "./takes.js";
 
@@ -48,7 +48,7 @@ export function runAudioWorker(python: string, script: string, list: string, opt
       if (signal.aborted) finish(signal.reason);
       else if (error) finish(new Error(hidePaths(error.message, roots)));
       else if (code === 0) finish();
-      else finish(new Error(hidePaths(wrong.trim().split("\n").at(-1) || failure, roots)));
+      else finish(new Error(memoryFull(wrong) ?? hidePaths(wrong.trim().split("\n").at(-1) || failure, roots)));
     });
   });
 }
