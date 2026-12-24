@@ -133,8 +133,8 @@ void AZwTester::Measure() const
 	double Whole = 0;
 	for (const float Each : By) Whole += Each;
 	const auto Of = [&By](double Part) { return By[FMath::Min(By.Num() - 1, static_cast<int32>(By.Num() * Part))]; };
-	Note(FString::Printf(TEXT("pace: fps=%.1f usual=%.1f slow=%.1f worst=%.1f game=%.1f draw=%.1f gpu=%.1f frames=%d"),
-		1000 * By.Num() / Whole, Of(0.5), Of(0.99), Of(1), Works[0] / By.Num(), Works[1] / By.Num(), Works[2] / By.Num(), By.Num()));
+	Note(FString::Printf(TEXT("pace: fps=%.1f usual=%.1f most=%.1f slow=%.1f worst=%.1f game=%.1f draw=%.1f gpu=%.1f frames=%d"),
+		1000 * By.Num() / Whole, Of(0.5), Of(0.95), Of(0.99), Of(1), Works[0] / By.Num(), Works[1] / By.Num(), Works[2] / By.Num(), By.Num()));
 }
 
 void AZwTester::Clock()

@@ -142,6 +142,12 @@ describe("a trial", () => {
     expect(readTrial(`${line("end won=1")}\nFatal error: [File:x]`, 1).won).toBe(false);
     expect(readTrial("", 1)).toEqual({ won: false, told: [], seconds: 1 });
   });
+  it("tells how long the pictures took", () => {
+    const { pace } = readTrial([line("test 80.1 pace: fps=78.2 usual=12.4 most=15.9 slow=22.0 worst=61.0 game=5.1 draw=6.0 gpu=11.8 frames=9000"), line("end won=1")].join("\n"), 1);
+    expect(pace).toEqual({ fps: 78.2, usual: 12.4, most: 15.9, slow: 22, worst: 61, frames: 9000 });
+    // A plugin of before does not know all of it: nothing is made up.
+    expect(readTrial(line("test 80.1 pace: fps=78.2 usual=12.4 slow=22.0 worst=61.0 frames=9000"), 1)).not.toHaveProperty("pace");
+  });
   it("is not won by somebody who skates over the ground or holds a weapon askew", () => {
     const moves = (hero: string) => readTrial([line("end won=1"), line("test 54.4 others move: slide=0.91 ground=0.00 grip=0.00 aim=0.00 jerks=0.34 frames=17763"), line(`test 54.4 hero moves: ${hero}`)].join("\n"), 1);
     expect(moves("slide=55.63 ground=0.00 grip=0.00 aim=0.12 jerks=1.75 frames=573").won).toBe(true);
@@ -476,7 +482,7 @@ describe("a mission on its way from a plan to a game", () => {
     expect((await all.make(projectId, "atoll", "pack")).went.at(-1)!.said).toMatch(/Private test only, 1 thing has no commercial rights: Voice/);
     expect(readFileSync(note, "utf8")).toContain("- Voice: non_commercial");
     rights.mockReturnValue({ rights_blockers: [] } as never);
-    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)!.said).toBe("Builds/atoll/Windows, played to the end");
+    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)!.said).toBe("Builds/atoll/Windows, played to the end: how fast it ran was not measured");
     expect(existsSync(note)).toBe(false);
   });
 
@@ -620,10 +626,24 @@ describe("a mission on its way from a plan to a game", () => {
     errors = [];
     const state = await all.make(projectId, "atoll", "pack");
     expect([state.problem, state.went.map((w) => w.step)]).toEqual([null, ["test", "pack"]]);
-    expect(state.went.at(-1)?.said).toBe("Builds/atoll/Windows, played to the end");
+    expect(state.went.at(-1)?.said).toBe("Builds/atoll/Windows, played to the end: how fast it ran was not measured");
     vi.spyOn(engine, "exportAuditReport").mockReturnValueOnce({ rights_blockers: ["Voice recording a.wav has no verified commercial-use rights"] } as ReturnType<typeof engine.exportAuditReport>);
     expect((await all.make(projectId, "atoll", "pack")).went.at(-1)?.said).toContain("Private test only, 1 thing has no commercial rights: Voice recording a.wav");
     expect(tried.at(-1)).toMatch(/Builds.atoll.Windows.Game.Binaries.Win64.Game\.exe$/);
+  });
+
+  it("holds a packed game to a steady 60 pictures a second, and says so when it is slower", async () => {
+    let most = 15.9;
+    const all = plays(async () => ({ won: true, told: [], seconds: 240, pace: { fps: 78.2, usual: 12.4, most, slow: 22, worst: 61, frames: 9000 } }));
+    all.lay(projectId, "atoll", atoll());
+    mkdirSync(path.join(root, "Content/Zoawu/Worlds"), { recursive: true });
+    writeFileSync(path.join(root, "Content/Zoawu/Worlds/atoll.umap"), "");
+    const kept = () => (JSON.parse(readFileSync(path.join(root, "Builds/atoll/pace.json"), "utf8")) as { kept: boolean }).kept;
+    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)!.said).toMatch(/end: 78 pictures a second in Full HD, 95 of 100 within 15.9 ms$/);
+    expect(kept()).toBe(true);
+    most = 19.3;
+    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)!.said).toMatch(/slower than the 16.7 ms of a steady 60$/);
+    expect(kept()).toBe(false);
   });
 
   it("cannot win a new packed trial with the previous trial's log or status", async () => {

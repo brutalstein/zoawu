@@ -14,7 +14,7 @@ import { unreal, WORKERS } from "../runtime/room.js";
 import type { MusicProgram, VoiceProgram } from "../runtime/tools.js";
 import type { World } from "../world/world.js";
 import { recordVoices, spokenLines, type Speaker } from "./voices.js";
-import { HANDS, lastDeed, PLAIN_QUESTIONS, report, say, settled, type Answer, type Question, type Said, type ToolLine } from "./talk.js";
+import { HANDS, lastDeed, PLAIN_QUESTIONS, report, say, sayLacking, settled, type Answer, type Question, type Said, type ToolLine } from "./talk.js";
 import { keepPaper, noted, openPapers, papersFolder, type Paper } from "./papers.js";
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
 import { hidePaths } from "./takes.js";
@@ -79,9 +79,20 @@ export interface Trial {
   /** What the self-player reported. */
   told: string[];
   seconds: number;
+  /** How long the pictures took, in milliseconds. */
+  pace?: Pace;
+}
+/** Half of the pictures, 95 and 99 of 100 took no longer than this. */
+export interface Pace {
+  fps: number;
+  usual: number;
+  most: number;
+  slow: number;
+  worst: number;
+  frames: number;
 }
 /** Plays a mission by itself and tells how it went: one of its stories, or straight to the goals with nobody who minds. Tests put their own in place. */
-export type Player = (input: { projectFile: string; map: string; name: string; way?: string | undefined; log: string; signal?: AbortSignal | undefined; /** A packed game, which needs no editor. */ exe?: string; /** Hears what the self-player does, while it does it. */ tell?: (said: string) => void }) => Promise<Trial>;
+export type Player = (input: { projectFile: string; map: string; name: string; way?: string | undefined; log: string; signal?: AbortSignal | undefined; /** A packed game, which needs no editor. It is played as a person would: at normal speed and in Full HD. */ exe?: string; /** Hears what the self-player does, while it does it. */ tell?: (said: string) => void }) => Promise<Trial>;
 
 const PICTURE = /^\d+_[\w-]+\.png$/;
 const TRIAL_MS = 15 * 60_000;
@@ -134,7 +145,7 @@ const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, ex
     failed = await new Promise<string | undefined>((resolve, reject) => {
       const game = spawn(
         exe ?? unreal().editorExe,
-        [...(exe ? [map] : [projectFile, map, "-game"]), "-ZwTest", "-ZwFast=3", `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", "-ResX=1280", "-ResY=720", "-windowed", "-nosplash", "-nosound", "-unattended", "-ExecCmds=r.MotionBlur.Amount 0", "-LogCmds=LogTemp Verbose", `-abslog=${current}`],
+        [...(exe ? [map] : [projectFile, map, "-game"]), "-ZwTest", `-ZwFast=${exe ? 1 : 3}`, `-ZwShots=${name}`, ...(way ? [`-ZwWay=${way}`] : ["-ZwGhost"]), "-RenderOffscreen", ...(exe ? ["-ResX=1920", "-ResY=1080"] : ["-ResX=1280", "-ResY=720"]), "-windowed", "-nosplash", "-nosound", "-unattended", `-ExecCmds=r.MotionBlur.Amount 0${exe ? ",t.MaxFPS 0,r.VSync 0" : ""}`, "-LogCmds=LogTemp Verbose", `-abslog=${current}`],
         { stdio: "ignore", detached: process.platform !== "win32" },
       );
       let settled = false;
@@ -173,7 +184,7 @@ const playUnreal: Player = async ({ projectFile, map, name, way, log, signal, ex
           stopTimer = setTimeout(() => done(undefined, "The self-player timed out."), STOP_MS);
           stopTimer.unref();
         }
-      }, TRIAL_MS);
+      }, exe ? 2 * TRIAL_MS : TRIAL_MS);
       trialTimer.unref();
       if (signal?.aborted) onAbort();
       else signal?.addEventListener("abort", onAbort, { once: true });
@@ -222,12 +233,24 @@ const clumsy = (told: string[]) =>
     return wrong.length ? [`${who} badly: ${wrong.join(", ")}`] : [];
   });
 
+/** What a packed mission has to keep: 60 pictures a second in 95 of 100 of them. */
+const PACE_MS = 1000 / 60;
+const paceOf = (told: readonly string[]): Pace | undefined => {
+  const line = told.findLast((t) => t.includes(" pace: "));
+  const of = (what: string) => Number(new RegExp(`\\b${what}=([\\d.]+)`).exec(line ?? "")?.[1]);
+  const pace = { fps: of("fps"), usual: of("usual"), most: of("most"), slow: of("slow"), worst: of("worst"), frames: of("frames") };
+  return Object.values(pace).every(Number.isFinite) ? pace : undefined;
+};
+const sayPace = (pace: Pace | undefined): string =>
+  pace ? `${Math.round(pace.fps)} pictures a second in Full HD, 95 of 100 within ${pace.most} ms${pace.most > PACE_MS ? `: slower than the ${PACE_MS.toFixed(1)} ms of a steady 60` : ""}` : "how fast it ran was not measured";
+
 /** The lines that the plugin wrote about the trial. */
 export function readTrial(log: string, seconds: number): Trial {
   const told = [...log.matchAll(/ZoawuPlay (.+)$/gm)].map((m) => m[1]!.trim());
   const faults = [...log.matchAll(/(?:Zoawu: |Fatal error|Assertion failed).*$/gm)].map((m) => m[0].trim());
   faults.push(...clumsy(told));
-  return { won: faults.length === 0 && told.some((t) => /^end won=1/.test(t)), told: [...told, ...faults].slice(-60), seconds: Math.round(seconds) };
+  const pace = paceOf(told);
+  return { won: faults.length === 0 && told.some((t) => /^end won=1/.test(t)), told: [...told, ...faults].slice(-60), seconds: Math.round(seconds), ...(pace && { pace }) };
 }
 
 /** The missions of a game: each is played in the place of the same name. */
@@ -453,6 +476,7 @@ export class Plays {
     this.notLeaving(projectId, id);
     const before = this.state(projectId, id);
     const talk = this.talkOf(projectId, id);
+    sayLacking(talk, wish.ask, "unreal");
     const run = this.beginRun(key);
     const state: PlayState = { ...before, now: "ask", problem: null, wish, asks: undefined, talk };
     let card: ToolLine | undefined;
@@ -799,11 +823,13 @@ export class Plays {
       const exe = root.resolveRelative(`${folder}/Windows/${projectName}/Binaries/Win64/${projectName}.exe`);
       const trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name: `${id}-packed`, log: root.resolveRelative(`Saved/Logs/play-${id}-packed.log`), signal, exe });
       if (!trial.won) throw new OrchestratorError("PLAY_LOST", `The packed game could not be ended: ${trial.told.at(-1) ?? "it did not start"}`);
+      const played = `${folder}/Windows, played to the end: ${sayPace(trial.pace)}`;
+      writeFileAtomicSync(root.resolveRelative(`${folder}/pace.json`), `${JSON.stringify({ profile: { width: 1920, height: 1080, speed: 1, build: "Development", most_ms: PACE_MS }, seconds: trial.seconds, pace: trial.pace ?? null, kept: trial.pace ? trial.pace.most <= PACE_MS : null }, null, 2)}\n`);
       const { rights_blockers: rights } = this.engine.exportAuditReport(projectId);
-      if (!rights.length) return `${folder}/Windows, played to the end`;
+      if (!rights.length) return played;
       // Whoever finds the folder later sees it too.
       writeFileAtomicSync(root.resolveRelative(`${folder}/Windows/PRIVATE TEST ONLY.txt`), `This build is only for your own tests. Do not sell it or give it away: these things have no commercial rights.\r\n\r\n${rights.map((r) => `- ${r}`).join("\r\n")}\r\n`);
-      return `${folder}/Windows, played to the end. Private test only, ${rights.length} ${rights.length === 1 ? "thing has" : "things have"} no commercial rights: ${rights[0]}`;
+      return `${played}. Private test only, ${rights.length} ${rights.length === 1 ? "thing has" : "things have"} no commercial rights: ${rights[0]}`;
     },
   };
 
