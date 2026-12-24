@@ -16,6 +16,11 @@ namespace
 	constexpr float Grace = 1.5f;
 }
 
+void FZwLaws::Put(const AZwPerson* Who)
+{
+	Known.FindOrAdd(Who).At = FVector::ZeroVector;
+}
+
 void FZwLaws::Break(ELaw Law, const AZwPerson* Who, float Seconds, const FString& How)
 {
 	FKnown& Of = Known.FindOrAdd(Who);
