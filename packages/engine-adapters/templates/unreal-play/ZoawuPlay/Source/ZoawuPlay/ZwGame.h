@@ -61,7 +61,7 @@ public:
 	// what happens
 	FZwVerdict Judge(const AZwPerson* Eye) const;
 	void Noise(const FVector& At, float Radius, FName What, AZwPerson* By);
-	void Sound(FName Name, const FVector& At);
+	void Sound(FName Name, const FVector& At, const FString& Own = FString());
 	/** From how far away it is seen that somebody busies themselves with what is not theirs. */
 	static constexpr float Tampering = 900;
 	/** `Reach`: from how far away it looks like one. */

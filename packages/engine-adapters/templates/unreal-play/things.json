@@ -1,0 +1,8 @@
+{
+  "use": { "caption": "Close recording of one pair of hands working this: {name}. One short handling sound of just its materials, then quiet. No music, no voices.", "seconds": 2 },
+  "poison": { "caption": "Close recording: {name}. Glass and liquid, one swallow, then a glass falls and breaks on a hard floor. No music, no voices.", "seconds": 3 },
+  "crush": { "caption": "Close recording: {name}. It gives way with a crack, comes down and hits the ground with one heavy, violent impact, and pieces scatter. No music, no voices.", "seconds": 4 },
+  "shock": { "caption": "Close recording: {name}. A sudden loud electric arc, buzzing and crackling, then it trips with a clunk. No music, no voices.", "seconds": 3 },
+  "drown": { "caption": "Close recording: {name}. A heavy splash, thrashing in water, bubbles, then calm water. No music, no voices.", "seconds": 5 },
+  "blast": { "caption": "Recording from nearby: {name}. One deep, powerful explosion with a hard start, falling debris and a long rolling tail. No music, no voices.", "seconds": 6 }
+}

@@ -8,7 +8,7 @@ const TEMPLATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const PLUGINS = ["ZoawuPlay", "Water", "GeometryScripting"];
 
 /** What the plays of all games share: what things there are, how land looks, how people move, who there is and what they wear, what there is to hear. */
-export const playBook = (name: "barks" | "goods" | "looks" | "moves" | "music" | "people" | "sounds"): unknown => JSON.parse(readFileSync(path.join(TEMPLATE, `${name}.json`), "utf8"));
+export const playBook = (name: "barks" | "goods" | "looks" | "moves" | "music" | "people" | "sounds" | "things"): unknown => JSON.parse(readFileSync(path.join(TEMPLATE, `${name}.json`), "utf8"));
 
 /** The packs that some data takes its things from: `/Game/<pack>/…`. What Zoawu makes itself is no pack. */
 export function packsOf(...data: unknown[]): string[] {

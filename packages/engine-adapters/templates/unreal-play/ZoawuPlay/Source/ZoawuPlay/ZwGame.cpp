@@ -342,9 +342,9 @@ void AZwGame::Noise(const FVector& At, float Radius, FName What, AZwPerson* By)
 	}
 }
 
-void AZwGame::Sound(FName Name, const FVector& At)
+void AZwGame::Sound(FName Name, const FVector& At, const FString& Own)
 {
-	Ear->Play(Name, At);
+	if (!Ear->PlayFile(Own, Name, At)) Ear->Play(Name, At);
 }
 
 void AZwGame::WasHurt(AZwPerson* Who, AZwPerson* By)
@@ -387,10 +387,11 @@ void AZwGame::CameTo(AZwPerson* Who, FName At)
 		++Falling;
 		TWeakObjectPtr<AZwPerson> Victim = Who;
 		const FName Does = Trap->Spec.Does;
+		const FString Own = Trap->Spec.WorkSound;
 		const FVector Where = Trap->GetActorLocation();
 		FTimerHandle Later;
 		// The glass has to be drunk, the button pushed.
-		GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does, Where]
+		GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does, Where, Own]
 		{
 			--Falling;
 			if (!Victim.IsValid() || !Victim->IsUp()) return;
@@ -399,16 +400,16 @@ void AZwGame::CameTo(AZwPerson* Who, FName At)
 				// They are hit when it gets there.
 				++Falling;
 				FTimerHandle Hits;
-				GetWorldTimerManager().SetTimer(Hits, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does]
+				GetWorldTimerManager().SetTimer(Hits, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does, Own]
 				{
 					--Falling;
 					if (!Victim.IsValid() || !Victim->IsUp()) return;
-					Sound(Does, Victim->GetActorLocation());
+					Sound(Does, Victim->GetActorLocation(), Own);
 					Victim->Fall(true, true, FVector(0, 0, -400), NAME_None);
 				}), Down, false);
 				return;
 			}
-			Sound(Does, Where);
+			Sound(Does, Where, Own);
 			const FVector Push = Does == TEXT("blast") ? FVector(0, 0, 700) : Does == TEXT("shock") ? FVector(0, 0, 120) : Does == TEXT("crush") ? FVector(0, 0, -400) : FVector::ZeroVector;
 			Victim->Fall(true, true, Push, NAME_None);
 		}), Does == TEXT("poison") ? 7.f : 2.5f, false);

@@ -37,8 +37,8 @@ namespace
 	class FZwScore : public ISoundGenerator
 	{
 	public:
-		FZwScore(TSharedPtr<const TArray<uint8>, ESPMode::ThreadSafe> InPCM, bool bInLoop) : PCM(InPCM), bLoop(bInLoop) {}
-		virtual int32 GetNumChannels() const override { return 2; }
+		FZwScore(TSharedPtr<const TArray<uint8>, ESPMode::ThreadSafe> InPCM, int32 InChannels, bool bInLoop) : PCM(InPCM), Channels(InChannels), bLoop(bInLoop) {}
+		virtual int32 GetNumChannels() const override { return Channels; }
 		virtual bool IsFinished() const override { return bDone; }
 		virtual int32 OnGenerateAudio(float* Out, int32 Count) override
 		{
@@ -54,14 +54,14 @@ namespace
 		}
 	private:
 		TSharedPtr<const TArray<uint8>, ESPMode::ThreadSafe> PCM;
-		int32 At = 0;
+		int32 Channels, At = 0;
 		bool bLoop, bDone = false;
 	};
 }
 
 ISoundGeneratorPtr UZwScoreWave::CreateSoundGenerator(const FSoundGeneratorInitParams&)
 {
-	return MakeShared<FZwScore, ESPMode::ThreadSafe>(PCM, bLooping != 0);
+	return MakeShared<FZwScore, ESPMode::ThreadSafe>(PCM, NumChannels, bLooping != 0);
 }
 
 USoundBase* UZwEar::Load(const FString& Path)
@@ -117,6 +117,22 @@ void UZwEar::Play(FName Name, const FVector& At)
 			GetWorld()->GetTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Take, At, Volume, Pitch, Far = Layer.Far] { UGameplayStatics::PlaySoundAtLocation(this, Take, At, Volume, Pitch, 0, Reach(Far)); }), Layer.After, false);
 		}
 	}
+}
+
+bool UZwEar::PlayFile(const FString& File, FName For, const FVector& At)
+{
+	TArray<uint8> Bytes;
+	FWaveModInfo Info;
+	if (!Mission || !ReadTake(File, Bytes, Info)) return false;
+	float Far = 2000;
+	if (const FZwSound* Named = Mission->Sounds.Find(For)) for (const FZwTake& Layer : Named->Layers) Far = FMath::Max(Far, Layer.Far);
+	UZwScoreWave* Wave = NewObject<UZwScoreWave>(this);
+	Wave->SetSampleRate(*Info.pSamplesPerSec);
+	Wave->NumChannels = *Info.pChannels;
+	Wave->Duration = static_cast<float>(Info.SampleDataSize) / FMath::Max(1u, *Info.pAvgBytesPerSec);
+	Wave->PCM = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>(Info.SampleDataStart, Info.SampleDataSize);
+	UGameplayStatics::PlaySoundAtLocation(this, Wave, At, 1, FMath::FRandRange(0.96f, 1.04f), 0, Reach(Far));
+	return true;
 }
 
 void UZwEar::Speak(const FString& File, AZwPerson* Who)

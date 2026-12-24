@@ -4,7 +4,7 @@ export const STEPS: ReadonlyArray<[PlayStep, string, string]> = [
   ["plan", "Mission", "Who, where, and every way to do it"],
   ["place", "Layout", "Land, houses and rooms are measured out"],
   ["voices", "Voices", "Everybody gets a voice, and every line is checked by ear"],
-  ["music", "Music", "An instrumental score follows the mission"],
+  ["music", "Music", "A score that follows the mission, and sounds for its things"],
   ["packs", "Cast and props", "People get dressed, furniture and sounds come in"],
   ["plugin", "Rules of play", "Guards, disguises, traps and weapons"],
   ["world", "World", "Unreal builds the place"],
