@@ -1,5 +1,5 @@
 import type { SitePlan } from "@zoawu/contracts";
-import { ArrowClockwise, Check, Circle, CircleNotch, Play as PlayIcon, Plus, Warning } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowCounterClockwise, Check, Circle, CircleNotch, Play as PlayIcon, Plus, Warning } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { playApi, retryLoad, type PlayState, type PlayStep } from "../shared/api";
 import { missionActs } from "../shared/acts";
@@ -51,6 +51,7 @@ export function Play(props: PlayProps) {
   const [listVersion, setListVersion] = useState(0);
   const [state, setState] = useState<PlayState>();
   const [plan, setPlan] = useState<SitePlan>();
+  const [earlier, setEarlier] = useState(false);
   const [pending, setPending] = useState(false);
   const acting = useRef(false);
   const stateVersion = useRef(0);
@@ -106,13 +107,14 @@ export function Play(props: PlayProps) {
     if (!id || !planned) return;
     return retryLoad(
       () => playApi.read(projectId, id),
-      ({ plan }) => {
+      ({ plan, earlier }) => {
         setPlan(plan);
+        setEarlier(Boolean(earlier));
         setMissions((all) => [...all.filter((m) => m.id !== id), { id, title: plan.title, people: plan.people.length }].sort((a, b) => a.id.localeCompare(b.id)));
       },
       LOOK_MS,
     );
-  }, [projectId, id, planned, now === "plan"]);
+  }, [projectId, id, planned, now === "plan" || now === "place"]);
 
   const hasPlan = planned || Boolean(plan) || missions.some((m) => m.id === id && m.people > 0);
   const words = useWords({ ...props, work: async (ask, mind, papers) => {
@@ -220,6 +222,11 @@ export function Play(props: PlayProps) {
         {!now && (won || pictures.length > 0) && (
           <button type="button" className="btn primary big" disabled={pending} onClick={() => void act(() => playApi.start(projectId, id), START_COOLDOWN_MS)}>
             <PlayIcon aria-hidden weight="fill" /> Play
+          </button>
+        )}
+        {!now && plan && earlier && (
+          <button type="button" className="btn" disabled={pending} onClick={() => void act(() => playApi.back(projectId, id))}>
+            <ArrowCounterClockwise aria-hidden /> Back to the plan before
           </button>
         )}
       </header>

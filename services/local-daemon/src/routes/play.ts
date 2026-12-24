@@ -13,7 +13,7 @@ export const wishOf = (body: Record<string, unknown>): Wish => ({ ask: briefOf({
 
 /**
  * `/v1/projects/<project>/play`: the missions, and a new one from a plan, or from a brief (`ask`) that is then made to the end.
- * `/v1/projects/<project>/play/<id>`: its plan and mission; `/state`, `/file/<way>/<picture>`, `/papers` (a file for the next wish), `/ask`, `/make`, `/stop` and `/start` below it.
+ * `/v1/projects/<project>/play/<id>`: its plan and mission; `/state`, `/file/<way>/<picture>`, `/papers` (a file for the next wish), `/ask`, `/make`, `/back` (to the plan before), `/stop` and `/start` below it.
  */
 export const playRoute = (plays: Plays, inBackground: (projectId: string, work: Promise<unknown>) => void): Route => async (req, res, url) => {
   const [, projectId, id, action = "", file] = ADDRESS.exec(url.pathname) ?? [];
@@ -52,7 +52,7 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
   CastIdSchema.parse(id);
   switch (wish) {
     case "GET":
-      return answer(200, plays.read(projectId, id));
+      return answer(200, { ...plays.read(projectId, id), earlier: plays.hasEarlier(projectId, id) });
     case "GET state":
       return answer(200, { ...plays.state(projectId, id), pictures: plays.pictures(projectId, id) });
     case "GET file":
@@ -77,6 +77,10 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
     }
     case "POST papers":
       return answer(201, { name: plays.bring(projectId, id, url.searchParams.get("name") ?? "", await readBytes(req, MAX_PAPER_BYTES)) });
+    case "POST back":
+      plays.back(projectId, id);
+      inBackground(projectId, plays.make(projectId, id, "place"));
+      return answer(202, plays.state(projectId, id));
     case "POST start":
       plays.start(projectId, id);
       return answer(202, plays.state(projectId, id));

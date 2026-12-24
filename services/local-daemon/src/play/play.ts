@@ -219,6 +219,26 @@ export class Plays {
     return PlayFileSchema.parse(JSON.parse(readFileSync(file, "utf8")));
   }
 
+  /** The plan that stood before the last new one, if there is one. */
+  hasEarlier = (projectId: string, id: string): boolean => existsSync(this.earlierOf(this.root(projectId), id));
+
+  /** Goes back to the plan before. The two change places, so the same step also undoes itself. */
+  back(projectId: string, id: string): void {
+    if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
+    this.notLeaving(projectId, id);
+    if (!this.hasEarlier(projectId, id)) throw new OrchestratorError("PLAY_NO_EARLIER", "There is no plan before this one.");
+    const { plan } = PlayFileSchema.parse(JSON.parse(readFileSync(this.earlierOf(this.root(projectId), id), "utf8")));
+    this.keepEarlier(projectId, id);
+    this.layPlan(projectId, id, plan);
+  }
+
+  private keepEarlier(projectId: string, id: string): void {
+    const root = this.root(projectId), now = this.fileOf(root, id);
+    if (!existsSync(now)) return;
+    mkdirSync(root.resolveRelative("play/earlier"), { recursive: true });
+    writeFileAtomicSync(this.earlierOf(root, id), readFileSync(now));
+  }
+
   /** Measures a plan out into a place and its mission, and lays both down. */
   lay(projectId: string, id: string, plan: SitePlan): Mission {
     if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
@@ -303,7 +323,7 @@ export class Plays {
       ? (() => {
           const { plan, mission } = this.read(projectId, id);
           const seen = ["plain", ...mission.stories.map((s) => s.id)].map((way) => `Saved/Play/${id}-${way}`);
-          return { name: plan.title, files: [`play/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
+          return { name: plan.title, files: [`play/${id}.json`, `play/earlier/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
         })()
       : { name: this.state(projectId, id).wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission", files: [`Saved/Play/${id}.json`, papersFolder(id)] };
     const removed = trash.put(root, { what: "mission", of: id, name }, files);
@@ -575,6 +595,7 @@ export class Plays {
       const old = existsSync(this.fileOf(this.root(projectId), id)) ? this.read(projectId, id).plan : undefined;
       const plan = await this.write(projectId, wish, old, signal, (said) => this.tell(this.key(projectId, id), said));
       signal.throwIfAborted();
+      this.keepEarlier(projectId, id);
       this.layPlan(projectId, id, plan);
       return `${plan.title}: ${plan.buildings.length} buildings, ${plan.people.length} people, ${plan.stories.length} stories`;
     },
@@ -704,6 +725,7 @@ export class Plays {
 
   private key = (projectId: string, id: string) => `${projectId}/${id}`;
   private root = (projectId: string) => this.engine.getProjectPathBroker(projectId);
+  private earlierOf = (root: SafePathBroker, id: string) => root.resolveRelative(`play/earlier/${CastIdSchema.parse(id)}.json`);
   private fileOf = (root: SafePathBroker, id: string) => root.resolveRelative(`play/${CastIdSchema.parse(id)}.json`);
   private stateFile = (root: SafePathBroker, id: string) => root.resolveRelative(`Saved/Play/${CastIdSchema.parse(id)}.json`);
 }

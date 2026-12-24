@@ -504,7 +504,7 @@ export interface PlayCard {
 }
 export const playApi = {
   list: (projectId: string) => request<PlayCard[]>(playRoute(projectId)),
-  read: (projectId: string, id: string) => request<{ plan: SitePlan }>(playRoute(projectId, id)),
+  read: (projectId: string, id: string) => request<{ plan: SitePlan; earlier?: boolean }>(playRoute(projectId, id)),
   state: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "state")),
   picture: (projectId: string, id: string, name: string) => fileOf(playRoute(projectId, id, `file/${name}`), name),
   /** From words to the end, or on from a step. */
@@ -518,6 +518,7 @@ export const playApi = {
     request<{ name: string }>(`${playRoute(projectId, id, "papers")}?name=${encodeURIComponent(name)}`, { method: "POST", body: data, headers: { "content-type": data.type } }),
   stop: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "stop"), { method: "POST" }),
   start: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "start"), { method: "POST" }),
+  back: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "back"), { method: "POST" }),
 };
 
 /** A light game: how its making stands, and what there is of it. */
