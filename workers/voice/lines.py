@@ -185,12 +185,23 @@ def best(speaker, folder, says, seed, between=None, **how):
     return found
 
 
+def sha256_file(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def kept(file, order):
     try:
         with open(file + ".json", encoding="utf-8") as f:
             slip = json.load(f)
-        return slip if os.path.exists(file) == slip["used"] and all(slip.get(k) == v for k, v in order.items()) else None
-    except (OSError, ValueError, KeyError):
+        if not isinstance(slip.get("used"), bool) or os.path.exists(file) != slip["used"]:
+            return None
+        if not all(slip.get(k) == v for k, v in order.items()):
+            return None
+        if slip["used"] and slip.get("sha256") != sha256_file(file):
+            return None
+        return slip
+    except (OSError, ValueError, KeyError, AttributeError):
         return None
 
 
@@ -240,13 +251,14 @@ def main(path):
                 line, file, order = job
                 clear, sound = best(speaker, folder, line["says"], order["voice"]["seed"], voice_id=names[line["voice"]], instruction=line["how"])
                 used = sound is not None and clear >= ENOUGH
-                slip = file + ".json"
+                slip, said = file + ".json", {**order, "used": used, "heard": round(clear, 3)}
                 with tempfile.TemporaryDirectory(dir=os.path.dirname(file)) as here:
                     pending, receipt = os.path.join(here, "voice.wav"), os.path.join(here, "voice.json")
                     if used:
                         store(pending, sound)
+                        said["sha256"] = sha256_file(pending)
                     with open(receipt, "w", encoding="utf-8") as f:
-                        json.dump({**order, "used": used, "heard": round(clear, 3)}, f, indent=1, ensure_ascii=False)
+                        json.dump(said, f, indent=1, ensure_ascii=False)
                     before = os.path.join(here, "before.json")
                     if os.path.exists(slip):
                         # Move the old receipt aside before anyone can mistake the new take for it.

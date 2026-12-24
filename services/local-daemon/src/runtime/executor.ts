@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   CONTRACT_SCHEMA_VERSION,
   GATE_CAPABILITY,
@@ -35,7 +36,7 @@ import {
   type EnginePort,
   type SliceStep,
 } from "@zoawu/engine-adapters";
-import { ProviderRegistry, type ProviderAdapter } from "@zoawu/provider-sdk";
+import { ProviderRegistry, type ProviderAdapter, type ProviderJobHandle } from "@zoawu/provider-sdk";
 import {
   ForgeProvider,
   loadForgeKits,
@@ -49,6 +50,69 @@ import { Tools } from "./tools.js";
 const SOUND_DIR = "Assets/Zoawu/Audio";
 /** Unity loads what is in a Resources folder by name, so the scene does not change with the words. */
 const WORDS_DIR = "Assets/Zoawu/Resources/Words";
+const TRANSIENT_RM_CODES = new Set(["EPERM", "EACCES", "EBUSY", "ENOTEMPTY"]);
+const RESERVATION_DIR = /^res_[a-f0-9]{16}$/;
+
+export async function removeStagingDir(
+  dir: string,
+  {
+    maxRetries = 5,
+    retryDelayMs = 100,
+    remove = (target: string) => rmSync(target, { recursive: true, force: true }),
+  } = {},
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      remove(dir);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code ?? "";
+      if (!TRANSIENT_RM_CODES.has(code) || attempt >= maxRetries) throw err;
+      await sleep(retryDelayMs);
+    }
+  }
+}
+
+export function sweepAbandonedImports(
+  engine: ZoawuEngine,
+  projectId: string,
+  activeTaskIds?: ReadonlySet<string>,
+): void {
+  const pathBroker = engine.getProjectPathBroker(projectId);
+  const importsRoot = pathBroker.resolveRelative("Saved/Zoawu/Imports");
+  if (!existsSync(importsRoot)) return;
+  const nowMs = Date.now();
+  for (const entry of readdirSync(importsRoot)) {
+    if (!RESERVATION_DIR.test(entry)) continue;
+    const row = engine.zdb.db
+      .prepare(
+        `SELECT r.task_id, r.state AS reservation_state, t.state AS task_state, t.lease_expires_at
+         FROM budget_reservations r
+         LEFT JOIN tasks t ON t.task_id = r.task_id AND t.project_id = r.project_id
+         WHERE r.project_id = ? AND r.reservation_id = ?`,
+      )
+      .get(projectId, entry) as
+      | { task_id: string; reservation_state: string; task_state: string | null; lease_expires_at: string | null }
+      | undefined;
+    const active =
+      row?.reservation_state === "RESERVED" &&
+      row.task_state === "RUNNING" &&
+      (activeTaskIds
+        ? activeTaskIds.has(row.task_id)
+        : row.lease_expires_at !== null && new Date(row.lease_expires_at).getTime() > nowMs);
+    if (active) continue;
+    try {
+      rmSync(pathBroker.resolveRelative(`Saved/Zoawu/Imports/${entry}`), {
+        recursive: true,
+        force: true,
+        maxRetries: 3,
+        retryDelay: 50,
+      });
+    } catch {
+      // A file still held by an external tool will be swept on the next open.
+    }
+  }
+}
 
 export interface LocalRuntimeServices {
   engine: ZoawuEngine;
@@ -175,10 +239,11 @@ async function runTask(
     });
     const importDir = `Saved/Zoawu/Imports/${reservation.reservation_id}`;
     let importing = false;
-    let confirmedFree = false;
+    let handle: ProviderJobHandle | undefined;
+    let knownCostMicros: number | undefined;
 
     try {
-      const handle = await adapter.submit({
+      const job = await adapter.submit({
         projectId: project.project_id,
         taskId: task.task_id,
         idempotencyKey: task.idempotency_key,
@@ -192,17 +257,24 @@ async function runTask(
           forge,
         },
       });
+      handle = job;
 
-      if (handle.status === "unknown" || (handle.actualMicros === undefined && reservation.reserved_micros > 0)) {
+      if (job.status === "unknown" || (job.actualMicros === undefined && reservation.reserved_micros > 0)) {
         throw new OrchestratorError(
           "PROVIDER_RESULT_UNKNOWN",
-          `Provider job '${handle.providerJobId}' did not confirm its outcome and cost; reservation retained for reconciliation.`,
+          `Provider job '${job.providerJobId}' did not confirm its outcome and cost; reservation retained for reconciliation.`,
         );
       }
-      confirmedFree = reservation.reserved_micros === 0 && handle.actualMicros === 0;
-      const actualMicros = handle.actualMicros ?? 0;
+      const actualMicros = job.actualMicros ?? 0;
+      knownCostMicros = actualMicros;
+      if (job.status === "failed" || job.status === "canceled") {
+        throw new OrchestratorError(
+          "PROVIDER_JOB_FAILED",
+          `Provider job '${job.providerJobId}' ended with status '${job.status}'.`,
+        );
+      }
 
-      const downloaded = await adapter.download(handle.providerJobId);
+      const downloaded = await adapter.download(job.providerJobId);
       const rawStored = services.engine.artifacts.put(downloaded.bytes);
 
       const normalized = await services.dcc.normalizeAndValidateGlb(downloaded.bytes, {
@@ -210,7 +282,7 @@ async function runTask(
       });
       if (!normalized.inspection.valid) {
         return services.engine.zdb.transaction(() => {
-          services.engine.ledger.settle(reservation.reservation_id, actualMicros);
+          services.engine.ledger.settle(reservation.reservation_id, actualMicros, job.providerJobId);
           const failed = services.engine.completeTask({
             taskId: task.task_id,
             workerId,
@@ -282,7 +354,7 @@ async function runTask(
           lods,
           recipe: forge as Record<string, unknown> | undefined,
           provenance: {
-            source_uri_or_job: handle.providerJobId,
+            source_uri_or_job: job.providerJobId,
             provider_id: adapter.manifest.id,
             model_id: adapter.manifest.model.id,
             adapter_version: adapter.manifest.adapter_version,
@@ -305,7 +377,7 @@ async function runTask(
           created_at: new Date().toISOString(),
         });
 
-        services.engine.ledger.settle(reservation.reservation_id, actualMicros);
+        services.engine.ledger.settle(reservation.reservation_id, actualMicros, job.providerJobId);
 
         const completed = services.engine.completeTask({
           taskId: task.task_id,
@@ -347,13 +419,18 @@ async function runTask(
         return { task: completed.task, evidenceId: completed.evidence.evidence_id };
       });
     } catch (err) {
-      if (confirmedFree) services.engine.ledger.release(reservation.reservation_id, { reconciled: true });
-      else services.engine.ledger.markReconciling(reservation.reservation_id);
+      if (knownCostMicros === 0 || (reservation.reserved_micros === 0 && !handle)) {
+        services.engine.ledger.release(reservation.reservation_id, { reconciled: true });
+      } else if (knownCostMicros !== undefined && knownCostMicros > 0 && knownCostMicros <= reservation.reserved_micros) {
+        services.engine.ledger.settle(reservation.reservation_id, knownCostMicros, handle?.providerJobId);
+      } else {
+        services.engine.ledger.markReconciling(reservation.reservation_id, handle?.providerJobId);
+      }
       return failFrom(services, task, workerId, err);
     } finally {
       if (importing) {
         try {
-          rmSync(pathBroker.resolveRelative(importDir), { recursive: true, force: true });
+          await removeStagingDir(pathBroker.resolveRelative(importDir));
         } catch {
           // Staging stays outside the release source if the engine still holds a file.
         }

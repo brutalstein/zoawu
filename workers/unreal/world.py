@@ -25,6 +25,7 @@ from desk import apply, console, kept, wait
 HOME = "/Game/Zoawu/Worlds"
 SCANS = "/Game/Zoawu/Scans"
 WAYS_S = 180  # the engine may still be busy with new meshes
+MESH_RETRIES = 3
 SURFACE = "/Game/Zoawu/Surfaces"
 FITTED = "M_Fitted_1"
 MASTER = "M_Surface_1"  # another number when the material below is changed: projects keep what they were made with
@@ -792,6 +793,7 @@ class Desk(desk.Desk):
         self.played, self.ways = False, None  # a mission is played here, and where people can walk
         self.ways_pending = False
         self.ready_after_save = None
+        self.missing_exhausted = set()
         self.new = set()  # what came since the place was opened, and has not found its place yet
 
     def work(self):
@@ -879,9 +881,9 @@ class Desk(desk.Desk):
         recipe = self.news(self.recipe_path)
         if recipe:
             yield from self.build(recipe)
-        elif (self.ways_pending and not self.levels.is_in_play_in_editor()) or (self.world.owed and time.time() > self.looking_for):
-            self.looking_for = time.time() + 0.5
+        elif (self.ways_pending and not self.levels.is_in_play_in_editor()) or ((self.world.owed - self.missing_exhausted) and time.time() > self.looking_for):
             yield from self.build(self.recipe)
+            self.looking_for = time.time() + 0.5
         elif self.ready_after_save and not self.levels.is_in_play_in_editor():
             self.keep()
         if not self.wanted():
@@ -903,6 +905,10 @@ class Desk(desk.Desk):
         started, first, same = time.time(), self.recipe is None, recipe == self.recipe
         self.ways_pending = False
         self.ready_after_save = None
+        if not same:
+            self.missing_exhausted = set()
+            self.card.pop("missing", None)
+            self.card.pop("missing_retries", None)
         if first or recipe["sky"] != self.recipe["sky"]:
             self.world.sky(recipe["sky"])
         count = len(recipe["pieces"])
@@ -931,6 +937,7 @@ class Desk(desk.Desk):
                 moved[name] = place
         missing = sorted(p["id"] for p in recipe["pieces"] if p["what"] == "asset" and p["id"] not in self.world.actors)
         missing_retries = self.card.get("missing_retries", 0) + 1 if missing and same and missing == self.card.get("missing") else 0
+        self.missing_exhausted = set(missing) if missing and missing_retries >= MESH_RETRIES else set()
         ways = self.played and not self.world.owed and not missing
         hands = self.by_hand(moved, [])
         ready = dict(ways=ways, owed=sorted(self.world.owed), missing=missing, missing_retries=missing_retries, clashes=self.world.clashes(), built=[count, count], **hands)
@@ -944,6 +951,7 @@ class Desk(desk.Desk):
             self.ready_after_save = ready
             self.keep()
         else:
+            self.looking_for = time.time() + 0.5
             self.say("ready", **ready)
 
     def look(self, view):

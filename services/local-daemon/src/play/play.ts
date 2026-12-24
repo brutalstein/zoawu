@@ -370,10 +370,8 @@ export class Plays {
           if (s.status === "failed") throw new Error(s.log?.at(-1) ?? "The place could not be built.");
           const [lost] = Object.entries(s.failed);
           if (lost) throw new Error(`${lost[0]} did not come: ${lost[1]}`);
-          if (s.status === "ready") {
-            if (s.missing?.length && (s.missing_retries ?? 0) >= MESH_RETRIES) throw new Error(`Missing static meshes for pieces ${s.missing.join(", ")}.`);
-            if (s.ways && !s.owed?.length && !s.missing?.length) return `${s.built?.[1] ?? 0} pieces`;
-          }
+          if (s.missing?.length && (s.missing_retries ?? 0) >= MESH_RETRIES) throw new Error(`Missing static meshes for pieces ${s.missing.join(", ")}.`);
+          if (s.status === "ready" && s.ways && !s.owed?.length && !s.missing?.length) return `${s.built?.[1] ?? 0} pieces`;
           await sleep(1000);
         }
       } finally {

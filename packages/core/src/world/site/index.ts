@@ -489,10 +489,12 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
       const close = near && Math.hypot(near.at[0] - s.at[0], near.at[1] - s.at[1]) < 220;
       if (close) h.used.add(near.top);
       const a = (s.yaw * Math.PI) / 180, glass = t.does === "poison" ? pick(goods, "glass", t.id) : undefined;
+      const [sx, sy] = turned(s.at[0] - h.frame.x, s.at[1] - h.frame.y, -h.frame.yaw);
+      const origin = { x: sx, y: sy, z: s.at[2] - h.frame.z - h.z };
       const [x, y] = turned(s.at[0] + 70 * Math.cos(a) - h.frame.x, s.at[1] + 70 * Math.sin(a) - h.frame.y, -h.frame.yaw);
-      let at = close ? near.top : h.reaches({ x, y }, 160) ? { x, y, z: s.at[2] - h.frame.z - h.z } : freeOf(h) ?? entrance(h);
-      const fits = glass && ((point: typeof at) => interact(h, point, { good: glass, yaw: base.yaw, scale: base.scale }));
-      const placed = fits && !close && (fits(at) ? at : freeOf(h, undefined, fits));
+      let at = close ? near.top : h.reaches({ x, y }, 160) ? { x, y, z: origin.z } : origin;
+      const fits = glass && ((point: typeof at) => Math.hypot(point.x - sx, point.y - sy) < 220 && interact(h, point, { good: glass, yaw: base.yaw, scale: base.scale }));
+      const placed = fits && !close && (fits(at) ? at : freeOf(h, origin, fits));
       if (placed) at = placed;
       else interact(h, at);
       mission.things.push({ ...base, spot: id, at: stand(h, at.x, at.y, at.z), ...(glass && (close || placed) && { mesh: glass.asset }) });

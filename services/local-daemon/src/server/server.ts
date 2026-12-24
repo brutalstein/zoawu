@@ -26,7 +26,7 @@ import { Crowds } from "../cast/crowd.js";
 import { Departments } from "../runtime/departments.js";
 import { draftWithMind } from "../plan/draft.js";
 import { drawWorld } from "../world/draw.js";
-import type { LocalRuntimeServices } from "../runtime/executor.js";
+import { sweepAbandonedImports, type LocalRuntimeServices } from "../runtime/executor.js";
 import { Films } from "../film/film.js";
 import { Plays } from "../play/play.js";
 import { speakLines } from "../play/voices.js";
@@ -348,6 +348,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           ? engine.adoptProject(body as never)
           : engine.createProject(body as never);
         if (url.pathname.endsWith("/create")) await services.prepareProject(project);
+        else sweepAbandonedImports(engine, project.project_id, departments.activeTaskIds());
         engine.bible.write(project.project_id, [
           ...(brief ? [{ entry_id: "brief.main", body: { kind: "brief" as const, text: brief } }] : []),
           ...(toolset ? [{ entry_id: "tools.main", body: { kind: "tools" as const, ...toolset } }] : []),
@@ -369,6 +370,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       }
       if (method === "GET" && projMatch?.[1]) {
         const project = engine.getProject(projMatch[1]);
+        sweepAbandonedImports(engine, project.project_id, departments.activeTaskIds());
         const budget = engine.ledger.getSummary(project.project_id);
         const gdd = services.planner.getLatestGdd(project.project_id) ?? null;
         const tools = engine.bible.get(project.project_id, "tools.main")?.body;
@@ -771,7 +773,10 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   }
 
   for (const { project_id } of engine.listProjects()) {
-    inBackground(project_id, Promise.resolve().then(() => trash.list(engine.getProjectPathBroker(project_id))));
+    inBackground(project_id, Promise.resolve().then(() => {
+      trash.list(engine.getProjectPathBroker(project_id));
+      sweepAbandonedImports(engine, project_id, departments.activeTaskIds());
+    }));
     inBackground(project_id, departments.resume(project_id));
   }
 

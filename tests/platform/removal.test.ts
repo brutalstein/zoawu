@@ -1,5 +1,5 @@
 import { ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -71,6 +71,44 @@ describe("what is removed", () => {
     await restarted.forget(broker, removed.id);
     expect(existsSync(at("Saved/World/alley"))).toBe(false);
     expect(restarted.list(broker)).toEqual([]);
+  });
+
+  it("does not move or delete a replacement file when a pending trash move retries", async () => {
+    const broker = engine.getProjectPathBroker(id);
+    lay("world/alley.json", "old-recipe");
+    lay("Content/Zoawu/Worlds/alley.umap", "old-map");
+    const removed = new Trash().put(
+      broker,
+      { what: "place", of: "alley", name: "Alley" },
+      ["world/alley.json", "Content/Zoawu/Worlds/alley.umap"],
+      new Promise(() => {}),
+    );
+    lay("Content/Zoawu/Worlds/alley.umap.next", "replacement-map");
+    rmSync(at("Content/Zoawu/Worlds/alley.umap"));
+    renameSync(at("Content/Zoawu/Worlds/alley.umap.next"), at("Content/Zoawu/Worlds/alley.umap"));
+
+    const restarted = new Trash();
+    expect(restarted.list(broker)).toEqual([removed]);
+    await restarted.settled();
+    expect(readFileSync(at("Content/Zoawu/Worlds/alley.umap"), "utf8")).toBe("replacement-map");
+    await restarted.forget(broker, removed.id);
+    expect(readFileSync(at("Content/Zoawu/Worlds/alley.umap"), "utf8")).toBe("replacement-map");
+
+    lay("world/plaza.json", "old-plaza");
+    lay("Saved/World/plaza/old.png", "old");
+    const plaza = new Trash().put(
+      broker,
+      { what: "place", of: "plaza", name: "Plaza" },
+      ["world/plaza.json", "Saved/World/plaza"],
+      new Promise(() => {}),
+    );
+    lay("world/plaza.json", "new-plaza");
+    lay("Saved/World/plaza/new.png", "keep");
+    const afterRecreate = new Trash();
+    expect(afterRecreate.list(broker)).toEqual([plaza]);
+    await afterRecreate.settled();
+    await afterRecreate.forget(broker, plaza.id);
+    expect(readFileSync(at("Saved/World/plaza/new.png"), "utf8")).toBe("keep");
   });
   it("leaves the game with all that was made of it, and comes back as it was", async () => {
     await call("POST", `/${id}/world`, { id: "alley", name: "Back alley" });

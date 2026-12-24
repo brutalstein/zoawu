@@ -298,7 +298,7 @@ export class BudgetLedger {
     });
   }
 
-  settle(reservationId: string, actualMicros: number): BudgetReservation {
+  settle(reservationId: string, actualMicros: number, providerJobId?: string | null): BudgetReservation {
     if (!Number.isSafeInteger(actualMicros) || actualMicros < 0) {
       throw new RangeError(`Invalid settlement amount: ${actualMicros}`);
     }
@@ -329,10 +329,10 @@ export class BudgetLedger {
       this.zdb.db
         .prepare(
           `UPDATE budget_reservations
-           SET settled_micros = ?, refunded_micros = ?, state = 'SETTLED', updated_at = ?
+           SET settled_micros = ?, refunded_micros = ?, state = 'SETTLED', provider_job_id = COALESCE(?, provider_job_id), updated_at = ?
            WHERE reservation_id = ?`,
         )
-        .run(actualMicros, refunded, now, reservationId);
+        .run(actualMicros, refunded, providerJobId ?? null, now, reservationId);
 
       const updated = this.zdb.db
         .prepare("SELECT * FROM budget_reservations WHERE reservation_id = ?")
@@ -380,16 +380,16 @@ export class BudgetLedger {
     ).run(new Date().toISOString(), projectId, taskId).changes);
   }
 
-  markReconciling(reservationId: string): BudgetReservation {
+  markReconciling(reservationId: string, providerJobId?: string | null): BudgetReservation {
     return this.zdb.transaction(() => {
       const now = new Date().toISOString();
       this.zdb.db
         .prepare(
           `UPDATE budget_reservations
-           SET state = 'RECONCILING', updated_at = ?
-           WHERE reservation_id = ? AND state = 'RESERVED'`,
+           SET state = 'RECONCILING', provider_job_id = COALESCE(?, provider_job_id), updated_at = ?
+           WHERE reservation_id = ? AND state IN ('RESERVED', 'RECONCILING')`,
         )
-        .run(now, reservationId);
+        .run(providerJobId ?? null, now, reservationId);
       const updated = this.zdb.db
         .prepare("SELECT * FROM budget_reservations WHERE reservation_id = ?")
         .get(reservationId) as Record<string, unknown> | undefined;
@@ -410,6 +410,7 @@ export class BudgetLedger {
       settled_micros: Number(row.settled_micros),
       refunded_micros: Number(row.refunded_micros),
       state: row.state as BudgetReservation["state"],
+      ...(row.provider_job_id != null && { provider_job_id: String(row.provider_job_id) }),
       created_at: String(row.created_at),
       updated_at: String(row.updated_at),
     };
