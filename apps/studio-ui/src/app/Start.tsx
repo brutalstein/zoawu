@@ -114,6 +114,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
             </button>
           </div>
         </div>
+        {error && <p className="hint bad" role="alert">{error}</p>}
         <Gone back={async (id) => void (await studioApi.restoreProject(id), await props.onRestored())} />
         {brief.trim().length > 2 && (
           <p className="hint" aria-live="polite">

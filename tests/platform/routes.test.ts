@@ -2,10 +2,13 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
 import { fakeEditor, testServices } from "../support/doubles.js";
+import { atoll } from "../support/atoll.js";
+import * as writer from "../../services/local-daemon/src/play/writer.js";
+import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 
 /* Every door of the daemon, tried by somebody who has no business there, and by a program that writes nonsense. */
 
@@ -53,6 +56,57 @@ afterAll(async () => {
 });
 
 describe("the doors of the daemon", () => {
+  const post = (route: string, body: object) => knock("POST", route, { token: daemon.token, body: JSON.stringify(body) });
+
+  it("rejects mission requests before accepting work that cannot start", async () => {
+    const play = `/v1/projects/${game}/play`;
+    const wish = { id: "in-progress", ask: "Set a mission on an island." };
+    const check = async (route: string, body: object, code: string) => {
+      const reply = await post(route, body);
+      expect.soft(reply.status, route).toBeGreaterThanOrEqual(400);
+      expect.soft(JSON.parse(reply.text), route).toMatchObject({ error: { code } });
+    };
+    await check("/v1/projects/missing/play", wish, "PROJECT_NOT_FOUND");
+
+    const writing = vi.spyOn(writer, "writePlan").mockImplementationOnce(async (_services, _mind, { signal }) => {
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      return atoll();
+    });
+    try {
+      expect((await post(play, wish)).status).toBe(201);
+      expect(writing).toHaveBeenCalledOnce();
+      await check(play, wish, "PLAY_BUSY");
+      await check(`${play}/${wish.id}/make`, wish, "PLAY_BUSY");
+    } finally {
+      await post(`${play}/${wish.id}/stop`, {});
+      writing.mockRestore();
+    }
+
+    const id = "leaving";
+    expect((await post(play, { id, plan: atoll() })).status).toBe(201);
+    const moving = Promise.withResolvers<void>();
+    const settled = vi.spyOn(Trash.prototype, "settled").mockReturnValueOnce(moving.promise);
+    try {
+      expect((await post(`/v1/projects/${game}/trash`, { what: "mission", of: id })).status).toBe(200);
+      await check(play, { ...wish, id }, "PLAY_REMOVING");
+      await check(`${play}/${id}/make`, wish, "PLAY_REMOVING");
+    } finally {
+      moving.resolve();
+      settled.mockRestore();
+    }
+  });
+
+  it.each([["world", "  "], ["cast", "no"], ["film", "x".repeat(4001)]])("rejects an invalid %s brief before creating its recipe", async (kind, ask) => {
+    const root = `/v1/projects/${game}`;
+    const recipe = { id: "alley", name: "Alley", place: "film-place" };
+    if (kind === "film") expect((await post(`${root}/world`, { id: recipe.place, name: "Film place" })).status).toBe(201);
+    const rejected = await post(`${root}/${kind}`, { ...recipe, ask });
+    expect(rejected.status).toBe(400);
+    expect(rejected.text).toContain("The brief must be 3 to 4000 characters.");
+    expect.soft((await knock("GET", `${root}/${kind}/${recipe.id}`, { token: daemon.token })).status).toBe(404);
+    expect((await post(`${root}/${kind}`, recipe)).status).toBe(201);
+  });
+
   it("stay shut without the token of this Studio, and under another name than this computer's", async () => {
     for (const [method, route] of doors(game, "alley")) {
       expect((await knock(method, route)).status, `${method} ${route}`).toBe(401);

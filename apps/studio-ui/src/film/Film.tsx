@@ -594,7 +594,7 @@ function Making(props: { film: FilmHandle; state: FilmState; name: string; proje
   const { film, state } = props;
   const { filmed } = state;
   /** Ordered here, and not begun yet: the editor opens first, or the scene is still laid out. */
-  const [ordered, setOrdered] = useState(false);
+  const [ordered, setOrdered] = useState<"sending" | "sent">();
   const making = state.status === "working" && state.part === "film" ? (state.film ?? undefined) : undefined;
   const waits = Boolean(state.waits);
   const began = useRef<{ at: number; done: number }>(undefined);
@@ -604,13 +604,13 @@ function Making(props: { film: FilmHandle; state: FilmState; name: string; proje
   const was = useRef(false);
   useEffect(() => {
     // Begun, or not to come any more.
-    if (making || state.status === "failed" || state.problem) setOrdered(false);
+    if (making || state.status === "failed" || state.problem || (ordered === "sent" && state.status === "closed")) setOrdered(undefined);
     if (was.current && !making && filmed && Date.now() - filmed < 15_000) props.watch();
     was.current = Boolean(making);
-  }, [Boolean(making), state.status, state.problem, filmed]);
+  }, [Boolean(making), state.status, state.problem, filmed, ordered]);
 
   const stop = () => {
-    setOrdered(false);
+    setOrdered(undefined);
     was.current = false;
     void film.ask({ make: false });
   };
@@ -636,8 +636,8 @@ function Making(props: { film: FilmHandle; state: FilmState; name: string; proje
   }
   const old = filmed !== null && filmed < state.changed;
   const order = () => {
-    setOrdered(true);
-    void film.make();
+    setOrdered("sending");
+    void film.make().then((ok) => setOrdered((current) => current === "sending" && ok ? "sent" : undefined));
   };
   return (
     <div className="making">

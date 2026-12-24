@@ -78,8 +78,12 @@ export function Live(props: LiveProps) {
     if (!on) return;
     let stopped = false;
     let again: ReturnType<typeof setTimeout>;
+    const retry = (delay: number) => {
+      if (!stopped) again = setTimeout(() => void start().catch(() => retry(2000)), delay);
+    };
     const start = async () => {
       await knowVideos(); // before the import: the player asks as soon as it is loaded
+      if (stopped) return;
       const [{ Config, PixelStreaming, Logger, LogLevel }, { address }] = await Promise.all([import("@epicgames-ps/lib-pixelstreamingfrontend-ue5.8"), worldApi.live()]);
       if (stopped || !host.current) return;
       Logger.InitLogging(LogLevel.Error, false);
@@ -93,7 +97,7 @@ export function Live(props: LiveProps) {
         if (stopped || stream.current?.player !== player) return;
         setSeen(false);
         end();
-        again = setTimeout(() => void start().catch(lost), 1000);
+        retry(1000);
       };
       player.addEventListener("webRtcDisconnected", lost);
       player.addEventListener("webRtcFailed", lost);
@@ -104,9 +108,7 @@ export function Live(props: LiveProps) {
       old?.player.disconnect();
       host.current?.replaceChildren();
     };
-    void start().catch(() => {
-      again = setTimeout(() => void start().catch(() => undefined), 2000);
-    });
+    void start().catch(() => retry(2000));
     return () => {
       stopped = true;
       clearTimeout(again);

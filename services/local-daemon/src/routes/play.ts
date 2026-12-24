@@ -1,7 +1,7 @@
 import { CastIdSchema, SafeIdSchema, SitePlanSchema } from "@zoawu/contracts";
 import { OrchestratorError } from "@zoawu/core";
 import { z } from "zod";
-import { PLAY_STEPS, type Plays } from "../play/play.js";
+import { PLAY_STEPS, type Plays, type PlayStep } from "../play/play.js";
 import { briefOf, mindOf, readJsonBody, sendFile, sendJson } from "../server/http.js";
 import type { Route } from "./rooms.js";
 
@@ -20,11 +20,22 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
     return true;
   };
   const wish = `${req.method ?? "GET"} ${action}`.trim();
+  const make = (id: string, body: Record<string, unknown>, from?: PlayStep) => {
+    if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
+    plays.notLeaving(projectId, id);
+    if (body.ask) {
+      plays.state(projectId, id);
+      inBackground(projectId, plays.make(projectId, id, "plan", { ask: briefOf({ brief: body.ask }), mind: mindOf(body) }));
+    } else {
+      plays.read(projectId, id);
+      inBackground(projectId, plays.make(projectId, id, from));
+    }
+  };
   if (!id) {
     if (wish === "GET") return answer(200, plays.list(projectId));
     if (wish !== "POST") return false;
     const body = await readJsonBody(req), id = CastIdSchema.parse(body.id);
-    if (body.ask) inBackground(projectId, plays.make(projectId, id, "plan", { ask: briefOf({ brief: body.ask }), mind: mindOf(body) }));
+    if (body.ask) make(id, body);
     else plays.lay(projectId, id, SitePlanSchema.parse(body.plan));
     return answer(201, { id });
   }
@@ -40,10 +51,7 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
     case "POST make": {
       const body = await readJsonBody(req);
       const { from } = z.object({ from: z.enum(PLAY_STEPS).optional() }).parse(body);
-      // Said now, to whoever asks: what goes wrong in the background nobody hears.
-      if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
-      if (!body.ask) plays.read(projectId, id);
-      inBackground(projectId, plays.make(projectId, id, body.ask ? "plan" : from, body.ask ? { ask: briefOf({ brief: body.ask }), mind: mindOf(body) } : undefined));
+      make(id, body, from);
       return answer(202, plays.state(projectId, id));
     }
     case "POST start":

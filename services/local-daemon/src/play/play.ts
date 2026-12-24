@@ -419,7 +419,7 @@ export class Plays {
     return `${people ? "dressed people" : "people without clothes (their pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
   }
 
-  private notLeaving(projectId: string, id: string) {
+  notLeaving(projectId: string, id: string) {
     if (this.removing.has(this.key(projectId, id))) throw new OrchestratorError("PLAY_REMOVING", `The files of ${id} are still being put away. Try again in a moment.`);
   }
 

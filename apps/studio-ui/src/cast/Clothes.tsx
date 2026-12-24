@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ArrowSquareOut, DownloadSimple, MagnifyingGlass, Si
 import { useEffect, useState, type CSSProperties } from "react";
 import { castApi, studioApi, type Garment, type Wardrobe } from "../shared/api";
 import { Group, Portrait, type PartProps } from "./CastParts";
-import { menu, type Acts } from "../shared/Menu";
+import { complain, menu, type Acts } from "../shared/Menu";
 import { Slider } from "../shared/parts";
 import { Sign } from "../shared/Sign";
 
@@ -36,7 +36,7 @@ export function ClothesPart(props: PartProps) {
   const [words, setWords] = useState("");
   const worn = recipe.clothes ?? [];
 
-  const load = () => castApi.clothes(projectId, id).then(setWardrobe, () => undefined);
+  const load = () => castApi.clothes(projectId, id).then(setWardrobe, complain);
   const came = Object.keys(fab?.came ?? {}).length;
   useEffect(() => void load(), [projectId, id, fab?.n, came, live]);
 
@@ -162,7 +162,7 @@ export function ClothesPart(props: PartProps) {
             <p className="hint">
               <Sign of="fab" /> Fab is Epic's market. Its free clothes fit themselves to the body, and what you fetch once stays on this computer for all your games.
             </p>
-            <button type="button" className="btn primary" onClick={() => void studioApi.allowTool("fab", true).then(load, () => undefined)}>
+            <button type="button" className="btn primary" onClick={() => void studioApi.allowTool("fab", true).then(load, complain)}>
               Use Fab
             </button>
           </div>

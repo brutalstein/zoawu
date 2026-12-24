@@ -147,8 +147,8 @@ export function useFilm(projectId: string, id: string, notify: (message: string)
   /** The whole scene as a film. A closed editor opens first, and finds the order on its desk. */
   const make = useCallback(async () => {
     clock.pause();
-    if (now.current.state?.status === "closed") await run("open");
-    await ask({ make: true });
+    if (now.current.state?.status === "closed" && !(await run("open"))) return false;
+    return ask({ make: true });
   }, [clock, run, ask]);
 
   return {

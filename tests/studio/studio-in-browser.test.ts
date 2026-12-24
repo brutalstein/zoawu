@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { chromium, type Browser, type Page } from "playwright-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { chromium, type Browser, type Page, type Route } from "playwright-core";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
 import { MINDS, type Tool } from "@zoawu/engine-adapters";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
@@ -185,4 +185,221 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
   }, SLOW);
 
   it("had no fault on the way that a person did not hear of", () => expect(faults).toEqual([]));
+
+  describe("when Studio work is interrupted", () => {
+    let tab: Page;
+    let project: string;
+    let api: string;
+    let scene: string;
+    const mission = atoll();
+    const played = { now: null, went: [{ step: "place", seconds: 0 }, { step: "test", seconds: 0 }], problem: null, pictures: [] };
+    const fail = (route: Route, message: string) => route.fulfill({ status: 503, json: { error: { message } } });
+    const go = (name: string) => tab.goto(`${daemon.url}/#/${name}`);
+    const call = async (route: string, method: string, body?: unknown) => {
+      const response = await fetch(daemon.url + route, {
+        method,
+        headers: { authorization: `Bearer ${daemon.token}`, "content-type": "application/json" },
+        ...(body && { body: JSON.stringify(body) }),
+      });
+      expect(response.ok, `${method} ${route}`).toBe(true);
+      return response.json();
+    };
+
+    beforeAll(async () => {
+      const root = path.join(home, "interruptions");
+      mkdirSync(root);
+      writeFileSync(path.join(root, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
+      project = engine.adoptProject({ name: "Interruptions", root_path: root, engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
+      api = `/v1/projects/${project}`;
+      scene = `${api}/film/test-scene`;
+      await call(`${api}/play`, "POST", { id: "island", plan: mission });
+      await call(`${api}/cast`, "POST", { id: "guard" });
+      await call(`${api}/film`, "POST", { id: "test-scene", name: "Test scene", place: "island" });
+      const { recipe, revision } = await call(scene, "GET");
+      await call(scene, "PUT", { revision, recipe: { ...recipe, people: [{ who: "guard", at: [0, 0, 0], turn: 0 }], beats: [{ id: "says", who: "guard", says: "It is late.", feeling: "calm", meaning: "", tension: 0.2, rest: 1 }] } });
+    }, SLOW);
+
+    beforeEach(async () => {
+      tab = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
+      tab.setDefaultTimeout(7000);
+      await tab.addInitScript((id) => localStorage.setItem("zoawu.project", id), project);
+    });
+    afterEach(async () => tab?.close());
+
+    it.each(["projects", "kits", "mission list", "mission state", "mission plan"])("recovers when loading the %s fails", async (part) => {
+      const state = `${api}/play/island/state`;
+      const target = { projects: "/v1/projects", kits: "/v1/kits", "mission list": `${api}/play`, "mission state": state, "mission plan": `${api}/play/island` }[part]!;
+      await tab.route(daemon.url + state, (route) => route.fulfill({ json: played }));
+      let attempts = 0;
+      await tab.route(daemon.url + target, (route) => {
+        if (++attempts === 1) return fail(route, "The daemon is restarting.");
+        return route.fallback();
+      });
+      await go("play/island");
+      await tab.getByText(mission.briefing, { exact: true }).waitFor();
+      expect(attempts).toBeGreaterThan(1);
+    }, SLOW);
+
+    it.each(["initial connection", "disconnect"])("retries the live viewport after failures during %s", async (when) => {
+      // The player emits its usual events without opening a real streamer.
+      await tab.route("**/assets/pixelstreamingfrontend-*.js", (route) => route.fulfill({ contentType: "text/javascript", body: `
+        export class Config { setFlagEnabled() {} }
+        export const Logger = { InitLogging() {} }, LogLevel = {};
+        export class PixelStreaming extends EventTarget {
+          lost = () => this.dispatchEvent(new Event("webRtcDisconnected"));
+          constructor() {
+            super();
+            window.addEventListener("test-stream-lost", this.lost);
+            setTimeout(() => this.dispatchEvent(new Event("playStream")), 0);
+          }
+          disconnect() { window.removeEventListener("test-stream-lost", this.lost); }
+        }
+      ` }));
+      await tab.route(daemon.url + `${api}/world/island/state`, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), status: "ready" } });
+      });
+      let requests = 0;
+      let failures = when === "initial connection" ? 2 : 0;
+      await tab.route("**/v1/live", (route) => {
+        requests++;
+        return failures-- > 0 ? fail(route, "The viewport is restarting.") : route.fulfill({ json: { address: "ws://127.0.0.1" } });
+      });
+      const seen = tab.locator(".live[data-seen=true]");
+      await go("world");
+      if (when === "disconnect") {
+        await seen.waitFor();
+        failures = 2;
+        await tab.evaluate(() => dispatchEvent(new Event("test-stream-lost")));
+        await seen.waitFor({ state: "detached" });
+      }
+      await seen.waitFor();
+      expect(requests).toBe(when === "disconnect" ? 4 : 3);
+    }, SLOW);
+
+    it("accepts only one Generate submission while the request is pending", async () => {
+      const answer = Promise.withResolvers<void>();
+      let requests = 0;
+      await tab.route("**/forge", async (route) => {
+        requests++;
+        await answer.promise;
+        await fail(route, "Generation was interrupted.");
+      });
+      try {
+        await go("create");
+        const generate = tab.getByRole("button", { name: "Generate", exact: true });
+        await generate.waitFor();
+        await tab.locator("form#forge").evaluate((form) => {
+          for (let i = 0; i < 2; i++) form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        });
+        await expect.poll(() => requests).toBeGreaterThan(0);
+        expect(await tab.getByRole("button", { name: /^Generat/ }).first().isDisabled()).toBe(true);
+        answer.resolve();
+        await tab.getByText("Generation was interrupted.", { exact: true }).waitFor();
+        expect(requests).toBe(1);
+        expect(await generate.isEnabled()).toBe(true);
+      } finally {
+        answer.resolve();
+      }
+    }, SLOW);
+
+    it.each([["start", "Play"], ["make", "Go on from Layout"]])("accepts only one mission %s action while pending", async (action, label) => {
+      await tab.route("**/play/island/state", (route) => route.fulfill({ json: played }));
+      const answer = Promise.withResolvers<void>();
+      let requests = 0;
+      await tab.route(`**/play/island/${action}`, async (route) => {
+        requests++;
+        await answer.promise;
+        await route.fulfill({ json: played });
+      });
+      try {
+        await go("play/island");
+        const button = tab.getByRole("button", { name: label, exact: true });
+        await button.waitFor();
+        await button.evaluate((node: HTMLButtonElement) => { node.click(); node.click(); });
+        await expect.poll(() => requests).toBeGreaterThan(0);
+        expect(await button.isDisabled()).toBe(true);
+        const finished = tab.waitForResponse((response) => response.url().endsWith(`/play/island/${action}`));
+        answer.resolve();
+        await finished;
+        if (action === "start") expect(await button.isDisabled()).toBe(true);
+        await tab.waitForFunction((text) => [...document.querySelectorAll("button")].some((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === text && !b.disabled), label);
+        expect(requests).toBe(1);
+      } finally {
+        answer.resolve();
+      }
+    }, SLOW);
+
+    it.each(["open", "desk", "restart"])("can order the film again after an interrupted %s", async (interrupted) => {
+      const state = await call(`${scene}/state`, "GET");
+      await tab.route(`${daemon.url}${scene}/open`, (route) => interrupted === "open"
+        ? fail(route, "The scene could not open.")
+        : route.fulfill({ json: { ...state, status: "opening" } }));
+      let orders = 0;
+      await tab.route(`${daemon.url}${scene}/desk`, (route) => {
+        orders++;
+        return interrupted === "restart" ? route.fulfill({ json: {} }) : fail(route, "The film order was rejected.");
+      });
+      await go("film");
+      const make = tab.getByRole("button", { name: "Make the film" });
+      await make.click();
+      if (interrupted === "restart") await expect.poll(() => orders).toBe(1);
+      else await tab.getByRole("alert").waitFor();
+      await make.waitFor();
+      expect(orders).toBe(interrupted === "open" ? 0 : 1);
+    }, SLOW);
+
+    it("shows the brief error on the first page when both readers fail", async () => {
+      await tab.route("**/v1/read", (route) => fail(route, "The brief reader is unavailable."));
+      await go("new");
+      await tab.getByLabel("Describe the game").fill(WISH);
+      await tab.getByRole("button", { name: "Continue" }).click();
+      await tab.getByRole("alert").filter({ hasText: "The brief reader is unavailable." }).waitFor();
+    }, SLOW);
+
+    it("shows the error when a GLB cannot be downloaded", async () => {
+      await go("create");
+      await tab.getByRole("button", { name: "Generate", exact: true }).click();
+      const download = tab.getByRole("button", { name: "Download GLB" });
+      await download.waitFor({ timeout: 20_000 });
+      let status = 503;
+      await tab.route("**/v1/artifacts/**", (route) => route.fulfill({ status }));
+      await tab.reload();
+      // Give the viewer's request and the later download different errors.
+      await tab.getByRole("alert").filter({ hasText: "Artifact request failed (503)" }).waitFor();
+      status = 500;
+      await download.click();
+      await tab.getByRole("alert").filter({ hasText: "Artifact request failed (500)" }).waitFor();
+    }, SLOW);
+
+    it.each(["allow", "reload"])("shows the Fab error when %s fails", async (failure) => {
+      let allowed = false;
+      await tab.route("**/tools/fab/allow", (route) => {
+        allowed = true;
+        return failure === "allow" ? fail(route, "Fab could not be enabled.") : route.fulfill({ json: { tools: [] } });
+      });
+      await tab.route("**/cast/guard/clothes", (route) => allowed ? fail(route, "The wardrobe could not reload.") : route.fallback());
+      await go("cast");
+      await tab.getByRole("tab", { name: "Clothes" }).click();
+      await tab.getByRole("button", { name: "Use Fab" }).click();
+      await tab.getByRole("alert").filter({ hasText: failure === "allow" ? "Fab could not be enabled." : "The wardrobe could not reload." }).waitFor();
+    }, SLOW);
+
+    it("revokes the current mission picture when leaving Play", async () => {
+      await tab.route("**/play/island/state", (route) => route.fulfill({ json: { ...played, pictures: ["plain/001_play.png"] } }));
+      await tab.route("**/play/island/file/plain/001_play.png", (route) => route.fulfill({
+        contentType: "image/png",
+        body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1i8AAAAASUVORK5CYII=", "base64"),
+      }));
+      await go("play/island");
+      const picture = tab.getByAltText("What the play test sees");
+      await picture.waitFor();
+      const url = await picture.getAttribute("src");
+      const readable = () => tab.evaluate(async (src) => (await fetch(src!)).ok, url);
+      expect(await readable()).toBe(true);
+      await tab.getByRole("navigation", { name: "This computer" }).getByRole("link", { name: "Tools" }).click();
+      await picture.waitFor({ state: "detached" });
+      await expect.poll(() => readable().catch(() => false)).toBe(false);
+    }, SLOW);
+  });
 });
