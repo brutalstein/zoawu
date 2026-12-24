@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
@@ -367,4 +368,88 @@ it("handles a truncated format chunk after another chunk", () => {
   bytes.write("fmt ", 36);
   bytes.writeUInt32LE(16, 40);
   expect(wavSeconds(bytes)).toBe(0);
+});
+
+it("reports unrigged film players as missing when no rig will be ordered, and updates people on timeout", ({ skip }) => {
+  const script = `
+import json, os, sys, tempfile, time, types
+from types import SimpleNamespace
+
+sys.path.insert(0, sys.argv[1])
+unreal = types.ModuleType("unreal")
+unreal.MovieSceneKeyInterpolation = SimpleNamespace(LINEAR=1, AUTO=2)
+unreal.UnrealEditorSubsystem = object()
+unreal.LevelEditorSubsystem = object()
+unreal.get_editor_subsystem = lambda cls: SimpleNamespace(eject_pilot_level_actor=lambda: None)
+sys.modules["unreal"] = unreal
+
+import film
+from making import Making
+
+with tempfile.TemporaryDirectory() as tmp:
+    out = os.path.join(tmp, "Saved", "Film", "scene")
+    shelf = os.path.join(tmp, "shelf")
+    pout = os.path.join(tmp, "Saved", "Cast", "ada")
+    os.makedirs(pout, exist_ok=True)
+    os.makedirs(shelf, exist_ok=True)
+    recipe_path = os.path.join(tmp, "film", "scene.json")
+    desk_path = os.path.join(out, "desk.json")
+    d = film.Desk({"ZOAWU_RECIPE": recipe_path, "ZOAWU_OUT": out, "ZOAWU_DESK": desk_path, "ZOAWU_SHELF": shelf})
+    person = SimpleNamespace(known=False, rigged=False, has=lambda part: False, asset=SimpleNamespace(get_editor_property=lambda k: False))
+    making = Making(person, pout, shelf, [])
+    player = SimpleNamespace(who="ada", recipe={"rig": {"type": "JOINTS_ONLY"}}, person=person, making=making, moves=lambda: False)
+    d.players = {"ada": player}
+    d.stands = {"ada": [0.0, 0.0, 0.0]}
+
+    # Without signed-in, faces() will not order a rig, so known() must report missing and never block shoot() or draw().
+    assert d.known()["ada"]["face"] == "missing", d.known()
+    shot = []
+    def fake_shoot(number):
+        shot.append(number)
+        if False:
+            yield
+    d.reel = SimpleNamespace(through_the_camera=lambda _: None, pause=lambda: None, at=lambda t: iter(()))
+    d.shoot = fake_shoot
+    list(d.answer({"make": 7}))
+    assert shot == [7] and not d.card.get("waits", False), (shot, d.card)
+
+    photographed = []
+    def fake_photo(*args):
+        photographed.append(True)
+        return False
+        yield
+    d.laid = ({"beats": [{"id": "b1"}], "shots": [{"id": "s1", "beat": "b1"}], "genres": {}, "place": "p"}, {"shots": [{"id": "s1", "at": 0.0, "length": 1.0}]}, [])
+    d.cameras = {"s1": object()}
+    d.card["cameras"] = {"s1": {"problems": []}}
+    d.card["people"] = d.known()
+    d.facts = lambda *args: {}
+    d.photograph = fake_photo
+    list(d.draw())
+    assert photographed == [True], photographed
+
+    # With signed-in present, omitting rig still reports missing; with rig present, reports coming.
+    with open(making.signed, "w", encoding="utf-8"):
+        pass
+    player.recipe = {}
+    assert d.known()["ada"]["face"] == "missing", d.known()
+    player.recipe = {"rig": {"type": "JOINTS_ONLY"}}
+    assert d.known()["ada"]["face"] == "coming", d.known()
+
+    # When arrived() times out, state.json publishes updated people with face="missing".
+    making.coming["rig"] = {"data": player.recipe["rig"], "of": {"body": None, "face": None, "skin": None}, "since": time.time() - Making.SERVICE - 10}
+    d.card["people"] = d.known()
+    assert d.arrived(player) == []
+    assert d.card["people"]["ada"]["face"] == "missing", d.card["people"]
+    with open(os.path.join(out, "state.json"), encoding="utf-8") as f:
+        state = json.load(f)
+    assert state["people"]["ada"]["face"] == "missing", state
+    assert state["wrong"] and state["wrong"][0]["who"] == "ada", state["wrong"]
+print("ok")
+`;
+  const run = spawnSync("python", ["-B", "-c", script, path.resolve("workers/unreal")], { encoding: "utf8", timeout: 12_000 });
+  if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") skip();
+  expect(run.error).toBeUndefined();
+  expect(run.status, run.stderr).toBe(0);
+  expect(run.stderr).toBe("");
+  expect(run.stdout.trim()).toBe("ok");
 });

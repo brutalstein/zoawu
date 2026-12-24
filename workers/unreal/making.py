@@ -70,6 +70,9 @@ class Making:
     def send(self, part, data):
         """The service works from who the person is now."""
         getattr(self.person, part)(data)
+        if part in self.done:
+            del self.done[part]
+            self.unsaved = True
         self.coming[part] = {"data": data, "of": {p: self.done.get(p) for p in ("body", "face", "skin")}, "since": time.time()}
 
     def arrived(self):

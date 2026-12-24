@@ -52,6 +52,17 @@ def folder_of(listing):
     return os.path.join(tempfile.gettempdir(), "FabLibrary", listing)
 
 
+def folder_size(folder):
+    total = 0
+    for at, _, files in os.walk(folder):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(at, f))
+            except OSError:
+                pass
+    return total
+
+
 def packages_in(folder):
     return [os.path.join(at, f) for at, _, files in os.walk(folder) for f in files if f.endswith(".mhpkg")]
 
@@ -85,7 +96,7 @@ class Fab:
         self.cards_file = os.path.join(shelf, "clothes.json")  # listing -> what it is, and what came with it
         self.found, self.cursor, self.words = [], None, None
         self.heard = {"look": None, "sign": None, "fetch": {}}
-        self.at_work, self.filled = {}, set()
+        self.at_work, self.filled, self.unsettled = {}, set(), set()
         self.importing = None  # one after the other: what is new in the wardrobe belongs to the one that is being fetched
         self.told = {"n": 0, "looking": False, "signing": False, "coming": {}, "came": {}, "owed": [], "need": None, "problem": None}
 
@@ -225,26 +236,39 @@ class Fab:
         if answer["status"] == "choose-file":
             # shortcut: the first of several files, let the person choose when somebody misses the others
             answer = yield from ask("InstallFabListing", **order, fileId=answer["files"][0]["fileId"])
+        self.unsettled.add(card["id"])
         folder = folder_of(card["id"])
         while not self.brought(card["id"], before):
             if time.time() - started > LIMIT:
                 raise TimeoutError(f"{card['name']} did not come. Try it again.")
-            size = sum(os.path.getsize(os.path.join(at, f)) for at, _, files in os.walk(folder) for f in files)
-            self.told["coming"][card["id"]] = round(size / 1e6, 1)
+            self.told["coming"][card["id"]] = round(folder_size(folder) / 1e6, 1)
             for _ in range(10):
                 yield
+        self.unsettled.discard(card["id"])
         for _ in range(20):
             yield
         packages = packages_in(folder)
         if packages:
-            os.makedirs(os.path.dirname(package(self.shelf, card["id"])), exist_ok=True)
-            shutil.copyfile(max(packages, key=os.path.getmtime), package(self.shelf, card["id"]))
+            dest = package(self.shelf, card["id"])
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            pending = dest + ".new"
+            try:
+                shutil.copyfile(max(packages, key=os.path.getmtime), pending)
+                os.replace(pending, dest)
+            finally:
+                if os.path.exists(pending):
+                    os.remove(pending)
 
     def brought(self, listing, before):
         """What a package put into the wardrobe. It bears the package's name, also when an editor that closed too early left it there."""
         here = wardrobe()
         stems = {"wi_" + os.path.basename(file)[: -len(".mhpkg")].lower() for file in packages_in(folder_of(listing))}
-        return {name for name in here if name.rsplit("/", 1)[-1].lower() in stems} or set(here) - before
+        matched = {name for name in here if name.rsplit("/", 1)[-1].lower() in stems}
+        if matched:
+            return matched
+        if self.unsettled - {listing} or (listing in self.unsettled and not stems):
+            return set()
+        return set(here) - before
 
     def piece(self, name, asset, listing):
         picture = f"{listing[:8]}-{asset.asset_name}.png"
