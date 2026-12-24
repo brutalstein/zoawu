@@ -55,7 +55,7 @@ const COLOURS: Record<string, string> = {
 const HOLIDAY = ["#e9e2d0", "#c9d3d6", "#d9b89a", "#7f9aa3", "#3f5b6b", "#b7c2a4", "#c08d8f", "#eeece6", "#a07f5a", "#5a6b52", "#d8c27a", "#35506e"];
 const LEGS = ["#c2b08f", "#4b5766", "#2b2d31", "#8c8060", "#e6dcc4", "#35506e"];
 
-const words = (text: string) => text.toLowerCase().match(/[a-z]+/g) ?? [];
+const words = (text: string): string[] => text.toLowerCase().match(/[a-z]+/g) ?? [];
 const score = (about: string, wanted: string[]) => {
   const has = new Set(words(about));
   return wanted.filter((w) => has.has(w) || has.has(w.replace(/s$/, "")) || has.has(`${w}s`)).length;
