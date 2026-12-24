@@ -3,6 +3,7 @@ import { Cube, FilmSlate, GameController, Mountains, PencilSimple, Play as PlayS
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   formatMicros,
+  retryLoad,
   studioApi,
   type BibleEntryItem,
   type BudgetSummary,
@@ -93,15 +94,17 @@ export function App() {
     return () => removeEventListener("zoawu-updated", updated);
   }, []);
 
-  useEffect(() => {
-    Promise.all([studioApi.listProjects(), studioApi.listKits()]).then(
+  useEffect(() =>
+    retryLoad(
+      () => Promise.all([studioApi.listProjects(), studioApi.listKits()]),
       ([p, k]) => {
         setProjects(p.projects);
         setKits(k.kits);
+        settled(UNREACHABLE);
       },
+      3000,
       complain,
-    );
-  }, []);
+    ), []);
 
   const ollama = desk.tools?.find((t) => t.id === "ollama")?.state;
   useEffect(() => {

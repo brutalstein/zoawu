@@ -294,6 +294,25 @@ function renew(): Promise<void> {
 /** What the person reads while the service is away. The notice goes by itself when it is back. */
 export const UNREACHABLE = "Cannot reach the local service.";
 
+/** Retries a load until it succeeds or the view stops waiting for it. */
+export function retryLoad<T>(read: () => Promise<T>, show: (data: T) => void, delay: number, report?: (error: unknown) => void): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const load = () => void read().then(
+    (data) => { if (!stopped) show(data); },
+    (error: unknown) => {
+      if (stopped) return;
+      report?.(error);
+      timer = setTimeout(load, delay);
+    },
+  );
+  load();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
 async function ask(path: string, init?: RequestInit): Promise<Response> {
   const once = (token: string) =>
     fetch(path, { ...init, headers: { ...(init?.headers ?? {}), authorization: `Bearer ${token}` } }).catch((error: Error) => {

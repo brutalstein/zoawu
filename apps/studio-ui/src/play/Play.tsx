@@ -1,7 +1,7 @@
 import type { SitePlan } from "@zoawu/contracts";
 import { ArrowClockwise, Check, Circle, CircleNotch, Play as PlayIcon, Plus, Stop, Warning } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { playApi, type PlayState, type PlayStep } from "../shared/api";
+import { playApi, retryLoad, type PlayState, type PlayStep } from "../shared/api";
 import { missionActs } from "../shared/acts";
 import { More } from "../shared/Menu";
 import { Sign } from "../shared/Sign";
@@ -21,6 +21,7 @@ const STEPS: ReadonlyArray<[PlayStep, string, string]> = [
   ["pack", "Windows build", "A game that runs without Unreal, when you ask for it"],
 ];
 const LOOK_MS = 2000;
+const START_COOLDOWN_MS = 750;
 const time = (seconds: number) => (seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`);
 
 const fresh = (missions: ReadonlyArray<{ id: string }>) => {
@@ -45,36 +46,65 @@ export function Play(props: PlayProps) {
   const { projectId, notify } = props;
   const [id, setId] = useState<string>();
   const [missions, setMissions] = useState<Array<{ id: string; title: string }>>([]);
+  const [listVersion, setListVersion] = useState(0);
   const [state, setState] = useState<PlayState>();
   const [plan, setPlan] = useState<SitePlan>();
+  const [pending, setPending] = useState(false);
+  const acting = useRef(false);
+  const selected = useRef(id);
+  selected.current = id;
   const say = useCallback((error: unknown) => notify(error instanceof Error ? error.message : String(error)), [notify]);
 
-  const load = useCallback(
-    () =>
-      playApi.list(projectId).then((all) => {
+  useEffect(() =>
+    retryLoad(
+      () => playApi.list(projectId),
+      (all) => {
         setMissions(all);
         setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now) ?? all[0])?.id ?? "mission");
-      }, say),
-    [projectId, props.open],
-  );
-  useEffect(() => void load(), [load]);
+      },
+      LOOK_MS,
+      say,
+    ), [projectId, props.open, listVersion, say]);
 
-  const look = useCallback(() => (id ? playApi.state(projectId, id).then(setState, say) : undefined), [projectId, id]);
   const now = state?.now;
   useEffect(() => {
-    void look();
-    if (!now) return;
-    const timer = setInterval(() => !document.hidden && void look(), LOOK_MS);
-    return () => clearInterval(timer);
-  }, [look, now]);
+    if (!id) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const look = () => void playApi.state(projectId, id).then(
+      (next) => {
+        if (stopped) return;
+        setState(next);
+        if (next.now) timer = setTimeout(tick, LOOK_MS);
+      },
+      (error: unknown) => {
+        if (stopped) return;
+        say(error);
+        timer = setTimeout(tick, LOOK_MS);
+      },
+    );
+    const tick = () => {
+      if (document.hidden && now) timer = setTimeout(tick, LOOK_MS);
+      else look();
+    };
+    look();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [projectId, id, now, listVersion, say]);
 
   const planned = state?.went.some((w) => w.step === "plan" || w.step === "place");
   useEffect(() => {
     if (!id || !planned) return;
-    void playApi.read(projectId, id).then((r) => {
-      setPlan(r.plan);
-      setMissions((all) => [...all.filter((m) => m.id !== id), { id, title: r.plan.title }].sort((a, b) => a.id.localeCompare(b.id)));
-    }, () => undefined); // it is still being written
+    return retryLoad(
+      () => playApi.read(projectId, id),
+      ({ plan }) => {
+        setPlan(plan);
+        setMissions((all) => [...all.filter((m) => m.id !== id), { id, title: plan.title }].sort((a, b) => a.id.localeCompare(b.id)));
+      },
+      LOOK_MS,
+    );
   }, [projectId, id, planned, now === "plan"]);
 
   const words = useWords({ ...props, work: async (ask, mind) => setState({ ...(await playApi.make(projectId, id!, { ask, ...mind })), pictures: state?.pictures ?? [] }) });
@@ -84,7 +114,21 @@ export function Play(props: PlayProps) {
     setHeld(undefined);
     setId(next);
   };
-  const act = (doing: Promise<unknown>) => void doing.then(look, say);
+  const act = async (doing: () => Promise<PlayState>, cooldown = 0) => {
+    if (acting.current) return;
+    acting.current = true;
+    setPending(true);
+    try {
+      const next = await doing();
+      if (selected.current === id) setState((old) => ({ ...next, pictures: old?.pictures ?? [] }));
+      if (cooldown) await new Promise((resolve) => setTimeout(resolve, cooldown));
+    } catch (error) {
+      say(error);
+    } finally {
+      acting.current = false;
+      setPending(false);
+    }
+  };
 
   // The newest picture, unless the person holds on to one.
   const [held, setHeld] = useState<string>();
@@ -123,7 +167,7 @@ export function Play(props: PlayProps) {
           <button type="button" className="btn icon" aria-label="New mission" title="New mission" onClick={() => choose(fresh(missions))}>
             <Plus aria-hidden />
           </button>
-          {plan && <More title={plan.title} acts={() => missionActs(projectId, { id, title: plan.title }, { after: () => (setState(undefined), setPlan(undefined), load()) })} />}
+          {plan && <More title={plan.title} acts={() => missionActs(projectId, { id, title: plan.title }, { after: () => (setState(undefined), setPlan(undefined), setListVersion((n) => n + 1)) })} />}
         </div>
         {plan && <p>{plan.briefing}</p>}
         {plan && (
@@ -132,7 +176,7 @@ export function Play(props: PlayProps) {
           </p>
         )}
         {!now && (won || pictures.length > 0) && (
-          <button type="button" className="btn primary big" onClick={() => act(playApi.start(projectId, id))}>
+          <button type="button" className="btn primary big" disabled={pending} onClick={() => void act(() => playApi.start(projectId, id), START_COOLDOWN_MS)}>
             <PlayIcon aria-hidden weight="fill" /> Play
           </button>
         )}
@@ -150,7 +194,7 @@ export function Play(props: PlayProps) {
               </div>
               {went && went.seconds > 0 && <small>{time(went.seconds)}</small>}
               {!now && (went || failed || (step === "pack" && won)) && (step !== "plan" || state.wish) && (
-                <button type="button" className="btn icon" aria-label={`Go on from ${label}`} title="Go on from here" onClick={() => act(playApi.make(projectId, id, { from: step }))}>
+                <button type="button" className="btn icon" aria-label={`Go on from ${label}`} title="Go on from here" disabled={pending} onClick={() => void act(() => playApi.make(projectId, id, { from: step }))}>
                   <ArrowClockwise aria-hidden />
                 </button>
               )}
@@ -191,7 +235,7 @@ export function Play(props: PlayProps) {
               <p>
                 <Sign of="unreal" /> {STEPS.find(([s]) => s === now)![1]} is on its way. You can leave this page.
               </p>
-              <button type="button" className="btn icon" aria-label="Stop" title="Stop" onClick={() => act(playApi.stop(projectId, id))}>
+              <button type="button" className="btn icon" aria-label="Stop" title="Stop" disabled={pending} onClick={() => void act(() => playApi.stop(projectId, id))}>
                 <Stop aria-hidden weight="fill" />
               </button>
             </>

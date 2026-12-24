@@ -206,8 +206,10 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
       if (next) hear(next);
       box.asked = Date.now();
       wake.current?.();
+      return true;
     } catch (error) {
       complain(error);
+      return false;
     }
   }, [box, hear, complain]);
 
@@ -228,6 +230,11 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
 /** Object URL of a picture, film or recording, with its name. The last one stays until the next has loaded, so nothing flickers. */
 export function usePicture(load: (name: string) => Promise<Blob>, room: string, name: string | undefined, stamp: string | number = ""): { name: string; url: string } | undefined {
   const [url, setUrl] = useState<{ name: string; url: string }>();
+  const current = useRef<string>(undefined);
+  useEffect(() => () => {
+    if (current.current) URL.revokeObjectURL(current.current);
+    current.current = undefined;
+  }, []);
   useEffect(() => {
     if (!name) return;
     let stale = false;
@@ -240,10 +247,10 @@ export function usePicture(load: (name: string) => Promise<Blob>, room: string, 
           await image.decode().catch(() => undefined);
         }
         if (stale) return URL.revokeObjectURL(next);
-        setUrl((old) => {
-          if (old) setTimeout(() => URL.revokeObjectURL(old.url), 1000);
-          return { name, url: next };
-        });
+        const old = current.current;
+        current.current = next;
+        setUrl({ name, url: next });
+        if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
       })
       .catch(() => undefined); // the place stays empty
     return () => {

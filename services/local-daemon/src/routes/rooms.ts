@@ -54,8 +54,9 @@ export function roomRoute({ kind, room, easel, create, desk, draw, more = {} }: 
       if (wish === "GET") return answer(200, room.list(projectId));
       if (wish !== "POST") return false;
       const body = await readJsonBody(req);
+      const wanted = body.ask ? { ask: briefOf({ brief: body.ask }), mind: mindOf(body) } : undefined;
       const made = create(projectId, body);
-      if (body.ask) draw(projectId, made.id, briefOf({ brief: body.ask }), mindOf(body));
+      if (wanted) draw(projectId, made.id, wanted.ask, wanted.mind);
       return answer(201, made);
     }
     const now = () => ({ ...room.status(projectId, id), drawing: easel.of(drawingKey(projectId, kind, id)) });

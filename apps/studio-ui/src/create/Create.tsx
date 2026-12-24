@@ -14,7 +14,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { loadArtifact, studioApi, type TaskItem } from "../shared/api";
 import { propActs } from "../shared/acts";
-import { menu } from "../shared/Menu";
+import { complain, menu } from "../shared/Menu";
 import { formatBytes, Island, latestRevisions, Segments, Slider, Thumb } from "../shared/parts";
 import { clampSize, interpretPrompt } from "@zoawu/core/studio";
 import { Viewer, type ViewerHandle, type ViewMode } from "../shared/Viewer";
@@ -68,6 +68,8 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
   const [heard, setHeard] = useState<{ ok: boolean; text: string }>();
   const [error, setError] = useState<string>();
   const [jobId, setJobId] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+  const submission = useRef(false);
   const [revision, setRevision] = useState<number>();
   const [lod, setLod] = useState(0);
   const [mode, setMode] = useState<ViewMode>("textured");
@@ -80,7 +82,7 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
   const asset = revisions.find((a) => a.revision === revision) ?? revisions.at(-1);
   const library = useMemo(() => latestRevisions(assets), [assets]);
   const job = tasks.find((t) => t.task_id === jobId) ?? tasks.find((t) => t.state === "RUNNING" && t.payload.forge);
-  const busy = Boolean(jobId ?? job);
+  const busy = Boolean(submitting || jobId || job);
 
   // Opening a prop loads its settings, so changing one and generating adds a revision.
   useEffect(() => {
@@ -126,6 +128,9 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
 
   async function generate(event: FormEvent) {
     event.preventDefault();
+    if (busy || submission.current) return;
+    submission.current = true;
+    setSubmitting(true);
     setError(undefined);
     try {
       const { task } = await studioApi.forge(projectId, name, settings);
@@ -133,6 +138,9 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      submission.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -360,9 +368,9 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
                   type="button"
                   className="btn"
                   onClick={() =>
-                    void loadArtifact(shown.hash).then((b) =>
-                      saveAs(new Blob([b]), `${asset.asset_id}${shown.level ? `_LOD${shown.level}` : ""}.glb`),
-                    )
+                    void loadArtifact(shown.hash)
+                      .then((b) => saveAs(new Blob([b]), `${asset.asset_id}${shown.level ? `_LOD${shown.level}` : ""}.glb`))
+                      .catch(complain)
                   }
                 >
                   <DownloadSimple aria-hidden /> Download GLB
