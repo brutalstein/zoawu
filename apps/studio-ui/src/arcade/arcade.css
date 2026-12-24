@@ -12,9 +12,19 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  max-width: calc(100% - var(--left) - var(--right) - 24px);
   padding: 4px;
   border-radius: 99px;
   transform: translateX(calc(var(--shift) - 50%));
+}
+.arcade-fit {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
 }
 .arcade-device {
   display: grid;
@@ -24,22 +34,20 @@
   border-radius: 16px;
   background: #000;
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 24px 70px rgb(0 0 0 / 0.5);
-  container-type: size;
 }
 .arcade-device[data-on="computer"] {
   width: 100%;
   height: 100%;
 }
 .arcade-device[data-on="phone"] {
-  height: 100%;
-  aspect-ratio: 9 / 19.5;
+  width: min(100cqw, calc(100cqh * 9 / 19.5));
+  height: min(100cqh, calc(100cqw * 19.5 / 9));
   border-radius: 34px;
   box-shadow: 0 0 0 9px #14161c, 0 0 0 10px rgb(255 255 255 / 0.2), 0 24px 70px rgb(0 0 0 / 0.5);
 }
 .arcade-device[data-on="phone"][data-shape="landscape"] {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 19.5 / 9;
+  width: min(100cqw, calc(100cqh * 19.5 / 9));
+  height: min(100cqh, calc(100cqw * 9 / 19.5));
 }
 .arcade-device > :is(iframe, img) {
   width: 100%;

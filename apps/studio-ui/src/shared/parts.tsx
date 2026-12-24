@@ -180,7 +180,7 @@ export function Slider(props: Measure & { onChange: (value: number) => void; pai
   glide.current ??= new Springs({ v: 0 }, ({ v }) => send(v), 1e-4);
 
   function down(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.currentTarget.querySelector("input")?.disabled) return;
     const element = event.currentTarget;
     const { min, max } = props;
     const width = element.clientWidth;
@@ -250,7 +250,7 @@ export function Pad(props: { label: string; x: Measure; y: Measure; paint: strin
     send(clamp(x, 0, 1), clamp(y, 0, 1));
   }, 1e-4);
   function down(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.currentTarget.querySelector("input")?.disabled) return;
     const element = event.currentTarget;
     const { width, height, left, top } = element.getBoundingClientRect();
     const from = { x: share(props.x), y: share(props.y) };
