@@ -51,7 +51,7 @@ it.skipIf(!existsSync(path.join(dist, "index.html")))("downloads the new files f
   try {
     const page = await browser.newPage();
     await page.route("**/*", (route) => route.request().url().startsWith(`${daemon.url}/`) ? route.continue() : route.abort());
-    await page.goto(daemon.url);
+    await page.goto(daemon.studio);
     for (const [label, kind] of files) {
       const [download] = await Promise.all([
         page.waitForEvent("download", { timeout: 10_000 }),

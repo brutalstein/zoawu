@@ -143,7 +143,7 @@ Windows, [Node.js 24](https://nodejs.org) or later and pnpm. No account or key i
 pnpm install
 pnpm build
 pnpm zoawu doctor              # shows which tools this computer has
-pnpm zoawu serve --port 47123  # then open http://127.0.0.1:47123/
+pnpm zoawu serve --port 47123  # then open the link it writes; "pnpm zoawu studio" shows it again
 ```
 
 | To make | You also need |
@@ -156,7 +156,7 @@ The asset packs are not in this repository, because their licenses do not allow 
 
 ## Security and ownership
 
-- The Studio listens on `127.0.0.1` only and asks for a token.
+- The Studio listens on `127.0.0.1` only, asks for a token, and opens only in a browser that you let in with its link.
 - Keys stay in an encrypted store on your computer.
 - Files are written only inside the project folder.
 - Zoawu never changes from a local tool to a paid one by itself.

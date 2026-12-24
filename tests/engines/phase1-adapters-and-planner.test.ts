@@ -509,7 +509,17 @@ describe("Phase 1 Software Layers (U01-U06 + Studio UI Hosting)", () => {
       expect(gddUpdate.invalidatedTaskIds.length).toBe(22);
 
       // Verify built Studio UI is served on loopback GET / with bootstrap token & clickjacking protection
-      const uiRes = await fetch(`${daemon.url}/`);
+      const opened = await fetch(daemon.studio, { redirect: "manual" });
+      expect([opened.status, opened.headers.get("location")]).toEqual([303, "/"]);
+      const cookie = opened.headers.get("set-cookie")!;
+      expect(cookie).toMatch(/HttpOnly; SameSite=Strict/);
+      // Another program of this computer gets the page only with the cookie, however it writes the address.
+      for (const at of ["/", "/index.html", "/index.%68tml", "/any/room", `/open/${"0".repeat(64)}`]) {
+        const stranger = await fetch(daemon.url + at, { headers: { cookie: `zoawu_studio=${"0".repeat(64)}` } });
+        expect(stranger.status, at).toBe(401);
+        expect(await stranger.text(), at).not.toContain("BOOTSTRAP");
+      }
+      const uiRes = await fetch(`${daemon.url}/`, { headers: { cookie: cookie.split(";")[0]! } });
       expect(uiRes.status).toBe(200);
       expect(uiRes.headers.get("x-frame-options")).toBe("DENY");
       const html = await uiRes.text();

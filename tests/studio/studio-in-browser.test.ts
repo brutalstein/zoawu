@@ -69,7 +69,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
   let page: Page;
   const faults: string[] = [], prompts: string[] = [], seen: number[] = [];
   const room = async (name: string) => {
-    await page.goto(`${daemon.url}/#/${name}`);
+    await page.goto(`${daemon.studio}#/${name}`);
     await page.locator("main .loading").waitFor({ state: "detached" });
   };
 
@@ -180,7 +180,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const kitPage = await browser!.newPage();
     await kitPage.route(url, show);
     try {
-      await kitPage.goto(`${daemon.url}/#/tools`);
+      await kitPage.goto(`${daemon.studio}#/tools`);
       const row = kitPage.getByRole("listitem").filter({ hasText: "Sound effects" });
       await row.getByText("4.1 GB download").waitFor();
       expect(starts).toBe(0);
@@ -372,7 +372,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const mission = atoll();
     const played = { now: null, went: [{ step: "place", seconds: 0 }, { step: "test", seconds: 0 }], problem: null, pictures: [] };
     const fail = (route: Route, message: string) => route.fulfill({ status: 503, json: { error: { message } } });
-    const go = (name: string) => tab.goto(`${daemon.url}/#/${name}`);
+    const go = (name: string) => tab.goto(`${daemon.studio}#/${name}`);
     const call = async (route: string, method: string, body?: unknown) => {
       const response = await fetch(daemon.url + route, {
         method,

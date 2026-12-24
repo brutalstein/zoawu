@@ -75,6 +75,8 @@ export interface DaemonOptions {
 
 export interface StartedDaemon {
   url: string;
+  /** Opens the Studio in a browser and lets that browser in from then on. */
+  studio: string;
   port: number;
   token: string;
   endpointFile: string;
@@ -106,7 +108,8 @@ function tryServeUiAsset(
   res: ServerResponse,
   uiDistDir: string | undefined,
   pathname: string,
-  token: string,
+  /** The page carries the token of the service, so it goes only to a browser that its owner let in. */
+  token: string | undefined,
 ): boolean {
   if (!uiDistDir || !existsSync(uiDistDir)) return false;
 
@@ -124,6 +127,10 @@ function tryServeUiAsset(
   const mime = MIME_BY_EXT[ext];
   if (!mime) return false;
 
+  if (ext === ".html" && token === undefined) {
+    res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY" }).end(CLOSED_DOOR);
+    return true;
+  }
   if (ext === ".html") {
     let html = readFileSync(targetFile, "utf8");
     // Loopback-only session bootstrap script (no CORS wildcard exposed)
@@ -150,6 +157,20 @@ function tryServeUiAsset(
   res.end(bytes);
   return true;
 }
+
+const DOOR = "zoawu_studio";
+/** Who may open the Studio in a browser. It stays the same over restarts, so that a browser is let in once; only the owner of this home can read it. */
+function doorKey(home: SafePathBroker): string {
+  const file = home.resolveRelative("run/studio.key");
+  const kept = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  if (/^[0-9a-f]{64}$/.test(kept)) return kept;
+  const key = randomBytes(32).toString("hex");
+  writeFileAtomicSync(file, key, { ownerOnly: true });
+  return key;
+}
+const cookieOf = (header: string | undefined): string =>
+  (header ?? "").split(";").map((each) => each.trim()).find((each) => each.startsWith(`${DOOR}=`))?.slice(DOOR.length + 1) ?? "";
+const CLOSED_DOOR = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Zoawu</title><style>body{font:16px/1.6 system-ui;max-width:34rem;margin:18vh auto;padding:0 1.5rem;background:#0b1118;color:#e8edf2}code{background:#1b2530;padding:.15em .4em;border-radius:.3em}</style><h1>This browser does not know the Studio yet</h1><p>Open the link once that Zoawu wrote when it started, or have it shown again:</p><p><code>pnpm zoawu studio</code></p><p>After that this address works too.</p></html>`;
 
 const lives = (pid: number): boolean => {
   try {
@@ -181,10 +202,11 @@ async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
 const PROP = "prop-";
 
 export async function startLocalDaemon(options: DaemonOptions): Promise<StartedDaemon> {
-  const endpointFile = new SafePathBroker(options.homeDir).resolveRelative("run/endpoint.json");
+  const home = new SafePathBroker(options.homeDir), endpointFile = home.resolveRelative("run/endpoint.json");
   const open = await alreadyOpen(endpointFile);
   if (open) throw new OrchestratorError("ALREADY_OPEN", `The Studio is open already: ${open}`);
   const token = options.bearerToken ?? randomBytes(32).toString("hex");
+  const key = doorKey(home);
   const { services } = options;
   const engine = options.engine;
   const moduleDir = path.dirname(fileURLToPath(import.meta.url));
@@ -305,7 +327,12 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
       // Serve local Studio UI static files on non-API GET routes
       if (method === "GET" && !url.pathname.startsWith("/v1/")) {
-        if (tryServeUiAsset(res, uiDistDir, url.pathname, token)) {
+        const by = /^\/open\/([0-9a-f]{64})$/.exec(url.pathname)?.[1];
+        if (by && constantTimeTokenEquals(by, key)) {
+          res.writeHead(303, { location: "/", "set-cookie": `${DOOR}=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+          return;
+        }
+        if (tryServeUiAsset(res, uiDistDir, url.pathname, constantTimeTokenEquals(cookieOf(req.headers.cookie), key) ? token : undefined)) {
           return;
         }
       }
@@ -858,7 +885,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
   const addr = server.address() as AddressInfo;
   const boundUrl = `http://127.0.0.1:${addr.port}`;
-  const endpoint = JSON.stringify({ url: boundUrl, pid: process.pid, token, started_at: new Date().toISOString() }, null, 2);
+  const endpoint = JSON.stringify({ url: boundUrl, studio: `${boundUrl}/open/${key}`, pid: process.pid, token, started_at: new Date().toISOString() }, null, 2);
   try {
     writeFileAtomicSync(endpointFile, endpoint, { ownerOnly: true });
   } catch (error) {
@@ -877,6 +904,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
   return {
     url: boundUrl,
+    studio: `${boundUrl}/open/${key}`,
     port: addr.port,
     token,
     endpointFile,

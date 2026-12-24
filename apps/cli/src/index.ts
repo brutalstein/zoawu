@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { MemorySecretVault, SIGNAL_BELOW, WindowsDpapiVault, writeFileAtomicSync, ZoawuEngine, type SecretVault } from "@zoawu/core";
@@ -93,6 +94,7 @@ export async function runCli(argv: string[], services = createLocalServices): Pr
         "  zoawu recover        [--json]",
         "  zoawu export         --project <id> [--out <file>]",
         "  zoawu serve          [--port <port>] [--offline]  (offline: online tools stay off, whatever is turned on)",
+        "  zoawu studio         (the link that opens the running Studio in a browser)",
       ].join("\n"),
       stderr: "",
     };
@@ -300,6 +302,12 @@ export async function runCli(argv: string[], services = createLocalServices): Pr
       return { exitCode: 0, stdout: serialized, stderr: "" };
     }
 
+    if (cmd === "studio") {
+      const file = path.join(homeDir, "run", "endpoint.json");
+      if (!existsSync(file)) return { exitCode: 1, stdout: "", stderr: "The Studio is not running. Start it with: pnpm zoawu serve" };
+      return { exitCode: 0, stdout: (JSON.parse(readFileSync(file, "utf8")) as { studio: string }).studio, stderr: "" };
+    }
+
     if (cmd === "serve") {
       const port = typeof flags.port === "string" ? Number(flags.port) : 0;
       const started = await startLocalDaemon({
@@ -308,12 +316,15 @@ export async function runCli(argv: string[], services = createLocalServices): Pr
         port,
         services: services(engine, homeDir),
       });
-      process.stdout.write(`Zoawu local daemon listening on ${started.url} (endpoint: ${started.endpointFile})\n`);
+      process.stdout.write(`Zoawu local daemon listening on ${started.url} (endpoint: ${started.endpointFile})\nOpen the Studio: ${started.studio}\n`);
       await new Promise<void>((resolve) => {
         const shutdown = async () => {
-          await started.close();
-          engine.close();
-          resolve();
+          try {
+            await started.close();
+          } finally {
+            engine.close();
+            resolve();
+          }
         };
         process.once("SIGINT", () => void shutdown());
         process.once("SIGTERM", () => void shutdown());
