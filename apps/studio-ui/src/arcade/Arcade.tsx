@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArcadeDesign } from "@zoawu/contracts";
 import { Chat, type ChatAbout, type Mark } from "../play/Chat";
 import { time } from "../play/steps";
-import { arcadeApi, retryLoad, type ArcadeFileKind, type ArcadeState } from "../shared/api";
+import { arcadeApi, retryLoad, UNREACHABLE, type ArcadeFileKind, type ArcadeState } from "../shared/api";
+import { settled } from "../shared/Menu";
 import { handOver } from "../shared/papers";
 import { Segments, Slider } from "../shared/parts";
 import { latest, usePicture } from "../shared/useRecipe";
@@ -53,10 +54,13 @@ interface ArcadeProps {
 export function Arcade(props: ArcadeProps) {
   const { projectId, notify } = props;
   const [state, setState] = useState<ArcadeState>();
-  const [page, setPage] = useState<string>();
+  const [preview, setPreview] = useState<{ projectId: string; version: number; html: string }>();
+  const page = preview?.projectId === projectId ? preview.html : undefined;
   const [round, setRound] = useState(0);
   const [device, setDevice] = useState<Device>();
   const [fault, setFault] = useState<string>();
+  const [frameReady, setFrameReady] = useState(false);
+  const heardAt = useRef(0);
   const [pending, setPending] = useState(false);
   const [marking, setMarking] = useState(false);
   const [mark, setMark] = useState<Mark>();
@@ -69,27 +73,39 @@ export function Arcade(props: ArcadeProps) {
   const now = state?.now;
   useEffect(() => {
     let stopped = false;
+    let offline = false;
+    let loading = false;
     let timer: ReturnType<typeof setTimeout>;
     const look = () => {
+      if (loading) return;
       if (document.hidden && now) return void (timer = setTimeout(look, LOOK_MS));
+      loading = true;
       const at = turn.current;
       void arcadeApi.state(projectId).then(
         (next) => {
+          loading = false;
           if (stopped) return;
+          if (offline) { offline = false; settled(UNREACHABLE); }
           if (turn.current === at) setState(next);
           if (next.now || turn.current !== at) timer = setTimeout(look, LOOK_MS);
         },
         (error: unknown) => {
+          loading = false;
           if (stopped) return;
-          say(error);
+          const unreachable = error instanceof Error && error.message === UNREACHABLE;
+          if (!unreachable || !offline) say(error);
+          if (unreachable) offline = true;
           timer = setTimeout(look, LOOK_MS);
         },
       );
     };
+    const visible = () => { if (!document.hidden) { clearTimeout(timer); look(); } };
+    document.addEventListener("visibilitychange", visible);
     look();
     return () => {
       stopped = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visible);
     };
   }, [projectId, now, say]);
 
@@ -97,20 +113,54 @@ export function Arcade(props: ArcadeProps) {
   const version = design && state.version;
   useEffect(() => {
     if (version === undefined) return;
-    setFault(undefined);
-    return retryLoad(() => arcadeApi.page(projectId), setPage, LOOK_MS);
+    return retryLoad(() => arcadeApi.page(projectId), (html) => setPreview({ projectId, version, html }), LOOK_MS);
   }, [projectId, version]);
+
+  const shown = design ? (device ?? (design.shape === "portrait" ? "phone" : "computer")) : undefined;
+  useEffect(() => {
+    setFault(undefined);
+    setFrameReady(false);
+    setMarking(false);
+    heardAt.current = performance.now();
+  }, [preview, round, shown]);
+
+  useEffect(() => {
+    if (!page || fault) return;
+    const visible = () => { heardAt.current = performance.now(); };
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      if (performance.now() - heardAt.current >= 6000) setFault("The game did not start or froze.");
+      else frame.current?.contentWindow?.postMessage({ zoawu: "ping" }, "*");
+    }, 1500);
+    document.addEventListener("visibilitychange", visible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
+  }, [page, fault, round, shown]);
+
+  useEffect(() => {
+    if (!marking) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      frame.current?.contentWindow?.postMessage({ zoawu: "mark", on: false }, "*");
+      setMarking(false);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [marking]);
 
   // The game runs in a closed frame. All that comes out of it is what went wrong, and where the person points.
   useEffect(() => {
     const hear = (event: MessageEvent) => {
-      const said = event.data as { zoawu?: string; text?: unknown } | null;
+      const said = event.data as { zoawu?: string; text?: unknown; on?: unknown; ready?: unknown } | null;
       if (event.source !== frame.current?.contentWindow || !said) return;
+      if (said.zoawu === "ready" || said.zoawu === "play" || (said.zoawu === "pong" && said.ready === true)) {
+        heardAt.current = performance.now();
+        setFrameReady(true);
+      }
       if (said.zoawu === "play") plays.current = true;
       if (said.zoawu === "fault" && typeof said.text === "string") setFault(said.text.slice(0, 1200));
       if (said.zoawu === "mark") {
         setMarking(false);
-        void markOf(event.data).then((next) => next && setMark(next), () => undefined); // a broken picture is no mark
+        if (said.on !== false) void markOf(event.data).then((next) => next && setMark(next), () => undefined); // a broken picture is no mark
       }
     };
     addEventListener("message", hear);
@@ -155,14 +205,12 @@ export function Arcade(props: ArcadeProps) {
       pending={pending}
       ready={holds}
       answer={(answers) => void act(() => arcadeApi.make(projectId, { answers }))}
-      start={() => frame.current?.focus()}
+      start={() => { frame.current?.focus(); frame.current?.contentWindow?.focus(); }}
       stop={() => void act(() => arcadeApi.stop(projectId))}
       again={() => void act(() => arcadeApi.make(projectId, {}))}
     />
   );
-  if (!design) return <div className="page play-first">{chat}</div>;
-
-  const shown = device ?? (design.shape === "portrait" ? "phone" : "computer");
+  if (!design || !shown) return <div className="page play-first">{chat}</div>;
   const save = async (kind: ArcadeFileKind, name: string) => {
     try {
       const url = URL.createObjectURL(await arcadeApi.file(projectId, kind, name));
@@ -238,24 +286,29 @@ export function Arcade(props: ArcadeProps) {
   return (
     <Workspace name="arcade" sheets={[{ id: "chat", label: "Chat", side: "left", width: 384, children: chat }, { id: "about", label: "Game", side: "right", width: 320, children: sheet }]}>
       <section className="stage dark arcade" aria-label="The game">
-        <div className="arcade-bar glass">
+        <div className="arcade-bar glass" role="toolbar" aria-label="Game preview">
           <Segments label="Shown on" options={DEVICES} value={shown} onChange={setDevice} />
-          <button type="button" className="btn" aria-pressed={marking} disabled={!page} title="Point at a place and say what should change there" onClick={() => (frame.current?.contentWindow?.postMessage({ zoawu: "mark", on: !marking }, "*"), setMarking(!marking))}>
+          <button type="button" className="btn" aria-pressed={marking} disabled={!frameReady} title="Point at a place and say what should change there" onClick={() => (frame.current?.contentWindow?.postMessage({ zoawu: "mark", on: !marking }, "*"), setMarking(!marking))}>
             <Crosshair aria-hidden /> {marking ? "Press on the place" : "Point"}
           </button>
           <button type="button" className="btn icon" aria-label="Start it anew" title="Start it anew" onClick={() => (setFault(undefined), setMarking(false), setRound(round + 1))}>
             <ArrowClockwise aria-hidden />
           </button>
-          <button type="button" className="btn icon" aria-label="Whole screen" title="Whole screen" onClick={() => void frame.current?.requestFullscreen().then(() => frame.current?.focus(), say)}>
+          <button type="button" className="btn icon" aria-label="Whole screen" title="Whole screen" onClick={() => void frame.current?.requestFullscreen().then(() => { frame.current?.focus(); frame.current?.contentWindow?.focus(); }, say)}>
             <ArrowsOut aria-hidden />
           </button>
         </div>
-        <div className="arcade-device" data-on={shown} data-shape={design.shape}>
-          {page ? (
-            <iframe key={`${version}-${round}-${shown}`} ref={frame} name={`zoawu:${[shown === "phone" && "touch", plays.current && "go"].filter(Boolean).join()}`} title={design.title} sandbox="allow-scripts" allow="autoplay; fullscreen" srcDoc={page} />
-          ) : (
-            picture && <img src={picture.url} alt="" />
-          )}
+        <div className="arcade-fit">
+          <div className="arcade-device" data-on={shown} data-shape={design.shape}>
+            {page ? (
+              <iframe key={`${preview?.version}-${round}-${shown}`} ref={frame} name={`zoawu:${[shown === "phone" && "touch", plays.current && "go"].filter(Boolean).join()}`} title={design.title} sandbox="allow-scripts" allow="autoplay; fullscreen" srcDoc={page} />
+            ) : (
+              <>
+                <span className="only-heard" role="status">Loading game preview</span>
+                {picture && <img src={picture.url} alt="" />}
+              </>
+            )}
+          </div>
         </div>
         {fault && (
           <div className="arcade-fault glass" role="alert">
@@ -290,6 +343,7 @@ function Look({ design, disabled, tune, failed, children }: { design: ArcadeDesi
   const [send] = useState(() => latest((change: Tune) => work.current.tune(change).catch((error: unknown) => work.current.failed(error))));
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const change = (next: typeof own) => {
+    if (disabled) return;
     setOwn(next);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void send(next).then(() => setOwn((now) => (now === next ? { colors: {}, music: {} } : now))), 250);
@@ -299,6 +353,7 @@ function Look({ design, disabled, tune, failed, children }: { design: ArcadeDesi
     <section>
       <h2>Look and sound</h2>
       <fieldset disabled={disabled} className="arcade-look">
+        <legend className="only-heard">Look and sound</legend>
         <div className="arcade-colors">
           {COLORS.map(([key, label]) => (
             <label key={key}>
@@ -330,13 +385,27 @@ function Sounds({ sounds, status, disabled, play, again, failed }: {
   failed: (error: unknown) => void;
 }) {
   const [picked, pick] = useState<string>();
+  const active = useRef<{ audio: HTMLAudioElement; free: () => void }>(undefined);
+  const listening = useRef(0);
+  const stop = () => {
+    if (!active.current) return;
+    active.current.audio.pause();
+    active.current.free();
+    active.current = undefined;
+  };
+  useEffect(() => () => { listening.current++; stop(); }, []);
   const sound = sounds.find(({ id }) => id === picked) ?? sounds[0]!;
   const listen = async () => {
-    const url = URL.createObjectURL(await play(sound.id));
+    const request = ++listening.current;
+    stop();
+    const blob = await play(sound.id).catch((error: unknown) => { if (request === listening.current) throw error; });
+    if (!blob || request !== listening.current) return;
+    const url = URL.createObjectURL(blob);
     const audio = new Audio(url), free = () => URL.revokeObjectURL(url);
-    audio.onended = free;
-    audio.onerror = free;
-    await audio.play().catch((error: unknown) => { free(); throw error; });
+    active.current = { audio, free };
+    audio.onended = () => { if (active.current?.audio === audio) active.current = undefined; free(); };
+    audio.onerror = () => { if (active.current?.audio === audio) active.current = undefined; free(); };
+    await audio.play().catch((error: unknown) => { if (active.current?.audio === audio) { stop(); throw error; } });
   };
   return (
     <>
@@ -344,7 +413,7 @@ function Sounds({ sounds, status, disabled, play, again, failed }: {
         <select aria-label="Own sounds" value={sound.id} onChange={(event) => pick(event.target.value)} title={sound.caption}>
           {sounds.map(({ id }) => <option key={id} value={id}>{id}</option>)}
         </select>
-        <button type="button" className="btn" disabled={!status.made.includes(sound.id)} onClick={() => void listen().catch(failed)}>Play</button>
+        <button type="button" className="btn" aria-label={`Play ${sound.id}`} disabled={!status.made.includes(sound.id)} onClick={() => void listen().catch(failed)}>Play</button>
         {status.kit && <button type="button" className="btn" disabled={disabled} onClick={again}>Make them again</button>}
       </div>
       {!status.kit && <p className="hint">Install Sound effects in the Tools room to make these sounds.</p>}

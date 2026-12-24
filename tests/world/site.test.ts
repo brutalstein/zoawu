@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { layGround } from "../../packages/core/src/world/site/ground.js";
 import { footprint, turned } from "../../packages/core/src/world/site/goods.js";
 import { layHouse } from "../../packages/core/src/world/site/house.js";
-import { leavesWay } from "../../packages/core/src/world/site/room.js";
+import { furnish, leavesWay } from "../../packages/core/src/world/site/room.js";
 import { atoll } from "../support/atoll.js";
 
 const read = (name: string) => JSON.parse(readFileSync(`packages/engine-adapters/templates/unreal-play/${name}`, "utf8")) as unknown;
@@ -15,6 +15,54 @@ const built = build(atoll());
 if (process.env.SITE_OUT) writeFileSync(process.env.SITE_OUT, JSON.stringify(built));
 
 describe("a site", () => {
+  it("has things lying on its shelves and boards, none in another and none in the air", () => {
+    const room = { x0: 0, x1: 900, y0: 0, y1: 700 }, door = { side: "s", from: 100, to: 200, way: true } as const;
+    for (const use of ["storage", "kitchen", "library", "office", "living", "laundry"] as const) {
+      const { puts, wares: all } = furnish(use, room, [door], goods, `wares ${use}`), wares = all.filter(({ good }) => !("at" in good));
+      expect(wares.length, use).toBeGreaterThan(3);
+      const box = (good: Goods[string][number], x: number, y: number, yaw: number) => footprint(good, x, y, Math.round(yaw / 90) * 90);
+      wares.forEach((w, i) => {
+        const under = puts.find(({ good, x, y, z, yaw }) => {
+          const b = box(good, x, y, yaw);
+          return w.x > b.x0 && w.x < b.x1 && w.y > b.y0 && w.y < b.y1 && [good.size[2], ...(good.boards ?? [])].some((h) => Math.abs(z + h - w.z) < 0.1);
+        });
+        expect(under, `${use} ${w.good.scan ?? w.good.asset}`).toBeDefined();
+        const a = box(w.good, w.x, w.y, w.yaw);
+        for (const other of wares.slice(i + 1)) if (other.z === w.z) {
+          const b = box(other.good, other.x, other.y, other.yaw);
+          expect(a.x0 < b.x1 - 1 && b.x0 < a.x1 - 1 && a.y0 < b.y1 - 1 && b.y0 < a.y1 - 1, `${use}: two in one place`).toBe(false);
+        }
+      });
+    }
+    expect(built.recipe.pieces.filter((p) => p.what === "wares").length).toBeGreaterThan(8);
+  });
+
+  it("closes its furniture: drawers and doors that a pack keeps apart are in their places", () => {
+    const { puts, wares } = furnish("bedroom", { x0: 0, x1: 900, y0: 0, y1: 700 }, [{ side: "s", from: 100, to: 200, way: true }], { ...goods, wardrobe: goods.wardrobe!.slice(0, 1) }, "closed");
+    const wardrobe = puts.find((p) => p.role === "wardrobe")!, own = wares.filter(({ good }) => wardrobe.good.parts!.some((part) => part === good));
+    expect(own).toHaveLength(4);
+    const body = footprint(wardrobe.good, wardrobe.x, wardrobe.y, wardrobe.yaw);
+    for (const { x, y, yaw } of own) {
+      expect(yaw).toBe(wardrobe.yaw);
+      expect(x > body.x0 && x < body.x1 && y > body.y0 && y < body.y1).toBe(true);
+    }
+  });
+
+  it.each(SitePlanSchema.shape.land.shape.look.options)("can stand in every land there is: %s", (name) => {
+    const plan = atoll();
+    plan.land.look = name;
+    const { recipe, mission } = buildSite(SitePlanSchema.parse(plan), "atoll", (read("looks.json") as Record<string, SiteLook>)[name]!, goods);
+    expect(checkMission(mission)).toEqual([]);
+    const grown = recipe.pieces.flatMap((p) => (p.what === "grow" ? p.kinds : []));
+    expect(grown.length).toBeGreaterThan(10);
+    for (const p of recipe.pieces) if (p.what === "grow" && p.on === "land") expect(p.clear?.filter((c) => c.wall).length, "crowns keep out of each house").toBeGreaterThanOrEqual(plan.buildings.length);
+    if (name !== "tropical") {
+      expect(grown.filter((k) => /palm|coconut|banana|pandanus|tropicalplant/i.test(k.asset ?? ""))).toEqual([]);
+      expect(grown.some((k) => k.scan)).toBe(true);
+      expect(recipe.pieces.some((p) => p.what === "house" && (p.drawing.roof as { courses?: number } | undefined)?.courses)).toBe(true);
+    }
+  });
+
   it("is measured out from a plan into a mission that hangs together", () => {
     expect(checkSite(atoll())).toEqual([]);
     expect(checkMission(built.mission)).toEqual([]);
@@ -139,7 +187,7 @@ describe("a site", () => {
       }
       if (variant === "bar-locker") plan.things.push({ ...plan.things.find((t) => t.kind === "container")!, id: "beach-bar-locker", in: "beach-bar" });
       const title = plan.title, { mission, recipe } = build(plan);
-      const furniture = recipe.pieces.filter((p) => p.what === "asset");
+      const furniture = recipe.pieces.filter((p) => p.what === "asset" || p.what === "scan");
       const ids = new Set(furniture.map((p) => p.id));
       const expected = [...baseline.furniture, ...baseline.variants.flatMap((v) => v.plans.includes(variant) ? v.furniture : [])];
       for (const id of expected) {
@@ -150,7 +198,7 @@ describe("a site", () => {
         const mesh = thing.id === "beach-bar-locker" ? baseline.barLocker : baseline.things[thing.id];
         const roles = plan.grounds.some((g) => g.id === thing.in) ? ["wardrobe", "rack"] : ["wardrobe", "rack", "shelf"];
         const holder = placed && thing.kind === "container" && furniture.some((p) =>
-          roles.some((role) => goods[role]?.some((g) => g.asset === p.asset)) &&
+          p.what === "asset" && roles.some((role) => goods[role]?.some((g) => g.asset === p.asset)) &&
           p.at.every((v, i) => Math.abs(v - placed.at[i]!) <= 1));
         const visible = mesh ? placed?.mesh?.split("/").at(-1) === mesh :
           thing.kind !== "container" || placed?.mesh || holder;
@@ -183,8 +231,10 @@ describe("a site", () => {
             y: side === "s" ? rect.y0 + 55 : side === "n" ? rect.y1 - 55 : mid };
         });
         const taken = recipe.pieces.flatMap((p) => {
-          if (p.what !== "asset" || !p.bounds || !p.id.startsWith(`${id}-`) || Math.abs(p.at[2] - zone.at[2]) > 1 || p.bounds[2] < 20) return [];
-          const { x, y } = local(p.at), [w, d] = p.bounds;
+          const scanned = p.what === "scan" ? Object.values(goods).flat().find((g) => g.scan === p.scan) : undefined;
+          const bounds = p.what === "asset" ? p.bounds : scanned && (scanned.yaw && scanned.yaw % 180 ? [scanned.size[1], scanned.size[0], scanned.size[2]] : scanned.size);
+          if ((p.what !== "asset" && p.what !== "scan") || !bounds || !p.id.startsWith(`${id}-`) || Math.abs(p.at[2] - zone.at[2]) > 1 || bounds[2]! < 20) return [];
+          const { x, y } = local(p.at), [w, d] = bounds as [number, number];
           if (x < rect.x0 || x > rect.x1 || y < rect.y0 || y > rect.y1) return [];
           const [ax, ay] = turned(w / 2, d / 2, p.turn[1] - zone.yaw), [bx, by] = turned(w / 2, -d / 2, p.turn[1] - zone.yaw);
           const hw = Math.max(Math.abs(ax), Math.abs(bx)), hd = Math.max(Math.abs(ay), Math.abs(by));
@@ -219,7 +269,7 @@ describe("a site", () => {
         if (!leavesWay(room, taken, ways, points)) blocked.push(`${title}: ${id} (${points.filter((p) => !leavesWay(room, taken, ways, [p])).map((p) => p.id).join(", ")})`);
       }
     }
-    expect({ lost, blocked }).toEqual({ lost: [], blocked: [] });
+    expect({ lost: lost.slice(0, 30), blocked }).toEqual({ lost: [], blocked: [] });
   });
 
   it("keeps later stops and a story pickup on the pool deck", () => {

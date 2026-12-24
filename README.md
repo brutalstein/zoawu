@@ -123,7 +123,7 @@ The automated tests run offline, without accounts or keys, on Windows and Linux:
 ## Limits
 
 - **Proven once.** One new project has gone from one description to six won ways. The self-player proves that a mission can be won, not that it is fun or looks right.
-- **One kind of Unreal mission.** The Play department makes third-person stealth missions. The only ready landscape style is a tropical island.
+- **One kind of Unreal mission.** The Play department makes third-person stealth missions. Each stands on an island, in one of three landscape styles: tropical, northern or Mediterranean. Missions have been won only on the tropical one so far.
 - **Few faces.** The crowd uses 16 heads, so faces repeat in a large cast.
 - **One packaged Unreal game.** It is a Development build and was played only on the computer that made it, and only the direct way.
 - **The frame rate does not hold 60.** In the editor build at 1280×720, fifteen tests of three missions averaged 51 to 75 frames per second on the laptop above, and one frame in a hundred took 23 to 33 ms or longer. The packed game averaged 70. At 2560×1600 it reached 60 only with an internal resolution of 42 %.

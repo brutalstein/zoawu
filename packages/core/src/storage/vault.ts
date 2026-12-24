@@ -78,7 +78,7 @@ export class WindowsDpapiVault implements SecretVault {
         input: secretValue,
         encoding: "utf8",
         windowsHide: true,
-        timeout: 15_000,
+        timeout: 60_000,
       },
     );
     if (res.status !== 0 || !res.stdout) {
@@ -108,7 +108,7 @@ export class WindowsDpapiVault implements SecretVault {
         input: parsed.cipher_b64,
         encoding: "utf8",
         windowsHide: true,
-        timeout: 15_000,
+        timeout: 60_000,
       },
     );
     if (res.status !== 0) {

@@ -72,9 +72,11 @@ export function studioReleaseBlockers(root: SafePathBroker, policy: PolicyBroker
     places.add(id);
     for (const piece of parsed.data.pieces) {
       const assets = piece.what === "asset" ? [piece.asset] :
-        piece.what === "grow" ? piece.kinds.flatMap(({ asset, skins }) => [asset, ...Object.values(skins ?? {})]) : [];
+        piece.what === "grow" ? piece.kinds.flatMap(({ asset, skins }) => [...(asset ? [asset] : []), ...Object.values(skins ?? {})]) :
+        piece.what === "wares" ? piece.kinds.flatMap(({ asset }) => asset ?? []) : [];
       for (const asset of assets) check(`Place ${parsed.data.name}'s asset ${asset}`, "it with one cleared for commercial use", "unknown");
       const scans = piece.what === "scan" ? [piece.scan.split("#")[0]] :
+        piece.what === "grow" || piece.what === "wares" ? piece.kinds.map(({ scan }) => scan?.split("#")[0]) :
         piece.what === "shape" ? [piece.surface] :
         piece.what === "land" ? Object.values(piece.layers ?? {}) :
         piece.what === "house" ? Object.values(piece.of ?? {}).map(({ surface }) => surface) : [];

@@ -27,6 +27,12 @@ export interface SiteLook {
   tone: P3;
   of: Record<string, { surface: string; tile?: number; tone?: P3 }>;
   growth: Array<Pick<Grow, "every" | "bare" | "between" | "kinds">>;
+  /** How far out the water is shallow. */
+  lagoon?: number;
+  /** How far red, green and blue light come through the water, in cm. Without it: a warm, clear sea. */
+  clear?: P3;
+  /** Rows of what a pitched roof is laid with: few of straw, many of tiles. */
+  courses?: number;
 }
 
 /** The leaf of a door, made by the house maker with its hinge at 0. */
@@ -161,7 +167,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
   const houses = plan.buildings.map((b) => ({ b, layout: layHouse(b) }));
   const measure = (metres: number) => {
     const size = metres * 100;
-    const shape: LandShape & { flat: NonNullable<LandShape["flat"]> } = { at: [0, 0, 0], size: [size, size * 0.72], seed, high: 220 + plan.land.hills * 900, beach: 2500, lagoon: 9000, wild: 0.55, flat: [] };
+    const shape: LandShape & { flat: NonNullable<LandShape["flat"]> } = { at: [0, 0, 0], size: [size, size * 0.72], seed, high: 220 + plan.land.hills * 900, beach: 2500, lagoon: look.lagoon ?? 9000, wild: 0.55, flat: [] };
     const bare = new Land(shape);
     const lots: Lot[] = [];
 
@@ -220,6 +226,8 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     shape.flat.push({ at: [x, y], size: [r.x1 - r.x0 + 240, r.y1 - r.y0 + 240], high: f.z, yaw: round(f.yaw), soft: 1000 });
   }
   const land = new Land(shape);
+  // What the game itself lays out or hides has to be a mesh that it can name.
+  const meshes: Goods = Object.fromEntries(Object.entries(goods).map(([role, of]) => [role, of.filter((good) => good.asset)]));
 
   const pieces: WorldPiece[] = [];
   const names = new Set<string>();
@@ -230,11 +238,17 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     names.add(id);
     return id;
   };
-  const drawn = (id: string, f: Frame, drawing: HouseDrawing, z = 0) => pieces.push({ id: name(id), what: "house", at: f.at(0, 0, z), turn: [0, round(f.yaw), 0], drawing: drawing as never, of: look.of });
+  const rows = <R extends object>(roof: R): R => (look.courses ? { ...roof, courses: look.courses } : roof);
+  const tiled = (drawing: HouseDrawing): HouseDrawing => ({ ...drawing, ...(drawing.roof && { roof: rows(drawing.roof) }), ...(drawing.roofs && { roofs: drawing.roofs.map(rows) }) });
+  const drawn = (id: string, f: Frame, drawing: HouseDrawing, z = 0) => pieces.push({ id: name(id), what: "house", at: f.at(0, 0, z), turn: [0, round(f.yaw), 0], drawing: tiled(drawing) as never, of: look.of });
   const lay = (id: string, f: Frame, stuff: Furnished, z: number) => {
     for (const p of stuff.puts) {
-      const good = Object.values(goods).flat().find((g) => g.asset === p.asset)!;
-      pieces.push({ id: name(`${id} ${p.role}`), what: "asset", asset: p.asset, at: f.at(p.x, p.y, z + p.z), turn: [0, round(p.yaw + f.yaw), 0], bounds: good.yaw && good.yaw % 180 ? [good.size[1], good.size[0], good.size[2]] : good.size });
+      const { good } = p, stands = { id: name(`${id} ${p.role}`), at: f.at(p.x, p.y, z + p.z), turn: [0, round(p.yaw + f.yaw), 0] as [number, number, number] };
+      pieces.push(good.scan ? { ...stands, what: "scan", scan: good.scan } : { ...stands, what: "asset", asset: good.asset!, bounds: good.yaw && good.yaw % 180 ? [good.size[1], good.size[0], good.size[2]] : good.size });
+    }
+    if (stuff.wares.length) {
+      const kinds = [...new Set(stuff.wares.map((w) => w.good))];
+      pieces.push({ id: name(`${id} wares`), what: "wares", at: f.at(0, 0, z), turn: [0, round(f.yaw), 0], kinds: kinds.map(({ asset, scan }) => (scan ? { scan } : { asset })), set: stuff.wares.map((w) => [kinds.indexOf(w.good), round(w.x), round(w.y), round(w.z), round(w.yaw)]) });
     }
     for (const l of stuff.lamps) pieces.push({ id: name(`${id} light`), what: "light", light: "bulb", at: f.at(l.x, l.y, z + l.z), lumens: l.lumens, kelvin: l.kelvin, reach: l.lumens < 500 ? 450 : 900 });
   };
@@ -301,7 +315,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
       const hide = plan.things.filter((t) => t.kind === "container" && t.in === r.id).length, set = (more: number) => furnish(r.use, r.rect, r.holes, goods, `${plan.title} ${r.id}`, more);
       const usual = set(0), stuff = holders(usual).length < hide ? set(hide) : usual;
       const mid = { x: (r.rect.x0 + r.rect.x1) / 2, y: (r.rect.y0 + r.rect.y1) / 2 }, pendant = pick(goods, "pendant", r.id);
-      if (pendant) stuff.puts.push({ role: "pendant", asset: pendant.asset, x: mid.x, y: mid.y, z: 332 - pendant.size[2], yaw: 0 });
+      if (pendant) stuff.puts.push({ role: "pendant", good: pendant, x: mid.x, y: mid.y, z: 332 - pendant.size[2], yaw: 0 });
       stuff.lamps.push({ ...mid, z: 332 - (pendant?.size[2] ?? 20) - 12, lumens: r.use === "kitchen" || r.use === "security" ? 1700 : 1100, kelvin: r.use === "kitchen" || r.use === "security" ? 5200 : 4600 });
       lay(r.id, f, stuff, up + r.z);
       zone(r.id, room.name, f, r.rect, up + r.z, 330, room.rule, room.allows);
@@ -372,7 +386,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
   for (const { a, b, wide } of paths) clear.push({ at: [round((a[0] + b[0]) / 2), round((a[1] + b[1]) / 2)], size: [round(Math.hypot(b[0] - a[0], b[1] - a[1]) + wide), wide + 160], yaw: round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI) });
   for (const lot of lots) if (!lot.water) {
     const r = lot.reach, [x, y] = lot.frame.at((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
-    clear.push({ at: [x, y], size: [r.x1 - r.x0 + 320, r.y1 - r.y0 + 320], yaw: round(lot.frame.yaw) });
+    clear.push({ at: [x, y], size: [r.x1 - r.x0 + 320, r.y1 - r.y0 + 320], yaw: round(lot.frame.yaw), wall: true });
   }
 
   // ---- who does what where
@@ -480,7 +494,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     }
   }
   for (const t of plan.things) {
-    const h = here.get(t.in)!, role = THING_ROLES[t.kind], good = role && pick(goods, role, t.id);
+    const h = here.get(t.in)!, role = THING_ROLES[t.kind], good = role && pick(meshes, role, t.id);
     const base = { id: t.id, name: t.name, kind: t.kind, yaw: round(chance(t.id) * 360), scale: SMALL[t.kind] ?? 1, does: t.does, illegal: t.illegal, count: t.count, silenced: t.silenced, says: t.says, ...(t.needs && { needs: t.needs }) };
     names.add(t.id);
     if (carried.has(t.id)) {
@@ -493,7 +507,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
       const near = h.stuff.tops.filter((p) => h.reaches(p, 160)).map((top) => ({ top, at: stand(h, top.x, top.y, top.z) })).sort((a, b) => Math.hypot(a.at[0] - s.at[0], a.at[1] - s.at[1]) - Math.hypot(b.at[0] - s.at[0], b.at[1] - s.at[1]))[0];
       const close = near && Math.hypot(near.at[0] - s.at[0], near.at[1] - s.at[1]) < 220;
       if (close) h.used.add(near.top);
-      const a = (s.yaw * Math.PI) / 180, glass = t.does === "poison" ? pick(goods, "glass", t.id) : undefined;
+      const a = (s.yaw * Math.PI) / 180, glass = t.does === "poison" ? pick(meshes, "glass", t.id) : undefined;
       const [sx, sy] = turned(s.at[0] - h.frame.x, s.at[1] - h.frame.y, -h.frame.yaw);
       const origin = { x: sx, y: sy, z: s.at[2] - h.frame.z - h.z };
       const [x, y] = turned(s.at[0] + 70 * Math.cos(a) - h.frame.x, s.at[1] + 70 * Math.sin(a) - h.frame.y, -h.frame.yaw);
@@ -556,7 +570,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     sky: { sun_height: round(day * 68), sun_bearing: round(hour * 15 - 90), clouds, fog: 0.02, rain: 0, wet: 0, wind, wind_bearing: 60, exposure: 0, warmth: 6500 },
     pieces: [
       { id: "land", what: "land", at: shape.at, size: shape.size, seed, high: round(shape.high!), beach: shape.beach, lagoon: shape.lagoon, wild: shape.wild, flat: shape.flat, paths, layers: look.layers, tone: look.tone },
-      { id: "sea", what: "sea", at: [0, 0, 0], waves: Math.round(4 + wind) },
+      { id: "sea", what: "sea", at: [0, 0, 0], waves: Math.round(4 + wind), ...(look.clear && { clear: look.clear }) },
       ...isles(),
       ...look.growth.map((g, i): WorldPiece => ({ ...g, id: `growth-${i + 1}`, what: "grow", on: "land", at: [0, 0, 0], size: [round(size * 1.05), round(size * 0.77)], seed: seed + i, clear })),
       ...pieces,

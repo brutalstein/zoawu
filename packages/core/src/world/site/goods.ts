@@ -1,8 +1,13 @@
-/** What there is to furnish with. `size` is cm across, deep and tall once `yaw` has turned its face to +y. */
+/** What there is to furnish with: a mesh of a ready pack, or a scan of the library. `size` is cm across, deep and tall once `yaw` has turned its face to +y. */
 export interface Good {
-  asset: string;
+  asset?: string | undefined;
+  scan?: string | undefined;
   size: [number, number, number];
   yaw?: number | undefined;
+  /** How high each of its open boards lies, for what can stand on them. */
+  boards?: number[] | undefined;
+  /** Drawers and doors that a pack keeps apart from the piece they close: `at` is the middle of the foot of each, from the middle of the foot of the piece. */
+  parts?: Array<Good & { at: [number, number, number] }> | undefined;
 }
 export type Goods = Record<string, Good[]>;
 

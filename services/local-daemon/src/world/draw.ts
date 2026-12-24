@@ -138,7 +138,7 @@ export async function drawWorld(
   };
   const prompt = (world: WorldRecipe, go: string) => `${RULES}
 
-Things you can use, with width x depth x height in cm. Some names hold several things, listed after them: name#1 is the one marked #1. The modular ones are kits: build facades, fences, ducts and pipes from their parts, edge to edge:
+Things you can use, with width x depth x height in cm. Some names hold several things, listed after them: name#1 is the one marked #1, and name#whole is all of them as one thing, such as a cooker with its doors and knobs. The modular ones are kits: build facades, fences, ducts and pipes from their parts, edge to edge:
 ${things.map((c) => (c.parts ? `${c.id}: ${c.parts.map((p, i) => `#${i} ${p.name} ${p.size.join("x")}`).join(", ")}` : `${c.id} ${c.size.join("x")}`)).join("\n")}
 
 Surfaces you can use:
@@ -264,7 +264,7 @@ function pieceOf(p: Answered, id: string, i: number, /** How many things each na
   switch (p.kind) {
     case "scan": {
       const [name = "", part = "0"] = p.scan.split("#");
-      if (!ScanIdSchema.safeParse(p.scan).success || !(Number(part) < (things.get(name) ?? 0))) return void unknown.add(p.scan || id);
+      if (!ScanIdSchema.safeParse(p.scan).success || !((part === "whole" ? 0 : Number(part)) < (things.get(name) ?? 0))) return void unknown.add(p.scan || id);
       // How large somebody made it stays, as long as it is the same thing.
       const size = old?.what === "scan" && old.scan === p.scan && old.size !== undefined ? { size: old.size } : {};
       return { ...base, ...body, ...size, what: "scan", scan: p.scan };

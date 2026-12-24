@@ -37,7 +37,7 @@ export const SiteBuildingSchema = z.object({
   name: Name,
   stands: z.enum(["inland", "beach", "water"]),
   side: z.enum(SITE_SIDES).describe("the side of the land that it stands on"),
-  roof: z.enum(["thatch", "flat"]),
+  roof: z.enum(["thatch", "flat"]).describe("thatch: pitched, laid with what the land has, such as straw, slate or clay tiles"),
   row: z.number().int().min(1).max(9).describe("in the water: how many of the same stand along its jetty. Nobody plays in the others. Else 1"),
   rooms: z.array(SiteRoomSchema).min(1).max(16),
 });
@@ -90,7 +90,7 @@ export const SitePlanSchema = z.object({
   title: Name,
   briefing: z.string().trim().min(1).max(600),
   land: z.object({
-    look: z.enum(["tropical"]),
+    look: z.enum(["tropical", "northern", "mediterranean"]).describe("tropical: white sand and palms; northern: a cold shore of firs, pebbles, slate and painted planks; mediterranean: dry hills, white walls and clay tiles"),
     size: z.number().min(200).max(1200).describe("metres from end to end at the most; it is made no larger than what stands on it needs"),
     hills: z.number().min(0).max(1),
     hour: z.number().min(0).max(24),

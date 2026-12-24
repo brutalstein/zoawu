@@ -208,6 +208,60 @@
     136,
     65,
     210
+   ],
+   "parts": [
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Cupboard_Drawer",
+     "size": [
+      60,
+      38,
+      20
+     ],
+     "at": [
+      -31.3,
+      13,
+      20.7
+     ]
+    },
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Cupboard_Drawer",
+     "size": [
+      60,
+      38,
+      20
+     ],
+     "at": [
+      31.2,
+      13,
+      20.7
+     ]
+    },
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Cupboard_Door_Left",
+     "size": [
+      60,
+      4,
+      166
+     ],
+     "at": [
+      -31.3,
+      30.4,
+      42.5
+     ]
+    },
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Cupboard_Door_Right",
+     "size": [
+      60,
+      4,
+      166
+     ],
+     "at": [
+      31.3,
+      30.4,
+      42.5
+     ]
+    }
    ]
   },
   {
@@ -216,6 +270,21 @@
     282,
     76,
     257
+   ],
+   "parts": [
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Modern_Cupboard_Sliding_Door",
+     "size": [
+      134,
+      8,
+      237
+     ],
+     "at": [
+      64.3,
+      30.2,
+      10
+     ]
+    }
    ]
   }
  ],
@@ -226,6 +295,15 @@
     83,
     35,
     183
+   ],
+   "boards": [
+    8,
+    33,
+    59,
+    84,
+    109,
+    134,
+    159
    ]
   },
   {
@@ -262,6 +340,11 @@
     120,
     35,
     80
+   ],
+   "boards": [
+    20,
+    40,
+    60
    ]
   },
   {
@@ -278,6 +361,86 @@
     169,
     45,
     86
+   ],
+   "parts": [
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Commode_Drawer_1",
+     "size": [
+      76,
+      38,
+      20
+     ],
+     "at": [
+      -39.7,
+      2.9,
+      20.8
+     ]
+    },
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Commode_Drawer_1",
+     "size": [
+      76,
+      38,
+      20
+     ],
+     "at": [
+      -39.7,
+      2.9,
+      42.6
+     ]
+    },
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Commode_Drawer_1",
+     "size": [
+      76,
+      38,
+      20
+     ],
+     "at": [
+      -39.7,
+      2.9,
+      64.5
+     ]
+    },
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Commode_Drawer_1",
+     "size": [
+      76,
+      38,
+      20
+     ],
+     "at": [
+      39.3,
+      2.9,
+      20.8
+     ]
+    },
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Commode_Drawer_1",
+     "size": [
+      76,
+      38,
+      20
+     ],
+     "at": [
+      39.3,
+      2.9,
+      42.6
+     ]
+    },
+    {
+     "asset": "/Game/FreeFurniturePack/Meshes/SM_Classic_Commode_Drawer_1",
+     "size": [
+      76,
+      38,
+      20
+     ],
+     "at": [
+      39.3,
+      2.9,
+      64.5
+     ]
+    }
    ]
   }
  ],
@@ -417,6 +580,30 @@
     2,
     60
    ]
+  },
+  {
+   "scan": "fancy_picture_frame_01#whole",
+   "size": [
+    60,
+    2,
+    46
+   ]
+  },
+  {
+   "scan": "fancy_picture_frame_02#whole",
+   "size": [
+    66,
+    9,
+    77
+   ]
+  },
+  {
+   "scan": "hanging_picture_frame_03#whole",
+   "size": [
+    39,
+    3,
+    50
+   ]
   }
  ],
  "basket": [
@@ -470,6 +657,46 @@
     29,
     22,
     39
+   ]
+  },
+  {
+   "scan": "ceramic_vase_01",
+   "size": [
+    20,
+    20,
+    40
+   ]
+  },
+  {
+   "scan": "ceramic_vase_02",
+   "size": [
+    22,
+    22,
+    31
+   ]
+  },
+  {
+   "scan": "ceramic_vase_04",
+   "size": [
+    18,
+    18,
+    34
+   ]
+  },
+  {
+   "scan": "antique_ceramic_vase_01",
+   "size": [
+    26,
+    26,
+    44
+   ]
+  },
+  {
+   "scan": "brass_vase_02",
+   "size": [
+    21,
+    21,
+    53
    ]
   }
  ],
@@ -588,6 +815,626 @@
     49,
     48,
     95
+   ]
+  }
+ ],
+ "clock": [
+  {
+   "scan": "wall_clock#whole",
+   "size": [
+    32,
+    5,
+    32
+   ]
+  }
+ ],
+ "stores": [
+  {
+   "scan": "worn_metal_rack",
+   "size": [
+    92,
+    60,
+    190
+   ],
+   "boards": [
+    43,
+    92,
+    141
+   ]
+  }
+ ],
+ "display": [
+  {
+   "scan": "wooden_display_shelves_01#whole",
+   "size": [
+    108,
+    37,
+    156
+   ],
+   "yaw": 90,
+   "boards": [
+    41,
+    79,
+    116
+   ]
+  }
+ ],
+ "crate": [
+  {
+   "scan": "wooden_crate_01#whole",
+   "size": [
+    83,
+    41,
+    35
+   ]
+  },
+  {
+   "scan": "plastic_container",
+   "size": [
+    90,
+    63,
+    43
+   ]
+  },
+  {
+   "scan": "cardboard_box_01",
+   "size": [
+    39,
+    52,
+    34
+   ]
+  },
+  {
+   "scan": "plastic_crate_01",
+   "size": [
+    30,
+    41,
+    26
+   ]
+  },
+  {
+   "scan": "plastic_crate_02",
+   "size": [
+    51,
+    41,
+    25
+   ]
+  },
+  {
+   "scan": "wooden_crate_02#whole",
+   "size": [
+    117,
+    53,
+    46
+   ],
+   "yaw": 90
+  }
+ ],
+ "barrel": [
+  {
+   "scan": "barrel_03",
+   "size": [
+    63,
+    64,
+    93
+   ]
+  },
+  {
+   "scan": "wine_barrel_01#whole",
+   "size": [
+    74,
+    76,
+    87
+   ]
+  }
+ ],
+ "cart": [
+  {
+   "scan": "tool_cart",
+   "size": [
+    127,
+    75,
+    96
+   ]
+  },
+  {
+   "scan": "hand_truck",
+   "size": [
+    59,
+    69,
+    140
+   ]
+  }
+ ],
+ "stove": [
+  {
+   "scan": "electric_stove#whole",
+   "size": [
+    50,
+    65,
+    86
+   ]
+  }
+ ],
+ "pedestal": [
+  {
+   "scan": "side_table_tall_01",
+   "size": [
+    38,
+    38,
+    76
+   ]
+  }
+ ],
+ "bust": [
+  {
+   "scan": "marble_bust_01",
+   "size": [
+    27,
+    30,
+    51
+   ]
+  },
+  {
+   "scan": "lion_head",
+   "size": [
+    32,
+    21,
+    44
+   ]
+  },
+  {
+   "scan": "bull_head",
+   "size": [
+    31,
+    28,
+    43
+   ]
+  }
+ ],
+ "pot-plant": [
+  {
+   "scan": "potted_plant_01#whole",
+   "size": [
+    59,
+    64,
+    135
+   ]
+  }
+ ],
+ "wares-home": [
+  {
+   "scan": "book_encyclopedia_set_01#whole",
+   "size": [
+    55,
+    16,
+    24
+   ]
+  },
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_1/GEOMETRY/DECORATION/SM_DECO_BOOK_1",
+   "size": [
+    33,
+    20,
+    3
+   ]
+  },
+  {
+   "asset": "/Game/MODERN_LUXURY_SOFA_2/GEOMETRY/DECORATION/SM_DECO_BOOK_3",
+   "size": [
+    34,
+    21,
+    4
+   ]
+  },
+  {
+   "scan": "ceramic_vase_01",
+   "size": [
+    20,
+    20,
+    40
+   ]
+  },
+  {
+   "scan": "ceramic_vase_02",
+   "size": [
+    22,
+    22,
+    31
+   ]
+  },
+  {
+   "scan": "ceramic_vase_04",
+   "size": [
+    18,
+    18,
+    34
+   ]
+  },
+  {
+   "scan": "horse_statue_01",
+   "size": [
+    16,
+    11,
+    22
+   ]
+  },
+  {
+   "scan": "mantel_clock_01#whole",
+   "size": [
+    34,
+    13,
+    16
+   ]
+  },
+  {
+   "scan": "potted_plant_04#whole",
+   "size": [
+    17,
+    19,
+    27
+   ]
+  },
+  {
+   "scan": "brass_vase_03",
+   "size": [
+    8,
+    8,
+    20
+   ]
+  },
+  {
+   "scan": "carved_wooden_elephant",
+   "size": [
+    11,
+    6,
+    10
+   ]
+  },
+  {
+   "scan": "standing_picture_frame_01#whole",
+   "size": [
+    20,
+    10,
+    25
+   ]
+  }
+ ],
+ "wares-kitchen": [
+  {
+   "scan": "brass_pot_01",
+   "size": [
+    30,
+    30,
+    29
+   ]
+  },
+  {
+   "scan": "pot_enamel_01#whole",
+   "size": [
+    26,
+    18,
+    18
+   ]
+  },
+  {
+   "scan": "wooden_cutting_board",
+   "size": [
+    45,
+    25,
+    4
+   ]
+  },
+  {
+   "scan": "vintage_electric_kettle",
+   "size": [
+    32,
+    25,
+    30
+   ]
+  },
+  {
+   "scan": "jug_01",
+   "size": [
+    28,
+    17,
+    21
+   ]
+  },
+  {
+   "scan": "wooden_bowl_01",
+   "size": [
+    31,
+    31,
+    9
+   ]
+  },
+  {
+   "scan": "carrot_cake",
+   "size": [
+    23,
+    23,
+    10
+   ]
+  },
+  {
+   "scan": "croissant",
+   "size": [
+    20,
+    8,
+    6
+   ]
+  },
+  {
+   "scan": "long_life_food",
+   "size": [
+    10,
+    7,
+    24
+   ]
+  },
+  {
+   "scan": "long_life_food#1",
+   "size": [
+    11,
+    11,
+    12
+   ]
+  },
+  {
+   "scan": "long_life_food#2",
+   "size": [
+    9,
+    9,
+    15
+   ]
+  }
+ ],
+ "wares-bar": [
+  {
+   "scan": "wine_bottles_01",
+   "size": [
+    8,
+    8,
+    33
+   ]
+  },
+  {
+   "scan": "wine_bottles_01#1",
+   "size": [
+    8,
+    8,
+    33
+   ]
+  },
+  {
+   "scan": "wine_bottles_01#2",
+   "size": [
+    8,
+    8,
+    33
+   ]
+  },
+  {
+   "scan": "wine_bottles_01#3",
+   "size": [
+    8,
+    8,
+    33
+   ]
+  },
+  {
+   "asset": "/Game/TropicalGardenLounge/Glasses/StaticMeshes/SM_GlassWine",
+   "size": [
+    8,
+    8,
+    18
+   ]
+  },
+  {
+   "scan": "brass_goblets",
+   "size": [
+    15,
+    15,
+    27
+   ]
+  },
+  {
+   "scan": "jug_01",
+   "size": [
+    28,
+    17,
+    21
+   ]
+  },
+  {
+   "scan": "wooden_bowl_01",
+   "size": [
+    31,
+    31,
+    9
+   ]
+  }
+ ],
+ "wares-clean": [
+  {
+   "scan": "all_purpose_cleaner",
+   "size": [
+    16,
+    12,
+    32
+   ]
+  },
+  {
+   "scan": "bleach_bottle",
+   "size": [
+    9,
+    6,
+    29
+   ]
+  },
+  {
+   "scan": "cleaner_tin_01",
+   "size": [
+    9,
+    9,
+    13
+   ]
+  },
+  {
+   "scan": "multi_cleaner_5_litre#whole",
+   "size": [
+    22,
+    11,
+    30
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/SmallStorage/SM_Basket_01",
+   "size": [
+    38,
+    26,
+    22
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/SmallStorage/SM_Basket_03",
+   "size": [
+    38,
+    26,
+    24
+   ]
+  }
+ ],
+ "wares-bath": [
+  {
+   "scan": "ceramic_vase_01",
+   "size": [
+    20,
+    20,
+    40
+   ]
+  },
+  {
+   "scan": "ceramic_vase_02",
+   "size": [
+    22,
+    22,
+    31
+   ]
+  },
+  {
+   "scan": "ceramic_vase_04",
+   "size": [
+    18,
+    18,
+    34
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/SmallStorage/SM_Basket_01",
+   "size": [
+    38,
+    26,
+    22
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/SmallStorage/SM_Basket_03",
+   "size": [
+    38,
+    26,
+    24
+   ]
+  },
+  {
+   "scan": "potted_plant_04#whole",
+   "size": [
+    17,
+    19,
+    27
+   ]
+  },
+  {
+   "scan": "wicker_basket_01",
+   "size": [
+    38,
+    30,
+    12
+   ]
+  }
+ ],
+ "wares-store": [
+  {
+   "scan": "cardboard_box_01",
+   "size": [
+    39,
+    52,
+    34
+   ]
+  },
+  {
+   "scan": "plastic_crate_01",
+   "size": [
+    30,
+    41,
+    26
+   ]
+  },
+  {
+   "scan": "metal_toolbox#whole",
+   "size": [
+    40,
+    29,
+    35
+   ]
+  },
+  {
+   "scan": "metal_jerrycan",
+   "size": [
+    35,
+    17,
+    46
+   ]
+  },
+  {
+   "scan": "cleaner_tin_01",
+   "size": [
+    9,
+    9,
+    13
+   ]
+  },
+  {
+   "scan": "can_rusted",
+   "size": [
+    12,
+    12,
+    15
+   ]
+  },
+  {
+   "scan": "boombox",
+   "size": [
+    72,
+    19,
+    47
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/SmallStorage/SM_Basket_01",
+   "size": [
+    38,
+    26,
+    22
+   ]
+  },
+  {
+   "asset": "/Game/JapaneseFurniture_Modern/Assets/SmallStorage/SM_Basket_03",
+   "size": [
+    38,
+    26,
+    24
    ]
   }
  ]

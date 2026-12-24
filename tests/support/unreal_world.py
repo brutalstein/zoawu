@@ -10,6 +10,11 @@ from unittest.mock import Mock, patch
 from unreal_sequences import read, unreal, world
 
 
+def mesh(reach):
+    low, high = SimpleNamespace(x=-reach, y=-reach, z=0), SimpleNamespace(x=reach, y=reach, z=reach)
+    return SimpleNamespace(get_bounding_box=lambda: SimpleNamespace(min=low, max=high))
+
+
 class WorldTests(unittest.TestCase):
     def setUp(self):
         stack = self.enterContext(contextlib.ExitStack())
@@ -85,7 +90,7 @@ class WorldTests(unittest.TestCase):
         nature = world.nature
         piece = {"id": "trees", "kinds": [{"asset": "oak"}, {"asset": "pine"}]}
         foliage = Mock()
-        assets = {"oak": object()}
+        assets = {"oak": mesh(100)}
         with (patch.object(unreal, "load_asset", side_effect=assets.get, create=True),
               patch.object(unreal, "InstancedFoliageActor", foliage, create=True),
               patch.object(unreal, "FoliageType_InstancedStaticMesh", unreal.Properties, create=True),
@@ -97,7 +102,7 @@ class WorldTests(unittest.TestCase):
                 list(nature.grow(self.place, world.HOME, piece, None, self.root))
                 foliage.add_instances.assert_not_called()
             foliage.reset_mock()
-            assets["pine"] = object()
+            assets["pine"] = mesh(100)
             with self.subTest("closed after planting"):
                 build = nature.grow(self.place, world.HOME, piece, None, self.root)
                 next(build)
@@ -105,6 +110,26 @@ class WorldTests(unittest.TestCase):
                 foliage.reset_mock()
                 build.close()
                 foliage.remove_all_instances.assert_called_once_with(level, sort)
+
+    def test_no_crown_reaches_into_a_house(self):
+        nature, foliage = world.nature, Mock()
+        land = SimpleNamespace(z=0, height=lambda x, y: 200)
+        near, far, way = (400, 0, 0.5), (900, 0, 0.5), (0, 3000, 0.5)
+        piece = {"id": "trees", "clear": [{"at": [0, 0], "size": [600, 600], "wall": True}, {"at": [0, 3400], "size": [600, 600]}]}
+        point = lambda *a, **k: (a, k)  # noqa: E731
+        for reach, stood in ((50, [near, far, way]), (500, [far, way])):
+            with (self.subTest(reach=reach),
+                  patch.object(unreal, "load_asset", return_value=mesh(reach), create=True),
+                  patch.object(unreal, "InstancedFoliageActor", foliage, create=True),
+                  patch.object(unreal, "FoliageType_InstancedStaticMesh", unreal.Properties, create=True),
+                  patch.object(unreal, "FoliageType_InstancedStaticMeshFactory", object, create=True),
+                  patch.object(unreal, "ComponentMobility", SimpleNamespace(STATIC="static"), create=True),
+                  patch.object(unreal, "Vector", point, create=True), patch.object(unreal, "Rotator", point, create=True), patch.object(unreal, "Transform", point, create=True),
+                  patch.object(unreal.EditorAssetLibrary, "save_loaded_asset", create=True),
+                  patch.object(nature, "scatter", return_value=[near, far, way]), patch.object(world, "dense")):
+                list(nature.grow(self.place, world.HOME, {**piece, "kinds": [{"asset": "oak", "size": [1, 1]}]}, land, self.root))
+                spots = foliage.add_instances.call_args.args[2]
+                self.assertEqual([spot[0][0][0][:2] for spot in spots], [p[:2] for p in stood])
 
     def test_house_finishes_without_door_wood_and_leaf_can_still_be_textured(self):
         house, assets, wood = world.house, {}, Mock()

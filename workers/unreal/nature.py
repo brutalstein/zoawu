@@ -119,6 +119,8 @@ except ImportError:  # the numbers above are tried without an editor
 
 GROUND = "/Game/Zoawu/Ground"
 LAYERS = {"sand": "coast_sand_01", "soil": "forest_leaves_03", "rock": "coast_land_rocks_01"}  # when the recipe names none
+LIGHT = {"sand": 0.178, "soil": 0.047}  # how light each is, on the mean
+SEA = "/Water/Materials/WaterSurface/Water_Material_Ocean"
 
 
 def ground_look(folder, piece):
@@ -155,7 +157,7 @@ def ground_material(folder, layers, sea):
     import world
     from desk import kept
 
-    name = "M_Land_5_" + "_".join(layers[k] for k in ("sand", "soil", "rock"))
+    name = "M_Land_7_" + "_".join(layers[k] for k in ("sand", "soil", "rock"))
     made = kept(f"{GROUND}/{name}")
     if made:
         return made
@@ -197,6 +199,12 @@ def ground_material(folder, layers, sea):
     where = node("WorldPosition", -2200, 0)
     slope = node("VertexNormalWS", -2200, 300)
     level = node("ScalarParameter", -2200, 200, parameter_name="sea", default_value=sea)
+    # The smallest picture of a surface is its mean: a bright scan and a dark one then lie on the ground alike.
+    def mean(layer, x, y):
+        new = node("TextureSample", x, y, texture=maps[layer, "diff"], sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, sampler_source=unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS, mip_value_mode=unreal.TextureMipValueMode.TMVM_MIP_LEVEL, const_mip_value=15)
+        return code(x + 300, y, f"return {LIGHT[layer]} / max(0.005, dot(M, float3(0.2126, 0.7152, 0.0722)));", 1, M=(new, "RGB"))
+
+    even, bright = mean("soil", -1550, 2200), mean("sand", -1550, 2400)
     samples = {}
     for row, layer in enumerate(("sand", "soil", "rock")):
         tile = {"sand": 260, "soil": 300, "rock": 420}[layer]
@@ -210,18 +218,23 @@ def ground_material(folder, layers, sea):
                 samples[layer, kind, size] = new
     share = code(-1100, 100, """
 float h = P.z - Sea;
+Far *= Even;
 float ragged = (Far.g - 0.35) * 160;
 // Where people walk and build, the sand lies open.
 float trodden = smoothstep(0.3, 0.75, C.r + (Far.g - 0.35) * 0.8);
 float soil = smoothstep(150, 235, h + ragged) * (1 - trodden);
 float rock = smoothstep(0.80, 0.62, N.z);
 float wet = 1 - smoothstep(6, 42, h + ragged * 0.12);
-return float3(soil, rock, wet);""", 3, P=(where, ""), Sea=(level, ""), N=(slope, ""), C=(node("VertexColor", -1400, -200), ""), Far=(samples["soil", "diff", "far"], "RGB"))
+return float3(soil, rock, wet);""", 3, P=(where, ""), Sea=(level, ""), N=(slope, ""), Even=(even, ""), C=(node("VertexColor", -1400, -200), ""), Far=(samples["soil", "diff", "far"], "RGB"))
     inputs = {}
     for layer in ("sand", "soil", "rock"):
         inputs[layer] = (samples[layer, "diff", "near"], "RGB")
         inputs[layer + "F"] = (samples[layer, "diff", "far"], "RGB")
     base = code(-600, 0, """
+soil *= Even;
+soilF *= Even;
+sand *= Bright;
+sandF *= Bright;
 float3 a = sand * lerp(0.85, 1.15, saturate(dot(sandF, 0.6)));
 // The grain comes from the scan, the colour from the place: ground coral is nearly white, lava is black.
 a = Tone * lerp(1, a / 0.27, 0.6);
@@ -231,7 +244,7 @@ b = lerp(b * 1.5, Tone * 0.7, smoothstep(0.22, 0.5, soilF.g) * 0.6);
 b = lerp(b, dot(b, 0.33) * float3(0.75, 1.0, 0.42), 0.4);
 float3 c = rock * lerp(0.8, 1.2, saturate(dot(rockF, 0.6)));
 float3 all = lerp(lerp(a, b, S.x), c, S.y);
-return saturate(all * lerp(1.0, 0.62, S.z * (1 - S.y)));""", 3, S=(share, ""), Tone=(node("VectorParameter", -900, -200, parameter_name="tone", default_value=unreal.LinearColor(0.62, 0.55, 0.44, 1)), "RGB"), **inputs)
+return saturate(all * lerp(1.0, 0.62, S.z * (1 - S.y)));""", 3, S=(share, ""), Even=(even, ""), Bright=(bright, ""), Tone=(node("VectorParameter", -900, -200, parameter_name="tone", default_value=unreal.LinearColor(0.62, 0.55, 0.44, 1)), "RGB"), **inputs)
     bumps = code(-600, 300, "return normalize(lerp(lerp(A, B, S.x), C, S.y) * float3(1 - 0.6 * S.z, 1 - 0.6 * S.z, 1));", 3, S=(share, ""), **{k: (samples[l, "nor_dx", "near"], "RGB") for k, l in (("A", "sand"), ("B", "soil"), ("C", "rock"))})
     rest = {k: (samples[l, "arm", "near"], "RGB") for k, l in (("A", "sand"), ("B", "soil"), ("C", "rock"))}
     rough = code(-600, 600, "float r = lerp(lerp(A.g, B.g, S.x), C.g, S.y); return lerp(r, 0.28, S.z * 0.8);", 1, S=(share, ""), **rest)
@@ -316,6 +329,24 @@ def land_mesh(piece, path):
     return made
 
 
+def sea_look(clear):
+    """The engine's ocean with another water in it."""
+    import world
+    from desk import kept
+
+    name = "MI_Sea_" + "_".join(str(round(c)) for c in clear)
+    made = kept(f"{GROUND}/{name}")
+    if not made:
+        parent = unreal.load_asset(SEA)
+        made = world.tools().create_asset(name, GROUND, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        library = unreal.MaterialEditingLibrary
+        library.set_material_instance_parent(made, parent)
+        known = library.get_material_instance_vector_parameter_value(parent, "Absorption")
+        library.set_material_instance_vector_parameter_value(made, "Absorption", unreal.LinearColor(*clear, known.a))
+        unreal.EditorAssetLibrary.save_loaded_asset(made)
+    return made
+
+
 def sea_actors(put, piece):
     """The engine's own ocean: waves, depth, foam. Returns the zone and the water."""
     zone, sea = put("WaterZone", piece["id"] + " zone"), put("WaterBodyOcean", piece["id"])
@@ -325,6 +356,8 @@ def sea_actors(put, piece):
     zone.set_editor_property("zone_extent", unreal.Vector2D(reach, reach))
     body = sea.get_water_body_component()
     body.set_editor_property("ocean_extents", unreal.Vector2D(reach, reach))
+    if piece.get("clear"):
+        body.set_editor_property("water_material", sea_look(piece["clear"]))
     kind = unreal.new_object(unreal.GerstnerWaterWaves, sea)
     maker = unreal.new_object(unreal.GerstnerWaterWaveGeneratorSimple, kind)
     facts = {"num_waves": 24, "min_wavelength": 180.0, "max_wavelength": 900.0 + waves * 45, "min_amplitude": waves * 0.03, "max_amplitude": float(waves), "wind_angle_deg": float(piece.get("from", 30)), "direction_angular_spread_deg": 220.0, "small_wave_steepness": 0.35, "large_wave_steepness": 0.2, "seed": 3}
@@ -395,13 +428,30 @@ def grow(world, home, piece, on, folder):
     rng = random.Random(piece.get("seed", 1))
     kinds = piece["kinds"]
     shares = [k.get("share", 1) for k in kinds]
-    clear = [(c["at"], c["size"], math.radians(-c.get("yaw", 0))) for c in piece.get("clear", [])]
+    clear = [(c["at"], c["size"], math.radians(-c.get("yaw", 0)), c.get("wall")) for c in piece.get("clear", [])]
+    meshes, crowns = [], []
+    for kind in kinds:
+        mesh = unreal.load_asset(kind["asset"]) if "asset" in kind else places.scan_mesh(folder, kind["scan"], planted=True)
+        if not mesh:
+            return None
+        meshes.append(mesh)
+        box = mesh.get_bounding_box()
+        crowns.append(max(box.max.x, -box.min.x, box.max.y, -box.min.y))
+
+    def barred(x, y, crown=0):
+        """Whether it would stand in a way or a house, or, with a crown, whether that would grow through a wall."""
+        for (cx, cy), (w, d), t, wall in clear:
+            more = max(0, crown - 100) if wall else 0
+            if (wall or not crown) and abs((x - cx) * math.cos(t) - (y - cy) * math.sin(t)) < w / 2 + more and abs((x - cx) * math.sin(t) + (y - cy) * math.cos(t)) < d / 2 + more:
+                return True
+        return False
+
     low, high = piece.get("between", [160, 1e9])
     sets = [[] for _ in kinds]
     for count, (x, y, chance) in enumerate(scatter(piece)):
         if count % 400 == 0:
             yield
-        if any(abs((x - cx) * math.cos(t) - (y - cy) * math.sin(t)) < w / 2 and abs((x - cx) * math.sin(t) + (y - cy) * math.cos(t)) < d / 2 for (cx, cy), (w, d), t in clear):
+        if barred(x, y):
             continue
         z = on.height(x, y)
         if not low <= z - on.z <= high:
@@ -412,19 +462,15 @@ def grow(world, home, piece, on, folder):
         size = small + (large - small) * chance
         lean = kind.get("lean", 4)
         turn = unreal.Rotator(pitch=rng.uniform(-lean, lean), yaw=rng.uniform(0, 360), roll=rng.uniform(-lean, lean))
+        if barred(x, y, max(1, crowns[which] * size)):
+            continue
         sets[which].append(unreal.Transform(unreal.Vector(x, y, z - kind.get("sink", 5)), turn, unreal.Vector(size, size, size)))
-    meshes = []
-    for kind in kinds:
-        mesh = unreal.load_asset(kind["asset"]) if "asset" in kind else places.scan_mesh(folder, kind["scan"])
-        if not mesh:
-            return None
-        meshes.append(mesh)
     made = []
     try:
         for index, (kind, spots, mesh) in enumerate(zip(kinds, sets, meshes)):
-            places.dense(mesh, leafy=True)
             if kind.get("solid"):
                 mesh = bodied(mesh, home)
+            places.dense(mesh, leafy=True)
             path = f"{home}/Growth/G_" + hashlib.sha1(json.dumps([piece["id"], index, kind], sort_keys=True).encode()).hexdigest()[:10]
             sort = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else places.tools().create_asset(path.rsplit("/", 1)[1], path.rsplit("/", 1)[0], unreal.FoliageType_InstancedStaticMesh, unreal.FoliageType_InstancedStaticMeshFactory())
             unreal.InstancedFoliageActor.remove_all_instances(level, sort)

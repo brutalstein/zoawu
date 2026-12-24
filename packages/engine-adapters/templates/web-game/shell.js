@@ -9,36 +9,63 @@
   const host = parent !== window && window.name.startsWith("zoawu:") ? window.name.slice(6).split(",") : [], coarse = host.includes("touch") || matchMedia("(pointer: coarse)").matches;
   const tall = D.shape === "portrait";
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const ratio = innerWidth / innerHeight;
+  const vw = () => window.visualViewport?.width || innerWidth || (tall ? 412 : 1280);
+  const vh = () => window.visualViewport?.height || innerHeight || (tall ? 892 : 720);
+  const ratio = vw() / vh();
   // The short side is always 720. The long one follows the screen, within what a game can count on.
   const W = tall ? 720 : Math.round(clamp(720 * ratio, 1080, 1600)), H = tall ? Math.round(clamp(720 / ratio, 1120, 1600)) : 720;
-  const fit = () => Math.min(innerWidth / W, innerHeight / H);
-  const K = clamp(Math.ceil(fit() * (devicePixelRatio || 1) * 4) / 4, 1, 2);
+  const fit = () => Math.min(vw() / W, vh() / H);
+  const maxK = Math.min(3, Math.floor((4096 / Math.max(W, H)) * 4) / 4);
+  const wantK = () => clamp(Math.ceil(fit() * (devicePixelRatio || 1) * 4) / 4, 1, maxK);
+  const K = wantK();
+  if (D.pixel) root.classList?.add("pixel");
   for (const [name, value] of Object.entries({ back: D.colors.back, ink: D.colors.ink, accent: D.colors.accent, "on-accent": D.colors.onAccent })) root.style.setProperty(`--${name}`, value);
   root.style.setProperty("--type", D.font || "ui-rounded, 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif");
   document.title = D.title;
 
-  let phase = "title", made, def, round = 0, bot = false, faults = [], frames = [], lastFrame = 0;
-  const state = { score: 0, level: 0, lives: null };
-  const memory = {};
+  const STEP = 1 / 60, ROUNDING = 1e-9, FRAME_CAP = 1024, frameRing = new Float64Array(FRAME_CAP);
+  let phase = "title", made, def, round = 0, lastWon = false, bot = false, faults = [], frameHead = 0, frameCount = 0, lastFrame, acc = 0;
+  const pushFrame = (ms) => { frameRing[(frameHead + frameCount) % FRAME_CAP] = ms; if (frameCount < FRAME_CAP) frameCount++; else frameHead = (frameHead + 1) % FRAME_CAP; };
+  const takeFrames = () => { const out = new Array(frameCount); for (let i = 0; i < frameCount; i++) out[i] = frameRing[(frameHead + i) % FRAME_CAP]; frameHead = frameCount = 0; return out; };
+  const resetClock = () => { acc = 0; lastFrame = undefined; };
+  const state = { score: 0, level: 0, lives: null, peakScore: 0, peakLevel: 0 };
+  const memory = Object.create(null);
   const store = {
-    get(key) { try { return JSON.parse(localStorage.getItem(`${D.id}.${key}`)); } catch { return memory[key] ?? null; } },
-    set(key, value) { memory[key] = value; try { localStorage.setItem(`${D.id}.${key}`, JSON.stringify(value)); } catch { /* a closed frame has no store: it lasts as long as the page */ } },
+    get(key) {
+      if (Object.hasOwn(memory, key)) return memory[key];
+      try { const raw = localStorage.getItem(`${D.id}.${key}`); return raw === null ? null : JSON.parse(raw); } catch { return null; }
+    },
+    set(key, value) {
+      try { localStorage.setItem(`${D.id}.${key}`, JSON.stringify(value)); delete memory[key]; }
+      catch { memory[key] = value; }
+    },
   };
   const fault = (error) => {
     const text = String(error?.stack || error?.message || error).slice(0, 1200);
-    if (faults.length < 8 && !faults.includes(text)) { faults.push(text); if (parent !== window) parent.postMessage({ zoawu: "fault", text }, "*"); }
+    if (parent !== window && (phase === "play" || !faults.includes(text))) parent.postMessage({ zoawu: "fault", text }, "*");
+    if (faults.length < 8 && !faults.includes(text)) faults.push(text);
+    const box = $("fault");
+    if (box) { box.textContent = `The game stopped: ${text.split("\n")[0]}`; box.hidden = false; }
+    if (phase === "play") {
+      phase = "paused"; resetClock(); letGo(true); made?.hold(true); music(false);
+      card(T.paused, "", D.controls, T.go); show();
+    }
   };
   addEventListener("error", (e) => fault(e.error || e.message));
   addEventListener("unhandledrejection", (e) => fault(e.reason));
+  addEventListener("load", () => { if (!def && !faults.length) fault("The game script did not start."); });
   const safely = (work) => { try { return work(); } catch (error) { fault(error); } };
 
   /* ---------- sound ---------- */
-  let audio, master, tune, heat = 0, began = 0, quiet = store.get("quiet") === true;
+  let audio, master, musicBus, tune, heat = 0, began = 0, quiet = store.get("quiet") === true;
+  const MAX_VOICES = 12, voices = [];
   const wake = () => {
+    if (document.hidden) return;
     if (!audio) safely(() => { audio = new (window.AudioContext || window.webkitAudioContext)(); master = audio.createDynamicsCompressor(); const out = audio.createGain(); out.gain.value = quiet ? 0 : 0.8; master.connect(out).connect(audio.destination); master.out = out; });
-    if (audio?.state === "suspended") void audio.resume();
+    if (audio?.state === "suspended") void audio.resume?.().catch(() => {});
+    if (audio && phase === "play" && !tune && !quiet) music(true);
   };
+  const hushAudio = () => { music(false); if (audio?.state === "running") void audio.suspend?.().catch(() => {}); };
   const note = (at, from, to, long, loud, kind = "sine", into = master) => {
     const o = audio.createOscillator(), g = audio.createGain();
     o.type = kind; o.frequency.setValueAtTime(Math.max(20, from), at); if (to !== from) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), at + long);
@@ -47,7 +74,7 @@
   };
   let hiss;
   const noise = (at, long, loud, tone, into = master) => {
-    if (!hiss) { hiss = audio.createBuffer(1, audio.sampleRate, audio.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    if (!hiss) { hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
     const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
     s.buffer = hiss; f.type = "bandpass"; f.frequency.setValueAtTime(tone, at); f.frequency.exponentialRampToValueAtTime(Math.max(60, tone / 4), at + long);
     g.gain.setValueAtTime(loud, at); g.gain.exponentialRampToValueAtTime(0.0001, at + long); s.connect(f).connect(g).connect(into); s.start(at, Math.random() * 0.5, long + 0.02);
@@ -80,23 +107,38 @@
     lose: (t) => run(t, [-2, -3, -4, -5], 0.14, 0.38, 0.26, "triangle"),
   };
   const own = new Map(D.sounds?.map(({ id, fallback }) => [id, fallback]));
-  const takes = new Map(Object.entries(window.TAKES ?? {})), decoded = new Map(), heard = new Map();
+  const longSound = { boom: 0.53, power: 0.47, win: 0.93, lose: 0.83 };
+  const takes = new Map(Object.entries(window.TAKES ?? {})), decoded = new Map(), heard = new Map(), pendingTake = new Map();
+  const claimVoice = (t, long) => {
+    for (let i = voices.length - 1; i >= 0; i--) if (voices[i] <= t) voices.splice(i, 1);
+    if (voices.length >= MAX_VOICES) return false;
+    voices.push(t + long);
+    return true;
+  };
   const sound = (name, pitch = 1) => {
-    if (!audio || audio.state !== "running" || quiet) return;
+    if (!audio || audio.state !== "running" || quiet || document.hidden) return;
     const ready = own.get(name) ?? name, take = own.has(name) && takes.get(name);
     if (!Object.hasOwn(SOUNDS, ready)) return;
     const t = audio.currentTime;
     if (t - (heard.get(name) ?? -1) < 0.03) return; // a hundred at once are one
     heard.set(name, t);
     const rate = clamp(pitch, 0.25, 4);
-    if (!take) return safely(() => SOUNDS[ready](t, rate));
+    if (!take) { if (claimVoice(t, longSound[ready] ?? 0.37)) safely(() => SOUNDS[ready](t, rate)); return; }
     if (!decoded.has(name)) decoded.set(name, Promise.resolve().then(() => audio.decodeAudioData(Uint8Array.from(atob(take.wav), (c) => c.charCodeAt(0)).buffer)).catch(() => null));
+    // Coalesce repeated triggers while decoding so a custom sound never fires in a burst.
+    const queued = pendingTake.has(name);
+    pendingTake.set(name, rate);
+    if (queued) return;
     void decoded.get(name).then((buffer) => {
-      if (quiet || audio.state !== "running") return;
+      const playRate = pendingTake.get(name);
+      pendingTake.delete(name);
+      if (quiet || document.hidden || audio.state !== "running" || playRate === undefined) return;
+      const now = audio.currentTime;
+      if (!claimVoice(now, buffer?.duration ? buffer.duration / playRate : (longSound[ready] ?? 0.37))) return;
       safely(() => {
-        if (!buffer) return SOUNDS[ready](audio.currentTime, rate);
+        if (!buffer) return SOUNDS[ready](now, playRate);
         const source = audio.createBufferSource();
-        source.buffer = buffer; source.playbackRate.value = rate; source.connect(master); source.start();
+        source.buffer = buffer; source.playbackRate.value = playRate; source.connect(master); source.start();
       });
     });
   };
@@ -109,23 +151,28 @@
   };
   function music(on) {
     clearInterval(tune); tune = undefined;
-    if (!on || !audio || !D.music) return;
+    musicBus?.disconnect?.(); musicBus = undefined;
+    if (!on || !audio || !D.music || quiet || document.hidden) return;
+    musicBus = audio.createGain();
+    musicBus.gain.value = 1;
+    musicBus.connect(master);
+    const into = musicBus;
     const { chords, lead, swing } = MOODS[D.music.mood] ?? MOODS.happy, beat = 60 / clamp(D.music.bpm, 60, 180) / 2, base = 130.81 * 2 ** (root0 / 12);
     let step = 0, at = audio.currentTime + 0.05; began = at;
     const hz = (s, octave) => base * 2 ** (s / 12 + octave);
     tune = setInterval(() => {
-      if (audio.state !== "running") return;
+      if (audio.state !== "running" || quiet || document.hidden || musicBus !== into) return;
       if (at < audio.currentTime) at = audio.currentTime + 0.05;
       for (; at < audio.currentTime + 0.25; at += beat, step++) {
         const chord = chords[(step >> 3) % 4], i = step % 8, seed = (step * 7 + (step >> 5) * 3) % 5;
         // It grows with the round: bass and tune at first, then drums, then a second voice.
-        if (i % 4 === 0) note(at, hz(chord[0], -1), hz(chord[0], -1), beat * 3, 0.2, "triangle");
-        if (i === 0) for (const s of chord) note(at, hz(s, 1), hz(s, 1), beat * 7.5, 0.028);
-        if (swing && heat > 0.2 && i % 4 === 0) note(at, 120, 40, 0.12, 0.3);
-        if (swing && heat > 0.2 && i % 4 === 2) noise(at, 0.09, 0.09, 2600);
-        if (swing && heat > 0.45) noise(at, 0.03, i % 2 ? 0.025 : 0.045, 7800);
-        if (heat > 0.7) note(at, hz(chord[(step * 2) % 3], 3), hz(chord[(step * 2) % 3], 3), beat * 0.7, 0.018, "square");
-        if (i % 2 === 0 || seed < 2) note(at, hz(chord[(i + seed) % 3], seed === 4 ? 3 : 2), hz(chord[(i + seed) % 3], seed === 4 ? 3 : 2), beat * 1.6, 0.045, lead);
+        if (i % 4 === 0) note(at, hz(chord[0], -1), hz(chord[0], -1), beat * 3, 0.2, "triangle", into);
+        if (i === 0) for (const s of chord) note(at, hz(s, 1), hz(s, 1), beat * 7.5, 0.028, "sine", into);
+        if (swing && heat > 0.2 && i % 4 === 0) note(at, 120, 40, 0.12, 0.3, "sine", into);
+        if (swing && heat > 0.2 && i % 4 === 2) noise(at, 0.09, 0.09, 2600, into);
+        if (swing && heat > 0.45) noise(at, 0.03, i % 2 ? 0.025 : 0.045, 7800, into);
+        if (heat > 0.7) note(at, hz(chord[(step * 2) % 3], 3), hz(chord[(step * 2) % 3], 3), beat * 0.7, 0.018, "square", into);
+        if (i % 2 === 0 || seed < 2) note(at, hz(chord[(i + seed) % 3], seed === 4 ? 3 : 2), hz(chord[(i + seed) % 3], seed === 4 ? 3 : 2), beat * 1.6, 0.045, lead, into);
       }
     }, 60);
   }
@@ -133,36 +180,85 @@
   /* ---------- fingers, mouse and keys ---------- */
   const KEYS = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", Space: "action", Enter: "action", KeyJ: "action", KeyK: "other", ShiftLeft: "other", KeyX: "other" };
   const keys = { left: false, right: false, up: false, down: false, action: false, other: false };
+  const heldBy = { left: new Set(), right: new Set(), up: new Set(), down: new Set(), action: new Set(), other: new Set() };
   const pointer = { x: W / 2, y: H / 2, down: false };
-  let ears = [], from;
-  const call = (kind, ...what) => { if (phase === "play") for (const [k, hear] of ears) if (k === kind) safely(() => hear(...what)); };
-  const place = (e) => { const at = $("stage").firstElementChild?.getBoundingClientRect(); return at ? [(e.clientX - at.left) / at.width * W, (e.clientY - at.top) / at.height * H] : [0, 0]; };
-  const press = (x, y) => { from = { x, y, at: performance.now(), swiped: false }; Object.assign(pointer, { x, y, down: true }); call("press", x, y); };
+  let ears = [], from, activePointer = null, botKeyTimer, canvasRect = null, thinks = 0, held = [];
+  const call = (kind, a, b, c, d) => {
+    for (let i = 0, end = ears.length; i < end && phase === "play"; i++) {
+      if (ears[i]?.[0] !== kind) continue;
+      const hear = ears[i][1];
+      try {
+        if (kind === "drag") hear(a, b, c, d);
+        else if (typeof b === "number") hear(a, b);
+        else hear(a);
+      } catch (error) { fault(error); }
+    }
+  };
+  const stage = $("stage");
+  const refreshRect = () => { const c = stage.firstElementChild; canvasRect = c?.getBoundingClientRect ? c.getBoundingClientRect() : null; };
+  const placeX = (e) => { if (!canvasRect || !canvasRect.width) refreshRect(); return canvasRect && canvasRect.width ? clamp(((e.clientX - canvasRect.left) / canvasRect.width) * W, 0, W) : 0; };
+  const placeY = (e) => { if (!canvasRect || !canvasRect.height) refreshRect(); return canvasRect && canvasRect.height ? clamp(((e.clientY - canvasRect.top) / canvasRect.height) * H, 0, H) : 0; };
+  const press = (x, y) => { from = { x, y, at: performance.now(), swiped: false }; pointer.x = x; pointer.y = y; pointer.down = true; call("press", x, y); };
   const move = (x, y) => {
     const dx = x - pointer.x, dy = y - pointer.y; pointer.x = x; pointer.y = y; call("move", x, y);
     if (!pointer.down || !from) return;
     call("drag", dx, dy, x, y);
+    if (!from || phase !== "play") return;
     const sx = x - from.x, sy = y - from.y;
     if (!from.swiped && Math.hypot(sx, sy) > 46) { from.swiped = true; call("swipe", Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? "right" : "left") : sy > 0 ? "down" : "up"); }
   };
-  const release = (x, y) => { if (!pointer.down) return; Object.assign(pointer, { x, y, down: false }); call("release", x, y); if (from && !from.swiped && performance.now() - from.at < 600) call("tap", x, y); from = undefined; };
-  const key = (name, down) => { if (keys[name] === down) return; keys[name] = down; call(down ? "key" : "keyup", name); };
-  const stage = $("stage");
-  stage.addEventListener("pointerdown", (e) => { wake(); if (marking) return mark(e); if (e.isPrimary && phase === "play") { stage.setPointerCapture?.(e.pointerId); press(...place(e)); } });
-  stage.addEventListener("pointermove", (e) => e.isPrimary && phase === "play" && move(...place(e)));
-  for (const end of ["pointerup", "pointercancel"]) stage.addEventListener(end, (e) => e.isPrimary && release(...place(e)));
+  const release = (x, y, cancel = false) => { if (!pointer.down) return; pointer.x = x; pointer.y = y; pointer.down = false; activePointer = null; call("release", x, y); if (!cancel && from && !from.swiped && Math.hypot(x - from.x, y - from.y) <= 46 && performance.now() - from.at < 600) call("tap", x, y); from = undefined; };
+  const key = (name, down, source = "default") => {
+    const set = heldBy[name]; if (!set) return;
+    if (down) set.add(source); else set.delete(source);
+    const next = set.size > 0;
+    if (keys[name] === next) return;
+    keys[name] = next;
+    call(next ? "key" : "keyup", name);
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    wake();
+    if (marking) return mark(e);
+    if (phase !== "play" || activePointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
+    refreshRect();
+    activePointer = e.pointerId;
+    try { stage.setPointerCapture?.(e.pointerId); } catch { /* ended or synthetic pointer */ }
+    press(placeX(e), placeY(e));
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (phase !== "play") return;
+    if (activePointer !== null ? e.pointerId === activePointer : e.isPrimary) move(placeX(e), placeY(e));
+  });
+  stage.addEventListener("pointerup", (e) => {
+    if (e.pointerId !== activePointer) return;
+    const x = placeX(e), y = placeY(e);
+    release(x, y, !canvasRect || e.clientX < canvasRect.left || e.clientX > canvasRect.left + canvasRect.width || e.clientY < canvasRect.top || e.clientY > canvasRect.top + canvasRect.height);
+  });
+  for (const end of ["pointercancel", "lostpointercapture"]) stage.addEventListener(end, (e) => e.pointerId === activePointer && release(placeX(e), placeY(e), true));
   addEventListener("contextmenu", (e) => e.preventDefault());
   addEventListener("keydown", (e) => {
+    if (e.code === "Escape" && marking) { marking = false; root.classList?.remove("mark"); if (parent !== window) parent.postMessage({ zoawu: "mark", on: false }, "*"); return; }
+    wake();
     if (e.code === "Escape" || e.code === "KeyP") return void (e.repeat || (phase === "play" ? pause() : phase === "paused" && resume()));
     if (e.code === "KeyM" && !e.repeat) return hush();
     const name = KEYS[e.code]; if (!name) return;
+    if ((e.code === "Enter" || e.code === "Space") && e.target?.tagName === "BUTTON" && !e.target.dataset.key) return;
     if (phase !== "play") { if (name === "action" && !e.repeat && performance.now() - ended > 450 && document.activeElement?.tagName !== "BUTTON") { e.preventDefault(); go(); } return; }
-    e.preventDefault(); if (!e.repeat) key(name, true);
+    e.preventDefault(); if (!e.repeat) key(name, true, e.code);
   });
-  addEventListener("keyup", (e) => KEYS[e.code] && key(KEYS[e.code], false));
-  const letGo = () => { for (const name in keys) key(name, false); if (pointer.down) release(pointer.x, pointer.y); };
+  addEventListener("keyup", (e) => KEYS[e.code] && key(KEYS[e.code], false, e.code));
+  const letGo = (cancel = true) => {
+    clearTimeout(botKeyTimer); botKeyTimer = undefined; held = [];
+    for (const name in heldBy) {
+      if (heldBy[name].size) { heldBy[name].clear(); if (keys[name]) { keys[name] = false; call("keyup", name); } }
+    }
+    for (const b of $("pad")?.querySelectorAll?.("button.on") ?? []) b.classList.remove("on");
+    if (pointer.down) release(pointer.x, pointer.y, cancel);
+    activePointer = null;
+  };
+  addEventListener("blur", () => { letGo(true); $("finger")?.classList?.remove("near", "down"); });
 
-  $("ui").innerHTML = `<div id="bar"><div id="more"></div><div id="score" role="status"></div><div id="tools"><button id="hush"></button><button id="stop"></button></div></div><div id="streak"></div><div id="say" role="status"></div><div id="pad"></div><div id="flash"></div><i id="finger"></i><section id="card"><h1></h1><div class="big"></div><p></p><ul id="aims"></ul><button id="go"></button></section>`;
+  $("ui").innerHTML = `<div id="bar"><div id="more"></div><div id="score" role="status"></div><div id="tools"><button type="button" id="hush"></button><button type="button" id="stop"></button></div></div><div id="streak"></div><div id="say" role="status"></div><div id="pad"></div><div id="flash"></div><div id="fault" role="alert" hidden></div><i id="finger"></i><section id="card" role="dialog" aria-labelledby="card-title"><h1 id="card-title"></h1><div class="big"></div><p></p><ul id="aims"></ul><button type="button" id="go"></button></section>`;
   if (host.includes("touch")) {
     root.classList.add("touch"); const f = $("finger");
     addEventListener("pointermove", (e) => { f.style.translate = `${e.clientX}px ${e.clientY}px`; f.classList.add("near"); });
@@ -173,7 +269,8 @@
   /* The person points at a place, and the Studio hears where, what stands there, and sees the picture of it. */
   let marking = false;
   const mark = (e) => {
-    const [x, y] = place(e); marking = false; root.classList.remove("mark");
+    refreshRect();
+    const x = placeX(e), y = placeY(e); marking = false; root.classList.remove("mark");
     made.shot((image) => {
       const c = document.createElement("canvas"), g = c.getContext("2d"), near = safely(() => made.at(x, y)) ?? [];
       c.width = 720; c.height = Math.round((720 * H) / W); g.drawImage(image, 0, 0, c.width, c.height);
@@ -181,26 +278,57 @@
       parent.postMessage({ zoawu: "mark", x: x / W, y: y / H, near: [...new Set(near)].slice(0, 3), picture: c.toDataURL("image/jpeg", 0.82) }, "*");
     });
   };
-  if (parent !== window) addEventListener("message", (e) => { if (e.source !== parent || e.data?.zoawu !== "mark" || !made) return; marking = e.data.on !== false; if (marking && phase === "play") pause(); root.classList.toggle("mark", marking); });
+  if (parent !== window) addEventListener("message", (e) => {
+    if (e.source !== parent) return;
+    if (e.data?.zoawu === "ping") return parent.postMessage({ zoawu: "pong", ready: window.__zw.ready }, "*");
+    if (e.data?.zoawu !== "mark" || !made) return;
+    marking = e.data.on !== false; if (marking && phase === "play") pause(); root.classList.toggle("mark", marking);
+  });
 
   /* ---------- the screens around the game ---------- */
   const T = D.words, ICON = { pause: "M6 4h4v16H6zM14 4h4v16h-4z", loud: "M4 9v6h4l5 5V4L8 9zM16 8.5a5 5 0 010 7l1.4 1.4a7 7 0 000-9.8z", quiet: "M4 9v6h4l5 5V4L8 9zM21 9.4L19.6 8 17.5 10.1 15.4 8 14 9.4l2.1 2.1L14 13.6l1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z" };
   const icon = (id, name, label) => { $(id).innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[name]}"/></svg>`; $(id).setAttribute("aria-label", label); $(id).title = label; };
-  const hush = () => { quiet = !quiet; store.set("quiet", quiet); wake(); if (master) master.out.gain.value = quiet ? 0 : 0.8; icon("hush", quiet ? "quiet" : "loud", T.sound); };
-  icon("hush", quiet ? "quiet" : "loud", T.sound); icon("stop", "pause", T.paused);
+  const hush = () => {
+    quiet = !quiet; store.set("quiet", quiet); wake();
+    if (master) master.out.gain.value = quiet ? 0 : 0.8;
+    if (quiet) music(false); else if (phase === "play") music(true);
+    icon("hush", quiet ? "quiet" : "loud", T.sound);
+    $("hush").setAttribute("aria-pressed", String(!quiet));
+  };
+  icon("hush", quiet ? "quiet" : "loud", T.sound); $("hush").setAttribute("aria-pressed", String(!quiet)); icon("stop", "pause", T.paused);
   $("hush").onclick = hush; $("stop").onclick = () => (phase === "play" ? pause() : phase === "paused" && resume());
-  const best = () => store.get("best") ?? 0;
+  const best = () => { const n = Number(store.get("best")); return Number.isFinite(n) && n > 0 ? n : 0; };
   let ended = -1e9;
-  const card = (title, big, text, button) => { const c = $("card"); c.querySelector("h1").textContent = title; c.querySelector(".big").textContent = big; c.querySelector("p").textContent = text; $("go").textContent = button; aim(); c.hidden = false; };
+  const card = (title, big, text, button) => {
+    const c = $("card");
+    c.querySelector("h1").textContent = title; c.querySelector(".big").textContent = big; c.querySelector("p").textContent = text;
+    $("go").textContent = button; aim(); c.hidden = false; c.inert = false;
+    if (document.hasFocus?.()) $("go").focus?.({ preventScroll: true });
+  };
   function show() {
     $("score").textContent = D.scored ? state.score : "";
     $("more").textContent = [state.level ? `${T.level} ${state.level}` : "", state.lives === null ? "" : "♥".repeat(clamp(state.lives, 0, 9))].filter(Boolean).join("  ");
     $("stop").style.visibility = phase === "play" || phase === "paused" ? "" : "hidden";
   }
   /* What outlasts a round: small aims that anybody reaches in time. */
-  const stats = store.get("stats") ?? {}, aims = D.goals ?? [];
+  const savedStats = store.get("stats"), stats = savedStats && typeof savedStats === "object" && !Array.isArray(savedStats) ? savedStats : {}, aims = D.goals ?? [];
   const aim = () => { const open = aims.filter((g) => (stats[g.stat] ?? 0) < g.count).slice(0, 3); $("aims").innerHTML = ""; for (const g of open) { const li = document.createElement("li"), b = document.createElement("b"); li.textContent = g.say; b.textContent = `${stats[g.stat] ?? 0}/${g.count}`; li.style.setProperty("--done", (stats[g.stat] ?? 0) / g.count); li.append(b); $("aims").append(li); } };
   const count = (stat, n = 1) => { if (!Number.isFinite(n)) throw new Error("Z.count: not a number"); const was = stats[stat] ?? 0; stats[stat] = was + n; for (const g of aims) if (g.stat === stat && was < g.count && was + n >= g.count) { say(`★ ${g.say}`, 2.2); sound("power"); } };
+
+  const drawnNow = () => new Promise((resolve) => {
+    if (!made?.shot) return resolve(true);
+    try {
+      made.shot((image) => {
+        try {
+          const c = document.createElement("canvas"); c.width = c.height = 64;
+          const g = c.getContext("2d"); g.drawImage(image, 0, 0, 64, 64);
+          const d = g.getImageData(0, 0, 64, 64).data, r = d[0], gr = d[1], b = d[2];
+          for (let i = 4; i < d.length; i += 4) if (Math.abs(d[i] - r) > 10 || Math.abs(d[i + 1] - gr) > 10 || Math.abs(d[i + 2] - b) > 10) return resolve(true);
+          resolve(false);
+        } catch { resolve(true); }
+      });
+    } catch { resolve(true); }
+  });
 
   /* The clock of a round. A blow can hold it for a moment, and it stands while the game does. */
   let clock = 0, flow = 1, flowFor = 0, still = 0, jobs = [], streak = 0, flashed = 0;
@@ -208,31 +336,62 @@
     if (still > 0) { still -= real; return 0; }
     if (flowFor > 0 && (flowFor -= real) <= 0) flow = 1;
     const dt = real * flow; clock += dt; heat = Math.max(heat - dt * 0.02, ramp(0.1, 0.85, 50));
-    for (const job of [...jobs]) { job.left -= dt; if (job.left > 0) continue; if (job.every) job.left += Math.max(0.03, typeof job.every === "function" ? job.every() : job.every); else jobs = jobs.filter((j) => j !== job); safely(job.work); if (phase !== "play") break; }
+    for (let i = 0, end = jobs.length; i < end; i++) {
+      const job = jobs[i]; if (job.dead) continue;
+      job.left -= dt; if (job.left > 0) continue;
+      if (job.every) { const next = typeof job.every === "function" ? job.every() : job.every; job.left += Math.max(0.03, Number.isFinite(next) ? next : 0.03); }
+      else job.dead = true;
+      safely(job.work);
+      if (phase !== "play") break;
+    }
+    for (let i = jobs.length - 1; i >= 0; i--) if (jobs[i].dead) jobs.splice(i, 1);
     return dt;
   };
   const ramp = (from, to, seconds = 60) => from + (to - from) * (1 - Math.exp((-2.3 * clock) / seconds));
   const pulse = () => { const beat = 60 / clamp(D.music?.bpm ?? 110, 60, 180), at = audio?.state === "running" && tune ? audio.currentTime - began : clock; return Math.exp(-5 * (((at / beat) % 1 + 1) % 1)); };
   let hushSay;
   const say = (text, seconds = 1.4) => { $("say").textContent = text; $("say").classList.add("on"); clearTimeout(hushSay); hushSay = setTimeout(() => $("say").classList.remove("on"), seconds * 1000); };
-  function go() { wake(); if (phase === "paused") return resume(); sound("tap"); begin(); }
+  function go() { if (!made || !window.__zw.ready) return; if (phase === "paused") return resume(); wake(); sound("tap"); begin(); }
   function begin() {
-    letGo(); ears = []; jobs = []; clock = flowFor = still = heat = streak = 0; flow = 1; $("streak").textContent = ""; round++; Object.assign(state, { score: 0, level: 0, lives: null });
-    phase = "play"; $("card").hidden = true; $("say").classList.remove("on"); $("go").blur(); show(); music(true); made?.again(); if (parent !== window) parent.postMessage({ zoawu: "play" }, "*");
+    letGo(true); resetClock(); lastWon = false; ears = []; jobs = []; clock = flowFor = still = heat = streak = 0; flow = 1; $("streak").textContent = ""; const box = $("fault"); if (box) box.hidden = true; round++; Object.assign(state, { score: 0, level: 0, lives: null, peakScore: 0, peakLevel: 0 });
+    phase = "play"; $("card").hidden = true; $("card").inert = true; $("say").classList.remove("on"); $("go").blur(); show(); music(true); made?.again(); if (parent !== window) parent.postMessage({ zoawu: "play" }, "*");
   }
-  function pause() { if (phase !== "play") return; letGo(); phase = "paused"; made?.hold(true); music(false); card(T.paused, "", D.controls, T.go); show(); }
-  function resume() { phase = "play"; $("card").hidden = true; $("go").blur(); made?.hold(false); music(true); show(); }
+  function pause() { if (phase !== "play") return; letGo(true); resetClock(); phase = "paused"; made?.hold(true); music(false); card(T.paused, "", D.controls, T.go); show(); }
+  function resume() { if (phase !== "paused" || document.hidden) return; wake(); resetClock(); phase = "play"; const box = $("fault"); if (box) box.hidden = true; $("card").hidden = true; $("card").inert = true; $("go").blur(); made?.hold(false); music(true); show(); }
   function over(won) {
     if (phase !== "play") return;
-    letGo(); phase = "over"; ended = performance.now(); music(false); sound(won ? "win" : "lose");
+    letGo(true);
+    if (phase !== "play") return;
+    resetClock(); lastWon = Boolean(won); phase = "over"; ended = performance.now(); music(false); sound(won ? "win" : "lose");
     const old = best(), record = D.scored && state.score > old; if (record) store.set("best", state.score);
     store.set("stats", stats); show(); const at = round;
     setTimeout(() => phase === "over" && round === at && (made?.hold(true), card(won ? T.won : T.lost, D.scored ? state.score : "", D.scored ? (record && old ? T.record : `${T.best}: ${best()}`) : "", T.again)), 650);
   }
   $("go").onclick = go;
-  document.addEventListener("visibilitychange", () => document.hidden && pause());
-  const size = () => { const s = fit(), w = Math.round(W * s), h = Math.round(H * s); const ui = $("ui").style; ui.width = `${w}px`; ui.height = `${h}px`; ui.setProperty("--side", `${Math.min(w, h)}px`); const c = stage.firstElementChild; if (c) { c.style.width = `${w}px`; c.style.height = `${h}px`; } };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { pendingTake.clear(); pause(); hushAudio(); resetClock(); }
+    else resetClock();
+  });
+  let onResize;
+  const size = () => {
+    const w0 = vw(), h0 = vh();
+    if (!w0 || !h0) return;
+    const s = Math.min(w0 / W, h0 / H), w = Math.round(W * s), h = Math.round(H * s);
+    const ui = $("ui").style;
+    ui.width = `${w}px`; ui.height = `${h}px`;
+    ui.setProperty("--side", `${Math.min(w, h)}px`);
+    ui.setProperty("--gap-x", `${Math.max(0, (w0 - w) / 2)}px`);
+    ui.setProperty("--gap-y", `${Math.max(0, (h0 - h) / 2)}px`);
+    const c = stage.firstElementChild;
+    if (c) { c.style.width = `${w}px`; c.style.height = `${h}px`; }
+    refreshRect();
+    onResize?.();
+  };
   addEventListener("resize", size);
+  addEventListener("orientationchange", () => { size(); if (typeof requestAnimationFrame === "function") requestAnimationFrame(size); });
+  window.visualViewport?.addEventListener?.("resize", size);
+  const watchDpr = () => { matchMedia(`(resolution: ${devicePixelRatio || 1}dppx)`)?.addEventListener?.("change", () => { size(); watchDpr(); }, { once: true }); };
+  watchDpr();
 
   /* ---------- what the game gets ---------- */
   let seed = 1;
@@ -242,6 +401,7 @@
     on: (kind, hear) => void ears.push([kind, hear]),
     tell(news) {
       const was = state.score; for (const name of ["score", "level", "lives"]) if (news[name] !== undefined && news[name] !== null) { if (!Number.isFinite(news[name])) throw new Error(`Z.tell: ${name} is not a number`); state[name] = Math.round(news[name]); }
+      state.peakScore = Math.max(state.peakScore, state.score); state.peakLevel = Math.max(state.peakLevel, state.level);
       if (state.score > was) { const s = $("score"); s.classList.remove("up"); void s.offsetWidth; s.classList.add("up"); } show();
     },
     add: (points) => Z.tell({ score: state.score + points }),
@@ -250,8 +410,8 @@
     random: () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; },
     between: (a, b) => a + (b - a) * Z.random(), pick: (list) => list[Math.floor(Z.random() * list.length)],
     get time() { return clock; }, get pulse() { return pulse(); }, ramp, tone: (n) => sound("note", 2 ** (n / 5)),
-    every: (seconds, work) => { const job = { every: seconds, left: typeof seconds === "function" ? seconds() : seconds, work }; jobs.push(job); return () => void (jobs = jobs.filter((j) => j !== job)); },
-    after: (seconds, work) => void jobs.push({ left: seconds, work }),
+    every: (seconds, work) => { const job = { every: seconds, left: typeof seconds === "function" ? seconds() : seconds, work, dead: false }; jobs.push(job); return () => void (job.dead = true); },
+    after: (seconds, work) => void jobs.push({ left: seconds, work, dead: false }),
     /** How much comes at the player now, 0 to 1: it swells for fifteen seconds, then lets them breathe for five, and each wave is higher. */
     get tide() { const at = clock % 20; return ramp(0.35, 1, 90) * (at < 15 ? 0.45 + 0.55 * (at / 15) : 0.25); },
     heat: (value) => void (heat = clamp(value, 0, 1)),
@@ -267,43 +427,112 @@
     /** Buttons for thumbs, on a device without keys. */
     pad(names) {
       const pad = $("pad"); if (!coarse) return;
-      const face = { left: "◀", right: "▶", up: "▲", down: "▼", action: "A", other: "B" }, button = (n) => names.includes(n) ? `<button class="${n}" data-key="${n}" aria-label="${n}">${face[n]}</button>` : "";
+      const face = { left: "◀", right: "▶", up: "▲", down: "▼", action: "A", other: "B" }, button = (n) => names.includes(n) ? `<button type="button" class="${n}" data-key="${n}" aria-label="${n}">${face[n]}</button>` : "";
       pad.innerHTML = `<div class="way">${["up", "left", "right", "down"].map(button).join("")}</div><div>${button("other")}${button("action")}</div>`; pad.classList.add("on");
-      for (const b of pad.querySelectorAll("button")) { b.onpointerdown = (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add("on"); key(b.dataset.key, true); }; b.onpointerup = b.onpointercancel = () => { b.classList.remove("on"); key(b.dataset.key, false); }; }
+      for (const b of pad.querySelectorAll("button")) {
+        const ids = new Set();
+        const drop = (e) => { if (!ids.delete(e.pointerId)) return; if (!ids.size) b.classList.remove("on"); key(b.dataset.key, false, `pad:${e.pointerId}`); };
+        b.onpointerdown = (e) => { e.preventDefault(); wake(); ids.add(e.pointerId); try { b.setPointerCapture(e.pointerId); } catch {} b.classList.add("on"); key(b.dataset.key, true, `pad:${e.pointerId}`); };
+        b.onpointerup = b.onpointercancel = b.onlostpointercapture = drop;
+      }
     },
   };
 
   /** The game plays itself through the same ears that a person's hands reach. */
-  let thinks = 0, held = [];
   function play(now) {
     if (!bot || phase !== "play" || !def.bot || now - thinks < 80) return;
     thinks = now; const act = safely(() => def.bot(Z)) ?? {};
-    const hold = Array.isArray(act.hold) ? act.hold : []; for (const name of held) if (!hold.includes(name)) key(name, false); for (const name of hold) if (name in keys) key(name, true); held = hold;
-    if (act.key in keys) { key(act.key, true); setTimeout(() => key(act.key, false), 60); }
+    const hold = Array.isArray(act.hold) ? act.hold : []; for (const name of held) if (!hold.includes(name)) key(name, false, "bot"); for (const name of hold) if (name in keys) key(name, true, "bot"); held = hold;
+    if (act.key in keys) { key(act.key, true, "bot-tap"); clearTimeout(botKeyTimer); botKeyTimer = setTimeout(() => key(act.key, false, "bot-tap"), 60); }
     if (act.move) move(...act.move);
     if (act.tap) { press(...act.tap); release(...act.tap); }
     if (act.press) { if (!pointer.down) press(...act.press); else move(...act.press); } else if (act.press === false && pointer.down) release(pointer.x, pointer.y);
     if (act.swipe) { const [x, y] = [W / 2, H / 2], [dx, dy] = { left: [-90, 0], right: [90, 0], up: [0, -90], down: [0, 90] }[act.swipe] ?? [0, 0]; press(x, y); move(x + dx, y + dy); release(x + dx, y + dy); }
     if (act.drag) { const [a, b, c, d] = act.drag; press(a, b); for (let i = 1; i <= 6; i++) move(a + (c - a) * i / 6, b + (d - b) * i / 6); release(c, d); }
   }
-  const tick = (now) => { if (lastFrame && phase === "play") { frames.push(now - lastFrame); if (frames.length > 6000) frames.splice(0, 3000); } lastFrame = now; play(now); };
+  const tick = (now) => {
+    const ms = lastFrame === undefined ? 0 : now - lastFrame;
+    lastFrame = now;
+    if (phase === "play" && ms > 0) pushFrame(ms);
+    play(now);
+    return clamp(ms, 0, 50) / 1000;
+  };
+
+  // Draw between steps, then put the simulation's values back before the game can read them.
+  const xy = ["x", "y"], xyz = ["x", "y", "z"], flatPose = ["x", "y", "rotation", "scaleX", "scaleY"], scroll = ["scrollX", "scrollY"], tile = ["tilePositionX", "tilePositionY"], angle = ["angle"], matterScale = ["_scaleX", "_scaleY"];
+  // What jumps further than `leap` in one step was put there, and did not fly there.
+  function motion(leap) {
+    const targets = [], names = [], before = [], after = [], change = [], angles = [];
+    let count = 0;
+    return {
+      clear() { targets.fill(undefined, 0, count); count = 0; },
+      mark(target, fields, turn = false) {
+        for (let i = 0; i < fields.length; i++) {
+          const name = fields[i], value = target[name];
+          if (!Number.isFinite(value)) continue;
+          targets[count] = target; names[count] = name; before[count] = value; angles[count++] = turn || name === "rotation";
+        }
+      },
+      finish() {
+        let moved = 0;
+        for (let i = 0; i < count; i++) {
+          const target = targets[i], name = names[i], value = target[name];
+          if (!Number.isFinite(value) || value === before[i]) continue;
+          let delta = value - before[i];
+          if (angles[i] && Math.abs(delta) > Math.PI) delta -= Math.round(delta / (2 * Math.PI)) * 2 * Math.PI;
+          else if (Math.abs(delta) > leap) continue;
+          targets[moved] = target; names[moved] = name; change[moved++] = delta;
+        }
+        targets.fill(undefined, moved, count);
+        count = moved;
+      },
+      mix() {
+        const lag = 1 - acc / STEP;
+        for (let i = 0; i < count; i++) {
+          const target = targets[i], name = names[i];
+          after[i] = target[name];
+          target[name] = after[i] - change[i] * lag;
+        }
+      },
+      restore() { for (let i = 0; i < count; i++) if (targets[i][names[i]] !== after[i]) targets[i][names[i]] = after[i]; },
+    };
+  }
 
   /* ---------- flat games: Phaser ---------- */
   function flat(game) {
     def = game;
     const solid = D.physics === "solid";
+    let drawK = K;
+    const pose = motion(120);
+    const mark = (list) => {
+      for (let i = 0; i < list.length; i++) {
+        const o = list[i];
+        if (solid && o.body?.type === "body") {
+          // Matter's setters move the collision shape as well as the picture.
+          pose.mark(o.body.position, xy); pose.mark(o.body, angle, true); pose.mark(o, matterScale);
+        } else pose.mark(o, flatPose);
+        if (o.tilePositionX !== undefined) pose.mark(o, tile);
+        if (Array.isArray(o.list)) mark(o.list);
+      }
+    };
     class Play extends Phaser.Scene {
       constructor() { super("play"); }
       create() {
         const cam = this.cameras.main, scene = this;
+        let mixed = false;
+        const mix = () => { mixed = phase === "play"; if (mixed) pose.mix(); };
+        const restore = () => { if (mixed) pose.restore(); };
+        this.events.on("prerender", mix);
+        this.events.on("render", restore);
+        this.events.once("shutdown", () => { this.events.off("prerender", mix); this.events.off("render", restore); });
         // The canvas is drawn finer than the game counts. These keep the camera's own words true for the game.
-        cam.setOrigin(0, 0).setZoom(K); cam.setBackgroundColor(D.colors.back);
+        cam.setOrigin(0, 0).setZoom(drawK); cam.setBackgroundColor(D.colors.back);
         cam.clampX = (x) => clamp(x, cam._bounds.x, Math.max(cam._bounds.x, cam._bounds.right - W)); cam.clampY = (y) => clamp(y, cam._bounds.y, Math.max(cam._bounds.y, cam._bounds.bottom - H));
-        const draw = cam.preRender.bind(cam); cam.preRender = (...a) => { draw(...a); cam.worldView.setTo(cam.scrollX, cam.scrollY, W, H); };
+        const draw = cam.preRender.bind(cam); cam.preRender = () => { draw(); cam.worldView.setTo(cam.scrollX, cam.scrollY, W, H); };
         let after; cam.startFollow = (who, _, lx = 1, ly = lx, ox = 0, oy = 0) => { after = { who, lx, ly, ox, oy }; cam.centerOn(who.x - ox, who.y - oy); return cam; }; cam.stopFollow = () => ((after = undefined), cam);
         cam.centerOn = (x, y) => { cam.scrollX = x - W / 2; cam.scrollY = y - H / 2; if (cam.useBounds) { cam.scrollX = cam.clampX(cam.scrollX); cam.scrollY = cam.clampY(cam.scrollY); } return cam; };
         this.follow = () => { if (after) { const x = cam.scrollX + W / 2, y = cam.scrollY + H / 2; cam.centerOn(x + (after.who.x - after.ox - x) * after.lx, y + (after.who.y - after.oy - y) * after.ly); } };
-        const text = this.add.text.bind(this.add); this.add.text = (x, y, words, style = {}) => text(x, y, words, { fontFamily: Z.font, color: D.colors.ink, ...style }).setResolution(K);
+        const text = this.add.text.bind(this.add); this.add.text = (x, y, words, style = {}) => text(x, y, words, { fontFamily: Z.font, color: D.colors.ink, ...style }).setResolution(drawK);
         this.physics?.world.setBounds(0, 0, W, H);
         Z.scene = this;
         Z.picture = (name, w, h, paint) => { if (!scene.textures.exists(name)) { const t = scene.textures.createCanvas(name, Math.ceil(w * K), Math.ceil(h * K)), c = t.getContext(); c.scale(K, K); paint(c, w, h); t.refresh(); } return name; };
@@ -324,11 +553,41 @@
         Z.shake = (strength = 1) => cam.shake(180, 0.006 * strength);
         safely(() => def.create(this, Z));
       }
-      update(now, dt) { this.follow?.(); tick(performance.now()); if (phase !== "play") return; const go = advance(Math.min(dt, 50) / 1000), rate = still > 0 ? 0.001 : flow; this.tweens.timeScale = rate; if (solid) this.matter.world.engine.timing.timeScale = rate; else this.physics.world.timeScale = 1 / rate; if (go && phase === "play") safely(() => def.update?.(this, Z, go)); }
+      update(now) {
+        const real = tick(now);
+        if (phase !== "play") return;
+        acc = Math.min(acc + real, STEP * 4);
+        try {
+          while (acc + ROUNDING >= STEP && phase === "play") {
+            acc = Math.max(0, acc - STEP);
+            pose.clear(); mark(this.children.list); pose.mark(this.cameras.main, scroll);
+            const go = advance(STEP);
+            this.tweens.timeScale = go ? flow : 0.001;
+            if (go && phase === "play") {
+              if (solid) {
+                this.matter.world.engine.timing.timeScale = flow;
+                this.matter.world.step(STEP * 1000);
+              } else {
+                this.physics.world.timeScale = 1 / flow;
+                this.physics.world.update(now, STEP * 1000);
+                this.physics.world.postUpdate();
+              }
+              if (phase === "play") def.update?.(this, Z, go);
+              this.follow?.();
+            }
+            pose.finish();
+          }
+        } catch (error) { fault(error); }
+      }
     }
-    const game2 = new Phaser.Game({ type: Phaser.AUTO, parent: stage, width: W * K, height: H * K, backgroundColor: D.colors.back, scene: Play, banner: false, autoFocus: false, audio: { noAudio: true }, input: { keyboard: false }, scale: { mode: Phaser.Scale.NONE }, render: { antialias: !D.pixel, pixelArt: Boolean(D.pixel), roundPixels: Boolean(D.pixel), powerPreference: "high-performance" }, physics: solid ? { default: "matter", matter: { gravity: { x: 0, y: (def.gravity ?? 1000) / 1000 }, enableSleeping: true } } : { default: "arcade", arcade: { gravity: { x: 0, y: def.gravity ?? 0 }, fps: 120 } }, callbacks: { postBoot: () => { size(); window.__zw.ready = true; } } });
+    const game2 = new Phaser.Game({ type: Phaser.AUTO, parent: stage, width: Math.round(W * drawK), height: Math.round(H * drawK), backgroundColor: D.colors.back, scene: Play, banner: false, autoFocus: false, audio: { noAudio: true }, input: { keyboard: false }, scale: { mode: Phaser.Scale.NONE }, render: { antialias: !D.pixel, pixelArt: Boolean(D.pixel), roundPixels: Boolean(D.pixel), powerPreference: "high-performance" }, physics: solid ? { default: "matter", matter: { gravity: { x: 0, y: (def.gravity ?? 1000) / 1000 }, enableSleeping: true, autoUpdate: false } } : { default: "arcade", arcade: { gravity: { x: 0, y: def.gravity ?? 0 }, fps: 120, customUpdate: true } }, callbacks: { postBoot: () => { size(); window.__zw.ready = true; if (parent !== window) parent.postMessage({ zoawu: "ready" }, "*"); } } });
     const scene = () => game2.scene.getScene("play");
-    made = { again: () => { game2.scene.resume("play"); scene().scene.restart(); }, hold: (still) => (still ? game2.scene.pause("play") : game2.scene.resume("play")), things: () => scene()?.children.length ?? 0,
+    onResize = () => {
+      const nk = wantK(); if (nk === drawK) return;
+      drawK = nk; game2.scale.resize(Math.round(W * drawK), Math.round(H * drawK));
+      const sc = scene(); if (sc?.cameras?.main) sc.cameras.main.setZoom(drawK);
+    };
+    made = { again: () => { pose.clear(); game2.scene.resume("play"); scene().scene.restart(); }, hold: (s) => { pose.clear(); if (s) game2.scene.pause("play"); else game2.scene.resume("play"); }, things: () => scene()?.children.length ?? 0,
       shot: (take) => game2.renderer.snapshot(take),
       at: (x, y) => { const s = scene(), cam = s.cameras.main; return [...s.children.list].reverse().filter((o) => { if (!o.visible || o.depth < -50 || !o.getBounds) return false; const b = o.getBounds(), f = o.scrollFactorX ?? 1; return b.contains(x + cam.scrollX * f, y + cam.scrollY * (o.scrollFactorY ?? 1)); }).map((o) => (o.text ? `the words "${o.text}"` : o.texture?.key)).filter((n) => n && !n.startsWith("__") && !n.startsWith("zw-")); } };
     waits(() => game2.scene.pause("play"));
@@ -358,7 +617,7 @@
     const light = Z.picture("zw-light", 8, H, (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "#ffffff22"); g.addColorStop(0.5, "#ffffff00"); g.addColorStop(1, "#00000033"); c.fillStyle = g; c.fillRect(0, 0, w, h); });
     scene.add.image(0, 0, light).setOrigin(0).setDisplaySize(W, H).setDepth(-101).setScrollFactor(0);
     /** Goes along by so many points; what is far goes less. */
-    return { move: (dx, dy = 0) => layers.forEach((l, i) => { const far = 0.15 * (i + 1); l.tilePositionX += dx * far * K; l.tilePositionY += dy * far * K; }) };
+    return { move: (dx, dy = 0) => { for (let i = 0; i < layers.length; i++) { const l = layers[i], far = 0.15 * (i + 1); l.tilePositionX += dx * far * K; l.tilePositionY += dy * far * K; } } };
   }
 
   /** Ready pictures, drawn as fine as the screen shows them. Both kinds of games begin when they are there. */
@@ -377,10 +636,20 @@
     renderer.setPixelRatio(1); renderer.setSize(W * K, H * K, false); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
     stage.append(renderer.domElement);
     const solid = D.physics === "solid", geos = new Map(), mats = new Map(), once = (map, key, make) => map.get(key) ?? (map.set(key, make()), map.get(key));
-    let world, stands = false, last = 0, bits = [], pairs = [], soft = [], fine = K, slowFor = 0;
+    let world, stands = false, bits = [], pairs = [], soft = [], fine = K, slowFor = 0;
+    const pose = motion(4);
+    const mark = (o) => {
+      pose.mark(o.position, xyz); pose.mark(o.scale, xyz);
+      if (o.rotation) pose.mark(o.rotation, xyz, true);
+    };
     const free = (scene) => scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); } if (o.isInstancedMesh) o.dispose(); });
     const build = () => {
-      if (world) free(world.scene);
+      if (world) {
+        free(world.scene);
+        for (const g of geos.values()) g.dispose();
+        for (const m of mats.values()) { m.map?.dispose(); m.dispose(); }
+        geos.clear(); mats.clear();
+      }
       const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(tall ? 60 : 48, W / H, 0.1, 400), back = new THREE.Color(D.colors.back);
       scene.background = back; scene.fog = new THREE.Fog(back, 40, 140); camera.position.set(0, 8, 12); camera.lookAt(0, 0, 0);
       const sky = new THREE.HemisphereLight(0xffffff, back, 1.6), sun = new THREE.DirectionalLight(0xffffff, 2.6);
@@ -393,7 +662,7 @@
         const turned = thing.quaternion.clone(); thing.quaternion.identity(); thing.updateWorldMatrix(true, true); const box = new THREE.Box3().setFromObject(thing), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()).sub(thing.position); thing.quaternion.copy(turned);
         const round = thing.geometry?.type === "SphereGeometry" || thing.userData.round, body = new CANNON.Body({ mass: still ? 0 : weight, material: new CANNON.Material({ friction: grip, restitution: bounce }), position: new CANNON.Vec3(...thing.position), quaternion: new CANNON.Quaternion(...turned) });
         body.addShape(round ? new CANNON.Sphere(size.x / 2) : new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2)), new CANNON.Vec3(...mid)); body.allowSleep = true; body.thing = thing;
-        if (hit) body.addEventListener("collide", (e) => { const speed = Math.abs(e.contact.getImpactVelocityAlongNormal()); setTimeout(() => phase === "play" && safely(() => hit(e.body.thing, speed))); });
+        if (hit) body.addEventListener("collide", (e) => { const at = round, other = e.body.thing, speed = Math.abs(e.contact.getImpactVelocityAlongNormal()); setTimeout(() => phase === "play" && round === at && safely(() => hit(other, speed))); });
         world.physics.addBody(body); pairs.push([thing, body]); return body;
       };
       Z.gone = (thing) => { scene.remove(thing); soft = soft.filter((s) => s.what !== thing); pairs = pairs.filter(([t, b]) => t !== thing || (world.physics.removeBody(b), false)); };
@@ -403,9 +672,10 @@
       Z.squash = (what, much = 0.25) => { const old = soft.find((s) => s.what === what), size = old?.size ?? what.scale.clone(); soft = soft.filter((s) => s !== old); soft.push({ what, size, much, t: 0 }); };
       /** Light and its shadow go along with whoever is followed. */
       Z.light = (x, y, z) => { sun.target.position.set(x, y, z); sun.position.set(x + 8, y + 16, z + 8); };
-      Z.burst = (x, y, z, color = D.colors.accent, count = 14) => { const m = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), new THREE.MeshBasicMaterial({ color }), clamp(count, 1, 60)); m.frustumCulled = false; scene.add(m); bits.push({ m, t: 0, v: Array.from({ length: m.count }, () => [(Math.random() - 0.5) * 9, Math.random() * 8 + 2, (Math.random() - 0.5) * 9]), at: [x, y, z] }); };
-      let shook = 0; Z.shake = (strength = 1) => (shook = 0.22 * strength); world.shook = () => { shook *= 0.86; return shook; };
-      Z.screen = (x, y, z) => { const p = new THREE.Vector3(x, y, z).project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H]; };
+      Z.burst = (x, y, z, color = D.colors.accent, count = 14) => { const m = new THREE.InstancedMesh(once(geos, "zw-bit", () => new THREE.BoxGeometry(0.18, 0.18, 0.18)), once(mats, `bit-${color}`, () => new THREE.MeshBasicMaterial({ color })), clamp(count, 1, 60)); m.frustumCulled = false; scene.add(m); bits.push({ m, t: 0, v: Array.from({ length: m.count }, () => [(Math.random() - 0.5) * 9, Math.random() * 8 + 2, (Math.random() - 0.5) * 9]), at: [x, y, z] }); };
+      let shook = 0; Z.shake = (strength = 1) => (shook = 0.22 * strength); world.shook = (dt = STEP) => (shook *= 0.86 ** (dt / STEP));
+      const proj = new THREE.Vector3();
+      Z.screen = (x, y, z) => { camera.updateWorldMatrix(true, false); proj.set(x, y, z).project(camera); return [(proj.x + 1) / 2 * W, (1 - proj.y) / 2 * H]; };
       Z.popup = (x, y, z, words) => say(words, 0.7);
       safely(() => def.create(world, Z));
     };
@@ -433,27 +703,48 @@
     function toy(kind, color, size) { const make = TOYS[kind]; if (!make) throw new Error(`Z.toy: there is no "${kind}", only ${Object.keys(TOYS).join(", ")}`); const g = new THREE.Group(); g.add(...make(color)); g.scale.setScalar(size); g.userData.round = kind === "ball"; g.userData.kind = kind; return g; }
     const at = new THREE.Matrix4();
     const loop = (now) => {
-      requestAnimationFrame(loop); tick(now); const dt = Math.min(now - last, 50) / 1000; last = now;
+      requestAnimationFrame(loop);
+      const raw = tick(now);
       if (stands) return;
-      if (phase === "play") {
-        const go = advance(dt);
-        if (go && world.physics) { safely(() => world.physics.step(1 / 90, go, 6)); for (const [thing, body] of pairs) { thing.position.copy(body.interpolatedPosition); thing.quaternion.copy(body.interpolatedQuaternion); } }
-        if (go && phase === "play") safely(() => def.update?.(world, Z, go));
-      }
-      soft = soft.filter((s) => { s.t += dt; const w = s.much * Math.exp(-7 * s.t) * Math.cos(24 * s.t); s.what.scale.set(s.size.x * (1 + w), s.size.y * (1 - w), s.size.z * (1 + w)); if (s.t < 0.7) return true; s.what.scale.copy(s.size); return false; });
+      acc = Math.min(acc + raw, STEP * 4);
+      try {
+        while (acc + ROUNDING >= STEP && phase === "play") {
+          acc = Math.max(0, acc - STEP);
+          pose.clear(); world.scene.traverse(mark); mark(world.camera);
+          const go = advance(STEP);
+          if (go && phase === "play" && world.physics) { world.physics.step(1 / 90, go, 6); for (let i = 0; i < pairs.length; i++) { const p = pairs[i]; p[0].position.copy(p[1].interpolatedPosition); p[0].quaternion.copy(p[1].interpolatedQuaternion); } }
+          if (go && phase === "play") def.update?.(world, Z, go);
+          for (let i = soft.length - 1; i >= 0; i--) {
+            const s = soft[i]; s.t += STEP;
+            if (s.t < 0.7) { const w = s.much * Math.exp(-7 * s.t) * Math.cos(24 * s.t); s.what.scale.set(s.size.x * (1 + w), s.size.y * (1 - w), s.size.z * (1 + w)); }
+            else { s.what.scale.copy(s.size); soft.splice(i, 1); }
+          }
+          pose.finish();
+        }
+      } catch (error) { fault(error); }
+      if (stands) return;
+      for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += raw; if (b.t < 0.7) { const s = Math.max(0.001, 1 - b.t / 0.7), t = b.t, tt = 9 * t * t; for (let j = 0; j < b.v.length; j++) { const v = b.v[j]; at.makeScale(s, s, s).setPosition(b.at[0] + v[0] * t, b.at[1] + v[1] * t - tt, b.at[2] + v[2] * t); b.m.setMatrixAt(j, at); } b.m.instanceMatrix.needsUpdate = true; } else { world.scene.remove(b.m); b.m.dispose(); bits.splice(i, 1); } }
       // A device that does not keep up draws coarser instead of slower.
-      slowFor = dt > 0.021 ? slowFor + 1 : Math.max(0, slowFor - 2);
-      if (slowFor > 45 && fine > 0.75) { fine -= 0.25; slowFor = 0; renderer.setSize(W * fine, H * fine, false); }
-      bits = bits.filter((b) => { b.t += dt; b.v.forEach(([x, y, z], i) => { const s = Math.max(0.001, 1 - b.t / 0.7); at.makeScale(s, s, s).setPosition(b.at[0] + x * b.t, b.at[1] + y * b.t - 9 * b.t * b.t, b.at[2] + z * b.t); b.m.setMatrixAt(i, at); }); b.m.instanceMatrix.needsUpdate = true; if (b.t < 0.7) return true; world.scene.remove(b.m); b.m.geometry.dispose(); b.m.material.dispose(); b.m.dispose(); return false; });
-      const s = world.shook(), c = world.camera.position, dx = (Math.random() - 0.5) * s, dy = (Math.random() - 0.5) * s; c.x += dx; c.y += dy; safely(() => renderer.render(world.scene, world.camera)); c.x -= dx; c.y -= dy;
+      if (phase === "play" && raw > 0) {
+        slowFor = raw > 0.021 ? slowFor + 1 : Math.max(0, slowFor - 2);
+        if (slowFor > 45 && fine > 0.75) { fine -= 0.25; slowFor = 0; renderer.setSize(Math.round(W * fine), Math.round(H * fine), false); }
+      }
+      const mixed = phase === "play";
+      if (mixed) pose.mix();
+      const s = world.shook(raw), c = world.camera.position, x = c.x, y = c.y;
+      if (s) { c.x += (Math.random() - 0.5) * s; c.y += (Math.random() - 0.5) * s; }
+      try { renderer.render(world.scene, world.camera); }
+      catch (error) { fault(error); }
+      finally { c.x = x; c.y = y; if (mixed) pose.restore(); }
     };
-    made = { again: () => { stands = false; build(); }, hold: (yes) => { stands = yes; last = performance.now(); }, things: () => { let n = 0; world.scene.traverse(() => n++); return n; }, calls: () => renderer.info.render.calls,
+    onResize = () => { const nk = wantK(); if (nk > fine) { fine = nk; slowFor = 0; renderer.setSize(Math.round(W * fine), Math.round(H * fine), false); } };
+    made = { again: () => { pose.clear(); stands = false; build(); }, hold: (yes) => { stands = yes; if (!yes) pose.clear(); }, things: () => { let n = 0; world.scene.traverse(() => n++); return n; }, calls: () => renderer.info.render.calls,
       shot: (take) => { renderer.render(world.scene, world.camera); take(renderer.domElement); },
       at: (x, y) => { const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((x / W) * 2 - 1, 1 - (y / H) * 2), world.camera); return ray.intersectObjects(world.scene.children, true).slice(0, 4).map(({ object }) => { for (let o = object; o; o = o.parent) if (o.userData.kind || o.name) return o.userData.kind || o.name; return object.geometry?.type.replace("Geometry", "").toLowerCase(); }).filter(Boolean); } };
-    build(); size(); requestAnimationFrame(loop); window.__zw.ready = true; waits(() => (stands = true));
+    build(); size(); requestAnimationFrame(loop); window.__zw.ready = true; if (parent !== window) parent.postMessage({ zoawu: "ready" }, "*"); waits(() => (stands = true));
   }
 
-  window.Zoawu = { game: (what) => safely(() => { if (typeof what?.create !== "function") throw new Error("Zoawu.game needs create"); void drawn.then(() => safely(() => (D.depth === "3d" ? deep : flat)(what))); }) };
-  window.__zw = { ready: false, faults, begin, bot: (on) => (bot = on), seed: (n) => (seed = n), over: () => over(false), look: () => ({ phase, round, ...state, things: made ? safely(() => made.things()) : 0, calls: made?.calls?.() ?? 0, W, H, K }), frames: () => frames.splice(0) };
+  window.Zoawu = { game: (what) => safely(() => { if (typeof what?.create !== "function") throw new Error("Zoawu.game needs create"); def = what; void drawn.then(() => safely(() => (D.depth === "3d" ? deep : flat)(what))); }) };
+  window.__zw = { ready: false, faults, begin, bot: (on) => (bot = on), seed: (n) => (seed = n), over: () => over(false), drawn: drawnNow, look: () => ({ phase, round, won: lastWon, ...state, things: made ? safely(() => made.things()) : 0, calls: made?.calls?.() ?? 0, W, H, K }), frames: takeFrames };
   card(D.title, "", `${D.tagline}\n${D.controls}`, T.play); $("card").querySelector("p").style.whiteSpace = "pre-line"; show(); size();
 })();

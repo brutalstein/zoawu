@@ -10,6 +10,7 @@ on the floor when it is made bigger or changed for another.
 
 import hashlib
 import inspect
+import json
 import math
 import os
 import time
@@ -47,13 +48,24 @@ def tools():
 # ---------------------------------------------------------------- what things are made of
 
 
-def take_in(files, folder):
+def as_one():
+    """How a file is taken in whose meshes belong together: as one mesh, each part where it stands in the file."""
+    stack = unreal.InterchangePipelineStackOverride()
+    whole = unreal.InterchangeGenericAssetsPipeline()
+    whole.get_editor_property("mesh_pipeline").set_editor_property("combine_static_meshes_behavior", unreal.InterchangeCombineStaticMeshesBehavior.ALL)
+    stack.add_pipeline(whole)
+    return stack
+
+
+def take_in(files, folder, options=None):
     """The files as assets in the folder. Returns the paths of everything that is there now."""
     tasks = []
     for file in files:
         task = unreal.AssetImportTask()
         for key, value in {"filename": file, "destination_path": folder, "automated": True, "replace_existing": True, "save": True}.items():
             task.set_editor_property(key, value)
+        if options:
+            task.set_editor_property("options", options)
         tasks.append(task)
     tools().import_asset_tasks(tasks)
     return unreal.EditorAssetLibrary.list_assets(folder, recursive=True)
@@ -70,7 +82,8 @@ def dense(mesh, leafy=False):
     afar. What can be seen through cannot be drawn so, and stays as it was made."""
     nanite = mesh.get_editor_property("nanite_settings")
     keep = unreal.NaniteShapePreservation.PRESERVE_AREA if leafy else unreal.NaniteShapePreservation.NONE
-    if nanite.enabled:
+    # A file from outside may come in with it, but never with its leaves looked after.
+    if nanite.enabled and (not leafy or nanite.get_editor_property("shape_preservation") == keep):
         return False
     for part in mesh.get_editor_property("static_materials"):
         material = part.get_editor_property("material_interface")
@@ -87,21 +100,45 @@ def dense(mesh, leafy=False):
     return True
 
 
-def scan_mesh(folder, name):
+def readied(file, planted):
+    """The file as the engine should read it. A thing that could change its form would come in as a body with bones: scans do
+    not. And leaves that are said to be seen through are read as leaves that are cut out: only that can be drawn dense."""
+    with open(file, encoding="utf-8") as f:
+        data = json.load(f)
+    before = json.dumps(data)
+    for mesh in data.get("meshes", []):
+        mesh.pop("weights", None)
+        for part in mesh["primitives"]:
+            part.pop("targets", None)
+    for node in data.get("nodes", []):
+        node.pop("weights", None)
+    for m in data.get("materials", []) if planted else []:
+        if m.get("alphaMode") == "BLEND":
+            m["alphaMode"], m["alphaCutoff"] = "MASK", 0.35
+    if json.dumps(data) == before:
+        return file
+    ready = file[: -len(".gltf")] + "_ready.gltf"
+    with open(ready, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    return ready
+
+
+def scan_mesh(folder, name, planted=False):
     """A scanned thing. One file may hold several, such as the pieces of a fence: `name#2` is the third of them, and
-    the Studio has named its mesh `name_002`."""
+    the Studio has named its mesh `name_002`. `name#whole` is all of them, as they stand together."""
     slug, _, number = name.partition("#")
-    place = f"{SCANS}/{slug}"
+    whole = number == "whole"
+    place = f"{SCANS}/{slug}{'_whole' if whole else ''}"
     if not unreal.EditorAssetLibrary.does_directory_exist(place) or not meshes(place):
         file = os.path.join(folder, slug, slug + ".gltf")
         if not os.path.exists(file) or not os.path.exists(os.path.join(folder, slug, "source.json")):
             return None  # still on its way from the library
-        take_in([file], place)
+        take_in([readied(file, planted)], place, as_one() if whole else None)
     found = meshes(place)
     if not found:
         raise RuntimeError(f"{slug} holds no model that Unreal can read")
-    mesh = found[int(number or 0) % len(found)]
-    if dense(mesh):  # only what is used: a kit may hold a hundred pieces
+    mesh = found[0 if whole else int(number or 0) % len(found)]
+    if not planted and dense(mesh):  # only what is used: a kit may hold a hundred pieces
         body = mesh.get_editor_property("body_setup")
         body.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
         unreal.EditorAssetLibrary.save_loaded_asset(mesh)
@@ -562,6 +599,36 @@ class World:
         planted = (yield from nature.grow(self, HOME, piece, nature.Land(ground), self.folder)) if ground else None
         self.grown[piece["id"]] = planted or []
         return mark, bool(planted)
+
+    def make_wares(self, piece):
+        """What lies on the furniture of a room: one actor, and one draw for all that are of a kind. The furniture is solid, they are not."""
+        meshes = []
+        for kind in piece["kinds"]:
+            mesh = unreal.load_asset(kind["asset"]) if "asset" in kind else scan_mesh(self.folder, kind["scan"])
+            meshes.append(mesh)
+            yield
+        actor = self.thing({**piece, "solid": False}, None)
+        parts = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+        root = parts.k2_gather_subobject_data_for_instance(actor)[0]
+        for index, mesh in enumerate(meshes):
+            if not mesh:
+                continue
+            dense(mesh)
+            box = mesh.get_bounding_box()
+            foot = unreal.Vector((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.min.z)
+            handle, _ = parts.add_new_subobject(unreal.AddNewSubobjectParams(parent_handle=root, new_class=unreal.InstancedStaticMeshComponent))
+            body = unreal.SubobjectDataBlueprintFunctionLibrary.get_object(unreal.SubobjectDataBlueprintFunctionLibrary.get_data(handle))
+            body.set_mobility(unreal.ComponentMobility.MOVABLE)
+            body.set_static_mesh(mesh)
+            body.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+            spots = []
+            for kind, x, y, z, yaw in piece["set"]:
+                if kind == index:
+                    turn = unreal.Rotator(pitch=0, yaw=yaw, roll=0)
+                    back = unreal.MathLibrary.greater_greater_vector_rotator(foot, turn)
+                    spots.append(unreal.Transform(unreal.Vector(x - back.x, y - back.y, z - back.z), turn, unreal.Vector(1, 1, 1)))
+            body.add_instances(spots, False)
+        return actor, all(meshes)
 
     def make_house(self, piece):
         """A mesh for each thing it is made of, all held by one that has none and is moved in their place."""

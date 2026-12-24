@@ -21,11 +21,11 @@ export function layGround(use: GroundUse, goods: Goods, words: string): GroundLa
   const taken: Rect[] = [];
   const room = { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 };
   const ways = [use === "pool" ? { x: 0, y: -550, z: 90 } : { x: 0, y: room.y0 + 60 }];
-  const out: GroundLayout = { size: [w, d], room, ways, taken, puts: [], spots: [], tops: [], lamps: [], free: [] };
+  const out: GroundLayout = { size: [w, d], room, ways, taken, puts: [], wares: [], spots: [], tops: [], lamps: [], free: [] };
   const put = (role: string, x: number, y: number, yaw = 0, z = 0, blocks = true): P3 => {
     const good = pick(goods, role, words);
     if (!good) return [0, 0, 0];
-    out.puts.push({ role, asset: good.asset, x, y, z, yaw: yaw + (good.yaw ?? 0) });
+    out.puts.push({ role, good, x, y, z, yaw: yaw + (good.yaw ?? 0) });
     if (blocks) taken.push(footprint(good, x, y, yaw + (good.yaw ?? 0)));
     return good.size;
   };

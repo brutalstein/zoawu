@@ -9,8 +9,8 @@ const Length = z.number().min(-2e6).max(2e6);
 const At = z.tuple([Length, Length, Length]);
 const Degrees = z.number().min(-3600).max(3600);
 const Share = z.number().min(0).max(1);
-/** The library's own name of a scan. `#2` is the third model of a file that holds several. */
-export const ScanIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,79}(#\d{1,3})?$/);
+/** The library's own name of a scan. `#2` is the third model of a file that holds several, `#whole` all of them as they stand together. */
+export const ScanIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,79}(#(\d{1,3}|whole))?$/);
 const SurfaceIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,79}$/);
 const PropertiesSchema = z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), z.json());
 
@@ -82,7 +82,7 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     layers: z.record(z.enum(["sand", "soil", "rock"]), SurfaceIdSchema).optional(),
     tone: z.tuple([z.number().min(0).max(4), z.number().min(0).max(4), z.number().min(0).max(4)]).optional(),
   }),
-  z.object({ ...piece, what: z.literal("sea"), waves: z.number().min(0).max(400).optional(), from: Degrees.optional(), reach: z.number().min(1000).max(4e6).optional() }),
+  z.object({ ...piece, what: z.literal("sea"), waves: z.number().min(0).max(400).optional(), from: Degrees.optional(), reach: z.number().min(1000).max(4e6).optional(), /** How far red, green and blue light come through the water, in cm: much blue is a lagoon, little of all a cold sea. */ clear: z.tuple([z.number().min(1).max(5000), z.number().min(1).max(5000), z.number().min(1).max(5000)]).optional() }),
   /** What grows on the land, in thousands. */
   z.object({
     ...piece,
@@ -93,14 +93,22 @@ export const WorldPieceSchema = z.discriminatedUnion("what", [
     seed: z.number().int().min(0).optional(),
     bare: Share.optional(),
     between: z.tuple([Length, Length]).optional(),
-    clear: z.array(z.object({ at: z.tuple([Length, Length]), size: Flat, yaw: Degrees.optional() })).max(800).optional(),
+    clear: z.array(z.object({ at: z.tuple([Length, Length]), size: Flat, yaw: Degrees.optional(), /** A house stands there: no crown may reach into it either. */ wall: z.boolean().optional() })).max(800).optional(),
     kinds: z.array(z.object({
-      asset: GameAsset, share: z.number().min(0).max(1000).optional(), size: z.tuple([Times, Times]).optional(), far: Length.optional(),
+      /** Out of a ready pack, or a scan of the library: one of the two. */
+      asset: GameAsset.optional(), scan: ScanIdSchema.optional(), share: z.number().min(0).max(1000).optional(), size: z.tuple([Times, Times]).optional(), far: Length.optional(),
       solid: z.boolean().optional(), skins: z.record(z.string().regex(/^\d{1,2}$/), GameAsset).optional(),
       /** Numbers and colours of its own materials, by the number of the part. */
       tune: z.record(z.string().regex(/^\d{1,2}$/), z.record(z.string().max(80), z.union([z.number(), z.tuple([z.number(), z.number(), z.number()])]))).optional(), lean: z.number().min(0).max(45).optional(), sink: Length.optional(),
-    })).min(1).max(40),
+    }).refine((kind) => Boolean(kind.asset) !== Boolean(kind.scan), "A kind is an asset or a scan")).min(1).max(40),
   }),
+  /** Small things that lie on the furniture of a room, all in one: each is a kind, the middle of its underside from `at`, and its turn. */
+  z.object({
+    ...piece,
+    what: z.literal("wares"),
+    kinds: z.array(z.object({ asset: GameAsset.optional(), scan: ScanIdSchema.optional() }).refine((kind) => Boolean(kind.asset) !== Boolean(kind.scan), "A kind is an asset or a scan")).min(1).max(60),
+    set: z.array(z.tuple([z.number().int().min(0).max(59), Length, Length, Length, Degrees])).min(1).max(600),
+  }).refine(({ kinds, set }) => set.every(([kind]) => kind < kinds.length), "Each of the wares is of a kind that is there"),
   /** A building from its drawing: see `HouseDrawing` in `packages/core/src/world/site/house.ts`. */
   z.object({ ...piece, what: z.literal("house"), drawing: z.record(z.string(), z.json()), of: z.record(z.string(), z.object({ surface: SurfaceIdSchema, tile: z.number().min(10).max(10_000).optional(), tone: z.tuple([z.number().min(0).max(4), z.number().min(0).max(4), z.number().min(0).max(4)]).optional() })).optional() }),
 ]);

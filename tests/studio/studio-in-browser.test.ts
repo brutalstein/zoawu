@@ -189,7 +189,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
       await progress.waitFor();
       await row.getByRole("button", { name: "Stop" }).waitFor();
       expect(await progress.getAttribute("value")).toBe(String(bytes / 2));
-      await expect.poll(() => polls).toBeGreaterThan(0);
+      await expect.poll(() => polls, { timeout: 10_000 }).toBeGreaterThan(0);
       ready = true;
       await row.getByText("MOSS-SoundEffect 2").waitFor();
       await progress.waitFor({ state: "detached" });

@@ -1,8 +1,10 @@
 import type { RoomUse, SiteAct } from "@zoawu/contracts";
-import { chance, over, pick, turned, type Goods, type Rect } from "./goods.js";
+import { chance, over, pick, turned, type Good, type Goods, type Rect } from "./goods.js";
 
 /** Something that stands: `x`, `y` and `z` are the middle of its underside, in the frame of whoever asked. */
-export interface Put { role: string; asset: string; x: number; y: number; z: number; yaw: number }
+export interface Put { role: string; good: Good; x: number; y: number; z: number; yaw: number }
+/** Something small that only lies there: nobody takes it and nobody walks into it. */
+export type Ware = Omit<Put, "role">;
 /** `z` where the floor is not at 0. `does`: what the hands do there, where the act alone does not tell. */
 export interface Spot { act: SiteAct; does?: string; x: number; y: number; z?: number; yaw: number }
 export interface Lamp { x: number; y: number; z: number; lumens: number; kelvin: number }
@@ -12,6 +14,7 @@ export interface Furnished {
   ways: Point[];
   taken: Rect[];
   puts: Put[];
+  wares: Ware[];
   spots: Spot[];
   /** Where something small can lie: `z` is the height of the top. */
   tops: Array<{ x: number; y: number; z: number }>;
@@ -23,7 +26,10 @@ export interface Furnished {
 export interface Hole { side: "s" | "e" | "n" | "w"; from: number; to: number; way: boolean }
 
 /** A group that belongs together. Its back is at y = 0 and it faces +y; for a group in the middle, 0 is its middle. */
-interface Group extends Pick<Furnished, "puts" | "spots" | "tops" | "lamps"> { rect: Rect; tall: number }
+interface Group extends Pick<Furnished, "puts" | "wares" | "spots" | "tops" | "lamps"> { rect: Rect; tall: number }
+
+/** What lies about in a room of each use. Where nothing is said it is what people have at home. */
+const WARES: Partial<Record<RoomUse | "hall", string>> = { kitchen: "wares-kitchen", bar: "wares-bar", dining: "wares-bar", laundry: "wares-clean", spa: "wares-bath", bathroom: "wares-bath", storage: "wares-store", staff: "wares-store", security: "wares-store", gym: "wares-store" };
 
 /** What hands do before each piece of furniture: an act of `moves.json`. */
 const DOES: Partial<Record<string, string>> = { rack: "shelve", shelf: "shelve", wardrobe: "shelve", sideboard: "tend", bath: "scrub" };
@@ -31,24 +37,60 @@ const DOES: Partial<Record<string, string>> = { rack: "shelve", shelf: "shelve",
 export const handy = (act: SiteAct) => act === "valve" || act === "use" || act === "search";
 
 class Groups {
-  constructor(private readonly goods: Goods, private readonly words: string) {}
+  private readonly lying: Good[];
+  constructor(private readonly goods: Goods, private readonly words: string, use: RoomUse | "hall") {
+    this.lying = goods[WARES[use] ?? "wares-home"] ?? [];
+  }
 
+  private made = 0;
   private start(): Group {
-    return { puts: [], spots: [], tops: [], lamps: [], rect: { x0: 0, y0: 0, x1: 0, y1: 0 }, tall: 0 };
+    this.made++;
+    return { puts: [], wares: [], spots: [], tops: [], lamps: [], rect: { x0: 0, y0: 0, x1: 0, y1: 0 }, tall: 0 };
   }
   private add(g: Group, role: string, x: number, y: number, yaw = 0, z = 0): [number, number, number] | undefined {
-    const good = pick(this.goods, role, this.words);
+    const good = this.good(role);
     if (!good) return undefined;
     const [w, d, h] = good.size, side = Math.abs(Math.round(yaw / 90)) % 2 === 1, hw = (side ? d : w) / 2, hd = (side ? w : d) / 2;
-    g.puts.push({ role, asset: good.asset, x, y, z, yaw: yaw + (good.yaw ?? 0) });
+    g.puts.push({ role, good, x, y, z, yaw: yaw + (good.yaw ?? 0) });
+    if (good.boards) this.fill(g, good, x, y, yaw, z);
+    for (const part of good.parts ?? []) {
+      const [dx, dy] = turned(part.at[0], part.at[1], yaw);
+      g.wares.push({ good: part, x: x + dx, y: y + dy, z: z + part.at[2], yaw });
+    }
     if (z === 0) {
       g.rect = { x0: Math.min(g.rect.x0, x - hw), y0: Math.min(g.rect.y0, y - hd), x1: Math.max(g.rect.x1, x + hw), y1: Math.max(g.rect.y1, y + hd) };
       g.tall = Math.max(g.tall, h);
     }
     return good.size;
   }
+  /** Something that fits into so much room, or nothing. */
+  private ware(g: Group, words: string, x: number, y: number, z: number, yaw: number, room: [number, number, number]): number {
+    const fit = this.lying.filter(({ size }) => size.every((s, i) => s <= room[i]!)), good = fit[Math.floor(chance(`${words} ${this.words}`) * fit.length)];
+    if (!good) return 0;
+    g.wares.push({ good, x, y, z, yaw: yaw + (good.yaw ?? 0) + (chance(`${words} turn ${this.words}`) - 0.5) * 14 });
+    return good.size[0];
+  }
+  /** What stands on the boards of a shelf, side by side with a gap here and there. */
+  private fill(g: Group, { size: [w, d, h], boards = [] }: Good, x: number, y: number, yaw: number, z: number) {
+    boards.forEach((board, n) => {
+      const high = (boards[n + 1] ?? h) - board - 4;
+      for (let at = -w / 2 + 6, i = 0; at < w / 2 - 12; i++) {
+        const words = `ware ${g.puts.length} ${n} ${i}`, left = w / 2 - 6 - at;
+        if (chance(`${words} gap ${this.words}`) < 0.22) { at += 14; continue; }
+        const good = this.lying.filter(({ size }) => size[0] <= left && size[1] <= d - 2 && size[2] <= high);
+        if (!good.length) break;
+        const one = good[Math.floor(chance(`${words} ${this.words}`) * good.length)]!, [dx, dy] = turned(at + one.size[0] / 2, 0, yaw);
+        g.wares.push({ good: one, x: x + dx, y: y + dy, z: z + board, yaw: yaw + (one.yaw ?? 0) });
+        at += one.size[0] + 2 + 6 * chance(`${words} side ${this.words}`);
+      }
+    });
+  }
   private size(role: string): [number, number, number] {
-    return pick(this.goods, role, this.words)?.size ?? [60, 60, 60];
+    return this.good(role)?.size ?? [60, 60, 60];
+  }
+  private good(role: string): Good | undefined {
+    const list = this.goods[role] ?? [];
+    return VARIED.has(role) && list.length ? list[(Math.floor(chance(`${role} ${this.words}`) * list.length) + this.made) % list.length] : pick(this.goods, role, this.words);
   }
   /** One who sits has their feet before the seat and the seat behind them. */
   private seat(g: Group, act: SiteAct, x: number, y: number, deep: number, yaw = 0) {
@@ -126,6 +168,15 @@ class Groups {
     g.tops.push({ x: 24, y: 6, z: h }, { x: -24, y: -6, z: h });
     return g;
   }
+  pile(): Group {
+    const g = this.start();
+    for (const [x, y] of [[-60, -32], [62, -28], [-50, 40], [58, 38]] as const) {
+      this.made++;
+      const yaw = (chance(`pile ${x} ${this.made} ${this.words}`) - 0.5) * 16, size = this.add(g, "crate", x, y);
+      if (size) this.ware(g, `on crate ${this.made}`, x, y, size[2], yaw, [size[0] - 4, size[1] - 4, 60]);
+    }
+    return g;
+  }
   /** One thing with its back to the wall, and what somebody does before it. */
   single(role: string, act?: SiteAct, on?: string): Group {
     const g = this.start(), size = this.size(role);
@@ -134,10 +185,15 @@ class Groups {
     if (top && on === "table-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] + top[2] * 0.7, lumens: 380, kelvin: 4500 });
     if (act) g.spots.push({ act, ...(handy(act) && DOES[role] && { does: DOES[role] }), x: 0, y: size[1] + 38, yaw: -90 });
     if (size[2] < 120) g.tops.push({ x: size[0] * 0.28, y: size[1] / 2, z: size[2] });
+    // One end of what is as high as a hand is for what the mission lays there, the rest is lived on.
+    if (role === "sideboard") for (const at of on ? [-0.32] : [-0.32, -0.04]) this.ware(g, `on ${role} ${at}`, size[0] * at, size[1] / 2, size[2], 0, [size[0] * 0.26, size[1] - 4, 50]);
     if (role === "floor-lamp") g.lamps.push({ x: 0, y: size[1] / 2, z: size[2] * 0.86, lumens: 620, kelvin: 4500 });
     return g;
   }
 }
+
+/** Of what no two should be alike in one room: the next one in the list each time. */
+const VARIED = new Set(["crate", "barrel", "cart"]);
 
 /** `less`: what is tried when the whole of it finds no place. */
 type Need = { make: (g: Groups, room: Rect) => Group; less?: (g: Groups) => Group; where: "wall" | "middle"; times?: (area: number) => number };
@@ -148,24 +204,27 @@ const island: Need = { where: "middle", make: (g) => g.lounge(2000), less: (g) =
 /** What comes again and again along a way, one for so many square metres. */
 const along = (role: string, metres: number, on?: string): Need => ({ ...one(role, undefined, on), times: (a) => Math.round(a / metres) });
 const extras = [along("plant", 22), one("floor-lamp"), one("basket")];
+/** Crates on crates, where there is floor enough. */
+const pile: Need = { where: "middle", make: (g) => g.pile(), times: (a) => Math.floor(a / 18) };
+const more = [one("pedestal", undefined, "bust"), along("pot-plant", 26)];
 
 /** What a room of each use holds, the most needed first. What finds no room is left out. */
 const HOLDS: Record<RoomUse | "hall", Need[]> = {
   hall: [along("sideboard", 14, "table-lamp"), along("bench", 30), along("sideboard", 30, "vase"), along("basket", 30)],
-  lobby: [{ where: "wall", make: (g) => g.desk() }, island, seats, one("sideboard", "phone", "table-lamp"), one("plant"), ...extras, one("shelf")],
-  living: [seats, island, one("tv-stand", "stand", "tv"), one("sideboard", "phone", "vase"), ...extras, one("shelf")],
-  dining: [{ where: "middle", make: (g) => g.dining(6), times: (a) => Math.max(1, Math.floor(a / 32)) }, one("sideboard", "stand", "vase"), ...extras],
-  bar: [{ where: "middle", make: (g) => g.dining(4), times: (a) => Math.max(1, Math.floor(a / 18)) }, one("sideboard", "drink", "vase"), one("rack", "search"), ...extras],
-  bedroom: [{ where: "wall", make: (g) => g.bed() }, one("wardrobe", "search"), one("sideboard", "phone", "vase"), { where: "wall", make: (g) => g.single("armchair", undefined) }, ...extras],
-  office: [{ where: "wall", make: (g) => g.desk() }, one("shelf", "search"), one("sideboard", "phone", "vase"), one("shelf"), ...extras],
-  library: [one("shelf", "search"), one("shelf"), one("shelf"), seats, one("floor-lamp")],
-  spa: [one("lounger", "stand"), one("lounger"), one("rack", "search", undefined), one("sideboard", "valve", "vase"), ...extras],
-  gym: [one("mirror", "stand"), one("rack", "search"), one("plant")],
-  kitchen: [one("sideboard", "valve"), one("sideboard", "use"), one("rack", "search"), { where: "middle", make: (g) => g.dining(4) }, one("wardrobe"), one("rack")],
-  staff: [{ where: "middle", make: (g) => g.dining(4) }, one("wardrobe", "search"), { where: "wall", make: (g) => g.bunk() }, one("wardrobe")],
-  security: [{ where: "wall", make: (g) => g.desk() }, one("tv-stand", "stand", "tv"), one("wardrobe", "search"), one("rack")],
-  storage: [one("rack", "search"), one("rack"), one("rack"), one("wardrobe", "use"), one("basket"), one("basket")],
-  laundry: [one("sideboard", "valve"), one("rack", "search"), one("basket"), one("basket"), one("wardrobe")],
+  lobby: [{ where: "wall", make: (g) => g.desk() }, island, seats, one("sideboard", "phone", "table-lamp"), one("plant"), ...extras, one("shelf"), ...more, one("display")],
+  living: [seats, island, one("tv-stand", "stand", "tv"), one("sideboard", "phone", "vase"), ...extras, one("shelf"), ...more, one("display")],
+  dining: [{ where: "middle", make: (g) => g.dining(6), times: (a) => Math.max(1, Math.floor(a / 32)) }, one("sideboard", "stand", "vase"), ...extras, ...more],
+  bar: [{ where: "middle", make: (g) => g.dining(4), times: (a) => Math.max(1, Math.floor(a / 18)) }, one("sideboard", "drink", "vase"), one("rack", "search"), ...extras, ...more],
+  bedroom: [{ where: "wall", make: (g) => g.bed() }, one("wardrobe", "search"), one("sideboard", "phone", "vase"), { where: "wall", make: (g) => g.single("armchair", undefined) }, ...extras, ...more],
+  office: [{ where: "wall", make: (g) => g.desk() }, one("shelf", "search"), one("sideboard", "phone", "vase"), one("shelf"), ...extras, ...more, one("display"), seats, island],
+  library: [one("shelf", "search"), one("shelf"), one("shelf"), seats, one("floor-lamp"), one("display")],
+  spa: [one("lounger", "stand"), one("lounger"), one("rack", "search", undefined), one("sideboard", "valve", "vase"), ...extras, ...more],
+  gym: [one("mirror", "stand"), one("rack", "search"), one("plant"), one("stores")],
+  kitchen: [one("sideboard", "valve"), one("sideboard", "use"), one("rack", "search"), { where: "middle", make: (g) => g.dining(4) }, one("wardrobe"), one("rack"), one("stove"), along("sideboard", 16), one("stores"), one("crate"), one("crate"), { where: "middle", make: (g) => g.dining(6), times: (a) => Math.floor(a / 45) }],
+  staff: [{ where: "middle", make: (g) => g.dining(4) }, one("wardrobe", "search"), { where: "wall", make: (g) => g.bunk() }, one("wardrobe"), one("stores"), one("crate")],
+  security: [{ where: "wall", make: (g) => g.desk() }, one("tv-stand", "stand", "tv"), one("wardrobe", "search"), one("rack"), one("stores"), one("crate")],
+  storage: [one("rack", "search"), one("rack"), one("rack"), one("wardrobe", "use"), one("basket"), one("basket"), one("stores"), one("crate"), one("barrel"), one("cart"), along("stores", 16), pile, one("crate"), one("barrel"), one("crate"), one("crate")],
+  laundry: [one("sideboard", "valve"), one("rack", "search"), one("basket"), one("basket"), one("wardrobe"), one("stores"), one("crate"), one("crate")],
   bathroom: [one("bath", "valve"), one("toilet"), one("mirror", "stand"), one("sideboard", "use", "vase"), one("plant")],
 };
 
@@ -180,11 +239,11 @@ export const holders = (stuff: Furnished) => stuff.puts.filter((p) => p.role ===
  * `hide`: how many hiding places the mission wants here. They come before all else, because what is brought in later stands in the way.
  */
 export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods: Goods, words: string, hide = 0): Furnished {
-  const groups = new Groups(goods, words);
+  const groups = new Groups(goods, words, use);
   const taken: Rect[] = [], tall: Rect[] = [];
   const free: Rect[] = holes.filter((h) => h.way).map((h) => before(h, room, 110, 12));
   const ways = holes.filter((h) => h.way).map((h) => middle(before(h, room, 110, 0)));
-  const out: Furnished = { room, ways, taken, puts: [], spots: [], tops: [], lamps: [], free: [] };
+  const out: Furnished = { room, ways, taken, puts: [], wares: [], spots: [], tops: [], lamps: [], free: [] };
   const wide = room.x1 - room.x0, deep = room.y1 - room.y0;
 
   const settle = (g: Group, x: number, y: number, yaw: number) => {
@@ -193,6 +252,7 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
       return [x + dx, y + dy];
     };
     for (const p of g.puts) { const [px, py] = at(p.x, p.y); out.puts.push({ ...p, x: px, y: py, yaw: p.yaw + yaw }); }
+    for (const w of g.wares) { const [px, py] = at(w.x, w.y); out.wares.push({ ...w, x: px, y: py, yaw: w.yaw + yaw }); }
     for (const s of g.spots) { const [px, py] = at(s.x, s.y); out.spots.push({ ...s, x: px, y: py, yaw: s.yaw + yaw }); }
     for (const t of g.tops) { const [px, py] = at(t.x, t.y); out.tops.push({ ...t, x: px, y: py }); }
     for (const l of g.lamps) { const [px, py] = at(l.x, l.y); out.lamps.push({ ...l, x: px, y: py }); }
@@ -260,14 +320,18 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
     }
   });
   // Pictures, where a wall is long and nothing tall stands before it.
-  const picture = pick(goods, "picture", words);
-  if (picture && !["storage", "laundry", "kitchen", "staff", "security", "bathroom"].includes(use)) for (const side of ["s", "e", "n", "w"] as const) {
+  const works = ["storage", "laundry", "kitchen", "staff", "security", "bathroom"].includes(use);
+  let clocks = works && use !== "bathroom" ? 1 : 0;
+  for (const side of ["s", "e", "n", "w"] as const) {
     const flat = side === "s" || side === "n", start = flat ? room.x0 : room.y0, long = flat ? wide : deep, count = Math.floor(long / 260);
     for (let i = 0; i < count; i++) {
+      const picture = pick(goods, works ? "clock" : "picture", works ? words : `${words} ${side} ${i}`);
+      if (!picture || (works && !clocks)) continue;
       const t = start + (long * (i + 0.5)) / count, x = flat ? t : side === "e" ? room.x1 - picture.size[1] / 2 - 1 : room.x0 + picture.size[1] / 2 + 1, y = flat ? (side === "s" ? room.y0 + picture.size[1] / 2 + 1 : room.y1 - picture.size[1] / 2 - 1) : t;
       const half = picture.size[0] / 2 + 12;
       if (holes.some((h) => h.side === side && t - half < h.to && t + half > h.from) || tall.some((r) => over({ x0: x - half, x1: x + half, y0: y - half, y1: y + half }, r))) continue;
-      out.puts.push({ role: "picture", asset: picture.asset, x, y, z: 158 - picture.size[2] / 2, yaw: YAWS[side] + (picture.yaw ?? 0) });
+      if (works) clocks--;
+      out.puts.push({ role: works ? "clock" : "picture", good: picture, x, y, z: (works ? 215 : 158) - picture.size[2] / 2, yaw: YAWS[side] + (picture.yaw ?? 0) });
     }
   }
   for (let x = room.x0 + 60; x <= room.x1 - 60; x += 60) for (let y = room.y0 + 60; y <= room.y1 - 60; y += 60) {

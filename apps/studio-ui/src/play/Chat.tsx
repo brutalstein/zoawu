@@ -151,7 +151,8 @@ export function Chat({ about, mark, state, words, brief, pending, ready, answer,
         )}
         {mode === "bad" && (state.went.length > 0 || state.wish) && (
           <div className="chat-end">
-            <p>{problem === "Stopped." ? "I stopped. Nothing that was done is lost." : "This is where it got stuck. I can go on from there, or you tell me what to change."}</p>
+            <p>{problem === "Stopped." ? "I stopped. Nothing that was done is lost." : problem === "It was stopped before it was done." ? "It was stopped before it was done. Nothing that was saved is lost; I can go on from where it left off." : "This is where it got stuck. I can go on from there, or you tell me what to change."}</p>
+            {problem && problem !== "Stopped." && problem !== "It was stopped before it was done." && work?.ok !== false && <p className="hint bad">{problem}</p>}
             <button type="button" className="btn" disabled={pending} onClick={again}>
               Go on
             </button>

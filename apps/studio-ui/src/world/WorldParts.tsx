@@ -250,6 +250,7 @@ function Variants({ scan, onPick }: { scan: string; onPick: (scan: string) => vo
     <label className="field">
       <span>Which of {parts.length}</span>
       <select name="variant" value={part} onChange={(e) => onPick(e.target.value === "0" ? id : `${id}#${e.target.value}`)}>
+        <option value="whole">All together</option>
         {parts.map((p, i) => (
           <option key={i} value={i}>
             {words(p.name)}, {p.size.join(" × ")} cm

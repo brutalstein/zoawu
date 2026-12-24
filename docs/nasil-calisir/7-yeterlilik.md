@@ -10,7 +10,7 @@ Kısa cevap: **Hitman tarzı tek görev ve hafif oyunlar için temel zincir tama
 | İnsan yüzü ve bedeni | MetaHuman | Yeterli; kalabalıkta 16 baş var, yüzler tekrar eder |
 | Kıyafet | Fab ve hazır gardırop | Zayıf; takım elbise, gömlek, önlük az |
 | Hareket | Epic örnekleri, ücretsiz paketler | Yürüme ve durma yeterli; konuşma jesti az |
-| Mekân | Tropik ada paketi | Tek tür; şehir, kar, çöl için paket ve tarif gerekir |
+| Mekân | Ada; üç doğa: tropik, kuzey (köknar, çakıl), Akdeniz (zeytinlik, kiremit) | Kuzey ve Akdeniz kuruldu ve resimle bakıldı, görev denemesi yalnız tropikte yapıldı. Şehir, kar, çöl için paket ve tarif gerekir |
 | Eşya | Paketler, taramalar, Blender | Sık görülen şeyler için yeterli |
 | Özel 3D model (yazıdan ya da resimden) | TRELLIS.2 ve Z-Image Turbo bilgisayarda; Meshy kendi anahtarınla | Yazıldı; gerçek programla **henüz denenmedi** |
 | Ses | VoxCPM2 (Apache-2.0, ticari yayına uygun) ya da eski ses programı (ticari değil) | VoxCPM2 yazıldı; gerçek programla **henüz denenmedi** |

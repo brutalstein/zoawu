@@ -201,7 +201,7 @@ export function writeFileAtomicSync(filePath: string, data: string | Buffer, { o
         "$acl.SetAccessRuleProtection($true, $false)",
         "$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', 'Allow'))",
         "[System.IO.File]::SetAccessControl($file, $acl)",
-      ].join("; ")], { env: { ...process.env, ZOAWU_PRIVATE_FILE: tempPath }, windowsHide: true, timeout: 15_000 });
+      ].join("; ")], { env: { ...process.env, ZOAWU_PRIVATE_FILE: tempPath }, windowsHide: true, timeout: 60_000 });
       writeFileSync(tempPath, data);
     }
     for (let attempt = 0; ; attempt++) {

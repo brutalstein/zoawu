@@ -18,7 +18,7 @@ interface Wanted {
   id: string;
 }
 
-type ModelCard = Pick<ScanCard, "id" | "name" | "size" | "parts">;
+type ModelCard = Pick<ScanCard, "id" | "name" | "size" | "parts"> & Partial<Pick<ScanCard, "whole">>;
 export type ScanMeasure = Pick<ModelCard, "name" | "size">;
 
 /** An unnumbered scan is the first mesh, just as it is in the editor. */
@@ -28,6 +28,7 @@ export function scanMeasures(cards: readonly ModelCard[]): ReadonlyMap<string, S
     measures.set(card.id, card.parts?.[0] ?? card);
     card.parts?.forEach((part, i) => measures.set(`${card.id}#${i}`, part));
     if (!card.parts?.length) measures.set(`${card.id}#0`, card);
+    measures.set(`${card.id}#whole`, { name: card.name, size: card.whole ?? card.size });
   }
   return measures;
 }
@@ -202,6 +203,7 @@ function needs(world: WorldRecipe): Array<{ kind: ScanKind; id: string }> {
   const found = new Map<string, ScanKind>();
   for (const piece of world.pieces) {
     if (piece.what === "scan" && !isOwn(piece.scan)) found.set(piece.scan.split("#")[0]!, "models");
+    if (piece.what === "grow" || piece.what === "wares") for (const { scan } of piece.kinds) if (scan && !isOwn(scan)) found.set(scan.split("#")[0]!, "models");
     if (piece.what === "shape" && piece.surface) found.set(piece.surface, "textures");
     if (piece.what === "land") for (const surface of Object.values(piece.layers ?? {})) found.set(surface, "textures");
     if (piece.what === "house") for (const { surface } of Object.values(piece.of ?? {})) found.set(surface, "textures");

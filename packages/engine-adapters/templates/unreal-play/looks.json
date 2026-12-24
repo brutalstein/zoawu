@@ -348,5 +348,529 @@
     ]
    }
   ]
+ },
+ "northern": {
+  "layers": {
+   "sand": "large_pebbles",
+   "soil": "forest_floor",
+   "rock": "coast_land_rocks_01"
+  },
+  "tone": [
+   0.14,
+   0.135,
+   0.125
+  ],
+  "lagoon": 3500,
+  "clear": [
+   30,
+   95,
+   100
+  ],
+  "courses": 26,
+  "of": {
+   "wall": {
+    "surface": "white_planks_clean",
+    "tile": 180
+   },
+   "floor": {
+    "surface": "laminate_floor_02",
+    "tile": 170
+   },
+   "frame": {
+    "surface": "silver_oak_veneer_01",
+    "tile": 180
+   },
+   "roof": {
+    "surface": "roof_slates_03",
+    "tile": 300
+   },
+   "ceiling": {
+    "surface": "white_planks_clean",
+    "tile": 180
+   },
+   "stone": {
+    "surface": "rustic_stone_wall",
+    "tile": 200
+   },
+   "tiles": {
+    "surface": "slate_floor",
+    "tile": 200
+   },
+   "deck": {
+    "surface": "weathered_planks",
+    "tile": 200
+   }
+  },
+  "growth": [
+   {
+    "every": 640,
+    "bare": 0.22,
+    "between": [
+     130,
+     100000
+    ],
+    "kinds": [
+     {
+      "scan": "fir_sapling_medium",
+      "share": 3,
+      "size": [
+       0.9,
+       1.5
+      ],
+      "solid": true,
+      "lean": 2,
+      "sink": 8
+     },
+     {
+      "scan": "fir_sapling_medium#1",
+      "share": 3,
+      "size": [
+       0.9,
+       1.5
+      ],
+      "solid": true,
+      "lean": 2,
+      "sink": 8
+     },
+     {
+      "scan": "fir_sapling_medium#2",
+      "share": 2,
+      "size": [
+       0.8,
+       1.3
+      ],
+      "solid": true,
+      "lean": 2,
+      "sink": 8
+     }
+    ]
+   },
+   {
+    "every": 340,
+    "bare": 0.45,
+    "between": [
+     140,
+     100000
+    ],
+    "kinds": [
+     {
+      "scan": "fir_sapling",
+      "share": 2,
+      "size": [
+       1,
+       1.9
+      ]
+     },
+     {
+      "scan": "pine_sapling_small",
+      "share": 1,
+      "size": [
+       1,
+       1.8
+      ]
+     },
+     {
+      "scan": "pine_sapling_small#1",
+      "share": 1,
+      "size": [
+       1,
+       1.8
+      ]
+     },
+     {
+      "asset": "/Game/GV_FreeShrubsPack/Meshes/Shrubs/Wind/Shrub_B/GV_Vol7_Shrub_B_full_type1",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ]
+     },
+     {
+      "scan": "rock_moss_set_01",
+      "share": 0.4,
+      "size": [
+       0.5,
+       1
+      ],
+      "solid": true,
+      "sink": 20
+     },
+     {
+      "scan": "rock_moss_set_01#3",
+      "share": 0.4,
+      "size": [
+       0.5,
+       1
+      ],
+      "solid": true,
+      "sink": 20
+     }
+    ]
+   },
+   {
+    "every": 150,
+    "bare": 0.35,
+    "between": [
+     150,
+     100000
+    ],
+    "kinds": [
+     {
+      "scan": "fern_02",
+      "share": 3,
+      "size": [
+       0.8,
+       1.4
+      ],
+      "far": 6000
+     },
+     {
+      "scan": "fern_02#1",
+      "share": 3,
+      "size": [
+       0.8,
+       1.4
+      ],
+      "far": 6000
+     },
+     {
+      "scan": "wild_rooibos_bush",
+      "share": 1,
+      "size": [
+       0.8,
+       1.3
+      ],
+      "far": 6000
+     }
+    ]
+   },
+   {
+    "every": 76,
+    "bare": 0.4,
+    "between": [
+     150,
+     100000
+    ],
+    "kinds": [
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_grass_meadow",
+      "share": 2,
+      "size": [
+       0.8,
+       1.2
+      ],
+      "far": 4500
+     },
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_dead_grass",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ],
+      "far": 4500
+     }
+    ]
+   },
+   {
+    "every": 1100,
+    "bare": 0.35,
+    "between": [
+     30,
+     190
+    ],
+    "kinds": [
+     {
+      "scan": "boulder_01",
+      "share": 1,
+      "size": [
+       0.6,
+       1.4
+      ],
+      "solid": true,
+      "sink": 15
+     },
+     {
+      "scan": "coast_rocks_05",
+      "share": 1,
+      "size": [
+       0.4,
+       0.9
+      ],
+      "solid": true,
+      "sink": 15
+     },
+     {
+      "scan": "dead_tree_trunk_02",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ],
+      "solid": true,
+      "sink": 5
+     }
+    ]
+   }
+  ]
+ },
+ "mediterranean": {
+  "layers": {
+   "sand": "coast_sand_02",
+   "soil": "dry_ground_rocks",
+   "rock": "coast_land_rocks_01"
+  },
+  "tone": [
+   0.5,
+   0.44,
+   0.34
+  ],
+  "lagoon": 5500,
+  "courses": 22,
+  "clear": [
+   12,
+   115,
+   420
+  ],
+  "of": {
+   "wall": {
+    "surface": "white_stucco_02",
+    "tile": 180
+   },
+   "floor": {
+    "surface": "terracotta_floor_tiles",
+    "tile": 208
+   },
+   "frame": {
+    "surface": "oak_veneer_01",
+    "tile": 180,
+    "tone": [
+     0.58,
+     0.61,
+     0.84
+    ]
+   },
+   "roof": {
+    "surface": "clay_roof_tiles_02",
+    "tile": 250
+   },
+   "ceiling": {
+    "surface": "white_planks_clean",
+    "tile": 180
+   },
+   "stone": {
+    "surface": "rustic_stone_wall",
+    "tile": 200
+   },
+   "tiles": {
+    "surface": "interior_tiles",
+    "tile": 120,
+    "tone": [
+     0.55,
+     0.95,
+     1.0
+    ]
+   },
+   "deck": {
+    "surface": "weathered_planks",
+    "tile": 200
+   }
+  },
+  "growth": [
+   {
+    "every": 1150,
+    "bare": 0.35,
+    "between": [
+     140,
+     100000
+    ],
+    "kinds": [
+     {
+      "scan": "island_tree_01",
+      "share": 2,
+      "size": [
+       0.6,
+       1.0
+      ],
+      "solid": true,
+      "lean": 3
+     },
+     {
+      "scan": "island_tree_02",
+      "share": 2,
+      "size": [
+       0.7,
+       1.15
+      ],
+      "solid": true,
+      "lean": 3
+     }
+    ]
+   },
+   {
+    "every": 330,
+    "bare": 0.42,
+    "between": [
+     140,
+     100000
+    ],
+    "kinds": [
+     {
+      "scan": "searsia_lucida",
+      "share": 1,
+      "size": [
+       0.85,
+       1.2
+      ]
+     },
+     {
+      "scan": "searsia_lucida#1",
+      "share": 1,
+      "size": [
+       0.85,
+       1.2
+      ]
+     },
+     {
+      "scan": "searsia_lucida#2",
+      "share": 1,
+      "size": [
+       0.85,
+       1.2
+      ]
+     },
+     {
+      "asset": "/Game/GV_FreeShrubsPack/Meshes/Shrubs/Wind/Shrub_A/GV_Vol7_Shrub_A_full_type1",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ]
+     },
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_Bush_Flower",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ]
+     },
+     {
+      "scan": "boulder_01",
+      "share": 0.3,
+      "size": [
+       0.6,
+       1.3
+      ],
+      "solid": true,
+      "sink": 15
+     }
+    ]
+   },
+   {
+    "every": 160,
+    "bare": 0.4,
+    "between": [
+     150,
+     100000
+    ],
+    "kinds": [
+     {
+      "scan": "wild_rooibos_bush",
+      "share": 2,
+      "size": [
+       0.8,
+       1.5
+      ],
+      "far": 6000
+     },
+     {
+      "scan": "wild_rooibos_bush#1",
+      "share": 2,
+      "size": [
+       0.8,
+       1.5
+      ],
+      "far": 6000
+     },
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_Bush_Flower2",
+      "share": 1,
+      "size": [
+       0.8,
+       1.2
+      ],
+      "far": 6000
+     },
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_Grass_Lemon_01",
+      "share": 1,
+      "size": [
+       0.35,
+       0.6
+      ],
+      "far": 6000
+     }
+    ]
+   },
+   {
+    "every": 80,
+    "bare": 0.5,
+    "between": [
+     150,
+     100000
+    ],
+    "kinds": [
+     {
+      "asset": "/Game/Foliage_Vol01/Meshs/SM_dead_grass",
+      "share": 2,
+      "size": [
+       0.8,
+       1.2
+      ],
+      "far": 4500
+     },
+     {
+      "asset": "/Game/TropicalGardenLounge/Vegetation/StaticMeshes/SM_GrassClumps",
+      "share": 1,
+      "size": [
+       0.05,
+       0.08
+      ],
+      "far": 4500
+     }
+    ]
+   },
+   {
+    "every": 1300,
+    "bare": 0.4,
+    "between": [
+     30,
+     170
+    ],
+    "kinds": [
+     {
+      "asset": "/Game/CoastalLimestoneRocks/Meshes/SM_CoastalRock_03",
+      "share": 1,
+      "size": [
+       0.6,
+       1.2
+      ],
+      "solid": true,
+      "sink": 15
+     },
+     {
+      "asset": "/Game/CoastalLimestoneRocks/Meshes/SM_CoastalRock_05",
+      "share": 1,
+      "size": [
+       0.6,
+       1.2
+      ],
+      "solid": true,
+      "sink": 15
+     }
+    ]
+   }
+  ]
  }
 }
