@@ -22,6 +22,14 @@ export function pick(goods: Goods, role: string, words: string): Good | undefine
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
 export const over = (a: Rect, b: Rect, gap = 0) => a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.y0 < b.y1 + gap && b.y0 < a.y1 + gap;
 
+/** The floor covered by a mesh turned from its authored orientation. */
+export function footprint(good: Good, x: number, y: number, yaw: number, scale = 1): Rect {
+  const [w, d] = good.size, turn = yaw - (good.yaw ?? 0);
+  const [ax, ay] = turned(w / 2, d / 2, turn), [bx, by] = turned(w / 2, -d / 2, turn);
+  const hw = scale * Math.max(Math.abs(ax), Math.abs(bx)), hd = scale * Math.max(Math.abs(ay), Math.abs(by));
+  return { x0: x - hw, x1: x + hw, y0: y - hd, y1: y + hd };
+}
+
 /** Turns a point about the middle: +x goes towards +y. */
 export function turned(x: number, y: number, yaw: number): [number, number] {
   const a = (yaw * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);

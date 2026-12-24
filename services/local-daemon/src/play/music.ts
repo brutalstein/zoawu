@@ -1,28 +1,20 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createInterface } from "node:readline";
 import type { Mission, MusicCue } from "@zoawu/contracts";
 import { musicCues, writeFileAtomicSync, type MusicBook, type SafePathBroker } from "@zoawu/core";
 import { playBook } from "@zoawu/engine-adapters";
-import { WORKERS } from "../runtime/room.js";
 import type { MusicProgram } from "../runtime/tools.js";
+import { runAudioWorker } from "./audio-worker.js";
 
 export type Composer = (input: { list: string; program: MusicProgram; signal: AbortSignal; done: () => void }) => Promise<void>;
 
-export const composeMusic: Composer = ({ list, program, signal, done }) =>
-  new Promise((resolve, reject) => {
-    const env = { ...process.env, ZOAWU_MUSIC_ROOT: program.root, ZOAWU_MUSIC_MODEL: program.model, ZOAWU_MUSIC_LICENSE: program.license, PYTHONIOENCODING: "utf-8", HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1" };
-    // The program keeps a cache of its own in the folder that it is started from.
-    const worker = spawn(program.python, ["-B", path.join(WORKERS, "music", "compose.py"), list], { cwd: tmpdir(), env, signal, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    let wrong = "";
-    worker.stderr.on("data", (part: Buffer) => (wrong = (wrong + part.toString("utf8")).slice(-4000)));
-    createInterface({ input: worker.stdout }).on("line", done);
-    worker.once("error", reject);
-    worker.once("close", (code) => (code === 0 ? resolve() : reject(new Error(wrong.trim().split("\n").at(-1) || "The music program stopped."))));
-  });
+export const composeMusic: Composer = ({ list, program, signal, done }) => {
+  const env = { ...process.env, ZOAWU_MUSIC_ROOT: program.root, ZOAWU_MUSIC_MODEL: program.model, ZOAWU_MUSIC_LICENSE: program.license, PYTHONIOENCODING: "utf-8", HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1" };
+  // The program keeps a cache of its own in the folder that it is started from.
+  return runAudioWorker(program.python, "music/compose.py", list, { cwd: tmpdir(), env }, signal, done, "The music program stopped.");
+};
 
 const folderOf = (id: string) => `Content/Zoawu/Play/${id}/music`;
 const cuesFor = (mission: Mission) => musicCues(mission, playBook("music") as MusicBook);

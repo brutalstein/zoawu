@@ -1,24 +1,41 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, utimesSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync, utimesSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { Plays, readTrial, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
-import type { Speaker } from "../../services/local-daemon/src/play/voices.js";
-import type { Composer } from "../../services/local-daemon/src/play/music.js";
+import { speakLines, type Speaker } from "../../services/local-daemon/src/play/voices.js";
+import { composeMusic, type Composer } from "../../services/local-daemon/src/play/music.js";
 import { musicProgram } from "../../services/local-daemon/src/runtime/tools.js";
 import type { World } from "../../services/local-daemon/src/world/world.js";
 import { atoll } from "../support/atoll.js";
+
+vi.mock("node:child_process", async (original) => {
+  const processes = await original<typeof import("node:child_process")>();
+  return { ...processes, spawn: vi.fn(processes.spawn) };
+});
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, statfsSync: vi.fn(fs.statfsSync) };
+});
+vi.mock("../../services/local-daemon/src/film/recordings.js", async (original) => ({
+  ...await original<typeof import("../../services/local-daemon/src/film/recordings.js")>(), python: () => process.execPath,
+}));
 
 let home: string;
 let root: string;
 let store: string;
 let broker: SafePathBroker;
+const diskWith = (gib: bigint) => ({ type: 0n, bsize: 4096n, blocks: 100n * 2n ** 18n, bfree: gib * 2n ** 18n, bavail: gib * 2n ** 18n, files: 0n, ffree: 0n });
 beforeEach(() => {
+  vi.mocked(statfsSync).mockReturnValue(diskWith(21n));
   home = mkdtempSync(path.join(os.tmpdir(), "zoawu-play-"));
   [root, store] = [path.join(home, "game"), path.join(home, "warehouse")];
   mkdirSync(root);
@@ -26,7 +43,32 @@ beforeEach(() => {
   writeFileSync(path.join(root, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9", Plugins: [{ Name: "Water", Enabled: false }] }));
   broker = new SafePathBroker(root);
 });
-afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+afterEach(() => {
+  vi.mocked(spawn).mockReset();
+  vi.mocked(statfsSync).mockReset();
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+});
+
+it.each(["voice", "music"] as const)("waits for the %s worker to close when stopped", async (kind) => {
+  const worker = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  vi.mocked(spawn).mockReturnValueOnce(worker as unknown as ChildProcess);
+  const end = new AbortController(), input = { list: "list.json", signal: end.signal, done: () => undefined };
+  const work = kind === "voice" ? speakLines({ ...input, voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null }) :
+    composeMusic({ ...input, program: { name: "Test", python: "python", root: ".", model: "m", license: "MIT" } });
+  const finished = vi.fn();
+  void work.then(finished, finished);
+  end.abort();
+  try {
+    expect(vi.mocked(spawn).mock.calls[0]?.[2]).toMatchObject({ stdio: ["pipe", "pipe", "pipe"] });
+    expect(worker.stdin.writableEnded).toBe(true);
+    await Promise.resolve();
+    expect(finished).not.toHaveBeenCalled();
+  } finally {
+    worker.emit("exit", 1);
+    worker.emit("close", 1);
+    await expect(work).rejects.toThrow();
+  }
+});
 
 const pack = (name: string) => {
   mkdirSync(path.join(store, "Content", name, "Meshes"), { recursive: true });
@@ -111,7 +153,7 @@ describe("a mission on its way from a plan to a game", () => {
       done();
     }
   };
-  const plays = (player?: Player, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter) => {
+  const plays = (player?: Player | null, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter) => {
     const world = {
       list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
       create: (_: string, id: string, recipe: WorldRecipe) => recipes.set(id, recipe),
@@ -126,7 +168,7 @@ describe("a mission on its way from a plan to a game", () => {
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }), packageWindowsBuild: async () => ({ passed: !errors.length, outputTail: `Cooking\n${errors.join("\n")}` }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
-    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player ?? winner, () => compiler ?? adapter);
+    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player === null ? undefined : player ?? winner, () => compiler ?? adapter);
   };
   const stock = () => {
     packsOf(playBook("goods"), playBook("looks")).forEach(pack);
@@ -351,6 +393,51 @@ describe("a mission on its way from a plan to a game", () => {
     const state = await all.make(projectId, "atoll", "pack");
     expect([state.problem, state.went.map((w) => w.step)]).toEqual([null, ["test", "pack"]]);
     expect(tried.at(-1)).toMatch(/Builds.atoll.Windows.Game.Binaries.Win64.Game\.exe$/);
+  });
+
+  it("cannot win a new packed trial with the previous trial's log or status", async () => {
+    const all = plays(null);
+    all.lay(projectId, "atoll", atoll());
+    const state = path.join(root, "Saved/Play/atoll.json"), log = path.join(root, "Saved/Logs/play-atoll-packed.log"), map = path.join(root, "Content/Zoawu/Worlds/atoll.umap");
+    for (const file of [state, log, map]) mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(state, JSON.stringify({ now: null, went: [{ step: "pack", seconds: 1, said: "played to the end" }], problem: null }));
+    writeFileSync(log, "LogTemp: Display: ZoawuPlay end won=1\n");
+    writeFileSync(map, "");
+    const finish = (code: number, currentLog?: string) => vi.mocked(spawn).mockImplementationOnce((_, args) => {
+      const game = new EventEmitter(), trialLog = (args as string[]).find((arg) => arg.startsWith("-abslog="))!.slice(8);
+      if (currentLog) writeFileSync(trialLog, currentLog);
+      else writeFileSync(log, "LogTemp: Display: ZoawuPlay end won=1\n");
+      queueMicrotask(() => game.emit("exit", code, null));
+      return game as ChildProcess;
+    });
+    finish(0);
+    const result = await all.make(projectId, "atoll", "pack");
+    expect(result).toMatchObject({ problem: expect.stringMatching(/could not be ended/) });
+    expect(result.went).toEqual([]);
+    const won = "LogTemp: Display: ZoawuPlay end won=1\n";
+    finish(1, won);
+    expect(await all.make(projectId, "atoll", "pack")).toMatchObject({ problem: expect.stringMatching(/exited with code 1/), went: [] });
+    finish(0, won);
+    expect((await all.make(projectId, "atoll", "pack")).problem).toBeNull();
+    expect(readFileSync(log, "utf8")).toBe(won);
+  });
+
+  it("reports low disk space before running the cook", async () => {
+    const runner = vi.fn(async () => ({ exitCode: 0, stdout: "", stderr: "" }));
+    const adapter = new RealUnrealEngineAdapter({
+      installations: [{ version: "5.9", rootDir: home, editorExe: "editor", editorCmdExe: "editor-cmd", buildScript: "build", runUatScript: "package" }], runner,
+    });
+    const all = plays(undefined, undefined, undefined, adapter), map = path.join(root, "Content/Zoawu/Worlds/atoll.umap");
+    all.lay(projectId, "atoll", atoll());
+    mkdirSync(path.dirname(map), { recursive: true });
+    writeFileSync(map, "");
+    const previous = path.join(root, "Builds/atoll/previous-build.txt");
+    mkdirSync(path.dirname(previous), { recursive: true });
+    writeFileSync(previous, "previous build");
+    vi.mocked(statfsSync).mockReturnValueOnce(diskWith(20n));
+    expect(await all.make(projectId, "atoll", "pack")).toMatchObject({ problem: expect.stringMatching(/disk space.*21 GiB/i) });
+    expect(runner).not.toHaveBeenCalled();
+    expect(readFileSync(previous, "utf8")).toBe("previous build");
   });
 
   it("gives the computer to one mission at a time, and lets go of one that is stopped while it waits", async () => {

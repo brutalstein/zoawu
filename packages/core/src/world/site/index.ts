@@ -11,10 +11,10 @@ import {
 } from "@zoawu/contracts";
 import { Land, type LandShape } from "../land.js";
 import { OrchestratorError } from "../../orchestration/orchestrator.js";
-import { chance, pick, turned, type Goods, type Rect } from "./goods.js";
+import { chance, footprint, pick, turned, type Good, type Goods, type Rect } from "./goods.js";
 import { groundSize, layGround } from "./ground.js";
 import { layHouse, type HouseDrawing, type HouseLayout } from "./house.js";
-import { furnish, holders, seated, type Furnished } from "./room.js";
+import { furnish, holders, seated, walkFrom, type Furnished } from "./room.js";
 
 export type { Good, Goods } from "./goods.js";
 type P2 = [number, number];
@@ -246,9 +246,12 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
   };
 
   /** Everything that a room or a ground offers to those who are in it. */
-  interface Here { frame: Frame; z: number; stuff: Furnished; holders: Array<{ x: number; y: number }>; used: Set<object>; allows: string[]; rule: "public" | "private" | "hostile" }
+  interface Here { frame: Frame; z: number; stuff: Furnished; used: Set<object>; reaches: ReturnType<typeof walkFrom>; targets: Array<{ at: { x: number; y: number }; far: number }>; }
   const here = new Map<string, Here>();
-  const zone = (id: string, label: string, f: Frame, r: Rect, z: number, high: number, rule: Here["rule"], allows: string[]) => {
+  const remember = (id: string, frame: Frame, z: number, stuff: Furnished) => here.set(id, {
+    frame, z, stuff, used: new Set(), reaches: walkFrom(stuff.room, stuff.taken, stuff.ways), targets: stuff.ways.map((at) => ({ at, far: 45 })),
+  });
+  const zone = (id: string, label: string, f: Frame, r: Rect, z: number, high: number, rule: Mission["zones"][number]["rule"], allows: string[]) => {
     mission.zones.push({ id, name: label, at: f.at((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, z), size: [round(r.x1 - r.x0), round(r.y1 - r.y0), high], yaw: round(f.yaw), rule, allows });
   };
 
@@ -298,7 +301,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
       lay(r.id, f, stuff, up + r.z);
       zone(r.id, room.name, f, r.rect, up + r.z, 330, room.rule, room.allows);
       names.add(r.id);
-      here.set(r.id, { frame: f, z: up + r.z, stuff, holders: holders(stuff), used: new Set(), allows: room.allows, rule: room.rule });
+      remember(r.id, f, up + r.z, stuff);
     }
     for (const d of layout.doors) {
       const room = b.rooms.find((x) => x.id === d.room)!;
@@ -331,7 +334,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     lay(g.id, f, layout, lift);
     names.add(g.id);
     zone(g.id, g.name, f, { x0: -w / 2, x1: w / 2, y0: -d / 2, y1: d / 2 }, -60, 700, g.rule, g.allows);
-    here.set(g.id, { frame: f, z: lift, stuff: layout, holders: layout.puts.filter((p) => p.role === "wardrobe" || p.role === "rack"), used: new Set(), allows: g.allows, rule: g.rule });
+    remember(g.id, f, lift, layout);
     if (g.use === "dock") {
       let end = -d / 2;
       while (end > -d / 2 - 6000 && land.height(...(f.at(0, end).slice(0, 2) as P2)) < f.z - 22) end -= 50;
@@ -372,16 +375,20 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
   const spotOf = new Map<string, string>();
   const stand = (h: Here, x: number, y: number, z = 0): P3 => h.frame.at(x, y, h.z + z);
   const addSpot = (id: string, h: Here, act: SiteAct, x: number, y: number, z: number, yaw: number, seat = false) => {
+    h.targets.push({ at: { x, y }, far: seat ? 160 : 50 });
     mission.spots.push({ id, at: stand(h, x, y, z), yaw: round((((yaw + h.frame.yaw) % 360) + 360) % 360), act, seat, blends: [] });
     return id;
   };
   /** How far this is from the nearest place that somebody has. */
   const alone = (h: Here, p: { x: number; y: number }) => Math.min(...mission.spots.map((s) => Math.hypot(s.at[0] - stand(h, p.x, p.y)[0], s.at[1] - stand(h, p.x, p.y)[1])), 1e6);
+  const clearFloor = (h: Here) => h.stuff.free.filter((p) => h.reaches(p, 20));
+  const entrance = (h: Here) => h.stuff.ways[0] ?? { x: 0, y: 0 };
   const freeOf = (h: Here, near?: { x: number; y: number }) => {
-    let left = h.stuff.free.filter((p) => !h.used.has(p));
+    const floor = clearFloor(h);
+    let left = floor.filter((p) => !h.used.has(p));
     if (!left.length) {
       // A full room: as far as can be from whoever has a place there.
-      left = [...h.stuff.free].sort((a, b) => alone(h, b) - alone(h, a)).slice(0, 1);
+      left = floor.sort((a, b) => alone(h, b) - alone(h, a)).slice(0, 1);
     }
     const best = near ? left.sort((a, b) => Math.hypot(a.x - near.x, a.y - near.y) - Math.hypot(b.x - near.x, b.y - near.y))[0] : left[Math.floor(chance(`${plan.title} ${mission.spots.length} ${mission.things.length}`) * left.length)];
     if (best) {
@@ -396,12 +403,13 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     if (old) return old;
     const h = here.get(where)!, id = name(`${where} ${act}`);
     spotOf.set(key, id);
-    const made = h.stuff.spots.find((s) => s.act === act && !h.used.has(s)) ?? (act === "eat" || act === "sit" || act === "drink" || act === "rest" ? h.stuff.spots.find((s) => (s.act === "eat" || s.act === "sit") && !h.used.has(s)) : undefined);
+    const open = h.stuff.spots.filter((s) => !h.used.has(s) && h.reaches(s, seated(s.act) ? 160 : 50));
+    const made = open.find((s) => s.act === act) ?? (act === "eat" || act === "sit" || act === "drink" || act === "rest" ? open.find((s) => seated(s.act) && s.act !== "type") : undefined);
     if (made && act !== "talk") {
       h.used.add(made);
       return addSpot(id, h, act, made.x, made.y, made.z ?? 0, made.yaw, seated(made.act));
     }
-    const other = act === "talk" ? talkers.get(where) : undefined, at = freeOf(h, other) ?? { x: 0, y: 0 };
+    const other = act === "talk" ? talkers.get(where) : undefined, at = freeOf(h, other) ?? entrance(h);
     if (act === "talk") {
       if (other) talkers.delete(where);
       else talkers.set(where, at);
@@ -426,42 +434,60 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
   }
 
   const carried = new Set([...startWith, ...plan.people.flatMap((p) => p.carries)]);
+  const interact = (h: Here, at: { x: number; y: number; z?: number }, mesh?: { good: Good; yaw: number; scale: number }) => {
+    h.targets.push({ at, far: 160 });
+    if (!mesh) return {};
+    const { good, yaw, scale } = mesh;
+    const box = footprint(good, at.x, at.y, yaw - h.frame.yaw, scale);
+    const reaches = walkFrom(h.stuff.room, [...h.stuff.taken, box], h.stuff.ways);
+    if (!h.targets.every((p) => reaches(p.at, p.far))) return {};
+    h.stuff.taken.push(box);
+    h.reaches = reaches;
+    return { mesh: good.asset };
+  };
   for (const t of plan.things) {
     const h = here.get(t.in)!, role = THING_ROLES[t.kind], good = role && pick(goods, role, t.id);
-    const base = { id: t.id, name: t.name, kind: t.kind, yaw: round(chance(t.id) * 360), scale: SMALL[t.kind] ?? 1, does: t.does, illegal: t.illegal, count: t.count, silenced: t.silenced, says: t.says, ...(t.needs && { needs: t.needs }), ...(good && { mesh: good.asset }) };
+    const base = { id: t.id, name: t.name, kind: t.kind, yaw: round(chance(t.id) * 360), scale: SMALL[t.kind] ?? 1, does: t.does, illegal: t.illegal, count: t.count, silenced: t.silenced, says: t.says, ...(t.needs && { needs: t.needs }) };
     names.add(t.id);
     if (carried.has(t.id)) {
-      mission.things.push({ ...base, at: h.frame.at(0, 0, h.z) });
+      mission.things.push({ ...base, at: h.frame.at(0, 0, h.z), ...(good && { mesh: good.asset }) });
       continue;
     }
     if (t.kind === "trap") {
       const target = plan.people.find((p) => p.role === "target" && p.round.some((s) => s.in === t.in && s.act === t.by))!, id = spotOf.get(`${target.id} ${t.in} ${t.by}`)!;
       const s = mission.spots.find((x) => x.id === id)!;
-      const near = h.stuff.tops.map((top) => ({ top, at: stand(h, top.x, top.y, top.z) })).sort((a, b) => Math.hypot(a.at[0] - s.at[0], a.at[1] - s.at[1]) - Math.hypot(b.at[0] - s.at[0], b.at[1] - s.at[1]))[0];
+      const near = h.stuff.tops.filter((p) => h.reaches(p, 160)).map((top) => ({ top, at: stand(h, top.x, top.y, top.z) })).sort((a, b) => Math.hypot(a.at[0] - s.at[0], a.at[1] - s.at[1]) - Math.hypot(b.at[0] - s.at[0], b.at[1] - s.at[1]))[0];
       const close = near && Math.hypot(near.at[0] - s.at[0], near.at[1] - s.at[1]) < 220;
       if (close) h.used.add(near.top);
       const a = (s.yaw * Math.PI) / 180, glass = t.does === "poison" ? pick(goods, "glass", t.id) : undefined;
-      mission.things.push({ ...base, spot: id, at: close ? near.at : [round(s.at[0] + 70 * Math.cos(a)), round(s.at[1] + 70 * Math.sin(a)), s.at[2]], ...(glass && { mesh: glass.asset }) });
+      const [x, y] = turned(s.at[0] + 70 * Math.cos(a) - h.frame.x, s.at[1] + 70 * Math.sin(a) - h.frame.y, -h.frame.yaw);
+      const at = close ? near.top : h.reaches({ x, y }, 160) ? { x, y, z: s.at[2] - h.frame.z - h.z } : freeOf(h) ?? entrance(h);
+      mission.things.push({ ...base, spot: id, at: stand(h, at.x, at.y, at.z), ...interact(h, at, glass && { good: glass, yaw: base.yaw, scale: base.scale }) });
       continue;
     }
     if (t.kind === "exit") {
-      const boat = "boat" in h.stuff ? (h.stuff as { boat?: { x: number; y: number } }).boat : undefined, at = boat ? { x: boat.x - 220, y: boat.y } : (freeOf(h) ?? { x: 0, y: 0 });
-      mission.things.push({ ...base, at: stand(h, at.x, at.y) });
+      const boat = "boat" in h.stuff ? (h.stuff as { boat?: { x: number; y: number } }).boat : undefined;
+      const dock = boat && { x: boat.x - 220, y: boat.y, z: 0 };
+      const at = dock && h.reaches(dock, 160) ? dock : freeOf(h) ?? entrance(h);
+      interact(h, at);
+      mission.things.push({ ...base, at: stand(h, at.x, at.y, at.z) });
       continue;
     }
     if (t.kind === "container") {
-      const holder = h.holders.find((p) => !h.used.has(p));
+      const holder = holders(h.stuff).find((p) => !h.used.has(p) && h.reaches(p, 160));
       if (holder) {
         h.used.add(holder);
-        const { mesh: _, ...unseen } = base;
-        mission.things.push({ ...unseen, at: stand(h, holder.x, holder.y) });
+        interact(h, holder);
+        mission.things.push({ ...base, at: stand(h, holder.x, holder.y, holder.z) });
         continue;
       }
     }
-    const top = t.kind === "outfit" || t.kind === "container" || t.kind === "switch" ? undefined : h.stuff.tops.find((p) => !h.used.has(p));
+    const solid = t.kind === "outfit" || t.kind === "container" || t.kind === "switch";
+    const top = solid ? undefined : h.stuff.tops.find((p) => !h.used.has(p) && h.reaches(p, 160));
     if (top) h.used.add(top);
-    const at = top ?? freeOf(h) ?? { x: 0, y: 0 };
-    mission.things.push({ ...base, at: stand(h, at.x, at.y, ("z" in at ? at.z : 0) ?? 0) });
+    const at = top ?? freeOf(h) ?? entrance(h);
+    const placed = interact(h, at, solid && good ? { good, yaw: base.yaw, scale: base.scale } : undefined);
+    mission.things.push({ ...base, at: stand(h, at.x, at.y, at.z), ...(solid ? placed : good && { mesh: good.asset }) });
   }
 
   mission.stories = plan.stories.map((s) => ({
@@ -470,8 +496,8 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
   }));
 
   // Nobody stands in the player's face when the mission begins.
-  const first = here.get(plan.hero.start)!, room = [...first.stuff.free].sort((a, b) => alone(first, b) - alone(first, a)), wide = room.filter((p) => alone(first, p) > 250);
-  const from = wide[Math.floor(chance(`${plan.title} start`) * wide.length)] ?? room[0] ?? { x: 0, y: 0 }, z = ("z" in from ? from.z : 0) ?? 0;
+  const first = here.get(plan.hero.start)!, room = clearFloor(first).sort((a, b) => alone(first, b) - alone(first, a)), wide = room.filter((p) => alone(first, p) > 250);
+  const from = wide[Math.floor(chance(`${plan.title} start`) * wide.length)] ?? room[0] ?? entrance(first), z = from.z ?? 0;
   const start = stand(first, from.x, from.y, z), inward = round((first.frame.out * 180) / Math.PI + 180);
   mission.start = { at: start, yaw: inward };
 

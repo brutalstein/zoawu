@@ -6,7 +6,11 @@ export interface Put { role: string; asset: string; x: number; y: number; z: num
 /** `z` where the floor is not at 0. */
 export interface Spot { act: SiteAct; x: number; y: number; z?: number; yaw: number }
 export interface Lamp { x: number; y: number; z: number; lumens: number; kelvin: number }
+type Point = { x: number; y: number; z?: number };
 export interface Furnished {
+  room: Rect;
+  ways: Point[];
+  taken: Rect[];
   puts: Put[];
   spots: Spot[];
   /** Where something small can lie: `z` is the height of the top. */
@@ -19,13 +23,13 @@ export interface Furnished {
 export interface Hole { side: "s" | "e" | "n" | "w"; from: number; to: number; way: boolean }
 
 /** A group that belongs together. Its back is at y = 0 and it faces +y; for a group in the middle, 0 is its middle. */
-interface Group extends Furnished { rect: Rect; tall: number }
+interface Group extends Pick<Furnished, "puts" | "spots" | "tops" | "lamps"> { rect: Rect; tall: number }
 
 class Groups {
   constructor(private readonly goods: Goods, private readonly words: string) {}
 
   private start(): Group {
-    return { puts: [], spots: [], tops: [], lamps: [], free: [], rect: { x0: 0, y0: 0, x1: 0, y1: 0 }, tall: 0 };
+    return { puts: [], spots: [], tops: [], lamps: [], rect: { x0: 0, y0: 0, x1: 0, y1: 0 }, tall: 0 };
   }
   private add(g: Group, role: string, x: number, y: number, yaw = 0, z = 0): [number, number, number] | undefined {
     const good = pick(this.goods, role, this.words);
@@ -171,10 +175,11 @@ export const holders = (stuff: Furnished) => stuff.puts.filter((p) => p.role ===
  * `hide`: how many hiding places the mission wants here. They come before all else, because what is brought in later stands in the way.
  */
 export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods: Goods, words: string, hide = 0): Furnished {
-  const out: Furnished = { puts: [], spots: [], tops: [], lamps: [], free: [] };
   const groups = new Groups(goods, words);
   const taken: Rect[] = [], tall: Rect[] = [];
   const free: Rect[] = holes.filter((h) => h.way).map((h) => before(h, room, 110, 12));
+  const ways = holes.filter((h) => h.way).map((h) => middle(before(h, room, 110, 0)));
+  const out: Furnished = { room, ways, taken, puts: [], spots: [], tops: [], lamps: [], free: [] };
   const wide = room.x1 - room.x0, deep = room.y1 - room.y0;
 
   const settle = (g: Group, x: number, y: number, yaw: number) => {
@@ -233,10 +238,9 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
           }
         }
       }
-      const ways = holes.filter((h) => h.way).map((h) => middle(before(h, room, 110, 0)));
       const best = found.sort((a, b) => b.worth - a.worth).slice(0, 40).find((f) => {
         const spots = [...out.spots, ...g.spots.map((s) => { const [dx, dy] = turned(s.x, s.y, f.yaw); return { act: s.act, x: f.x + dx, y: f.y + dy }; })];
-        return leavesWay(room, [...taken, f.box], ways, spots);
+        return leavesWay(room, [...taken, f.box], ways, spots, 1);
       });
       if (!best) {
         tries.shift();
@@ -268,8 +272,14 @@ export function furnish(use: RoomUse | "hall", room: Rect, holes: Hole[], goods:
 const middle = (r: Rect) => ({ x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 });
 
 /** Whether somebody can still walk from every door to every other, to where people stand and to beside where they sit. */
-export function leavesWay(room: Rect, taken: Rect[], ways: Array<{ x: number; y: number }>, spots: Array<{ act: SiteAct; x: number; y: number }>): boolean {
-  if (!ways.length) return true;
+export function leavesWay(room: Rect, taken: Rect[], ways: Point[], spots: Array<{ act: SiteAct; x: number; y: number }>, margin = 0): boolean {
+  const reaches = walkFrom(room, taken, ways, margin);
+  return ways.every((p) => reaches(p, 45)) && spots.every((s) => reaches(s, seated(s.act) ? 160 : 50));
+}
+
+/** Points reachable from the entrance through the furniture, within the requested distance. */
+export function walkFrom(room: Rect, taken: Rect[], ways: Point[], margin = 1): (p: Point, far: number) => boolean {
+  if (!ways.length) return () => true;
   // A body is 35 cm to each side, and the map of the ways in the engine, in cells of 10 cm, loses up to 15 more.
   const CELL = 10, BODY = 50, nx = Math.ceil((room.x1 - room.x0) / CELL), ny = Math.ceil((room.y1 - room.y0) / CELL);
   const at = (i: number, j: number) => ({ x: room.x0 + (i + 0.5) * CELL, y: room.y0 + (j + 0.5) * CELL });
@@ -277,24 +287,25 @@ export function leavesWay(room: Rect, taken: Rect[], ways: Array<{ x: number; y:
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
     const p = at(i, j);
     if (p.x - BODY < room.x0 || p.x + BODY > room.x1 || p.y - BODY < room.y0 || p.y + BODY > room.y1) continue;
-    if (!taken.some((t) => p.x > t.x0 - BODY && p.x < t.x1 + BODY && p.y > t.y0 - BODY && p.y < t.y1 + BODY)) open[i * ny + j] = 1;
+    // Leave room for the centimetre fractions lost when world positions and turns are rounded.
+    if (!taken.some((t) => p.x > t.x0 - BODY - margin && p.x < t.x1 + BODY + margin && p.y > t.y0 - BODY - margin && p.y < t.y1 + BODY + margin)) open[i * ny + j] = 1;
   }
   const near = (p: { x: number; y: number }, far: number, mark: number) => {
-    for (let i = Math.max(0, Math.floor((p.x - far - room.x0) / CELL)); i < nx && at(i, 0).x <= p.x + far; i++) for (let j = 0; j < ny; j++) {
+    for (let i = Math.max(0, Math.floor((p.x - far - room.x0) / CELL)); i < nx && at(i, 0).x <= p.x + far; i++) for (let j = Math.max(0, Math.floor((p.y - far - room.y0) / CELL)); j < ny && at(0, j).y <= p.y + far; j++) {
       const q = at(i, j);
       if (open[i * ny + j] === mark && Math.hypot(q.x - p.x, q.y - p.y) <= far) return i * ny + j;
     }
     return -1;
   };
   const first = near(ways[0]!, 45, 1);
-  if (first < 0) return false;
+  if (first < 0) return () => false;
   const next = [first];
   open[first] = 2;
   for (let k; (k = next.pop()) !== undefined; ) {
     const j = k % ny;
     for (const n of [k - ny, k + ny, j ? k - 1 : -1, j < ny - 1 ? k + 1 : -1]) if (open[n] === 1) { open[n] = 2; next.push(n); }
   }
-  return ways.every((w) => near(w, 45, 2) >= 0) && spots.every((s) => near(s, seated(s.act) ? 160 : 50, 2) >= 0);
+  return (p, far) => near(p, far, 2) >= 0;
 }
 /** What is done on a seat. */
 export const seated = (act: SiteAct) => act === "sit" || act === "eat" || act === "type";
