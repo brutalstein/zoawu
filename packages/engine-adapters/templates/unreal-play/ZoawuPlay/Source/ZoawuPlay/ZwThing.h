@@ -36,5 +36,5 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Shape;
 	/** Goes with the hand that took it, and is gone when it has been put away. */
 	void GoWith(AZwPerson* Who, float After);
-	float Swing = 0, Side = 1, OpenFor = 0;
+	float Swing = 0, Side = 1, OpenFor = 0, LookIn = 0;
 };

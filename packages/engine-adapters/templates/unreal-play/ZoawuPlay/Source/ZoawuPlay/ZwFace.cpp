@@ -1,4 +1,5 @@
 #include "ZwFace.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "ZwAnim.h"
 #include "ZwPerson.h"
@@ -46,7 +47,12 @@ FZwFaceProxy::FZwFaceProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instanc
 
 void UZwFace::NativeUpdateAnimation(float DeltaSeconds)
 {
-	if (!IsValid(Of) || Of->IsActorBeingDestroyed() || !GetWorld()) return;
+	if (!IsValid(Of) || Of->IsActorBeingDestroyed() || !GetWorld()) { bShown = false; return; }
+	const UZwAnim* Moves = Of->Anim();
+	const USkeletalMeshComponent* Mesh = GetSkelMeshComponent();
+	// Nobody sees lips, blinks or eye darts from far away or off-screen.
+	bShown = Moves && Moves->bClose && Mesh && Mesh->WasRecentlyRendered(0.3f);
+	if (!bShown) return;
 	const bool bAwake = Of->IsUp();
 	// A voice plays in real seconds, also when the game runs faster.
 	const FVector2f Want = bAwake ? Of->Mouth.At(GetWorld()->GetRealTimeSeconds()) : FVector2f(Of->bDead ? 0.25f : 0.12f, 0);
@@ -66,7 +72,7 @@ void UZwFace::NativeUpdateAnimation(float DeltaSeconds)
 		LookTo = { FMath::FRandRange(-0.16f, 0.16f), FMath::FRandRange(-0.08f, 0.06f) };
 	}
 	// The eyes are there before the head is.
-	const FVector2f Ahead = Of->Anim() ? Of->Anim()->Eyes / 42.f : FVector2f::ZeroVector;
+	const FVector2f Ahead = Moves->Eyes / 42.f;
 	const FVector2D To(FMath::Clamp(LookTo.X + Ahead.X, -0.8f, 0.8f), FMath::Clamp(LookTo.Y + Ahead.Y, -0.6f, 0.6f));
 	Look = FVector2f(FMath::Vector2DInterpTo(FVector2D(Look), To, DeltaSeconds, 30.f));
 }
@@ -76,6 +82,7 @@ void FZwFaceProxy::PreUpdate(UAnimInstance* Instance, float DeltaSeconds)
 	FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
 	const UZwFace* From = CastChecked<UZwFace>(Instance);
 	Curves.Reset();
+	if (!From->bShown) return;
 	int32 At = 0;
 	static TArray<FName> Names;
 	const auto Put = [this, &At](const TCHAR* Name, std::initializer_list<const TCHAR*> Sides, float Value)

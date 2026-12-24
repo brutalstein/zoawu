@@ -56,7 +56,7 @@ void AZwThing::Become(AZwGame* InGame, const FZwThingSpec& InSpec)
 	}
 	Shape->SetVisibility(Mesh != nullptr);
 	Shape->SetCollisionEnabled(IsItem() || !Mesh ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
-	if (Spec.Kind == TEXT("door")) Shape->SetCanEverAffectNavigation(false);
+	if (Spec.Kind == TEXT("door")) { Shape->SetCanEverAffectNavigation(false); LookIn = FMath::FRand() * 0.15f; }
 	else SetActorTickEnabled(false);
 }
 
@@ -162,22 +162,35 @@ float AZwThing::Use(AZwPerson* Who)
 void AZwThing::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (Spec.Kind != TEXT("door")) return;
+	if (Spec.Kind != TEXT("door") || !IsValid(Game)) return;
 	if (!bOpen)
 	{
 		// Those who belong here have the key.
-		if (AZwPerson* Near = Game->NearestUp(GetActorLocation() + GetActorForwardVector() * Spec.Size.X / 2, 130))
+		if ((LookIn -= DeltaSeconds) <= 0)
 		{
-			bOpen = true;
-			OpenFor = 2;
-			Side = GetActorTransform().InverseTransformPosition(Near->GetActorLocation()).Y > 0 ? -1 : 1;
+			LookIn = 0.15f;
+			if (AZwPerson* Near = Game->NearestUp(GetActorLocation() + GetActorForwardVector() * Spec.Size.X / 2, 130))
+			{
+				bOpen = true;
+				OpenFor = 2;
+				Side = GetActorTransform().InverseTransformPosition(Near->GetActorLocation()).Y > 0 ? -1 : 1;
+			}
 		}
+		if (!bOpen && Swing == 0) return;
 	}
-	else if ((OpenFor -= DeltaSeconds) < 0 && !Game->AnybodyNear(GetActorLocation() + GetActorForwardVector() * Spec.Size.X / 2, 150)) bOpen = false;
+	else if ((OpenFor -= DeltaSeconds) < 0)
+	{
+		if (Game->AnybodyNear(GetActorLocation() + GetActorForwardVector() * Spec.Size.X / 2, 150)) OpenFor = 0.15f;
+		else bOpen = false;
+	}
+	const float Before = Swing;
 	Swing = FMath::FInterpTo(Swing, bOpen ? 95 * Side : 0, DeltaSeconds, 5);
+	if (!bOpen && FMath::Abs(Swing) < 0.05f) Swing = 0;
 	// Whoever walks into the open leaf pushes it along.
+	const float ReachSq = FMath::Square(Spec.Size.X + 40.f);
 	const auto Push = [&](const AZwPerson* Who)
 	{
+		if (FVector::DistSquared2D(Who->GetActorLocation(), GetActorLocation()) > ReachSq) return;
 		constexpr float Wide = 32;
 		const FVector At = GetActorTransform().InverseTransformPosition(Who->GetActorLocation());
 		const float Far = At.Size2D();
@@ -193,7 +206,10 @@ void AZwThing::Tick(float DeltaSeconds)
 	// A leaf that somebody opened never holds up who comes from the other side.
 	const ECollisionResponse Passes = bOpen || FMath::Abs(Swing) > 1 ? ECR_Ignore : ECR_Block;
 	if (Shape->GetCollisionResponseToChannel(ECC_Pawn) != Passes) Shape->SetCollisionResponseToChannel(ECC_Pawn, Passes);
-	const FRotator Turn(0, Swing, 0);
-	Shape->SetRelativeRotation(Turn);
-	if (Spec.Mesh.IsEmpty()) Shape->SetRelativeLocation(Turn.RotateVector(FVector(Spec.Size.X / 2, 0, 0)) + FVector(0, 0, Spec.Size.Z / 2));
+	if (Swing != Before)
+	{
+		const FRotator Turn(0, Swing, 0);
+		Shape->SetRelativeRotation(Turn);
+		if (Spec.Mesh.IsEmpty()) Shape->SetRelativeLocation(Turn.RotateVector(FVector(Spec.Size.X / 2, 0, 0)) + FVector(0, 0, Spec.Size.Z / 2));
+	}
 }

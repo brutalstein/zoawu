@@ -158,27 +158,30 @@ void UZwEar::ChangeMusic(int32 To, TArray<uint8>&& PCM)
 	Song = UGameplayStatics::SpawnSound2D(this, Wave, 0.001f);
 }
 
-void UZwEar::Score(float Seconds, const FVector& Eye)
+void UZwEar::Score(float Seconds, const FVector& Eye, bool bLook)
 {
 	const AZwGame* Game = GetOwner<AZwGame>();
 	if (!Game || Mission->Music.IsEmpty()) return;
-	int32 Want = Ending;
-	if (Want < 0 && Game->IsHunted()) Want = 2;
-	if (Want < 0)
-	{
-		const bool bTense = Game->IsProvoked() || Game->People.ContainsByPredicate([](const AZwPerson* Who)
-		{
-			const AZwMind* Mind = Who ? Who->GetController<AZwMind>() : nullptr;
-			return Mind && (Mind->Mood == EZwMood::Search || Mind->Mood == EZwMood::Warn);
-		});
-		Want = bTense ? 1 : 0;
-	}
-	if (Want != Candidate) { Candidate = Want; Held = 0; }
 	Held += Seconds;
-	if (Want != State && (State < 0 || Ending >= 0 || Held >= (Want > State ? 1.f : 6.f)))
+	if (bLook || State < 0 || Ending >= 0)
 	{
-		State = Want;
-		UE_LOG(LogTemp, Display, TEXT("ZoawuPlay music state=%s"), *MusicNames[State].ToString());
+		int32 Want = Ending;
+		if (Want < 0 && Game->IsHunted()) Want = 2;
+		if (Want < 0)
+		{
+			const bool bTense = Game->IsProvoked() || Game->People.ContainsByPredicate([](const AZwPerson* Who)
+			{
+				const AZwMind* Mind = Who ? Who->GetController<AZwMind>() : nullptr;
+				return Mind && (Mind->Mood == EZwMood::Search || Mind->Mood == EZwMood::Warn);
+			});
+			Want = bTense ? 1 : 0;
+		}
+		if (Want != Candidate) { Candidate = Want; Held = 0; }
+		if (Want != State && (State < 0 || Ending >= 0 || Held >= (Want > State ? 1.f : 6.f)))
+		{
+			State = Want;
+			UE_LOG(LogTemp, Display, TEXT("ZoawuPlay music state=%s"), *MusicNames[State].ToString());
+		}
 	}
 
 	int32 Take = State;
@@ -245,14 +248,18 @@ void UZwEar::TickComponent(float DeltaSeconds, ELevelTick Kind, FActorComponentT
 	Super::TickComponent(DeltaSeconds, Kind, Function);
 	const APlayerCameraManager* Eye = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	if (!Eye || !Mission) return;
-	Score(DeltaSeconds, Eye->GetCameraLocation());
-	if ((LookIn -= DeltaSeconds) <= 0)
+	const bool bLook = (LookIn -= DeltaSeconds) <= 0;
+	if (bLook)
 	{
 		LookIn = 0.25f;
 		FHitResult Roof;
 		const FVector At = Eye->GetCameraLocation();
 		bUnder = GetWorld()->LineTraceSingleByObjectType(Roof, At, At + FVector(0, 0, 900), FCollisionObjectQueryParams(ECC_WorldStatic));
+		// Drop finished voices so Mouths does not grow for the whole mission.
+		for (auto It = Mouths.CreateIterator(); It; ++It)
+			if (!IsValid(It.Key().Get()) || !IsValid(It.Value().Get()) || !It.Value()->IsPlaying()) It.RemoveCurrent();
 	}
+	Score(DeltaSeconds, Eye->GetCameraLocation(), bLook);
 	Under = FMath::FInterpTo(Under, bUnder ? 1.f : 0.f, DeltaSeconds, 2.5f);
 	for (int32 i = 0; i < Air.Num(); ++i) if (Air[i]) Air[i]->SetVolumeMultiplier(FMath::Lerp(Mission->Around[i].Volume, Mission->Around[i].Inside, Under));
 }

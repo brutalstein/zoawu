@@ -55,6 +55,8 @@ public:
 	const TArray<AZwPerson*> Fallen() const;
 	AZwPerson* NearestUp(const FVector& At, float Within) const;
 	bool AnybodyNear(const FVector& At, float Within) const;
+	/** Projected start point on the navmesh, cached once the ways are built. */
+	bool WayStart(FVector& Out) const;
 
 	// what happens
 	FZwVerdict Judge(const AZwPerson* Eye) const;
@@ -129,4 +131,6 @@ private:
 	float Hunted = 0, FollowIn = 0;
 	bool bProvoked = false;
 	int32 Falling = 0, Killed = 0, Innocent = 0, Bodies = 0, Spotted = 0;
+	mutable FVector StartWay = FVector::ZeroVector;
+	mutable bool bHasStart = false;
 };

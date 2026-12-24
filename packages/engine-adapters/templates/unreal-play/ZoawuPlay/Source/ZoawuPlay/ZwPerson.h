@@ -50,7 +50,7 @@ public:
 	bool IsSettling() const { return Settling >= 0; }
 	bool bSeated = false;
 	/** The nearest floor to a place from which the whole land can be reached, and not a table top or the gap below it. */
-	FVector WayNear(const FVector& Floor) const;
+	FVector WayNear(const FVector& Floor, bool* bOk = nullptr) const;
 	/** Whether the whole land can be reached from here. */
 	bool HasWay(const FVector& Floor) const;
 	void Say(const FString& Text, const FString& Voice = FString());
@@ -101,6 +101,7 @@ protected:
 	void Hold();
 	TArray<TWeakObjectPtr<AZwPerson>> Passing;
 	float Climbing = -1, HeldUp = 0;
+	float Perched = -1, FallZ = 0;
 	float Settling = -1, SettleYaw = 0, SettleSeconds = 1;
 	bool bToSeat = false;
 	/** Degrees in a second, walking and running. */
