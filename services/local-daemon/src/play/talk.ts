@@ -50,9 +50,18 @@ export function report(card: ToolLine, line: string): void {
   if (card.lines.length > MOST_LINES) card.lines.shift();
 }
 
+const DEEDS: Record<string, (what: string) => string> = {
+  used: (what) => `Used the ${what}`,
+  has: (what) => `Has the ${what}`,
+  wears: (what) => `Is dressed as ${what}`,
+  dead: (what) => `${what[0]!.toUpperCase()}${what.slice(1)} is dead`,
+};
+
 /** The last thing that the self-player did, in what was added to its log. Lines of numbers are for the judge. */
 export function lastDeed(log: string): string | undefined {
-  return [...log.matchAll(/ZoawuPlay test [\d.]+ ([^\r\n]+)[\r\n]/g)].map((m) => m[1]!.trim()).filter((s) => !/\w=[\d-]/.test(s)).at(-1)?.slice(0, 160);
+  return [...log.matchAll(/ZoawuPlay test [\d.]+ ([^\r\n]+)[\r\n]/g)].map((m) => m[1]!.trim()).filter((s) => !/\w=[\d-]/.test(s)).at(-1)
+    ?.replace(/^done (\w+):(.+)$/, (_, did: string, what: string) => (DEEDS[did] ?? ((w) => `${did} ${w}`))(what.replaceAll("-", " ")))
+    .slice(0, 160);
 }
 
 /** What the plan is written from: the wish, and what the person settled. */

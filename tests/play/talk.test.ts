@@ -18,6 +18,8 @@ describe("the chat about a mission", () => {
     const line = (text: string) => `[2026.12.24-06.27.38:450][345]LogTemp: Display: ZoawuPlay ${text}\r\n`;
     expect(lastDeed(line("test 3.0 takes the glass") + line("test 4.0 laws: floats=0.0") + "LogTemp: Display: ZoawuPlay test 5.0 goes to")).toBe("takes the glass");
     expect(lastDeed("")).toBeUndefined();
+    expect(lastDeed(line("test 6.0 done has:cold-key"))).toBe("Has the cold key");
+    expect(lastDeed(line("test 7.0 done dead:soren-bruun"))).toBe("Soren bruun is dead");
   });
   it("hands the answers on with the wish", () => {
     expect(settled("An island", [])).toBe("An island");
