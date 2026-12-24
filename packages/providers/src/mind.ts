@@ -80,6 +80,7 @@ export class MindProvider implements ProviderAdapter {
   }
 
   async quote(req: { projectId: string; capability: string; accessMode: AccessMode }): Promise<Quote> {
+    if (!this.manifest.capabilities.includes(req.capability)) throw new ProviderAdapterError("unsupported_input", `Unsupported capability: ${req.capability}`);
     const now = Date.now();
     return {
       schema_version: CONTRACT_SCHEMA_VERSION,
