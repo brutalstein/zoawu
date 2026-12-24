@@ -89,7 +89,11 @@ A language model writes only the plan. Fixed code measures the layout, checks th
 
 In the Studio the game runs in a phone or a computer frame while you talk about it. The mouse is a finger there. Press *Point*, touch a place in the game and say what should change; colours and music change by hand at once, without a model.
 
-This way is checked by automated tests with small example games. No game that a model wrote through it has been tried and judged yet.
+This way is checked by automated tests with small example games. The tests that play them need a graphics card, so they run on a computer and not in the CI. No game that a model wrote through it has been tried and judged yet.
+
+## Tools you can add and remove
+
+The *Tools* room shows each program that Zoawu works with, whether it is ready, and how much room it takes. On Windows it opens the installer of a missing program and the uninstaller of one you no longer want; you confirm in its own window. Below that stands what Zoawu keeps beside your games: ready packs, voice and music programs, local models and build leftovers. Each can be deleted after a question that says what becomes free, whether new games need it, and how to get it back. Your games are not touched.
 
 ## Measured results
 

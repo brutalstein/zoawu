@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SafeIdSchema } from "./common.js";
 
 /** What a tool is there for. The Studio shows them in this order. */
-export const ToolGroupSchema = z.enum(["mind", "engine", "make", "library", "voice", "music", "film"]);
+export const ToolGroupSchema = z.enum(["mind", "engine", "make", "library", "voice", "music", "film", "ship"]);
 export type ToolGroup = z.infer<typeof ToolGroupSchema>;
 
 /**
@@ -28,8 +28,34 @@ export const ToolStatusSchema = z.object({
   get: z.string().url(),
   /** What the button that brings it to `ready` says. Without one the page above is the way. */
   action: z.string().optional(),
+  /** What the button that takes it off this computer opens: its own way to uninstall, where the person confirms. */
+  removal: z.string().optional(),
 });
 export type ToolStatus = z.infer<typeof ToolStatusSchema>;
+
+/** Something that Zoawu keeps on this computer beside the games, and can delete when its owner says so. */
+export const StockItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["program", "pack", "model", "leftover"]),
+  about: z.string(),
+  /** Does the work of the Studio ask for it? */
+  needed: z.boolean(),
+  /** How it comes back. */
+  back: z.string(),
+  /** What becomes free when it goes. Nothing while it is still being measured. */
+  bytes: z.number().nullable(),
+  /** What stays, because games hold the same files. */
+  shared: z.number().nullable(),
+});
+export type StockItem = z.infer<typeof StockItemSchema>;
+export const StockSchema = z.object({
+  items: z.array(StockItemSchema),
+  /** How much room the programs take, by the id of the tool. */
+  programs: z.record(z.string(), z.number()),
+  measuring: z.boolean(),
+});
+export type Stock = z.infer<typeof StockSchema>;
 
 /** How strongly a game asks for something, from 0 (not at all) to 3 (it stands or falls with it). */
 const Need = z.number().int().min(0).max(3);

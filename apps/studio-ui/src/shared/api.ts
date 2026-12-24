@@ -1,4 +1,4 @@
-import type { ArcadeDesign, AssetRevision, CastRecipe, CastView, CreateCrowd, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, SitePlan, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
+import type { ArcadeDesign, AssetRevision, CastRecipe, CastView, CreateCrowd, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, SitePlan, Stock, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
 import type { Picture, Vector } from "./eyeline";
 
@@ -372,6 +372,9 @@ export const studioApi = {
   tools: (again: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools${again ? "?again=1" : ""}`),
   allowTool: (id: string, on: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/allow`, { method: "POST", body: JSON.stringify({ on }) }),
   startTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/start`, { method: "POST" }),
+  removeTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/remove`, { method: "POST" }),
+  stock: () => request<Stock>("/v1/stock"),
+  removeStock: (id: string) => request<Stock>(`/v1/stock/${encodeURIComponent(id)}`, { method: "DELETE" }),
   readBrief: (brief: string, mind?: { tool: string; model?: string | undefined }) =>
     request<{ title: string; reading: GameReading; folder: string }>("/v1/read", { method: "POST", body: JSON.stringify({ brief, ...mind }) }),
   pickFolder: () => request<{ folder: string | null }>("/v1/pick-folder", { method: "POST" }),

@@ -26,7 +26,8 @@ describe("the page of a light game", () => {
   });
 });
 
-describe.skipIf(!browser)("the trial of a light game", () => {
+// A game is judged by how it plays, and a runner of the CI draws without a graphics card, a few pictures a second. These run on real computers.
+describe.skipIf(!browser || Boolean(process.env.CI))("the trial of a light game", () => {
   const trial = async (kind: ReturnType<typeof design>, code: string, plays = 9000) => tryArcade(await webGame(kind, code, cache), kind, signal, () => {}, { plays, idles: 3000 });
   it("lets a flat and a deep game that hold through, with pictures of both devices", async () => {
     const [flat, deep] = await Promise.all([trial(design(), FLAT), trial(design({ depth: "3d" }), DEEP)]);

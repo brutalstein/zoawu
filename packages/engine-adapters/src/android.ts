@@ -26,7 +26,9 @@ export function findAndroid(env = process.env): AndroidKit | { missing: string }
   const platform = newest(path.join(sdk, "platforms"), (n) => Number(n.replace("android-", ""))).find((n) => existsSync(path.join(sdk, "platforms", n, "android.jar")));
   if (!build || !platform) return { missing: "a platform and build tools of the Android SDK" };
   const suffix = process.platform === "win32" ? ".exe" : "", home = env.JAVA_HOME && existsSync(path.join(env.JAVA_HOME, "bin", `javac${suffix}`)) ? path.join(env.JAVA_HOME, "bin") : undefined;
-  const found = home ?? (findProgram("javac") && path.dirname(findProgram("javac")!));
+  // Android Studio brings a JDK of its own.
+  const studio = env.PROGRAMFILES && path.join(env.PROGRAMFILES, "Android", "Android Studio", "jbr", "bin");
+  const found = home ?? (findProgram("javac") ? path.dirname(findProgram("javac")!) : studio && existsSync(path.join(studio, `javac${suffix}`)) ? studio : undefined);
   if (!found) return { missing: "a Java Development Kit" };
   return { tools: path.join(sdk, "build-tools", build), platform: path.join(sdk, "platforms", platform, "android.jar"), level: Number(platform.replace("android-", "")), java: (program) => path.join(found, `${program}${suffix}`) };
 }

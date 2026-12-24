@@ -128,6 +128,24 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/work.png` });
   }, SLOW);
 
+  it("says how much room things take, and deletes a pack only after the question", async () => {
+    const pack = path.join(home, "warehouse", "Content", "Old_Rocks");
+    mkdirSync(pack, { recursive: true });
+    writeFileSync(path.join(pack, "rock.uasset"), Buffer.alloc(3_000_000));
+    await room("tools");
+    await page.getByText("1, 3 MB").waitFor();
+    await page.getByText("Ready packs for Unreal").click();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/stock.png`, fullPage: true });
+    await page.getByRole("button", { name: "Delete Old Rocks" }).click();
+    await page.getByText("This frees 3 MB.").waitFor();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    expect(existsSync(pack)).toBe(true);
+    await page.getByRole("button", { name: "Delete Old Rocks" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Delete Old Rocks" }).waitFor({ state: "detached" });
+    expect(existsSync(pack)).toBe(false);
+  }, SLOW);
+
   it("shows what it understood and which tools it takes, to whoever wants to look first", async () => {
     await room("new");
     await page.getByLabel("Describe the game").fill(WISH);

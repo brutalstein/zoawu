@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ToolStatus } from "@zoawu/contracts";
 import { OrchestratorError, writeFileAtomicSync } from "@zoawu/core";
-import { askTools, localTools, type Tool } from "@zoawu/engine-adapters";
+import { askTools, localTools, terminal, type Tool } from "@zoawu/engine-adapters";
 
 /** A program that somebody has just installed or signed in to shows up after this long at the latest. */
 const FRESH_MS = 30_000;
@@ -56,7 +56,8 @@ export class Tools {
 
   constructor(
     private readonly homeDir: string,
-    private readonly tools: Tool[] = localTools({ voice: () => voiceProgram(homeDir)?.name, music: () => musicProgram(homeDir)?.name }),
+    private readonly tools: Tool[] = localTools({ voice: () => voiceProgram(homeDir)?.name, music: () => musicProgram(homeDir)?.name, ear: () => earProgram(homeDir)?.name }),
+    private readonly window: (command: string) => void = terminal,
   ) {}
 
   private get file() {
@@ -86,11 +87,28 @@ export class Tools {
     return this.list(true);
   }
 
-  start(id: string): void {
-    const { start, name } = this.find(id);
-    if (!start) throw new OrchestratorError("TOOL_NO_START", `${name} cannot be started from here.`);
-    start.run();
+  async start(id: string): Promise<void> {
+    const { start, installer, probe, name } = this.find(id);
+    const missing = installer && (await probe()).state === "missing";
+    if (missing) this.window(installer.get);
+    else if (start) start.run();
+    else throw new OrchestratorError("TOOL_NO_START", `${name} cannot be started from here.`);
     this.seen = undefined;
+  }
+
+  /** Opens the program's own way to uninstall it. The person confirms there. */
+  remove(id: string): void {
+    const { installer, name } = this.find(id);
+    if (!installer) throw new OrchestratorError("TOOL_NO_REMOVAL", `${name} is not removed from here.`);
+    this.window(typeof installer.remove === "string" ? installer.remove : installer.remove());
+    this.seen = undefined;
+  }
+
+  folders(): Array<[id: string, folder: string]> {
+    return this.tools.flatMap(({ id, folder }): Array<[string, string]> => {
+      const at = folder?.();
+      return at ? [[id, at]] : [];
+    });
   }
 
   private find(id: string): Tool {

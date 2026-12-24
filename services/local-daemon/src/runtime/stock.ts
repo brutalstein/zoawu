@@ -1,0 +1,155 @@
+import { existsSync, readdirSync } from "node:fs";
+import { lstat, readdir, rename, rm } from "node:fs/promises";
+import path from "node:path";
+import type { Stock, StockItem } from "@zoawu/contracts";
+import { OrchestratorError, SafePathBroker } from "@zoawu/core";
+import { OLLAMA, packsOf, playBook } from "@zoawu/engine-adapters";
+import { earProgram, musicProgram, voiceProgram, type Tools } from "./tools.js";
+
+const FRESH_MS = 10 * 60_000;
+const HANDS = 16;
+/** Folders that the engine makes in every project, and what Zoawu itself has made. None of them came as a pack. */
+const NO_PACK = /^(?:_|\.|(?:Collections|Developers|Movies|Zoawu\w*)$)/;
+const GOING = ".going-";
+
+interface Size {
+  /** What becomes free when the folder goes. */
+  bytes: number;
+  /** What a game holds as well: a pack is linked into a game, so the disk keeps it until the game goes too. */
+  shared: number;
+}
+
+/** What lies in a folder. A link counts nothing: what it leads to lies elsewhere. */
+export async function sizeOf(folder: string): Promise<Size> {
+  const size = { bytes: 0, shared: 0 }, open = [folder];
+  if ((await lstat(folder)).isSymbolicLink()) return size;
+  const work = async (dir: string) => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const at = path.join(dir, entry.name);
+      if (entry.isDirectory()) open.push(at);
+      else if (entry.isFile()) {
+        const file = await lstat(at).catch(() => undefined); // it may just have gone
+        if (file) size[file.nlink > 1 ? "shared" : "bytes"] += file.size;
+      }
+    }
+  };
+  while (open.length) await Promise.all(open.splice(0, HANDS).map(work));
+  return size;
+}
+
+interface Thing extends Omit<StockItem, "bytes" | "shared"> {
+  size: Size | (() => string);
+  remove(): Promise<void>;
+}
+
+/** What Zoawu keeps on this computer beside the games, how much room it takes, and how it goes. */
+export class StockRoom {
+  private readonly sizes = new Map<string, { at: number; size?: Size }>();
+  private turn: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly homeDir: string, private readonly tools: Tools) {}
+
+  async list(): Promise<Stock> {
+    const things = await this.things();
+    const items = things.map(({ remove: _, size, ...thing }) => ({ ...thing, ...((typeof size === "function" ? this.measured(size()) : size) ?? { bytes: null, shared: null }) }));
+    const programs = Object.fromEntries(this.tools.folders().map(([id, folder]) => [id, this.measured(folder)]).flatMap(([id, size]) => (size ? [[id, (size as Size).bytes + (size as Size).shared]] : [])));
+    return { items, programs, measuring: [...this.sizes.values()].some((s) => !s.size) };
+  }
+
+  /** Takes one thing off the disk. Only a person's click calls it, and only what `list` names can go. */
+  async remove(id: string): Promise<Stock> {
+    const thing = (await this.things()).find((t) => t.id === id);
+    if (!thing) throw new OrchestratorError("STOCK_NOT_FOUND", "This is not on the computer any more.");
+    await thing.remove();
+    return this.list();
+  }
+
+  /** Big folders take a while: the first call answers nothing and begins, one folder after the other. */
+  private measured(folder: string): Size | undefined {
+    const known = this.sizes.get(folder);
+    if (known && (!known.size || Date.now() - known.at < FRESH_MS)) return known.size;
+    const next = { at: Date.now(), ...(known?.size && { size: known.size }) };
+    this.sizes.set(folder, next);
+    this.turn = this.turn.then(async () => {
+      const size = await sizeOf(folder).catch(() => ({ bytes: 0, shared: 0 }));
+      if (this.sizes.get(folder) === next) this.sizes.set(folder, { at: Date.now(), size });
+    });
+    return known?.size;
+  }
+
+  private async things(): Promise<Thing[]> {
+    return [...this.programs(), ...this.packs(), ...(await models())];
+  }
+
+  private programs(): Thing[] {
+    const of = [
+      ["voice", "Voice studio", voiceProgram, "Spoken lines are recorded with it."],
+      ["ear", "Speech check", earProgram, "Listens to recorded lines and finds words that went wrong."],
+      ["music", "Music studio", musicProgram, "Missions get their music from it."],
+    ] as const;
+    return of.flatMap(([kind, name, find, about]) => {
+      const found = find(this.homeDir);
+      if (!found) return [];
+      const program = "python" in found ? found.root : path.dirname(found.model), own = path.join(this.homeDir, "tools", kind);
+      const inside = !path.relative(own, program).startsWith("..") && !path.isAbsolute(path.relative(own, program));
+      return [{
+        id: `program.${kind}`, name, kind: "program" as const, needed: true,
+        about: `${about} ${found.name}.${inside ? "" : ` The program itself lies in ${program}. Zoawu did not put it there and leaves it; delete that folder by hand.`}`,
+        back: "Set it up again as its guide says, under Tools.",
+        size: () => own,
+        remove: () => this.away(this.homeDir, `tools/${kind}`),
+      }];
+    });
+  }
+
+  private packs(): Thing[] {
+    const store = path.join(this.homeDir, "warehouse");
+    if (!existsSync(store)) return [];
+    const needed = new Set([...packsOf(...(["goods", "looks", "moves", "people", "sounds"] as const).map(playBook)), ...((playBook("people") as { packs?: string[] }).packs ?? [])]);
+    const at = (dir: string) => (existsSync(path.join(store, dir)) ? readdirSync(path.join(store, dir), { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => e.name) : []);
+    const packs = at("Content").filter((name) => !NO_PACK.test(name)).map((name): Thing => ({
+      id: `pack.${name}`, name: name.replaceAll("_", " "), kind: "pack", needed: needed.has(name),
+      about: needed.has(name) ? "New Unreal missions take things from it." : "No new mission asks for it.",
+      back: "Add it to the warehouse project from Fab again.",
+      size: () => path.join(store, "Content", name),
+      remove: () => this.away(store, `Content/${name}`),
+    }));
+    const rebuilt = ["DerivedDataCache", "Intermediate"].filter((name) => existsSync(path.join(store, name))).map((name): Thing => ({
+      id: `leftover.${name}`, name: name === "Intermediate" ? "Build leftovers" : "Prepared shaders and textures", kind: "leftover", needed: false,
+      about: "Unreal has made it from the packs.", back: "Unreal makes it again when it needs it.",
+      size: () => path.join(store, name),
+      remove: () => this.away(store, name),
+    }));
+    return [...packs, ...rebuilt];
+  }
+
+  /**
+   * It is set aside first, in one step: when a program still works with it, that fails and everything stays as it was.
+   * The store may be a link to another disk, so the paths are held against the place that it leads to.
+   */
+  private async away(root: string, relative: string): Promise<void> {
+    const broker = new SafePathBroker(root), from = broker.resolveRelative(relative), dir = path.posix.dirname(relative);
+    const aside = broker.resolveRelative(path.posix.join(dir, `${GOING}${Date.now()}-${path.posix.basename(relative)}`));
+    try {
+      await rename(from, aside);
+    } catch {
+      throw new OrchestratorError("STOCK_IN_USE", "A program is using it right now, so nothing was deleted. Close Unreal or wait for the work to end, and try again.");
+    }
+    this.sizes.delete(path.join(root, relative));
+    // What an earlier try left behind goes along.
+    for (const name of await readdir(path.dirname(aside))) if (name.startsWith(GOING)) await rm(path.join(path.dirname(aside), name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+/** The models of Ollama. It is asked to delete them itself, since they share files. */
+async function models(): Promise<Thing[]> {
+  const answer = await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json() as Promise<{ models?: Array<{ name: string; size: number }> }>).catch(() => undefined);
+  return (answer?.models ?? []).map(({ name, size }) => ({
+    id: `model.${name}`, name, kind: "model" as const, needed: false, about: "A model of Ollama that reads and writes on this computer.", back: `ollama pull ${name}`,
+    size: { bytes: size, shared: 0 },
+    remove: async () => {
+      const gone = await fetch(`${OLLAMA}/api/delete`, { method: "DELETE", body: JSON.stringify({ model: name }), signal: AbortSignal.timeout(30_000) });
+      if (!gone.ok) throw new OrchestratorError("STOCK_IN_USE", `Ollama did not delete ${name}: ${(await gone.text()).slice(0, 200)}`);
+    },
+  }));
+}

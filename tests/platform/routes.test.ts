@@ -21,7 +21,7 @@ let game: string;
 
 const ROOMS = ["world", "cast", "film", "play"];
 const doors = (project: string, id: string): Array<[method: string, route: string]> => [
-  ["GET", "/v1/doctor"], ["GET", "/v1/projects"], ["GET", "/v1/tools"], ["GET", "/v1/kits"], ["GET", "/v1/live"], ["GET", "/v1/events"], ["GET", "/v1/local-models"], ["GET", "/v1/providers/capabilities"],
+  ["GET", "/v1/doctor"], ["GET", "/v1/projects"], ["GET", "/v1/tools"], ["POST", "/v1/tools/unreal/remove"], ["GET", "/v1/stock"], ["DELETE", "/v1/stock/pack.Weapons"], ["GET", "/v1/kits"], ["GET", "/v1/live"], ["GET", "/v1/events"], ["GET", "/v1/local-models"], ["GET", "/v1/providers/capabilities"],
   ["POST", "/v1/projects/create"], ["POST", "/v1/projects/adopt"], ["POST", "/v1/read"], ["POST", "/v1/tasks"], ["POST", "/v1/approvals"], ["GET", `/v1/tasks/${id}`], ["POST", `/v1/tasks/${id}/cancel`],
   ["GET", `/v1/projects/${project}`], ["PUT", `/v1/projects/${project}`], ["POST", `/v1/projects/${project}/back`],
   ...["tasks", "bible", "trash", "models", "story", ...ROOMS].map((what): [string, string] => ["GET", `/v1/projects/${project}/${what}`]),

@@ -43,6 +43,7 @@ import { readBrief } from "../plan/read.js";
 import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
+import { StockRoom } from "../runtime/stock.js";
 import { earProgram, musicProgram, voiceProgram } from "../runtime/tools.js";
 import { castRoute } from "../routes/cast.js";
 import { arcadeRoute } from "../routes/arcade.js";
@@ -423,12 +424,22 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         sendJson(res, 200, { tools: await services.tools.list(url.searchParams.get("again") === "1") });
         return;
       }
-      const toolMatch = /^\/v1\/tools\/([a-z]+)\/(allow|start)$/.exec(url.pathname);
+      const toolMatch = /^\/v1\/tools\/([a-z-]+)\/(allow|start|remove)$/.exec(url.pathname);
       if (method === "POST" && toolMatch?.[1]) {
         const body = await readJsonBody(req);
         if (toolMatch[2] === "allow") await services.tools.allow(toolMatch[1], body.on === true);
-        else services.tools.start(toolMatch[1]);
+        else if (toolMatch[2] === "remove") services.tools.remove(toolMatch[1]);
+        else await services.tools.start(toolMatch[1]);
         sendJson(res, 200, { tools: await services.tools.list(true) });
+        return;
+      }
+      if (method === "GET" && url.pathname === "/v1/stock") {
+        sendJson(res, 200, await stock.list());
+        return;
+      }
+      const stockMatch = /^\/v1\/stock\/([^/]+)$/.exec(url.pathname);
+      if (method === "DELETE" && stockMatch?.[1]) {
+        sendJson(res, 200, await stock.remove(decodeURIComponent(stockMatch[1])));
         return;
       }
 
@@ -744,6 +755,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   });
 
   const { programs = {} } = options;
+  const stock = new StockRoom(options.homeDir, services.tools);
   const live = new Live(server);
   const stage = new Stage(programs.openEditor ?? openUnreal, () => live.address("editor"), () => live.watched);
   live.onWatched = () => stage.watched();

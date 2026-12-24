@@ -71,7 +71,9 @@ export async function tryArcade(html: string, design: ArcadeDesign, signal: Abor
     await page.evaluate(() => (window.__zw.bot(true), window.__zw.frames()));
     let best: Look | undefined, rounds = 0, most = 0, shot = 0;
     const until = Date.now() + spans.plays, step = spans.plays / 4, frames: number[] = [];
-    while (Date.now() < until) {
+    // On a busy computer the clock of a game runs behind. One that got nowhere yet has three times as long to show that it can.
+    const nowhere = () => !rounds && (design.scored ? (best?.score ?? 0) <= 0 : (best?.level ?? 1) <= 1);
+    while (Date.now() < until || (nowhere() && Date.now() < until + spans.plays * 2)) {
       await page.waitForTimeout(400);
       const now = await look(page);
       most = Math.max(most, now.things);
