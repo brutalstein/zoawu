@@ -412,7 +412,8 @@ void AZwHero::Strike()
 	const FVector To = (Who->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
 	const bool bBehind = FVector::DotProduct(Who->GetActorForwardVector(), To) > 0.25f;
 	Facing = Who->GetActorLocation();
-	const bool bWire = bBehind && Has.ContainsByPredicate([this](FName Item) { const AZwThing* Thing = Game->Thing(Item); return Thing && Thing->Spec.Kind == TEXT("wire"); });
+	// The wire is for who the mission is about. Everybody else only sleeps.
+	const bool bWire = bBehind && Who->Spec.Role == TEXT("target") && Has.ContainsByPredicate([this](FName Item) { const AZwThing* Thing = Game->Thing(Item); return Thing && Thing->Spec.Kind == TEXT("wire"); });
 	const float Seconds = Do(bBehind ? TEXT("choke") : TEXT("strike"));
 	Busy = Now + FMath::Clamp(Seconds, 0.6f, 2.2f);
 	Game->Crime(this, 2.5f);
