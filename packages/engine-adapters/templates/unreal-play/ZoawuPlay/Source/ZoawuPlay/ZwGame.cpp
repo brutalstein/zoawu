@@ -520,8 +520,7 @@ void AZwGame::Dress(FName Outfit, AZwPerson* From)
 	Hero->Draw(false);
 	LeaveClothes();
 	Hero->Outfit = Outfit;
-	const FZwDress& Clothes = Look->HeroDress;
-	Hero->Wear(Look->HeroBody.IsEmpty() ? Hero->Spec.Body : Look->HeroBody, Clothes.Collection.IsEmpty() && Clothes.Pieces.IsEmpty() && Clothes.Worn.IsEmpty() ? Hero->Spec.Dress : Clothes, Look->Colour);
+	Hero->Wear(Look->HeroBody.IsEmpty() ? Hero->Spec.Body : Look->HeroBody, Look->HeroDress.Pieces.Num() ? Look->HeroDress : Hero->Spec.Dress, Look->Colour);
 	Sound(TEXT("clothes"), Hero->GetActorLocation());
 	Tell(FString::Printf(TEXT("You are now dressed as: %s"), *Look->Name));
 	Fact(TEXT("wears"), Outfit);

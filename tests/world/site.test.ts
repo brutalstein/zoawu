@@ -51,6 +51,17 @@ describe("a site", () => {
     expect(knowing().map((p) => p.id)).toContain(plan.people.find((p) => p.guards)!.id);
   });
 
+  it("lets nobody see through the clothes in which a story sends the player to them", () => {
+    const plan = atoll(), carrier = plan.people.find((p) => p.carries.length && p.role !== "target")!;
+    const [story] = plan.stories, worn = story!.steps.find((s) => s.when.startsWith("wears:"))!, outfit = worn.when.slice(6);
+    carrier.knows = [...new Set([...carrier.knows, outfit])];
+    carrier.guards = plan.people.find((p) => p.role === "target")!.id; // who guards the target looks closest, and keeps the eye otherwise
+    const knows = () => build(plan).mission.people.find((p) => p.id === carrier.id)!.knows;
+    expect(knows()).toContain(outfit);
+    story!.steps.splice(story!.steps.indexOf(worn) + 1, 0, { ...worn, when: `has:${carrier.carries[0]!}` });
+    expect(knows()).not.toContain(outfit);
+  });
+
   it("has room for every hiding place before the rest of the furniture", () => {
     const plan = atoll(), house = plan.buildings.find((b) => b.rooms.some((r) => r.use === "staff"))!, room = house.rooms.find((r) => r.use === "staff")!;
     const chest = { name: "Chest", kind: "container" as const, in: room.id, by: "" as const, needs: "", does: "", illegal: false, silenced: false, count: 1, says: "" };

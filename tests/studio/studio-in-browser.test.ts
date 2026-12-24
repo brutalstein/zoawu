@@ -368,7 +368,10 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
       tab.setDefaultTimeout(7000);
       await tab.addInitScript((id) => localStorage.setItem("zoawu.project", id), project);
     });
-    afterEach(async () => tab?.close());
+    afterEach(async () => {
+      await tab?.unrouteAll({ behavior: "ignoreErrors" }); // a request may still be on its way when the test is over
+      await tab?.close();
+    });
 
     it.each(["projects", "kits", "mission list", "mission state", "mission plan"])("recovers when loading the %s fails", async (part) => {
       const state = `${api}/play/island/state`;

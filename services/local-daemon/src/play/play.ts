@@ -219,6 +219,26 @@ export class Plays {
     return PlayFileSchema.parse(JSON.parse(readFileSync(file, "utf8")));
   }
 
+  /** The plan that stood before the last new one, if there is one. */
+  hasEarlier = (projectId: string, id: string): boolean => existsSync(this.earlierOf(this.root(projectId), id));
+
+  /** Goes back to the plan before. The two change places, so the same step also undoes itself. */
+  back(projectId: string, id: string): void {
+    if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
+    this.notLeaving(projectId, id);
+    if (!this.hasEarlier(projectId, id)) throw new OrchestratorError("PLAY_NO_EARLIER", "There is no plan before this one.");
+    const { plan } = PlayFileSchema.parse(JSON.parse(readFileSync(this.earlierOf(this.root(projectId), id), "utf8")));
+    this.keepEarlier(projectId, id);
+    this.layPlan(projectId, id, plan);
+  }
+
+  private keepEarlier(projectId: string, id: string): void {
+    const root = this.root(projectId), now = this.fileOf(root, id);
+    if (!existsSync(now)) return;
+    mkdirSync(root.resolveRelative("play/earlier"), { recursive: true });
+    writeFileAtomicSync(this.earlierOf(root, id), readFileSync(now));
+  }
+
   /** Measures a plan out into a place and its mission, and lays both down. */
   lay(projectId: string, id: string, plan: SitePlan): Mission {
     if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
@@ -303,7 +323,7 @@ export class Plays {
       ? (() => {
           const { plan, mission } = this.read(projectId, id);
           const seen = ["plain", ...mission.stories.map((s) => s.id)].map((way) => `Saved/Play/${id}-${way}`);
-          return { name: plan.title, files: [`play/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
+          return { name: plan.title, files: [`play/${id}.json`, `play/earlier/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
         })()
       : { name: this.state(projectId, id).wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission", files: [`Saved/Play/${id}.json`, papersFolder(id)] };
     const removed = trash.put(root, { what: "mission", of: id, name }, files);
@@ -575,6 +595,7 @@ export class Plays {
       const old = existsSync(this.fileOf(this.root(projectId), id)) ? this.read(projectId, id).plan : undefined;
       const plan = await this.write(projectId, wish, old, signal, (said) => this.tell(this.key(projectId, id), said));
       signal.throwIfAborted();
+      this.keepEarlier(projectId, id);
       this.layPlan(projectId, id, plan);
       return `${plan.title}: ${plan.buildings.length} buildings, ${plan.people.length} people, ${plan.stories.length} stories`;
     },
@@ -601,7 +622,7 @@ export class Plays {
       // A move or a sound that is not here has others that stand in for it.
       bringPacks(root, this.store, packsOf(playBook("moves"), playBook("sounds")));
       const people = playBook("people") as Wardrobe;
-      return this.stage(root, id, mission, people, bringPlugins(root, this.store, people.packs).length === 0);
+      return this.stage(root, id, mission, bringPlugins(root, this.store, people.packs).length ? undefined : people);
     },
     plugin: async (projectId, id, signal) => {
       const root = this.root(projectId), project = readUProject(root.canonicalRoot);
@@ -683,7 +704,7 @@ export class Plays {
   };
 
   /** Lays the mission where the plugin looks for it. */
-  private stage(root: SafePathBroker, id: string, mission: Mission, people: Wardrobe, hasCollection: boolean): string {
+  private stage(root: SafePathBroker, id: string, mission: Mission, people: Wardrobe | undefined): string {
     const { hero } = mission;
     const all = [
       // First, so that the player gets the face that fits best, and the same one in every outfit.
@@ -694,8 +715,8 @@ export class Plays {
     const sounds = chooseSounds(playBook("sounds") as SoundBook, "sea", (asset) => hasAsset(root)(asset));
     const target = root.resolveRelative(`Content/Zoawu/Play/${id}.json`);
     mkdirSync(path.dirname(target), { recursive: true });
-    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, dress: dressPeople(all, mission.outfits, people, hasCollection), moves, sounds, lines: spokenLines(root, id, mission), music: stagedMusic(root, id, mission, this.music.program()) })));
-    return `${hasCollection ? "dressed people" : "mannequins with gear (the wardrobe pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
+    writeFileAtomicSync(target, JSON.stringify(stageMission(mission, { bodies: {}, hero: {}, ...(people && { dress: dressPeople(all, mission.outfits, people) }), moves, sounds, lines: spokenLines(root, id, mission), music: stagedMusic(root, id, mission, this.music.program()) })));
+    return `${people ? "dressed people" : "people without clothes (their pack is not on this computer)"}, ${Object.keys(moves.ways).length} ways to walk, ${Object.keys(moves.acts).length} acts, ${Object.keys(sounds.named).length} sounds`;
   }
 
   notLeaving(projectId: string, id: string) {
@@ -704,6 +725,7 @@ export class Plays {
 
   private key = (projectId: string, id: string) => `${projectId}/${id}`;
   private root = (projectId: string) => this.engine.getProjectPathBroker(projectId);
+  private earlierOf = (root: SafePathBroker, id: string) => root.resolveRelative(`play/earlier/${CastIdSchema.parse(id)}.json`);
   private fileOf = (root: SafePathBroker, id: string) => root.resolveRelative(`play/${CastIdSchema.parse(id)}.json`);
   private stateFile = (root: SafePathBroker, id: string) => root.resolveRelative(`Saved/Play/${CastIdSchema.parse(id)}.json`);
 }

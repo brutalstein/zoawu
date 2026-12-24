@@ -52,32 +52,23 @@ describe("who wears what", () => {
     expect(looks[2]).toEqual(looks[0]);
   });
 
-  it("chooses clothes and bone gear by trade for both the cast and the hero", () => {
+  it("chooses clothes by trade for both the cast and the hero", () => {
     const trades = [
       { id: "kitchen-uniform", name: "Head Chef", look: "whites", colour: "#eeece6" },
       { id: "plant-technician", name: "Plant Technician", look: "blue overalls", colour: "#35506e" },
       { id: "wellness", name: "Massage Therapist", look: "white tunic", colour: "#eeece6" },
-      { id: "visitor", name: "Hotel Guest", look: "linen shirt", colour: "#c2b08f" },
     ];
-    const people = trades.flatMap(({ id }) => [who(id, id, "woman", id === "visitor"), who(`hero ${id}`, id, "man")]);
+    const people = trades.flatMap(({ id }) => [who(id, id, "woman"), who(`hero ${id}`, id, "man")]);
     const dressed = dressPeople(people, trades, wardrobe);
     const shapes = trades.map(({ id }) => {
       const parts = ["Top Garment", "Bottom Garment", "Shoes"];
       expect(parts.map((part) => slot(dressed[id]!, part).item)).toEqual(parts.map((part) => slot(dressed[`hero ${id}`]!, part).item));
-      expect(dressed[id]!.worn).toEqual(dressed[`hero ${id}`]!.worn);
       return parts.map((part) => slot(dressed[id]!, part).item);
     });
     expect(shapes).toEqual([
       ["OA_TshirtTkPushCufSlv", "OA_Jeans_slm", "OA_CasualSneakers"],
       ["OA_TshirtLngSlv", "OA_Cargopants", "OA_Boots"],
       ["OA_Sweater", "OA_Jeans_slm", "OA_Loafers"],
-      ["OA_TshirtTkPushCufSlv", "OA_Shorts", "OA_Loafers"],
     ]);
-    expect(dressed["kitchen-uniform"]!.worn?.some((p) => p.bone === "head" && p.shadow)).toBe(true);
-    expect(dressed["plant-technician"]!.worn?.some((p) => p.bone === "pelvis" && p.shadow)).toBe(true);
-    expect(dressed.wellness!.worn?.every((p) => p.bone === "spine_04")).toBe(true);
-    expect(dressed.visitor!.worn).toBeUndefined();
-    const mannequins = dressPeople(people, trades, wardrobe, false);
-    expect(mannequins["hero kitchen-uniform"]).toMatchObject({ pieces: [], worn: dressed["kitchen-uniform"]!.worn });
   });
 });

@@ -213,6 +213,20 @@ describe("a mission on its way from a plan to a game", () => {
     expect(all.list(projectId)).toMatchObject([{ id: "atoll", title: "Still Water", now: null, problem: null }]);
   });
 
+  it("keeps the plan before a new one, and goes back to it and forth again", async () => {
+    stock();
+    const all = plays(undefined, async () => ({ ...atoll(), title: "Another Tide" }));
+    all.lay(projectId, "atoll", atoll());
+    expect(all.hasEarlier(projectId, "atoll")).toBe(false);
+    expect(() => all.back(projectId, "atoll")).toThrow(/no plan before/);
+    await all.make(projectId, "atoll", "plan", { ask: "Another tide", mind: { tool: "claude" } });
+    for (const title of ["Still Water", "Another Tide"]) {
+      all.back(projectId, "atoll");
+      expect(all.read(projectId, "atoll").plan.title).toBe(title);
+    }
+    expect(all.list(projectId)).toHaveLength(1);
+  });
+
   it("gives everybody the recordings that are there, and the words alone where one is missing", async () => {
     stock();
     speaks = true;
