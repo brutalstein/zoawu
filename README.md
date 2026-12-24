@@ -128,7 +128,7 @@ The automated tests run offline, without accounts or keys, on Windows and Linux:
 - **One packaged Unreal game.** It is a Development build and was played only on the computer that made it, and only the direct way.
 - **The frame rate does not hold 60.** In the editor build at 1280×720, fifteen tests of three missions averaged 51 to 75 frames per second on the laptop above, and one frame in a hundred took 23 to 33 ms or longer. The packed game averaged 70. At 2560×1600 it reached 60 only with an internal resolution of 42 %.
 - **Music is not judged by ear.** Zoawu measures level, clipping and the join of a loop, not whether the music is good.
-- **The recorded voices are for non-commercial use.** The model that spoke the lines above does not allow commercial releases, and Zoawu blocks them. VoxCPM2 (Apache-2.0) can take its place from the *Tools* room.
+- **The recorded voices are for non-commercial use.** The model that spoke the lines above does not allow commercial releases. Zoawu blocks them in the Unity release bundle, and says so beside the Windows build of an Unreal mission. VoxCPM2 (Apache-2.0) can take its place from the *Tools* room.
 - **Four makers are not proven yet.** The programs for voices (VoxCPM2), sound effects (MOSS-SoundEffect 2), pictures (Z-Image Turbo) and shapes (TRELLIS.2) are connected and tested with stand-ins only. What they make has not been judged.
 
 The Unity path and its gaps are described in [docs/status.md](docs/status.md).

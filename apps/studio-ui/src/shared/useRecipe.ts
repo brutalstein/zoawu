@@ -53,6 +53,7 @@ interface Room {
   status: string;
   revision: string;
   recording?: boolean;
+  recording_waits?: boolean;
   drawing?: Sketch | null;
 }
 interface Source<R, S extends Room> {
@@ -182,7 +183,7 @@ export function useRecipe<R, S extends Room>(source: Source<R, S>, notify: (mess
         if (stopped) return;
         hear(next);
         if (next.revision !== box.revision && !save.current?.busy()) await load();
-        if (next.status === "working" || next.recording || Date.now() - box.asked < 4000) wait = 90;
+        if (next.status === "working" || (next.recording && !next.recording_waits) || Date.now() - box.asked < 4000) wait = 90;
       } catch (error) {
         complain(error);
         wait = 4000;

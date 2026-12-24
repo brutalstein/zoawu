@@ -589,6 +589,11 @@ describe("a model from words or a picture", () => {
     await none();
     expect(JSON.parse(readFileSync(path.join(root, "Scans/own_vase/source.json"), "utf8"))).toMatchObject({ source: "own file", license: "unknown" });
 
+    make = async () => { throw new Error("Cannot open C:\\Users\\somebody\\model.gguf"); };
+    await knock("POST", "/make", { words: "Bowl", size: 30, picture: PNG.toString("base64") });
+    await expect.poll(async () => (await knock("GET", "/make")).json.making[0]?.problem).toBe("Cannot open model.gguf");
+    await knock("DELETE", `/make/${(await knock("GET", "/make")).json.making[0].id}`);
+
     make = (_exe, _args, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
     const { making } = (await knock("POST", "/make", { words: "Lamp", size: 30, picture: PNG.toString("base64") })).json;
     await knock("POST", "/make", { words: "Chair", size: 90, picture: PNG.toString("base64") });

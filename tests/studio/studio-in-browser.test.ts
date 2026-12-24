@@ -458,6 +458,19 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
       expect(requests).toBe(when === "disconnect" ? 4 : 3);
     }, SLOW);
 
+    it("asks only for the events that are new", async () => {
+      const event = (cursor: number) => ({ cursor, project_id: project, task_id: null, event_type: `thing.${cursor}`, payload: {}, created_at: new Date().toISOString() });
+      const asked: string[] = [];
+      await tab.route("**/v1/events?**", (route) => {
+        const after = new URL(route.request().url()).searchParams.get("after")!;
+        asked.push(after);
+        return route.fulfill({ json: { events: after === "0" ? [event(1), event(7)] : after === "7" ? [event(8)] : [] } });
+      });
+      await go("play");
+      await expect.poll(() => asked, { timeout: 20_000 }).toContain("8");
+      expect(asked.lastIndexOf("0")).toBeLessThan(asked.indexOf("7"));
+    }, SLOW);
+
     it("accepts only one Generate submission while the request is pending", async () => {
       const answer = Promise.withResolvers<void>();
       let requests = 0;

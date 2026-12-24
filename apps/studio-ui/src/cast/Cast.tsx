@@ -534,7 +534,7 @@ function Stage(props: {
   const hush = () => cast.after(() => castApi.hush(props.projectId, props.id));
   const says =
     drawing ? `${nameOfTool(words.minds, state!.drawing!.by)} ${state!.drawing!.waits ? `works on ${props.id} after the ones before` : `is working on ${props.id}. Go on meanwhile`}`
-    : state?.recording ? "Recording the line"
+    : state?.recording ? (state.recording_waits ? "The recording waits until the computer is done with something else" : "Recording the line")
     : status === "opening" ? "Opening Unreal in the background. This takes about a minute"
     : status === "closing" ? `Putting ${props.id} away`
     : status === "working" ? (live?.of && making ? `Filming ${state?.part}: picture ${live.of[0]} of ${live.of[1]}` : (WORK[state?.part ?? ""] ?? `Photographing ${state?.part ?? ""}`))

@@ -531,7 +531,7 @@ function News(props: { film: FilmHandle; state: FilmState; name: string; names: 
   const drawing = atWork(state.drawing);
   const says = drawing
     ? `${nameOfTool(words.minds, state.drawing!.by)} ${state.drawing!.waits ? "writes the scene after the ones before it" : "is writing the scene. Go on working meanwhile"}`
-    : (working(state, film, props.name, names) ?? (state.recording ? "Recording the voices. Go on meanwhile" : undefined));
+    : (working(state, film, props.name, names) ?? (state.recording ? (state.recording_waits ? "The recording waits until the computer is done with something else" : "Recording the voices. Go on meanwhile") : undefined));
   const failure = state.status === "failed" ? state.log?.at(-1)?.trim().split("\n").at(-1) : (state.problem ?? state.drawing?.problem);
   const said = state.drawing?.said;
   return (

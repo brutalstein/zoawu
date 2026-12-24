@@ -113,16 +113,21 @@ export function App() {
     if (ollama === "ready") void studioApi.localModels().then((r) => setModels(r.models), () => undefined);
   }, [ollama]);
 
+  const heard = useRef<{ id: string; events: JobEventItem[] }>({ id: "", events: [] });
   const refresh = useCallback(async () => {
     if (!projectId) return;
+    // The history only grows, so only what is new is asked for.
+    const before = heard.current.id === projectId ? heard.current.events : [];
     try {
       const [project, assets, tasks, events, bible] = await Promise.all([
         studioApi.getProject(projectId),
         studioApi.listAssets(projectId),
         studioApi.listTasks(projectId),
-        studioApi.listEvents(0, projectId),
+        studioApi.listEvents(before.at(-1)?.cursor ?? 0, projectId),
         studioApi.listBible(projectId),
       ]);
+      const all = [...before, ...events.events];
+      heard.current = { id: projectId, events: all };
       setData({
         id: projectId,
         project: project.project,
@@ -132,7 +137,7 @@ export function App() {
         gdd: project.gdd,
         assets: assets.assets,
         tasks: tasks.tasks,
-        events: events.events,
+        events: all,
         bible: bible.entries,
       });
       settled(UNREACHABLE);

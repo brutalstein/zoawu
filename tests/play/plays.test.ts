@@ -544,6 +544,16 @@ describe("a mission on its way from a plan to a game", () => {
     }
   });
 
+  it("shows the other missions when the file of one cannot be read, and lets that one be removed", () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    all.lay(projectId, "broken", atoll());
+    writeFileSync(path.join(root, "play/broken.json"), JSON.stringify({ plan: {}, mission: {} }));
+    expect(all.list(projectId).map((m) => [m.id, m.title, m.problem])).toEqual([["atoll", atoll().title, null], ["broken", "broken", expect.stringContaining("cannot be read")]]);
+    all.remove(projectId, "broken", new Trash());
+    expect(all.list(projectId).map((m) => m.id)).toEqual(["atoll"]);
+  });
+
   it("packs a game only when asked, and calls it packed when the packed one was won", async () => {
     const tried: Array<string | undefined> = [];
     const all = plays(async ({ exe }) => (tried.push(exe), { won: true, told: [], seconds: 1 }));
@@ -558,6 +568,9 @@ describe("a mission on its way from a plan to a game", () => {
     errors = [];
     const state = await all.make(projectId, "atoll", "pack");
     expect([state.problem, state.went.map((w) => w.step)]).toEqual([null, ["test", "pack"]]);
+    expect(state.went.at(-1)?.said).toBe("Builds/atoll/Windows, played to the end");
+    vi.spyOn(engine, "exportAuditReport").mockReturnValueOnce({ rights_blockers: ["Voice recording a.wav has no verified commercial-use rights"] } as ReturnType<typeof engine.exportAuditReport>);
+    expect((await all.make(projectId, "atoll", "pack")).went.at(-1)?.said).toContain("Not for sale yet, 1 thing has no commercial rights: Voice recording a.wav");
     expect(tried.at(-1)).toMatch(/Builds.atoll.Windows.Game.Binaries.Win64.Game\.exe$/);
   });
 

@@ -9,6 +9,7 @@ import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type Zoawu
 import { discoverUnrealInstallations, killProcessTree } from "@zoawu/engine-adapters";
 import type { z } from "zod";
 import type { Removed, Thing, Trash } from "./trash.js";
+import { hidePaths } from "../play/takes.js";
 
 export const WORKERS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "workers");
 
@@ -191,7 +192,8 @@ export class Stage {
   }
 
   problem(room: Room): string | null {
-    return this.problems.get(room.out) ?? null;
+    const problem = this.problems.get(room.out);
+    return problem ? hidePaths(problem) : null;
   }
 
   private lay(room: Room) {
@@ -419,6 +421,14 @@ export abstract class Rooms<Recipe, Desk> {
   }
   protected parsed(bytes: Buffer): Recipe {
     return this.recipe.parse(JSON.parse(bytes.toString("utf8")));
+  }
+  /** For lists: one file that cannot be read must not take the others out of sight. */
+  protected readable(root: SafePathBroker, id: string): Recipe | undefined {
+    try {
+      return this.parsed(this.recipeBytes(root, id));
+    } catch {
+      return undefined;
+    }
   }
   protected write(file: string, recipe: Recipe): string {
     const bytes = Buffer.from(`${JSON.stringify(recipe, null, 1)}\n`);

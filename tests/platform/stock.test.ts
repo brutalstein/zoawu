@@ -50,6 +50,22 @@ describe("the room that things take", () => {
     expect((await measured()).items.map((i) => [i.id, i.name, i.needed, i.bytes])).toEqual([["pack.Old_Rocks", "Old Rocks", false, 5], ["leftover.Intermediate", "Build leftovers", false, 7]]);
   });
 
+  it("names a download that was stopped, and lets it go", async () => {
+    put("tools/pictures.coming/kit/model.gguf.part", 40);
+    const { items } = await measured();
+    expect(items).toMatchObject([{ id: "leftover.pictures", kind: "leftover", bytes: 40 }]);
+    await stock.remove("leftover.pictures");
+    expect(readdirSync(path.join(home, "tools"))).toEqual([]);
+  });
+
+  it("keeps a running download out of the list", async () => {
+    const tools = new Tools(home, []);
+    vi.spyOn(tools, "fetching").mockImplementation((id) => id === "pictures");
+    stock = new StockRoom(home, tools);
+    put("tools/pictures.coming/kit/model.gguf.part", 40);
+    expect((await measured()).items).toEqual([]);
+  });
+
   it("deletes only what it has named", async () => {
     put("warehouse/Content/Zoawu/x.uasset", 5);
     put("state/zoawu.db", 5);

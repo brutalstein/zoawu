@@ -46,6 +46,7 @@ import {
   mindProviders,
 } from "@zoawu/providers";
 import { Tools } from "./tools.js";
+import { hidePaths } from "../play/takes.js";
 
 const SOUND_DIR = "Assets/Zoawu/Audio";
 /** Unity loads what is in a Resources folder by name, so the scene does not change with the words. */
@@ -777,6 +778,6 @@ function failFrom(
     err instanceof PolicyViolationError || err instanceof OrchestratorError
       ? err.code
       : "EXECUTION_ERROR";
-  const msg = err instanceof Error ? err.message : String(err);
+  const msg = hidePaths(err instanceof Error ? err.message : String(err));
   return { task: services.engine.failTask(task.task_id, workerId, code, msg), evidenceId: "" };
 }

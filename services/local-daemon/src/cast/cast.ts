@@ -169,7 +169,7 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
     const root = this.root(projectId);
     const recording = this.recordings.of(this.recipeFile(root, id));
     const status = super.status(projectId, id);
-    return { ...status, recording: recording.running, problem: status.problem ?? recording.problem, takes: this.takes(root, id) };
+    return { ...status, recording: recording.running, recording_waits: recording.waits, problem: status.problem ?? recording.problem, takes: this.takes(root, id) };
   }
 
   /** Recordings lie next to the recipes. */
@@ -192,7 +192,7 @@ export class Cast extends Rooms<CastRecipe, CastDesk> {
   }
 
   private leading(root: SafePathBroker, id: string): string | null {
-    const mix = Object.entries(this.parsed(this.recipeBytes(root, id)).face?.mix ?? {});
+    const mix = Object.entries(this.readable(root, id)?.face?.mix ?? {});
     return mix.sort(([, a], [, b]) => b - a)[0]?.[0] ?? null;
   }
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Stock, StockItem } from "@zoawu/contracts";
 import { OrchestratorError, SafePathBroker } from "@zoawu/core";
 import { OLLAMA, packsOf, playBook } from "@zoawu/engine-adapters";
+import { KITS } from "./kits.js";
 import { musicProgram, program, type Tools } from "./tools.js";
 
 const FRESH_MS = 10 * 60_000;
@@ -82,7 +83,7 @@ export class StockRoom {
   }
 
   private async things(): Promise<Thing[]> {
-    return [...this.programs(), ...this.packs(), ...(await models())];
+    return [...this.programs(), ...this.downloads(), ...this.packs(), ...(await models())];
   }
 
   private programs(): Thing[] {
@@ -111,6 +112,16 @@ export class StockRoom {
         },
       }];
     });
+  }
+
+  /** What a stopped download has left. The next try goes on from it. */
+  private downloads(): Thing[] {
+    return KITS.filter(({ id }) => !this.tools.fetching(id) && existsSync(path.join(this.homeDir, "tools", `${id}.coming`))).map(({ id, card }): Thing => ({
+      id: `leftover.${id}`, name: `Unfinished download of ${card.name}`, kind: "leftover", needed: false,
+      about: "It was stopped before it was done.", back: "Install it under Tools, and it is fetched from the beginning.",
+      size: () => path.join(this.homeDir, "tools", `${id}.coming`),
+      remove: () => this.away(this.homeDir, `tools/${id}.coming`),
+    }));
   }
 
   private packs(): Thing[] {

@@ -3,6 +3,8 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { OrchestratorError, type SafePathBroker } from "@zoawu/core";
 import { runAudioWorker } from "../play/audio-worker.js";
+import { hidePaths } from "../play/takes.js";
+import type { Line } from "../runtime/line.js";
 import { unreal } from "../runtime/room.js";
 import type { VoiceProgram } from "../runtime/tools.js";
 
@@ -39,9 +41,9 @@ export const recordLines: Recorder = async ({ recipe, voice, signal }) => {
 
 /** What is being recorded, for whom, and what went wrong. */
 export class Recordings {
-  private readonly now = new Map<string, { running: boolean; problem?: string; end?: AbortController; over?: Promise<void> }>();
+  private readonly now = new Map<string, { running: boolean; waits?: boolean; problem?: string; end?: AbortController; over?: Promise<void> }>();
 
-  constructor(private readonly recorder: Recorder = recordLines) {}
+  constructor(private readonly recorder: Recorder = recordLines, private readonly line: Line) {}
 
   checkDestinations(root: SafePathBroker, files: readonly string[]): void {
     for (const file of files) {
@@ -56,14 +58,17 @@ export class Recordings {
     if (this.now.get(key)?.running) throw new OrchestratorError("VOICE_BUSY", "A recording is still running.");
     const recipe = list();
     const end = new AbortController();
-    const recording: { running: boolean; problem?: string; end?: AbortController; over?: Promise<void> } = { running: true, end };
-    const work = Promise.resolve()
-      .then(() => this.recorder({ recipe, voice, signal: end.signal }))
+    const recording: { running: boolean; waits?: boolean; problem?: string; end?: AbortController; over?: Promise<void> } = { running: true, end };
+    const work = this.line
+      .take(end.signal, () => (recording.waits = true), () => {
+        recording.waits = false;
+        return this.recorder({ recipe, voice, signal: end.signal });
+      })
       .catch((error: unknown) => {
-        recording.problem = `The line was not recorded: ${error instanceof Error ? error.message : String(error)}`;
+        recording.problem = `The line was not recorded: ${hidePaths(error instanceof Error ? error.message : String(error))}`;
       })
       .finally(() => {
-        recording.running = false;
+        recording.running = recording.waits = false;
         delete recording.end;
         delete recording.over;
         done();
@@ -84,9 +89,9 @@ export class Recordings {
     await Promise.race([Promise.all(active.map((r) => r.over)), sleep(STOP_MS, undefined, { ref: false })]);
   }
 
-  of(key: string): { running: boolean; problem: string | null } {
-    const { running = false, problem = null } = this.now.get(key) ?? {};
-    return { running, problem };
+  of(key: string): { running: boolean; /** Something else has the computer. */ waits: boolean; problem: string | null } {
+    const { running = false, waits = false, problem = null } = this.now.get(key) ?? {};
+    return { running, waits, problem };
   }
 }
 
