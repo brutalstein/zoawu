@@ -10,7 +10,6 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NavigationData.h"
@@ -136,8 +135,6 @@ AActor* AZwPerson::PutOn(UClass* Class)
 
 void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Tint)
 {
-	for (UStaticMeshComponent* Piece : Gear) Piece->DestroyComponent();
-	Gear.Reset();
 	Frame = nullptr;
 	if (IsValid(Skin)) Skin->Destroy();
 	Skin = nullptr;
@@ -196,45 +193,6 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 	// A body that came with nothing to hit has no weight or shape yet.
 	Now->RecreatePhysicsState();
 	Hold();
-	PutOnGear(Now, Dress.Worn);
-}
-
-void AZwPerson::PutOnGear(USkeletalMeshComponent* Now, const TArray<FZwWorn>& Worn)
-{
-	const USkeletalMesh* Asset = Now->GetSkeletalMeshAsset();
-	if (!Asset || Worn.IsEmpty()) return;
-	const FReferenceSkeleton& Bones = Asset->GetRefSkeleton();
-	UMaterialInterface* Cloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	for (const FZwWorn& Piece : Worn)
-	{
-		const int32 Bone = Bones.FindBoneIndex(Piece.Bone);
-		if (Bone == INDEX_NONE) continue;
-		UStaticMesh* Shape = LoadObject<UStaticMesh>(nullptr, *Piece.Mesh);
-		if (!Shape) continue;
-
-		FTransform Rest = Bones.GetRefBonePose()[Bone];
-		for (int32 Parent = Bones.GetParentIndex(Bone); Parent != INDEX_NONE; Parent = Bones.GetParentIndex(Parent))
-			Rest *= Bones.GetRefBonePose()[Parent];
-		// These bodies face +Y in mesh space. Fit in that space, then move with the bone.
-		const FVector At = Rest.GetTranslation() + FVector(-Piece.At.Y, Piece.At.X, Piece.At.Z);
-		const FQuat Turn(FVector(0, 1, 0), FMath::DegreesToRadians(Piece.Tilt));
-		UStaticMeshComponent* On = NewObject<UStaticMeshComponent>(this);
-		On->SetMobility(EComponentMobility::Movable);
-		On->SetStaticMesh(Shape);
-		On->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		On->SetGenerateOverlapEvents(false);
-		On->SetCanEverAffectNavigation(false);
-		On->SetCastShadow(Piece.Shadow);
-		On->SetupAttachment(Now, Piece.Bone);
-		On->SetRelativeTransform(FTransform(Turn, At, Piece.Scale).GetRelativeTransform(Rest));
-		if (Cloth)
-		{
-			if (UMaterialInstanceDynamic* Dye = On->CreateDynamicMaterialInstance(0, Cloth)) Dye->SetVectorParameterValue(TEXT("Color"), Piece.Colour);
-		}
-		Gear.Add(On);
-		On->RegisterComponent();
-		On->SetCullDistance(4500);
-	}
 }
 
 void AZwPerson::Hold()

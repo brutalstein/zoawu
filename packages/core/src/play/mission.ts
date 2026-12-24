@@ -173,11 +173,7 @@ export function chooseSounds(book: SoundBook, place: string, has: (asset: string
 }
 
 const dressed = (dress: Dress | undefined) =>
-  dress && {
-    Collection: dress.collection, Actor: dress.actor,
-    Pieces: dress.pieces.map((p) => ({ Slot: p.slot, Item: p.item, Dyes: Object.fromEntries(Object.entries(p.dyes ?? {}).map(([k, hex]) => [k, colour(hex)])), Numbers: p.numbers ?? {} })),
-    Worn: dress.worn?.map((p) => ({ Mesh: p.mesh, Bone: p.bone, At: vector(p.at), Scale: vector(p.scale), Tilt: p.tilt ?? 0, Colour: colour(p.colour), Shadow: p.shadow ?? false })),
-  };
+  dress && { Collection: dress.collection, Actor: dress.actor, Pieces: dress.pieces.map((p) => ({ Slot: p.slot, Item: p.item, Dyes: Object.fromEntries(Object.entries(p.dyes ?? {}).map(([k, hex]) => [k, colour(hex)])), Numbers: p.numbers ?? {} })) };
 const vector = ([x, y, z]: Vector) => ({ X: x, Y: y, Z: z });
 const colour = (hex: string) => {
   const part = (at: number) => {

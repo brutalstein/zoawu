@@ -124,19 +124,24 @@ const SMALL: Partial<Record<MissionThing["kind"], number>> = { poison: 0.45, too
 
 /**
  * Clothes that a story has the player put on are good for what it sends them to do in them, whatever the plan says:
- * they may be worn where that is, the target does not see through them, and of the others only every third who would.
+ * they may be worn where that is, the target does not see through them, nor does whoever carries what the story wants next,
+ * and of the others only every third who would.
  */
 function wearable(plan: SitePlan): SitePlan {
-  const more = new Map<string, Set<string>>(), all = new Set<string>();
+  const more = new Map<string, Set<string>>(), all = new Set<string>(), fooled = new Map<string, Set<string>>();
+  const note = (to: Map<string, Set<string>>, key: string, outfit: string) => void to.set(key, (to.get(key) ?? new Set()).add(outfit));
   for (const { steps } of plan.stories) {
     let worn = "";
     for (const { when } of steps) {
       const [what, id = ""] = when.split(":"), thing = plan.things.find((t) => t.id === id);
       if (what === "wears") all.add((worn = id));
-      else if (worn && thing) more.set(thing.in, (more.get(thing.in) ?? new Set()).add(worn));
+      else if (worn && thing) {
+        note(more, thing.in, worn);
+        if (what === "has") for (const p of plan.people) if (p.carries.includes(id)) note(fooled, p.id, worn);
+      }
     }
   }
-  const people = plan.people.map((p) => ({ ...p, knows: p.role === "target" ? p.knows.filter((o) => !all.has(o)) : p.knows }));
+  const people = plan.people.map((p) => ({ ...p, knows: p.knows.filter((o) => !(p.role === "target" ? all : fooled.get(p.id))?.has(o)) }));
   // Who stays close to somebody looks closest, then other guards.
   const keen = (p: SitePlan["people"][number]) => (p.guards ? 0 : p.role === "guard" ? 1 : 2);
   for (const outfit of all) {
