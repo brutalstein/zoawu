@@ -11,8 +11,8 @@ type Answer = { ask: string; answer: string };
 const labelOf = (step: PlayStep | "ask") => (step === "ask" ? "Questions" : STEPS.find(([s]) => s === step)![1]);
 const EXAMPLES = [
   ["Private island", "One target on a private island in the Maldives. He leaves at sunset. Many ways to get to him, and nobody may know I was there."],
-  ["Winter hotel", "A grand hotel in the Alps, snowed in for one night. The target owns it, and every guest has a reason to want him gone."],
-  ["Harbour at night", "A smuggler closes his last deal in an old harbour at night, in the rain. I come as a dock worker."],
+  ["Diving station", "A smuggler hides behind a diving school on a small reef. Tonight he sells his last secret. I arrive as one of the divers."],
+  ["Beach wedding", "The bride's father is the target, at sunset, in front of all the guests. It has to look like an accident."],
 ] as const;
 
 interface ChatProps {

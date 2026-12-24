@@ -1,4 +1,4 @@
-import type { Project } from "@zoawu/contracts";
+import { SitePlanSchema, type Project } from "@zoawu/contracts";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, type MindChoice } from "../runtime/minds.js";
@@ -6,11 +6,11 @@ import type { PlayStep } from "./play.js";
 
 /** What the Studio wants to know before it begins. The person takes an option, or says it in other words. */
 const QuestionSchema = z.object({
-  ask: z.string().min(3).max(160),
+  ask: z.string().min(3).max(240),
   options: z.array(z.string().min(1).max(60)).min(2).max(4),
 });
 export type Question = z.infer<typeof QuestionSchema>;
-export const AnswersSchema = z.array(z.object({ ask: z.string().min(1).max(160), answer: z.string().trim().min(1).max(400) })).max(6);
+export const AnswersSchema = z.array(z.object({ ask: z.string().min(1).max(240), answer: z.string().trim().min(1).max(400) })).max(6);
 export type Answer = z.infer<typeof AnswersSchema>[number];
 
 /** One line of the chat about a mission: words of the person or the Studio, or a tool at work with what it reported. */
@@ -65,6 +65,9 @@ export const PLAIN_QUESTIONS: Question[] = [
   { ask: "What should it feel like?", options: ["Calm and clever", "Tense", "Darkly funny"] },
 ];
 
+/** What a game can hold today, so that nobody is offered what they will not get. */
+const CAN = `The game can only have: ${SitePlanSchema.shape.land.shape.look.options.join(", ")} land by the sea, at any hour, clear to cloudy, no rain or snow; houses of one or two storeys; guards on foot with pistols, a bodyguard; disguises, a silenced pistol, a wire, coins; poison and staged accidents (crushed, electrocuted, drowned, blown up); escape by boat or on foot. No animals, vehicles to drive, cameras, rifles, dialogue to choose.`;
+
 /** One short question to the mind, once for each new mission. The whole of what this chat costs: all else in it is told by the tools themselves. */
 export async function openQuestions(services: LocalRuntimeServices, mind: MindChoice, input: { project: Project; ask: string; signal: AbortSignal }): Promise<Question[]> {
   const { questions } = await askJson(services, mind, {
@@ -72,7 +75,7 @@ export async function openQuestions(services: LocalRuntimeServices, mind: MindCh
     schema: z.object({ questions: z.array(QuestionSchema).max(4) }),
     signal: input.signal,
     quick: true,
-    prompt: `Somebody wants this mission of a stealth game:\n${input.ask}\n\nAsk up to 4 questions whose answers would change the game most and that the wish leaves open: place, time, target, guards, mood, a way they want to see. None if all is said. One short sentence each, 2 to 4 options of at most 5 words, in the language of the wish.`,
+    prompt: `Somebody wants this mission of a stealth game:\n${input.ask}\n\n${CAN} Offer nothing else. If the wish needs something else, the first question says in a few words what is not possible yet and offers what comes nearest.\n\nAsk up to 4 questions whose answers would change the game most and that the wish leaves open: place, time, target, guards, mood, a way they want to see. None if all is said. One short sentence each, 2 to 4 options of at most 5 words, in the language of the wish.`,
   });
   return questions;
 }
