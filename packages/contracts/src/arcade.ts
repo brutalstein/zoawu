@@ -3,6 +3,15 @@ import { HexColorSchema } from "./forge.js";
 
 const Word = z.string().trim().min(1).max(40);
 
+export const ARCADE_READY_SOUNDS = ["tap", "jump", "coin", "good", "pop", "hit", "boom", "whoosh", "shoot", "power", "bad", "step", "slide", "clink", "wobble"] as const;
+const reserved = new Set<string>([...ARCADE_READY_SOUNDS, "note", "win", "lose"]);
+const OwnSound = z.object({
+  id: z.string().regex(/^[a-z][a-z0-9-]{0,23}$/).refine((id) => !reserved.has(id), "Use a new sound name"),
+  caption: z.string().trim().min(1).max(160),
+  seconds: z.number().min(0.2).max(3),
+  fallback: z.enum(ARCADE_READY_SOUNDS),
+});
+
 /** A light game: quick rounds in two or three dimensions, for a phone, a browser or a computer. What it does is in its script. */
 export const ArcadeDesignSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/),
@@ -21,6 +30,7 @@ export const ArcadeDesignSchema = z.object({
   pixel: z.boolean(),
   colors: z.object({ back: HexColorSchema, ink: HexColorSchema, accent: HexColorSchema, onAccent: HexColorSchema, main: HexColorSchema, second: HexColorSchema, good: HexColorSchema, bad: HexColorSchema }),
   music: z.object({ mood: z.enum(["happy", "calm", "tense", "epic", "spooky"]), bpm: z.number().int().min(60).max(180), key: z.number().int().min(0).max(11) }),
+  sounds: z.array(OwnSound).max(6).refine((sounds) => new Set(sounds.map(({ id }) => id)).size === sounds.length, "Sound names must differ").optional(),
   /** `simple`: things that move, fall and touch, quick for hundreds. `solid`: true bodies that roll, stack, swing and tip over. */
   physics: z.enum(["simple", "solid"]),
   /** Ready pictures that come along, by their names in the Fluent set, such as `fox` or `gem-stone`. */

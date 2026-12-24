@@ -97,6 +97,14 @@
   padding: 0;
   border: 0;
 }
+.arcade-sounds {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.arcade-sounds select {
+  min-width: 0;
+}
 .arcade-colors {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

@@ -13,7 +13,7 @@ import { Workspace } from "../shared/Workspace";
 const LOOK_MS = 1200;
 const STEPS = [["write", "Game"], ["try", "Play test"], ["look", "Polish"], ["export", "Files"]] as const;
 const ABOUT: ChatAbout = {
-  labels: Object.fromEntries(STEPS),
+  labels: { ...Object.fromEntries(STEPS), sounds: "Sound effects" },
   hello: "Say it once. I ask what is still open, write the game, play it on a phone and a computer, and put right what I find.",
   examples: [
     ["Stacking tower", "A calm one-tap game: slices of cake swing across, and I stack them as high as I can."],
@@ -202,7 +202,12 @@ export function Arcade(props: ArcadeProps) {
         )}
         {!state.files.length && <p className="hint">The files come when the game holds.</p>}
       </section>
-      <Look key={projectId} design={design} disabled={Boolean(now)} tune={async (change) => take(await arcadeApi.tune(projectId, change))} failed={say} />
+      <Look key={projectId} design={design} disabled={Boolean(now)} tune={async (change) => take(await arcadeApi.tune(projectId, change))} failed={say}>
+        {design.sounds?.length && state.sounds && (
+          <Sounds sounds={design.sounds} status={state.sounds} disabled={Boolean(now) || pending}
+            play={(id) => arcadeApi.sound(projectId, id)} again={() => void act(() => arcadeApi.soundsAgain(projectId))} failed={say} />
+        )}
+      </Look>
       {design.goals.length > 0 && (
         <section>
           <h2>Goals over many rounds</h2>
@@ -278,7 +283,7 @@ async function markOf(data: { x?: unknown; y?: unknown; near?: unknown; picture?
 }
 
 /** Colours and music by hand. The game shows them at once, and no mind is asked. */
-function Look({ design, disabled, tune, failed }: { design: ArcadeDesign; disabled: boolean; tune: (change: Tune) => Promise<void>; failed: (error: unknown) => void }) {
+function Look({ design, disabled, tune, failed, children }: { design: ArcadeDesign; disabled: boolean; tune: (change: Tune) => Promise<void>; failed: (error: unknown) => void; children?: React.ReactNode }) {
   const [own, setOwn] = useState<{ colors: Partial<ArcadeDesign["colors"]>; music: Partial<ArcadeDesign["music"]> }>({ colors: {}, music: {} });
   const work = useRef({ tune, failed });
   work.current = { tune, failed };
@@ -311,6 +316,38 @@ function Look({ design, disabled, tune, failed }: { design: ArcadeDesign; disabl
         </select>
         <Slider label="Tempo" shown={`${music.bpm}`} value={music.bpm} min={60} max={180} step={2} onChange={(bpm) => change({ ...own, music: { ...own.music, bpm } })} />
       </fieldset>
+      {children}
     </section>
+  );
+}
+
+function Sounds({ sounds, status, disabled, play, again, failed }: {
+  sounds: NonNullable<ArcadeDesign["sounds"]>;
+  status: NonNullable<ArcadeState["sounds"]>;
+  disabled: boolean;
+  play: (id: string) => Promise<Blob>;
+  again: () => void;
+  failed: (error: unknown) => void;
+}) {
+  const [picked, pick] = useState<string>();
+  const sound = sounds.find(({ id }) => id === picked) ?? sounds[0]!;
+  const listen = async () => {
+    const url = URL.createObjectURL(await play(sound.id));
+    const audio = new Audio(url), free = () => URL.revokeObjectURL(url);
+    audio.onended = free;
+    audio.onerror = free;
+    await audio.play().catch((error: unknown) => { free(); throw error; });
+  };
+  return (
+    <>
+      <div className="arcade-sounds">
+        <select aria-label="Own sounds" value={sound.id} onChange={(event) => pick(event.target.value)} title={sound.caption}>
+          {sounds.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+        </select>
+        <button type="button" className="btn" disabled={!status.made.includes(sound.id)} onClick={() => void listen().catch(failed)}>Play</button>
+        {status.kit && <button type="button" className="btn" disabled={disabled} onClick={again}>Make them again</button>}
+      </div>
+      {!status.kit && <p className="hint">Install Sound effects in the Tools room to make these sounds.</p>}
+    </>
   );
 }

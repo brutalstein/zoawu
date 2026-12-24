@@ -1,4 +1,4 @@
-import { ArcadeDesignSchema, type ArcadeDesign, type Project } from "@zoawu/contracts";
+import { ARCADE_READY_SOUNDS, ArcadeDesignSchema, type ArcadeDesign, type Project } from "@zoawu/contracts";
 import { misspelt, unknownArt } from "@zoawu/engine-adapters";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
@@ -38,7 +38,8 @@ Z, for every game:
 - Z.on("tap"|"press"|"release"|"move", (x,y)=>…), Z.on("drag", (dx,dy,x,y)=>…), Z.on("swipe", (dir)=>…) with "left" "right" "up" "down", Z.on("key"|"keyup", (name)=>…). Names of keys: left right up down action other (arrows or WASD, Space, X). Z.keys.left and so on while held. Z.pointer {x,y,down}. Z.pad(["left","right","action"]) shows thumb buttons on phones for them.
   EVERY game must work wholly by finger AND wholly by keys or mouse.
 - Z.add(points), Z.tell({score, level, lives}), Z.win(), Z.lose() end the round. Z.say(text) shows a short line. Z.best.
-- Z.sound(name, pitch): tap jump coin good pop hit boom whoosh shoot power bad step slide clink wobble. Z.tone(n) plays the n-th tone of the scale. Sounds and music share one key, so n counting up is a melody that fits. Music grows by itself with the round; Z.heat(0..1) lifts it at once for a big moment. Z.pulse goes from 1 to 0 with each beat: let scenery and pickups breathe with it.
+- Z.sound(name, pitch): ${ARCADE_READY_SOUNDS.join(" ")}. Z.tone(n) plays the n-th tone of the scale. Sounds and music share one key, so n counting up is a melody that fits. Music grows by itself with the round; Z.heat(0..1) lifts it at once for a big moment. Z.pulse goes from 1 to 0 with each beat: let scenery and pickups breathe with it.
+  Optional design.sounds: up to six {id, caption (English), seconds (0.2–3), fallback (a ready name)}. Use Z.sound(id); the fallback plays until its take is made.
 - Z.streak() one more in a row: it sounds a tone higher each time, shows ×2, ×3… and answers what a point is worth now; Z.streak(0) breaks it.
 - Time of the round: Z.time in seconds, Z.ramp(from, to, seconds) for anything that grows harder and settles, Z.tide (0 to 1) swells and leaves room to breathe: use it for how much comes. Z.every(seconds or a function, work) answers a function that ends it, Z.after(seconds, work).
 - Feel: Z.squash(thing, 0.25), Z.freeze(ms) for a blow, Z.slow(to, seconds) for a great moment, Z.flash(color), Z.shake(strength), Z.buzz(ms).

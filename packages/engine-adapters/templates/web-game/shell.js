@@ -1,5 +1,5 @@
 /*
- * What every light game of Zoawu shares: the picture at any size, fingers, mouse and keys, sound without files,
+ * What every light game of Zoawu shares: the picture at any size, fingers, mouse and keys, sound,
  * the first screen, score, pause and end, and a way to let the game play itself. The game itself comes after it.
  */
 (() => {
@@ -79,12 +79,26 @@
     win: (t) => run(t, [0, 2, 3, 5, 7, 8], 0.09, 0.45, 0.24, "triangle"),
     lose: (t) => run(t, [-2, -3, -4, -5], 0.14, 0.38, 0.26, "triangle"),
   };
-  const heard = {};
+  const own = new Map(D.sounds?.map(({ id, fallback }) => [id, fallback]));
+  const takes = new Map(Object.entries(window.TAKES ?? {})), decoded = new Map(), heard = new Map();
   const sound = (name, pitch = 1) => {
-    if (!audio || audio.state !== "running" || quiet || !SOUNDS[name]) return;
+    if (!audio || audio.state !== "running" || quiet) return;
+    const ready = own.get(name) ?? name, take = own.has(name) && takes.get(name);
+    if (!Object.hasOwn(SOUNDS, ready)) return;
     const t = audio.currentTime;
-    if (t - (heard[name] ?? -1) < 0.03) return; // a hundred at once are one
-    heard[name] = t; safely(() => SOUNDS[name](t, clamp(pitch, 0.25, 4)));
+    if (t - (heard.get(name) ?? -1) < 0.03) return; // a hundred at once are one
+    heard.set(name, t);
+    const rate = clamp(pitch, 0.25, 4);
+    if (!take) return safely(() => SOUNDS[ready](t, rate));
+    if (!decoded.has(name)) decoded.set(name, Promise.resolve().then(() => audio.decodeAudioData(Uint8Array.from(atob(take.wav), (c) => c.charCodeAt(0)).buffer)).catch(() => null));
+    void decoded.get(name).then((buffer) => {
+      if (quiet || audio.state !== "running") return;
+      safely(() => {
+        if (!buffer) return SOUNDS[ready](audio.currentTime, rate);
+        const source = audio.createBufferSource();
+        source.buffer = buffer; source.playbackRate.value = rate; source.connect(master); source.start();
+      });
+    });
   };
   const MOODS = {
     happy: { chords: [[0, 4, 7], [9, 12, 16], [5, 9, 12], [7, 11, 14]], lead: "triangle", swing: 1 },

@@ -51,6 +51,13 @@ const inside = (script: string) => script.replace(/<\/(script)/gi, "<\\/$1").rep
 
 const data = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 
+export interface WebSound {
+  wav: string;
+  model: string;
+  license: string;
+  sha256: string;
+}
+
 /** What is wrong with the way a script is written, or nothing. */
 export async function misspelt(code: string): Promise<string | undefined> {
   try {
@@ -66,15 +73,17 @@ export async function misspelt(code: string): Promise<string | undefined> {
  * A light game as one page that needs nothing else: no server, no network, no other file. The page forbids itself every
  * connection, so what a mind wrote can draw, sound and listen to hands, and nothing more.
  */
-export async function webGame(design: ArcadeDesign, code: string, cache: string): Promise<string> {
+export async function webGame(design: ArcadeDesign, code: string, cache: string, takes: Record<string, WebSound> = {}): Promise<string> {
   const [css, shell, drawn] = [readFileSync(path.join(TEMPLATE, "shell.css"), "utf8"), readFileSync(path.join(TEMPLATE, "shell.js"), "utf8"), await engine(design, cache)];
   const title = design.title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const sounds = data(takes);
+  const recordings = sounds !== "{}" && Buffer.byteLength(sounds) <= 1_500_000 ? `window.TAKES=${sounds};` : "";
   return `<!doctype html>
 <html lang="${design.language}"><head><meta charset="utf-8"><title>${title}</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="${design.colors.back}">
 <style>${css}</style></head><body><div id="stage"></div><div id="ui"></div>
-<script>window.DESIGN=${data(design)};window.ART=${data(artOf(design.art, cache))};</script>
+<script>window.DESIGN=${data(design)};window.ART=${data(artOf(design.art, cache))};${recordings}</script>
 <script>${inside(drawn)}</script>
 <script>${inside(shell)}</script>
 <script>"use strict";(()=>{

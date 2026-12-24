@@ -38,9 +38,14 @@ class Effects(lines.Vox):
             sound = lines.tidy(array.array("h", w.readframes(w.getnframes())), RATE)
         if not sound:
             raise RuntimeError("nothing can be heard")
-        fade = min(len(sound), RATE // 10)
+        rate = order.get("rate", RATE)
+        if rate == RATE // 2:
+            sound = lines.halved(sound[:2 * int(rate * order["seconds"])])
+        fade = min(len(sound), rate // 10)
         for i in range(fade):  # it may be cut off in the middle of its tail
             sound[-1 - i] = sound[-1 - i] * i // fade
+        if rate != RATE and len(sound) < rate // 5:
+            sound.extend([0] * (rate // 5 - len(sound)))
         return sound
 
 
@@ -51,7 +56,7 @@ def main(path):
     by = {"model": os.path.basename(lines.ENV["ZOAWU_VOICE_MODEL"]), "license": lines.ENV.get("ZOAWU_VOICE_LICENSE", "unknown")}
     owed = []
     for order in wanted:
-        if lines.kept(os.path.join(folder, order["id"] + ".wav"), {**order, **by}):
+        if not os.environ.get("ZOAWU_EFFECTS_AGAIN") and lines.kept(os.path.join(folder, order["id"] + ".wav"), {**order, **by}):
             print(json.dumps({"id": order["id"], "kept": True}), flush=True)
         else:
             owed.append(order)
@@ -65,7 +70,7 @@ def main(path):
             for order in owed:
                 file, wav, slip = (os.path.join(where, name) for where, name in ((folder, order["id"] + ".wav"), (here, "sound.wav"), (here, "sound.json")))
                 try:
-                    lines.store(wav, program.make(order), RATE)
+                    lines.store(wav, program.make(order), order.get("rate", RATE))
                 except (OSError, RuntimeError, ValueError, KeyError) as error:
                     if program.program.poll() is not None:
                         raise RuntimeError("The sound program stopped.") from error

@@ -1,8 +1,12 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ArcadeDesignSchema } from "@zoawu/contracts";
 import { MemorySecretVault, SafePathBroker, type ZoawuEngine } from "@zoawu/core";
+import { webGame } from "@zoawu/engine-adapters";
 import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
 import { RECIPES, recipesFor } from "../../services/local-daemon/src/arcade/recipes.js";
 import type { ArcadeTrial } from "../../services/local-daemon/src/arcade/tester.js";
@@ -23,6 +27,50 @@ const game: ArcadeGame = { design: design(), code: FLAT };
 const holds: ArcadeTrial = { faults: [], told: "Best score 7", pictures: [1, 2, 3, 4].map((n) => ({ name: `phone-${n}-${n === 1 ? "title" : "play"}`, jpeg: Buffer.from([n]) })) };
 const breaks = (what: string): ArcadeTrial => ({ ...holds, faults: [what] });
 const say = (more: string): ArcadeGame => ({ design: design(), code: `${FLAT}\n// ${more}` });
+const croak = { id: "croak", caption: "A wet frog croak", seconds: 0.2, fallback: "jump" } as const;
+const wav = (seconds: number) => {
+  const bytes = Buffer.alloc(44 + seconds * 48_000);
+  bytes.write("RIFF");
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write("WAVEfmt ", 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt32LE(0x10001, 20);
+  bytes.writeUInt32LE(24_000, 24);
+  bytes.writeUInt32LE(48_000, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write("data", 36);
+  bytes.writeUInt32LE(bytes.length - 44, 40);
+  return bytes;
+};
+
+function kit(model = "moss.gguf", license = "apache_2_0") {
+  const folder = path.join(home, "tools/effects");
+  mkdirSync(folder, { recursive: true });
+  for (const file of ["server.exe", model]) writeFileSync(path.join(folder, file), "");
+  writeFileSync(path.join(folder, "effects.json"), JSON.stringify({ name: "MOSS", cli: "server.exe", model, license }));
+}
+
+function player(page: string) {
+  const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
+  const oscillated = vi.fn(), played = vi.fn();
+  const node = { gain: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() { return this; } };
+  const audio = {
+    state: "running", currentTime: 1,
+    createDynamicsCompressor: () => node, createGain: () => node,
+    createOscillator: () => ({ ...node, frequency: { setValueAtTime: oscillated, exponentialRampToValueAtTime() {} }, start() {}, stop() {} }),
+    decodeAudioData: async (bytes: ArrayBuffer) => Buffer.from(bytes),
+    createBufferSource: () => ({ ...node, playbackRate: { value: 1 }, start() { played((this as { buffer?: Buffer }).buffer); } }),
+  };
+  const element = { style: { setProperty() {} }, addEventListener() {}, setAttribute() {}, querySelector: () => ({ style: {} }) };
+  const window = { AudioContext: function () { return audio; } };
+  const dom = { documentElement: element, getElementById: () => element, addEventListener() {} };
+  runInNewContext(scripts[0]! + scripts[2]!.replace("  window.Zoawu =", "  window.play = (name) => { wake(); Z.sound(name); };\n  window.Zoawu ="), {
+    window, parent: window, document: dom, atob, innerWidth: 900, innerHeight: 720, devicePixelRatio: 1,
+    addEventListener() {}, matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ getPropertyValue: () => "" }),
+  });
+  return { play: (window as typeof window & { play: (id: string) => void }).play, oscillated, played };
+}
 
 function make(hands: Partial<ArcadeHands> = {}) {
   const engine = { getProject: () => ({ project_id: "p" }), getProjectPathBroker: () => new SafePathBroker(root), vault: new MemorySecretVault() } as unknown as ZoawuEngine;
@@ -40,6 +88,69 @@ function make(hands: Partial<ArcadeHands> = {}) {
 }
 
 describe("the way of a light game", () => {
+  it("plays an own sound by name before and after a local take, and keeps matching orders", async () => {
+    const made = vi.fn<NonNullable<ArcadeHands["makeSounds"]>>(async ({ list, program, done }) => {
+      for (const order of JSON.parse(readFileSync(list, "utf8")) as Array<{ id: string; seconds: number; rate: number }>) {
+        expect(order.rate).toBe(24_000);
+        const file = path.join(path.dirname(list), `${order.id}.wav`), bytes = wav(order.seconds);
+        writeFileSync(file, bytes);
+        writeFileSync(`${file}.json`, JSON.stringify({ ...order, model: path.basename(program.model), license: program.license, sha256: createHash("sha256").update(bytes).digest("hex") }));
+        done();
+      }
+    });
+    const code = FLAT.replace('Z.sound("jump")', 'Z.sound("croak")');
+    const { arcade } = make({ ask: async () => [], write: async () => ({ design: design({ sounds: [croak] }), code }), makeSounds: made });
+    await arcade.wish("p", { ask: "A frog jumps", mind });
+    expect(arcade.state("p")).toMatchObject({ problem: null, sounds: { kit: false, made: [] } });
+    expect(made).not.toHaveBeenCalled();
+    const fallback = player((await arcade.page("p")).toString());
+    fallback.play("croak");
+    expect(fallback.oscillated).toHaveBeenCalledWith(260, 1);
+    expect(fallback.played).not.toHaveBeenCalled();
+
+    kit();
+    await arcade.again("p", "export");
+    expect(arcade.state("p").sounds).toEqual({ kit: true, made: ["croak"] });
+    const html = arcade.file("p", "html").bytes.toString();
+    expect(html).toContain('"model":"moss.gguf","license":"apache_2_0","sha256":');
+    const custom = player(html);
+    custom.play("croak");
+    await vi.waitFor(() => expect(custom.played).toHaveBeenCalledWith(wav(0.2)));
+    expect(custom.oscillated).not.toHaveBeenCalled();
+    expect(arcade.sound("p", "croak").bytes).toEqual(wav(0.2));
+    await arcade.again("p", "export");
+    expect(made).toHaveBeenCalledTimes(1);
+    await arcade.soundsAgain("p");
+    expect(made).toHaveBeenCalledTimes(2);
+    expect(made.mock.lastCall?.[0].again).toBe(true);
+
+    kit("other.gguf", "unknown");
+    await arcade.again("p", "export");
+    expect(made).toHaveBeenCalledTimes(3);
+    expect((await arcade.page("p")).toString()).toContain('"model":"other.gguf"');
+    expect(arcade.file("p", "html").bytes.toString()).not.toContain("window.TAKES=");
+    rmSync(path.join(home, "tools/effects/effects.json"));
+    expect(arcade.state("p").sounds).toEqual({ kit: false, made: ["croak"] });
+  });
+
+  it("keeps sound words inside the page and caps its recordings", async () => {
+    const hostile = '</script><script>throw "sound"</script>';
+    expect(ArcadeDesignSchema.safeParse(design({ sounds: [{ ...croak, id: hostile }] })).success).toBe(false);
+    expect(ArcadeDesignSchema.safeParse(design({ sounds: [{ ...croak, seconds: 3.1 }] })).success).toBe(false);
+    const six = Array.from({ length: 6 }, (_, i) => ({ ...croak, id: `frog-${i}`, caption: hostile, seconds: 3 }));
+    const look = ArcadeDesignSchema.parse(design({ sounds: six }));
+    expect(ArcadeDesignSchema.safeParse(design({ sounds: [...six, croak] })).success).toBe(false);
+    const take = { wav: wav(3).toString("base64"), model: hostile, license: "apache_2_0", sha256: "test" };
+    const takes = Object.fromEntries(six.map(({ id }) => [id, take]));
+    const page = await webGame(look, FLAT, home, takes);
+    expect(page.match(/<\/script>/g)).toHaveLength(4);
+    expect(page).not.toContain(hostile);
+    expect(page).toContain("window.TAKES=");
+    expect(Buffer.byteLength(/window\.TAKES=(.*?);<\/script>/.exec(page)![1]!)).toBeLessThanOrEqual(1_500_000);
+    takes[six[0]!.id] = { ...take, wav: take.wav.repeat(3) };
+    expect(await webGame(look, FLAT, home, takes)).not.toContain("window.TAKES=");
+  });
+
   it("asks first, then writes, plays, looks and packs, and tells all of it", async () => {
     const { arcade, hands } = make();
     arcade.hear("p", { ask: "A jumper", mind });

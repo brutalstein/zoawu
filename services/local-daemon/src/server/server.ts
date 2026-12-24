@@ -805,6 +805,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     write: ({ ask, mind }, input) => writeArcade(services, mind, ask, input),
     change: ({ mind }, game, why, input, pictures) => changeArcade(services, mind, game, why, input, pictures),
     play: tryArcade,
+    makeSounds,
     ...programs.arcade,
   });
   const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast)), playRoute(plays, inBackground), arcadeRoute(arcade, inBackground)];

@@ -8,6 +8,9 @@ import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
 import { z } from "zod";
 import { joined, type Wish } from "../play/play.js";
 import { report, say, settled, type Answer, type Question, type Said, type ToolLine } from "../play/talk.js";
+import type { Foley } from "../play/things.js";
+import { program } from "../runtime/tools.js";
+import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
 import { FAULTS, LOOK, type ArcadeAsk, type ArcadeGame } from "./writer.js";
 
@@ -22,7 +25,7 @@ const HANDS: Record<ArcadeStep, readonly [tool: string, command: string]> = {
 };
 const FILES = ["html", "apk", "aab", "exe"] as const;
 export interface ArcadeState {
-  now: ArcadeStep | "ask" | null;
+  now: ArcadeStep | "ask" | "sounds" | null;
   went: Array<{ step: ArcadeStep; seconds: number; said: string }>;
   problem: string | null;
   wish?: Wish | undefined;
@@ -35,6 +38,7 @@ export interface ArcadeView extends ArcadeState {
   version: number;
   /** What can be taken along. */
   files: Array<{ kind: (typeof FILES)[number]; name: string; bytes: number }>;
+  sounds?: { kit: boolean; made: string[] };
 }
 /** Everything around the maker that thinks, plays or runs a program. Tests put their own in place. */
 export interface ArcadeHands {
@@ -43,6 +47,7 @@ export interface ArcadeHands {
   write(wish: Wish, input: ArcadeAsk): Promise<ArcadeGame>;
   change(wish: Wish, game: ArcadeGame, why: string, input: ArcadeAsk, pictures?: readonly Buffer[]): Promise<ArcadeGame>;
   play(html: string, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<ArcadeTrial>;
+  makeSounds?: Foley;
   android?: typeof findAndroid;
   pack?: typeof packAndroid;
   windows?: typeof findWindows;
@@ -81,14 +86,50 @@ export class Arcade {
     const root = this.root(projectId), kept = this.kept(root), game = this.game(root);
     const state: ArcadeState = { ...kept.state, talk: this.talks.get(projectId) ?? kept.state.talk };
     if (state.now && !this.busy(projectId)) Object.assign(state, { now: null, problem: state.problem ?? "It was stopped before it was done." });
-    return { ...state, version: kept.version, design: game?.design, files: game ? this.files(root, game.design) : [] };
+    const design = game?.design;
+    const effects = this.effects(design);
+    const sounds = design?.sounds?.length ? { kit: Boolean(effects), made: arcadeSounds(root, design, effects).map(({ id }) => id) } : undefined;
+    return { ...state, version: kept.version, design, files: design ? this.files(root, design) : [], ...(sounds && { sounds }) };
   }
 
   /** The game as the page shows it: it is played there in a closed frame. */
   async page(projectId: string): Promise<Buffer> {
-    const game = this.game(this.root(projectId));
+    const root = this.root(projectId), game = this.game(root);
     if (!game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
-    return Buffer.from(await this.html(game));
+    return Buffer.from(await this.html(root, game));
+  }
+
+  sound(projectId: string, id: string): { bytes: Buffer; type: string } {
+    const root = this.root(projectId), design = this.game(root)?.design;
+    const take = design && arcadeSounds(root, design, this.effects(design)).find((take) => take.id === id);
+    if (!take) throw new OrchestratorError("ARCADE_NOT_FOUND", "This sound was not made yet.");
+    return { bytes: take.wav, type: "audio/wav" };
+  }
+
+  async soundsAgain(projectId: string): Promise<void> {
+    if (this.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being changed already.");
+    const root = this.root(projectId), game = this.game(root), effects = this.effects(game?.design);
+    if (!game || !effects || !this.hands.makeSounds) return;
+    const make = this.hands.makeSounds;
+    await this.run(projectId, async (signal) => {
+      const state: ArcadeState = { ...this.kept(root).state, now: "sounds", problem: null, talk: this.talk(projectId) };
+      this.keep(root, state);
+      try {
+        await this.card(state, "sounds", "Sound effects", "makes the game's own sounds", async (tell) => [
+          (await makeArcadeSounds(root, game.design, effects, make, signal, tell, true)) ?? "", undefined,
+        ], signal);
+        if (this.files(root, game.design).some(({ kind }) => kind === "html")) {
+          const html = await this.html(root, game, true);
+          signal.throwIfAborted();
+          this.keepPage(root, game.design, html);
+          this.dropApps(root, game.design);
+        }
+      } catch (error) {
+        state.problem = signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
+      }
+      state.now = null;
+      this.keep(root, state, true);
+    });
   }
 
   file(projectId: string, kind: string): { bytes: Buffer; type: string } {
@@ -140,7 +181,7 @@ export class Arcade {
     if (!game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
     const { colors, music, title } = TuneSchema.parse(change), { design } = game;
     const next = { ...game, design: ArcadeDesignSchema.parse({ ...design, title: title ?? design.title, colors: { ...design.colors, ...colors }, music: { ...design.music, ...music } }) };
-    const html = await this.html(next);
+    const html = await this.html(root, next, true);
     if (this.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being changed already.");
     this.keepGame(root, next);
     this.keepPage(root, next.design, html);
@@ -166,7 +207,9 @@ export class Arcade {
   }
 
   private root = (projectId: string): SafePathBroker => this.engine.getProjectPathBroker(projectId);
-  private html = (game: ArcadeGame) => webGame(game.design, game.code, path.join(this.home, "tools", "web"));
+  private effects = (design?: ArcadeDesign) => design?.sounds?.length && this.hands.makeSounds ? program(this.home, "effects") : null;
+  private html = (root: SafePathBroker, game: ArcadeGame, release = false) =>
+    webGame(game.design, game.code, path.join(this.home, "tools", "web"), soundsForPage(arcadeSounds(root, game.design, this.effects(game.design)), release));
   private talk(projectId: string): Said[] {
     const talk = this.talks.get(projectId) ?? this.kept(this.root(projectId)).state.talk ?? [];
     this.talks.set(projectId, talk);
@@ -196,6 +239,11 @@ export class Arcade {
   private keepPage(root: SafePathBroker, { id }: ArcadeDesign, html: string): void {
     mkdirSync(root.resolveRelative(`${HOME}/out`), { recursive: true });
     writeFileAtomicSync(root.resolveRelative(`${HOME}/out/${id}.html`), html);
+  }
+  private dropApps(root: SafePathBroker, { id }: ArcadeDesign): void {
+    for (const kind of FILES) {
+      if (kind !== "html") rmSync(root.resolveRelative(`${HOME}/out/${id}.${kind}`), { force: true });
+    }
   }
   private files(root: SafePathBroker, { id }: ArcadeDesign): ArcadeView["files"] {
     return FILES.flatMap((kind) => {
@@ -295,7 +343,7 @@ export class Arcade {
     /** Plays it, and has what was found put right, until it holds. */
     const holds = async (tell: (said: string) => void): Promise<ArcadeTrial> => {
       for (let i = 0; ; i++) {
-        const trial = await this.hands.play(await this.html(game!), game!.design, signal, tell);
+        const trial = await this.hands.play(await this.html(root, game!), game!.design, signal, tell);
         signal.throwIfAborted();
         this.shots(root, trial);
         if (!trial.faults.length) return trial;
@@ -336,7 +384,16 @@ export class Arcade {
         }
       },
       export: async (tell) => {
-        const { design } = game!, html = await this.html(game!);
+        const { design } = game!, effects = this.effects(design);
+        if (effects && this.hands.makeSounds) {
+          const said = await makeArcadeSounds(root, design, effects, this.hands.makeSounds, signal, tell);
+          if (said) {
+            tell(said);
+            this.dropApps(root, design);
+            this.keep(root, state, true);
+          }
+        }
+        const html = await this.html(root, game!, true);
         const target = (kind: (typeof FILES)[number]) => root.resolveRelative(`${HOME}/out/${design.id}.${kind}`);
         this.keepPage(root, design, html);
         const made = ["Web page for every phone and computer"];

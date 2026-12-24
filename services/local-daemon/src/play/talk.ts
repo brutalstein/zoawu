@@ -17,7 +17,7 @@ export type Answer = z.infer<typeof AnswersSchema>[number];
 /** One line of the chat about a mission: words of the person or the Studio, or a tool at work with what it reported. */
 export type Said =
   | { at: number; who: "you" | "zoawu"; text: string; /** Files that came with the words. */ papers?: string[] }
-  | { at: number; who: "tool"; step: PlayStep | ArcadeStep | "ask" | "papers"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
+  | { at: number; who: "tool"; step: PlayStep | ArcadeStep | "ask" | "papers" | "sounds"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
 export type ToolLine = Extract<Said, { who: "tool" }>;
 
 const MOST_SAID = 120;

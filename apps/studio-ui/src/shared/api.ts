@@ -476,7 +476,7 @@ export type ArcadeStep = "write" | "try" | "look" | "export";
 /** One line of the chat about a game. */
 export type Said =
   | { at: number; who: "you" | "zoawu"; text: string; papers?: string[] }
-  | { at: number; who: "tool"; step: PlayStep | ArcadeStep | "ask" | "papers"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
+  | { at: number; who: "tool"; step: PlayStep | ArcadeStep | "ask" | "papers" | "sounds"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
 /** Words, who works from them, and the files that came along. */
 export type Wish = Drawer & { ask: string; papers?: string[] };
 export interface PlayState {
@@ -525,12 +525,13 @@ export const playApi = {
 /** A light game: how its making stands, and what there is of it. */
 export type ArcadeFileKind = "html" | "apk" | "aab" | "exe";
 export interface ArcadeState extends Omit<PlayState, "now" | "went" | "doing"> {
-  now: ArcadeStep | "ask" | null;
+  now: ArcadeStep | "ask" | "sounds" | null;
   went: Array<{ step: ArcadeStep; seconds: number; said: string }>;
   design?: ArcadeDesign;
   /** Grows with every change of the game. */
   version: number;
   files: Array<{ kind: ArcadeFileKind; name: string; bytes: number }>;
+  sounds?: { kit: boolean; made: string[] };
 }
 const arcadeRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/arcade${action}`;
 export const arcadeApi = {
@@ -539,6 +540,8 @@ export const arcadeApi = {
   page: async (projectId: string) => (await fileOf(arcadeRoute(projectId, "/page"), "page")).text(),
   picture: (projectId: string, name: string) => fileOf(arcadeRoute(projectId, `/shots/${name}`), name),
   file: (projectId: string, kind: ArcadeFileKind, name: string) => fileOf(arcadeRoute(projectId, `/out/${kind}`), name),
+  sound: (projectId: string, id: string) => fileOf(arcadeRoute(projectId, `/sounds/${encodeURIComponent(id)}`), id),
+  soundsAgain: (projectId: string) => request<ArcadeState>(arcadeRoute(projectId, "/sounds"), { method: "POST" }),
   wish: (projectId: string, wish: Wish) => request<ArcadeState>(arcadeRoute(projectId, "/wish"), { method: "POST", body: JSON.stringify(wish) }),
   make: (projectId: string, how: { from?: ArcadeStep } | { answers: Array<{ ask: string; answer: string }> }) => request<ArcadeState>(arcadeRoute(projectId, "/make"), { method: "POST", body: JSON.stringify(how) }),
   /** Seen at once, and it costs nothing. */
