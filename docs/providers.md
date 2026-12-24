@@ -9,7 +9,7 @@ What each department uses, checked on 2026-12-23. Everything here costs nothing;
 | Objects, skies | Poly Haven, Blender | CC0, own work | Skies yes. Objects only for common things |
 | Plants, buildings, furniture | Free packs from Fab and Epic's samples | Epic's terms, per listing | Yes for a warm coast. Each other climate needs its packs named in `goods.json` |
 | People, clothes | MetaHuman, Epic's crowd sample, free clothes from Fab | Epic's terms | Good, but suits and shirts are few |
-| Movement | Epic's samples | Epic's terms | Yes for walking, sitting, fighting. Few gestures for talk |
+| Movement | Epic's samples, free motion packs from Fab (standing: Kalungis Arcana, Gamma Studio) | Epic's terms, per listing | Yes for standing, walking, sitting, fighting. Few gestures for talk. Mixamo is left out: no public API, and its files may not be handed on with a tool |
 | Sounds | CC0 packs, Epic's samples | CC0, Epic's terms | Yes |
 | Voices | A voice program on the computer | **Non-commercial** | For trials only. A release needs another one, and the release check says so |
 | Music | ACE-Step 1.5 on the computer | **MIT** (code and turbo model) | Instrumental mission cues. For setup and release rights, see [ADR-0010](adr/ADR-0010-mission-music.md) |
