@@ -52,7 +52,7 @@ void AZwMind::GetOn()
 			static_cast<int32>(Me->GetCharacterMovement()->MovementMode), Me->GetCharacterMovement()->GetCurrentAcceleration().Size(), Me->GetVelocity().Size(), Me->GetCharacterMovement()->MaxWalkSpeed, static_cast<int32>(GetMoveStatus()), Nearest,
 			bAlone, Me->Anim() ? *Me->Anim()->Acting().ToString() : TEXT("-"), Me->GetLastMovementInputVector().Size(), *GetNameSafe(Me->GetMovementBase()), Me->HasAnyRootMotion());
 	}
-	if (Held < 3 || (Held < 12 && Me->Body()->WasRecentlyRendered(0.5f))) return;
+	if (Held < 3 || (Held < 12 && Me->Body()->GetOwner()->WasRecentlyRendered(0.5f))) return;
 	const FNavPathSharedPtr Way = GetPathFollowingComponent()->GetPath();
 	const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
 	if (!Ground) return;

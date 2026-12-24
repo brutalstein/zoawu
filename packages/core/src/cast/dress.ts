@@ -35,7 +35,7 @@ interface Someone {
 }
 
 const COLOURS: Record<string, string> = {
-  black: "#17181b", charcoal: "#2b2d31", grey: "#6f7276", gray: "#6f7276", white: "#eeece6", ivory: "#e9e2d0", cream: "#e6dcc4", sand: "#b8a58a", beige: "#c2b08f", khaki: "#8c8060", brown: "#4a3526", tan: "#a07f5a",
+  black: "#17181b", charcoal: "#2b2d31", grey: "#6f7276", gray: "#6f7276", white: "#eeece6", ivory: "#e9e2d0", cream: "#e6dcc4", sand: "#b8a58a", beige: "#c2b08f", khaki: "#8c8060", stone: "#a9a08f", brown: "#4a3526", tan: "#a07f5a",
   navy: "#1c2740", blue: "#35506e", teal: "#2c5f63", green: "#3e5a43", olive: "#55583a", red: "#7c2a28", burgundy: "#4e1f27", pink: "#c08d8f", yellow: "#c9a94d", orange: "#b8683a", purple: "#4c3a5c",
 };
 const HOLIDAY = ["#e9e2d0", "#c9d3d6", "#d9b89a", "#7f9aa3", "#3f5b6b", "#b7c2a4", "#c08d8f", "#eeece6", "#a07f5a", "#5a6b52", "#d8c27a", "#35506e"];
@@ -50,8 +50,10 @@ const score = (about: string, wanted: string[]) => {
 /** The colour of a part of an outfit: "white shirt, black trousers" says one for each. */
 function colourOf(look: string, part: RegExp): string | undefined {
   const clause = look.toLowerCase().split(/,|;|\band\b|\bover\b|\bwith\b/).find((c) => part.test(c));
-  const named = clause && words(clause).find((w) => w in COLOURS);
-  return named ? COLOURS[named] : undefined;
+  const named = clause && words(clause).map((w) => (w in COLOURS ? w : w.replace(/s$/, ""))).find((w) => w in COLOURS);
+  if (!clause || !named) return undefined;
+  const to = /\b(pale|light)\b/.test(clause) ? 255 : /\b(dark|deep)\b/.test(clause) ? 0 : undefined;
+  return to === undefined ? COLOURS[named] : `#${[1, 3, 5].map((at) => { const own = parseInt(COLOURS[named]!.slice(at, at + 2), 16); return Math.round(own + (to - own) * (to ? 0.6 : 0.3)).toString(16).padStart(2, "0"); }).join("")}`;
 }
 
 /** What is said of the hair, apart from the rest: a long face is no long hair. */
@@ -101,7 +103,7 @@ export function dressPeople(people: Someone[], outfits: Array<{ id: string; name
     for (const p of who.free ? [top, bottom] : []) used.set(p.item, (used.get(p.item) ?? 0) + 0.7);
     const from = (list: string[], what: string) => list[Math.floor(chance(`${who.id} ${what}`) * list.length)]!;
     const upper = who.free ? from(HOLIDAY, "top") : colourOf(outfit.look, /shirt|blouse|polo|top|tee|sweater|jacket|suit|tunic|overall|whites/) ?? outfit.colour;
-    const lower = who.free ? from(apart(upper), "legs") : colourOf(outfit.look, /trouser|pant|jean|short|skirt|chino/) ?? (WHOLE.test(outfit.look.toLowerCase()) ? upper : isDark(upper) ? COLOURS.black! : COLOURS.charcoal!);
+    const lower = who.free ? from(apart(upper), "legs") : colourOf(outfit.look, /trouser|pant|jean|shorts|skirt|chino|cut-?offs?\b/) ?? (WHOLE.test(outfit.look.toLowerCase()) ? upper : isDark(upper) ? COLOURS.black! : COLOURS.charcoal!);
     const plain = (hex: string) => ({ PrimaryColor: hex, SecondaryColor: hex, TertiaryColor: hex });
     const grey = /\b(grey|gray|greying|silver|white)[ -]?(\w+ )?(hair|curls|crop)|\b(old|elderly|sixt|sevent)/i.test(who.look) ? 0.75 : 0;
     const strands = { Melanin: grey ? 0.35 : /\bblonde?\b|\bfair hair/i.test(who.look) ? 0.22 : /\b(brown|chestnut|auburn) (\w+ )?hair/i.test(who.look) ? 0.6 : 0.8 + 0.2 * chance(`${self} hair`), Whiteness: grey };

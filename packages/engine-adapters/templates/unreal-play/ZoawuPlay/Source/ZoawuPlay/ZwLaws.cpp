@@ -82,7 +82,7 @@ void FZwLaws::Watch(AZwGame* Game, float DeltaSeconds)
 		FString In;
 
 		// Nobody gets anywhere faster than legs carry them, unless they are put there, which only happens out of sight.
-		if (const double Far = FVector::Dist2D(Here, Of.At); !Of.At.IsZero() && Far > 250 + 700 * Took && Who->WasRecentlyRendered(Took))
+		if (const double Far = FVector::Dist2D(Here, Of.At); !Of.At.IsZero() && Far > 250 + 700 * Took && Who->Body()->GetOwner()->WasRecentlyRendered(Took))
 		{
 			Break(Leaps, Who, 1, FString::Printf(TEXT("%.0f cm"), Far));
 		}

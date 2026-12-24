@@ -14,7 +14,7 @@ import { OrchestratorError } from "../../orchestration/orchestrator.js";
 import { chance, footprint, over, pick, turned, type Good, type Goods, type Rect } from "./goods.js";
 import { groundSize, layGround } from "./ground.js";
 import { layHouse, type HouseDrawing, type HouseLayout } from "./house.js";
-import { furnish, holders, seated, walkFrom, type Furnished } from "./room.js";
+import { furnish, handy, holders, seated, walkFrom, type Furnished } from "./room.js";
 
 export type { Good, Goods } from "./goods.js";
 type P2 = [number, number];
@@ -293,7 +293,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
         lay(name(`${b.id} hall ${r.z ? "up" : "down"}`), f, furnish("hall", r.rect, r.holes, goods, `${plan.title} ${b.id} ${r.z}`), up + r.z);
         for (let i = 0, n = Math.max(1, Math.round(wide / 520)); i < n; i++) {
           const at = f.at(r.rect.x0 + (wide * (i + 0.5)) / n, (r.rect.y0 + r.rect.y1) / 2, up + r.z + 285);
-          pieces.push({ id: name(`${b.id} hall light`), what: "light", light: "bulb", at, lumens: 900, kelvin: 3600, reach: 800 });
+          pieces.push({ id: name(`${b.id} hall light`), what: "light", light: "bulb", at, lumens: 900, kelvin: 4700, reach: 800 });
         }
         continue;
       }
@@ -302,7 +302,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
       const usual = set(0), stuff = holders(usual).length < hide ? set(hide) : usual;
       const mid = { x: (r.rect.x0 + r.rect.x1) / 2, y: (r.rect.y0 + r.rect.y1) / 2 }, pendant = pick(goods, "pendant", r.id);
       if (pendant) stuff.puts.push({ role: "pendant", asset: pendant.asset, x: mid.x, y: mid.y, z: 332 - pendant.size[2], yaw: 0 });
-      stuff.lamps.push({ ...mid, z: 332 - (pendant?.size[2] ?? 20) - 12, lumens: r.use === "kitchen" || r.use === "security" ? 1700 : 1100, kelvin: r.use === "kitchen" || r.use === "security" ? 4200 : 3500 });
+      stuff.lamps.push({ ...mid, z: 332 - (pendant?.size[2] ?? 20) - 12, lumens: r.use === "kitchen" || r.use === "security" ? 1700 : 1100, kelvin: r.use === "kitchen" || r.use === "security" ? 5200 : 4600 });
       lay(r.id, f, stuff, up + r.z);
       zone(r.id, room.name, f, r.rect, up + r.z, 330, room.rule, room.allows);
       names.add(r.id);
@@ -379,7 +379,7 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
 
   const spotOf = new Map<string, string>();
   const stand = (h: Here, x: number, y: number, z = 0): P3 => h.frame.at(x, y, h.z + z);
-  const addSpot = (id: string, h: Here, act: SiteAct, x: number, y: number, z: number, yaw: number, seat = false) => {
+  const addSpot = (id: string, h: Here, act: string, x: number, y: number, z: number, yaw: number, seat = false) => {
     h.targets.push({ at: { x, y }, far: seat ? 160 : 50 });
     mission.spots.push({ id, at: stand(h, x, y, z), yaw: round((((yaw + h.frame.yaw) % 360) + 360) % 360), act, seat, blends: [] });
     return id;
@@ -422,10 +422,10 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
     const h = here.get(where)!, id = name(`${where} ${act}`);
     spotOf.set(key, id);
     const open = h.stuff.spots.filter((s) => !h.used.has(s) && h.reaches(s, seated(s.act) ? 160 : 50));
-    const made = open.find((s) => s.act === act) ?? (act === "eat" || act === "sit" || act === "drink" || act === "rest" ? open.find((s) => seated(s.act) && s.act !== "type") : undefined);
+    const made = open.find((s) => s.act === act) ?? (act === "eat" || act === "sit" || act === "drink" || act === "rest" ? open.find((s) => seated(s.act) && s.act !== "type") : handy(act) ? open.find((s) => handy(s.act)) : undefined);
     if (made && act !== "talk") {
       h.used.add(made);
-      return addSpot(id, h, act, made.x, made.y, made.z ?? 0, made.yaw, seated(made.act));
+      return addSpot(id, h, made.does ?? act, made.x, made.y, made.z ?? 0, made.yaw, seated(made.act));
     }
     const other = act === "talk" ? talkers.get(where) : undefined, at = freeOf(h, other) ?? entrance(h);
     if (act === "talk") {
@@ -437,8 +437,8 @@ export function buildSite(written: SitePlan, place: string, look: SiteLook, good
       const first = mission.spots.findLast((s) => s.act === "talk" && s.id.startsWith(`${where}-talk`));
       if (first) first.yaw = round((((yaw + 180 + h.frame.yaw) % 360) + 360) % 360);
     }
-    // Nobody types or sits in thin air.
-    return addSpot(id, h, act === "type" || act === "sit" || act === "eat" || act === "rest" ? "stand" : act, at.x, at.y, ("z" in at ? at.z : 0) ?? 0, yaw);
+    // Nobody types, sits or works in thin air.
+    return addSpot(id, h, act === "talk" || act === "phone" || act === "drink" ? act : "stand", at.x, at.y, ("z" in at ? at.z : 0) ?? 0, yaw);
   };
 
   // The target chooses first: what is laid for them stands beside their place.

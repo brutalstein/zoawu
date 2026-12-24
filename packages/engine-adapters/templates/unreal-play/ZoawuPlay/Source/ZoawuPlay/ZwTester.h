@@ -70,6 +70,8 @@ private:
 	double Last = 0, Works[3] = {};
 	int32 Pictured = 0;
 	int32 Evaded = 0, Sitter = -1;
+	/** How often each of them made it turn back, on the way to what it does now. */
+	TMap<FName, int32> TurnedBy;
 	UPROPERTY() TObjectPtr<class ACameraActor> Lens;
 	/** The scene that is shown, its seconds, and where the lens stands beside whoever is in it. */
 	int32 Scene = -1, Frame = 0;

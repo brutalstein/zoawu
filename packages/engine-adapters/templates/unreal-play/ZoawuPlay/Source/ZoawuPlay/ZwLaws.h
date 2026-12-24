@@ -10,6 +10,8 @@ class FZwLaws
 {
 public:
 	void Watch(class AZwGame* Game, float DeltaSeconds);
+	/** The trial itself put them where they are now: that is no leap. */
+	void Put(const class AZwPerson* Who) { Known.FindOrAdd(Who).At = FVector::ZeroVector; }
 	/** Breaks the laws on purpose (-ZwBreakLaws), to see that the watch is awake. */
 	static void Defy(class AZwGame* Game);
 	/** Seconds that each law was broken, by all together. */
