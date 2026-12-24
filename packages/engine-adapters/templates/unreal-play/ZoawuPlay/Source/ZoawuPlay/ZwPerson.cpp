@@ -52,10 +52,16 @@ AZwPerson::AZwPerson()
 
 void AZwPerson::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (IsValid(Game)) Game->Forget(this);
+	if (IsValid(Game))
+	{
+		if (IsValid(Game->Ear)) Game->Ear->Silence(this);
+		Game->Forget(this);
+	}
 	if ((Reason == EEndPlayReason::Destroyed || Reason == EEndPlayReason::RemovedFromWorld) && IsValid(Skin)) Skin->Destroy();
 	Skin = nullptr;
 	Frame.Reset();
+	Head.Reset();
+	Passing.Reset();
 	Super::EndPlay(Reason);
 }
 
@@ -136,6 +142,7 @@ AActor* AZwPerson::PutOn(UClass* Class)
 void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Tint)
 {
 	Frame = nullptr;
+	Head = nullptr;
 	if (IsValid(Skin)) Skin->Destroy();
 	Skin = nullptr;
 	if (UMetaHumanInstance* Whole = Dress.Pieces.Num() ? PutTogether(this, Dress) : nullptr)
@@ -161,6 +168,17 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 			}
 		}
 	}
+	Frame = nullptr;
+	USkeletalMeshComponent* Now = Body();
+	// Set up the body before the face so the face copies an initialized anim instance, and always ticks after it.
+	Now->SetAnimInstanceClass(UZwAnim::StaticClass());
+	if (UZwAnim* Moves = Anim())
+	{
+		Moves->Clips = Game->Clips;
+		Moves->Walker = this;
+		// Everybody has a gait of their own, and keeps it in other clothes.
+		Moves->Nature = (GetTypeHash(Spec.Id) % 1000) / 1000.f;
+	}
 	if (Skin)
 	{
 		TInlineComponentArray<UPrimitiveComponent*> Parts(Skin);
@@ -169,23 +187,14 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			USkeletalMeshComponent* Face = Part->GetFName() == TEXT("Face") ? Cast<USkeletalMeshComponent>(Part) : nullptr;
 			if (!Face) continue;
-			// A face nobody sees needs no expressions worked out.
-			Face->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+			Head = Face;
+			Face->bUseAttachParentBound = true;
+			Face->AddTickPrerequisiteComponent(Now);
 			Face->SetAnimInstanceClass(UZwFace::StaticClass());
 			if (UZwFace* Moves = Cast<UZwFace>(Face->GetAnimInstance())) Moves->Of = this;
 		}
 	}
-	Frame = nullptr;
-	USkeletalMeshComponent* Now = Body();
-	Now->SetAnimInstanceClass(UZwAnim::StaticClass());
 	Spare(true);
-	if (UZwAnim* Moves = Anim())
-	{
-		Moves->Clips = Game->Clips;
-		Moves->Walker = this;
-		// Everybody has a gait of their own, and keeps it in other clothes.
-		Moves->Nature = (GetTypeHash(Spec.Id) % 1000) / 1000.f;
-	}
 	Now->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Now->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);
 	Now->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
@@ -193,6 +202,32 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 	// A body that came with nothing to hit has no weight or shape yet.
 	Now->RecreatePhysicsState();
 	Hold();
+	RefreshPose();
+}
+
+void AZwPerson::RefreshPose()
+{
+	USkeletalMeshComponent* Now = Body();
+	if (!IsValid(Now)) return;
+	Now->UpdateComponentToWorld();
+	if (!bLimp)
+	{
+		Now->TickAnimation(0.f, false);
+		Now->RefreshBoneTransforms();
+		Now->MarkRenderTransformDirty();
+	}
+	if (IsValid(Skin))
+	{
+		TInlineComponentArray<USkeletalMeshComponent*> Parts(Skin);
+		for (USkeletalMeshComponent* Part : Parts)
+		{
+			if (Part == Now) continue;
+			Part->UpdateComponentToWorld();
+			if (Part == Head.Get()) Part->TickAnimation(0.f, false);
+			Part->RefreshBoneTransforms();
+			Part->MarkRenderTransformDirty();
+		}
+	}
 }
 
 void AZwPerson::Hold()
@@ -231,25 +266,30 @@ USkeletalMeshComponent* AZwPerson::Body() const
 
 void AZwPerson::Spare(bool bMay)
 {
-	// The player is always close.
+	// The player is always close, and a fallen body needs every frame on both body and head.
 	TInlineComponentArray<USkeletalMeshComponent*> Parts(IsValid(Skin) ? Skin.Get() : this);
 	bMay &= !IsA<AZwHero>();
 	for (USkeletalMeshComponent* Part : Parts)
-		Part->bEnableUpdateRateOptimizations = bMay;
+		Part->bEnableUpdateRateOptimizations = bMay && Part != Head.Get();
+	Body()->VisibilityBasedAnimTickOption = bMay ? EVisibilityBasedAnimTickOption::AlwaysTickPose : EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	if (USkeletalMeshComponent* Face = Head.Get())
+		Face->VisibilityBasedAnimTickOption = bMay ? EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered : EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 }
 
 UZwAnim* AZwPerson::Anim() const { return Cast<UZwAnim>(Body()->GetAnimInstance()); }
 
 FVector AZwPerson::Eyes() const
 {
+	static const FName HeadBone(TEXT("head"));
 	const USkeletalMeshComponent* Now = Body();
-	return Now->DoesSocketExist(TEXT("head")) ? Now->GetSocketLocation(TEXT("head")) + FVector(0, 0, 8) : GetActorLocation() + FVector(0, 0, 70);
+	return Now->DoesSocketExist(HeadBone) ? Now->GetSocketLocation(HeadBone) + FVector(0, 0, 8) : GetActorLocation() + FVector(0, 0, 70);
 }
 
 FVector AZwPerson::Chest() const
 {
+	static const FName SpineBone(TEXT("spine_04"));
 	const USkeletalMeshComponent* Now = Body();
-	return Now->DoesSocketExist(TEXT("spine_04")) ? Now->GetSocketLocation(TEXT("spine_04")) : GetActorLocation() + FVector(0, 0, 30);
+	return Now->DoesSocketExist(SpineBone) ? Now->GetSocketLocation(SpineBone) : GetActorLocation() + FVector(0, 0, 30);
 }
 
 float AZwPerson::Do(FName Act, float Rate)
@@ -261,9 +301,10 @@ float AZwPerson::Do(FName Act, float Rate)
 void AZwPerson::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	static const FName CrouchWay(TEXT("crouch")), PistolWay(TEXT("pistol")), UnarmedWay(TEXT("unarmed")), PelvisBone(TEXT("pelvis"));
 	if (UZwAnim* Moves = Anim())
 	{
-		Moves->Way = bIsCrouched ? TEXT("crouch") : bAims ? TEXT("pistol") : TEXT("unarmed");
+		Moves->Way = bIsCrouched ? CrouchWay : bAims ? PistolWay : UnarmedWay;
 		Moves->bArmed = bDrawn && ShowIn < 0;
 		Moves->bAims = bAims;
 		Moves->bStands = IsUp() && Climbing < 0 && (bSeated || Settling >= 0 || GetCharacterMovement()->IsMovingOnGround());
@@ -299,6 +340,7 @@ void AZwPerson::Tick(float DeltaSeconds)
 					GetCharacterMovement()->StopMovementImmediately();
 					GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 					SetActorLocation(Free + FVector(0, 0, Half + 2), false, nullptr, ETeleportType::TeleportPhysics);
+					RefreshPose();
 				}
 			}
 		}
@@ -310,10 +352,11 @@ void AZwPerson::Tick(float DeltaSeconds)
 	if (LimpIn >= 0 && (LimpIn -= DeltaSeconds) < 0) Limp();
 	// The capsule goes with the body that is dragged, so that it is found where it lies.
 	if (!bLimp) return;
-	const FVector Hips = Body()->GetSocketLocation(TEXT("pelvis"));
+	const FVector Hips = Body()->GetSocketLocation(PelvisBone);
 	if (Hips.Z < Stood - 500)
 	{
 		// Nothing holds it, such as in deep water. The world would take it away with all that they carried.
+		if (Game && Game->Dragged() == this) Game->Drag(nullptr);
 		Body()->PutAllRigidBodiesToSleep();
 		Body()->SetAllBodiesSimulatePhysics(false);
 		bLimp = false;
@@ -432,6 +475,11 @@ void AZwPerson::Fall(bool bKilled, bool bAccident, const FVector& Push, FName Bo
 	bDead = bKilled;
 	bOut = !bKilled;
 	bByAccident = bAccident;
+	Speaks = -1;
+	Mouth.Steps.Reset();
+	if (Game && Game->Ear) Game->Ear->Silence(this);
+	for (const TWeakObjectPtr<AZwPerson>& Each : Passing) if (AZwPerson* Who = Each.Get()) MoveIgnoreActorRemove(Who);
+	Passing.Reset();
 	Draw(false);
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -451,6 +499,7 @@ void AZwPerson::Limp()
 {
 	USkeletalMeshComponent* Now = Body();
 	if (!Now->GetPhysicsAsset()) return;
+	RefreshPose();
 	bLimp = true;
 	Stood = GetActorLocation().Z;
 	LiesFor = 0;
@@ -464,6 +513,8 @@ void AZwPerson::Limp()
 	// From the hips on. A body at the root has nothing to hold on to: it would fall for ever, and take the place of the whole along.
 	Now->SetAllBodiesBelowSimulatePhysics(TEXT("pelvis"), true, true);
 	Now->SetAllBodiesBelowPhysicsBlendWeight(TEXT("pelvis"), 1, false, true);
+	// Ragdoll bones are written after physics, so the face must copy them in PostPhysics.
+	if (USkeletalMeshComponent* Face = Head.Get()) Face->SetTickGroup(TG_PostPhysics);
 	// A floor is thinner than what a push covers in a frame.
 	Now->SetAllUseCCD(true);
 	Now->WakeAllRigidBodies();
@@ -475,7 +526,15 @@ void AZwPerson::WakeUp()
 {
 	if (!bOut) return;
 	bOut = bFound = false;
+	SetActorTickEnabled(true);
+	if (AController* Mind = GetController()) Mind->SetActorTickEnabled(true);
 	USkeletalMeshComponent* Now = Body();
+	Now->SetComponentTickEnabled(true);
+	if (USkeletalMeshComponent* Face = Head.Get())
+	{
+		Face->SetComponentTickEnabled(true);
+		Face->SetTickGroup(TG_PrePhysics);
+	}
 	const FVector At = bLimp ? Now->GetSocketLocation(TEXT("pelvis")) : GetActorLocation();
 	bLimp = false;
 	LimpIn = -1;
@@ -485,12 +544,14 @@ void AZwPerson::WakeUp()
 	// They may lie against a wall or half below a table, and nobody gets up inside of that.
 	SetActorLocation(WayNear(At - FVector(0, 0, 12)) + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2), false, nullptr, ETeleportType::TeleportPhysics);
 	const bool bHasSkin = IsValid(Skin);
-	Now->AttachToComponent(bHasSkin ? Skin->GetRootComponent() : GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	if (!bHasSkin || Now != Skin->GetRootComponent())
+		Now->AttachToComponent(bHasSkin ? Skin->GetRootComponent() : GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	if (!bHasSkin) Now->SetRelativeLocationAndRotation(FVector(0, 0, -91), FRotator(0, -90, 0));
 	Spare(true);
 	Do(NAME_None);
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	RefreshPose();
 }
 
 void AZwPerson::Hide()
@@ -498,10 +559,15 @@ void AZwPerson::Hide()
 	bHidden = true;
 	bLimp = false;
 	LimpIn = -1;
-	Body()->SetAllBodiesSimulatePhysics(false);
-	Body()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	USkeletalMeshComponent* Now = Body();
+	Now->SetAllBodiesSimulatePhysics(false);
+	Now->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Now->SetComponentTickEnabled(false);
+	if (USkeletalMeshComponent* Face = Head.Get()) Face->SetComponentTickEnabled(false);
 	SetActorHiddenInGame(true);
 	if (IsValid(Skin)) Skin->SetActorHiddenInGame(true);
+	SetActorTickEnabled(false);
+	if (AController* Mind = GetController()) Mind->SetActorTickEnabled(false);
 }
 
 void AZwPerson::Draw(bool bShow)
@@ -571,7 +637,7 @@ void AZwPerson::Attend(float DeltaSeconds)
 {
 	UZwAnim* Moves = Anim();
 	if (!Moves || !Game) return;
-	if (!IsUp()) { Moves->Look = 0; return; }
+	if (!IsUp() || !Moves->IsSeen()) { Moves->Look = 0; return; }
 	if ((GlanceIn -= DeltaSeconds) <= 0) Choose();
 	if (const AZwPerson* Who = Watched.Get()) Glance = Who->Eyes();
 	Moves->LookAt = Glance;

@@ -7,6 +7,7 @@
 
 class AZwPerson;
 class UAudioComponent;
+class UMaterialInterface;
 class USoundAttenuation;
 class USoundBase;
 
@@ -34,8 +35,10 @@ public:
 	bool PlayFile(const FString& File, FName For, const FVector& At);
 	/** A recording that lies next to the mission, from the mouth of whoever says it. They say one thing at a time. */
 	void Speak(const FString& File, AZwPerson* Who);
+	void Silence(AZwPerson* Who);
 	void Step(const AZwPerson* Who, bool bRuns);
 	void EndMusic(bool bWon);
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void TickComponent(float DeltaSeconds, ELevelTick Kind, FActorComponentTickFunction* Function) override;
 
 private:
@@ -56,6 +59,9 @@ private:
 	TSet<int32> Unreadable;
 	int32 State = -1, Candidate = -1, Ending = -1, Playing = -1, Reading = -1;
 	float Held = 0, Cross = 1, LastGain = 0, Duck = 1;
+	TArray<TPair<FName, FName>> GroundNames;
+	TMap<TWeakObjectPtr<const UMaterialInterface>, int32> GroundCache;
+	float MaxStepFar = 2500.f;
 	float Under = 0, LookIn = 0;
 	bool bUnder = false;
 };

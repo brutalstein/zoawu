@@ -78,6 +78,9 @@ struct FZwAnimProxy : public FAnimInstanceProxy
 	float Loose = 0;
 	FZwSense Sense;
 	FZwBody Body;
+	FCompactPoseBoneIndex SpineBone = FCompactPoseBoneIndex(INDEX_NONE);
+	TBitArray<> SpineMask, HandLMask, HandRMask;
+	uint16 MaskSerial = 0;
 };
 
 /**
@@ -102,6 +105,7 @@ public:
 	/** The hand stays there until it is let go. Call it in every frame. */
 	void Keep(int32 Hand, const FVector& At);
 	const FZwClip* Holding() const { return IsActing() && Playing.Last().Clip.Held ? &Playing.Last().Clip : nullptr; }
+	bool IsSeen() const { return bSeen; }
 	const FZwGauge& Gauge();
 
 	UPROPERTY() TObjectPtr<UZwClips> Clips;

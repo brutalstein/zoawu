@@ -29,8 +29,10 @@ namespace
 	{
 		return !File.IsEmpty() && FPaths::IsRelative(File) && !File.Contains(TEXT("..")) && !File.Contains(TEXT(":"))
 			&& FFileHelper::LoadFileToArray(Bytes, *(FPaths::ProjectContentDir() / TEXT("Zoawu/Play") / File))
-			&& Info.ReadWaveInfo(Bytes.GetData(), Bytes.Num()) && *Info.pBitsPerSample == 16
-			&& *Info.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_PCM && Info.SampleDataSize > 0;
+			&& Info.ReadWaveInfo(Bytes.GetData(), Bytes.Num())
+			&& Info.pBitsPerSample && Info.pFormatTag && Info.pSamplesPerSec && Info.pChannels && Info.pAvgBytesPerSec && Info.SampleDataStart
+			&& *Info.pBitsPerSample == 16 && *Info.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_PCM
+			&& *Info.pSamplesPerSec > 0 && *Info.pChannels > 0 && Info.SampleDataSize > 0;
 	}
 
 	// The audio render thread crosses the seam within its own buffer.
@@ -42,6 +44,12 @@ namespace
 		virtual bool IsFinished() const override { return bDone; }
 		virtual int32 OnGenerateAudio(float* Out, int32 Count) override
 		{
+			if (!PCM.IsValid() || PCM->Num() < static_cast<int32>(sizeof(int16)))
+			{
+				FMemory::Memzero(Out, Count * sizeof(float));
+				bDone = true;
+				return Count;
+			}
 			const int16* Samples = reinterpret_cast<const int16*>(PCM->GetData());
 			const int32 End = PCM->Num() / sizeof(int16);
 			for (int32 i = 0; i < Count; ++i)
@@ -91,6 +99,18 @@ USoundAttenuation* UZwEar::Reach(float Far)
 void UZwEar::Begin(TSharedPtr<FZwMission> InMission)
 {
 	Mission = InMission;
+	GroundNames.Reset();
+	GroundCache.Reset();
+	MaxStepFar = 0;
+	for (const FZwGround& Each : Mission->Ground)
+	{
+		const FName StepName(*(TEXT("step_") + Each.As)), RunName(*(TEXT("run_") + Each.As));
+		GroundNames.Emplace(StepName, RunName);
+		for (const FName Name : { StepName, RunName })
+			if (const FZwSound* Sound = Mission->Sounds.Find(Name))
+				for (const FZwTake& Layer : Sound->Layers) MaxStepFar = FMath::Max(MaxStepFar, Layer.Far);
+	}
+	if (MaxStepFar <= 0) MaxStepFar = 2500.f;
 	// Loaded before they are asked for, or the first shot stops the picture.
 	for (const auto& [Name, Sound] : Mission->Sounds) for (const FZwTake& Layer : Sound.Layers) for (const FString& Path : Layer.Of) Load(Path);
 	for (const FZwAir& Each : Mission->Around)
@@ -99,6 +119,19 @@ void UZwEar::Begin(TSharedPtr<FZwMission> InMission)
 		if (USoundWave* Wave = Cast<USoundWave>(Sound)) Wave->bLooping = true;
 		Air.Add(Sound ? UGameplayStatics::SpawnSound2D(this, Sound, Each.Volume, 1, FMath::FRandRange(0.f, 5.f), nullptr, false, false) : nullptr);
 	}
+}
+
+void UZwEar::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (IsValid(Song.Get())) Song->Stop();
+	if (IsValid(LastSong.Get())) LastSong->Stop();
+	for (UAudioComponent* Each : Air) if (IsValid(Each)) Each->Stop();
+	for (const auto& [Who, Mouth] : Mouths) if (IsValid(Mouth.Get())) Mouth->Stop();
+	Song = LastSong = nullptr;
+	Air.Reset();
+	Mouths.Reset();
+	GroundCache.Reset();
+	Super::EndPlay(Reason);
 }
 
 void UZwEar::Play(FName Name, const FVector& At)
@@ -137,10 +170,11 @@ bool UZwEar::PlayFile(const FString& File, FName For, const FVector& At)
 
 void UZwEar::Speak(const FString& File, AZwPerson* Who)
 {
+	if (!IsValid(Who)) return;
 	TArray<uint8> Bytes;
 	FWaveModInfo Info;
 	if (!ReadTake(File, Bytes, Info)) return;
-	if (UAudioComponent* Before = Mouths.FindRef(Who)) Before->Stop();
+	if (UAudioComponent* Before = Mouths.FindRef(Who); IsValid(Before)) Before->Stop();
 	USoundWaveProcedural* Words = NewObject<USoundWaveProcedural>(this);
 	Words->SetSampleRate(*Info.pSamplesPerSec);
 	Words->NumChannels = *Info.pChannels;
@@ -150,6 +184,12 @@ void UZwEar::Speak(const FString& File, AZwPerson* Who)
 	Who->Mouth.Read(reinterpret_cast<const int16*>(Info.SampleDataStart), Info.SampleDataSize / sizeof(int16), *Info.pChannels, *Info.pSamplesPerSec);
 	Who->Mouth.Since = GetWorld()->GetRealTimeSeconds();
 	Mouths.Add(Who, UGameplayStatics::SpawnSoundAttached(Words, Who->GetRootComponent(), NAME_None, FVector(0, 0, 68), EAttachLocation::KeepRelativeOffset, true, 1, 1, 0, Reach(VoiceReach)));
+}
+
+void UZwEar::Silence(AZwPerson* Who)
+{
+	if (!Who) return;
+	if (TObjectPtr<UAudioComponent> Before; Mouths.RemoveAndCopyValue(Who, Before) && IsValid(Before.Get())) Before->Stop();
 }
 
 void UZwEar::EndMusic(bool bWon) { Ending = bWon ? 3 : 4; }
@@ -245,18 +285,29 @@ void UZwEar::Score(float Seconds, const FVector& Eye, bool bLook)
 
 void UZwEar::Step(const AZwPerson* Who, bool bRuns)
 {
+	if (!Mission || !GroundNames.Num()) return;
+	const FVector At = Who->GetActorLocation() - FVector(0, 0, 85);
+	if (const APlayerCameraManager* Eye = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		if (FVector::DistSquared(Eye->GetCameraLocation(), At) > FMath::Square(MaxStepFar)) return;
+	}
 	const FHitResult& Floor = Who->GetCharacterMovement()->CurrentFloor.HitResult;
-	FString On;
-	if (const UPrimitiveComponent* Below = Floor.GetComponent())
+	const UMaterialInterface* Skin = nullptr;
+	if (const UPrimitiveComponent* Below = Floor.GetComponent()) Skin = Below->GetMaterial(Floor.ElementIndex);
+	int32 Found = INDEX_NONE;
+	if (const int32* Cached = GroundCache.Find(Skin)) Found = *Cached;
+	else
 	{
-		if (const UMaterialInterface* Skin = Below->GetMaterial(Floor.ElementIndex)) On = Skin->GetPathName();
+		const FString On = Skin ? Skin->GetPathName() : FString();
+		for (int32 i = 0; i < Mission->Ground.Num(); ++i)
+		{
+			if (!Mission->Ground[i].On.ContainsByPredicate([&](const FString& Word) { return Word.IsEmpty() || On.Contains(Word); })) continue;
+			Found = i;
+			break;
+		}
+		GroundCache.Add(Skin, Found);
 	}
-	for (const FZwGround& Each : Mission->Ground)
-	{
-		if (!Each.On.ContainsByPredicate([&](const FString& Word) { return Word.IsEmpty() || On.Contains(Word); })) continue;
-		Play(FName((bRuns ? TEXT("run_") : TEXT("step_")) + Each.As), Who->GetActorLocation() - FVector(0, 0, 85));
-		return;
-	}
+	if (GroundNames.IsValidIndex(Found)) Play(bRuns ? GroundNames[Found].Value : GroundNames[Found].Key, At);
 }
 
 void UZwEar::TickComponent(float DeltaSeconds, ELevelTick Kind, FActorComponentTickFunction* Function)

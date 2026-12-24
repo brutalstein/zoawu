@@ -92,6 +92,7 @@ bool AZwMind::Put(const FVector& Floor)
 	}
 	Held = 0;
 	Goal = FVector::ZeroVector;
+	Me->RefreshPose();
 	return true;
 }
 
@@ -112,6 +113,7 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near, const AZwPerson*
 	if (FVector::Dist2D(Me->GetActorLocation(), Where) < Near + 20 && FMath::Abs(Me->GetActorLocation().Z - Where.Z) < 220)
 	{
 		StopMovement();
+		Me->PassedBy();
 		return true;
 	}
 	const FVector Here = Me->GetActorLocation();
@@ -142,7 +144,9 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near, const AZwPerson*
 		const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
 		const FVector Low = Where - FVector(0, 0, 45);
 		const bool bFloor = Ground && (Ground->ProjectPointToNavigation(Low, Floor, FVector(50, 50, 100)) || Ground->ProjectPointToNavigation(Low, Floor, FVector(200, 200, 100)));
-		bFailed = !bFloor || MoveToLocation(Floor.Location, Near, true, true, false) == EPathFollowingRequestResult::Failed;
+		const EPathFollowingRequestResult::Type Result = bFloor ? MoveToLocation(Floor.Location, Near, true, true, false) : EPathFollowingRequestResult::Failed;
+		if (Result == EPathFollowingRequestResult::AlreadyAtGoal) { Me->PassedBy(); return true; }
+		bFailed = Result == EPathFollowingRequestResult::Failed;
 		if (bFailed) return true;
 	}
 	if (FVector::Dist2D(Here, Mark) > 40)
@@ -200,9 +204,11 @@ void AZwMind::Turn(EZwMood To)
 	bThere = false;
 	bFailed = false;
 	bClear = true;
+	AtSpot = NAME_None;
 	if (To == EZwMood::Warn || To == EZwMood::Fight) LookStep = LookIn = 0.15f;
 	Goal = FVector::ZeroVector;
 	Me->Do(NAME_None);
+	Me->PassedBy();
 	StopMovement();
 }
 
@@ -233,7 +239,11 @@ void AZwMind::Look(float DeltaSeconds)
 	const bool bGuard = Me->Spec.Role == TEXT("guard");
 	const double HeroFarSq = FVector::DistSquared(Me->GetActorLocation(), Hero->GetActorLocation());
 	const bool bSees = HeroFarSq <= FMath::Square(3400.f) && Hero->IsUp() && !Hero->bHidden && (Sees(Hero->Eyes(), Hero, 3200) || Sees(Hero->Chest(), Hero, 3200));
-	if (bSees) LastSeen = Hero->GetActorLocation();
+	if (bSees)
+	{
+		if (Mood == EZwMood::Fight && Lost > 2.f) Game->CallGuards(Hero->GetActorLocation());
+		LastSeen = Hero->GetActorLocation();
+	}
 	const FZwVerdict Verdict = bSees ? Game->Judge(Me) : FZwVerdict();
 	if (Verdict.Rate > 0)
 	{
@@ -247,11 +257,10 @@ void AZwMind::Look(float DeltaSeconds)
 	else Notice = FMath::Max(0.f, Notice - DeltaSeconds * 0.35f);
 	Lost = bSees ? 0 : Lost + DeltaSeconds;
 
-	if (Mood == EZwMood::Warn)
+	if (Mood == EZwMood::Warn && bSees)
 	{
-		const FZwVerdict Now = bSees ? Verdict : Game->Judge(Me);
-		WarnWhy = Now.Why;
-		WarnRate = Now.Rate;
+		WarnWhy = Verdict.Why;
+		WarnRate = Verdict.Rate;
 	}
 	else if (Mood == EZwMood::Fight)
 	{
@@ -311,13 +320,16 @@ void AZwMind::Alarm(const FVector& At)
 	if (Mood == EZwMood::Down) return;
 	LastSeen = Interest = At;
 	const bool bFights = Me->Spec.Role == TEXT("guard") && Me->Spec.Armed;
-	if (bFights && Mood != EZwMood::Fight)
+	if (bFights)
 	{
-		Me->Bark(TEXT("contact"));
-		Turn(EZwMood::Fight);
 		Lost = 0;
+		if (Mood != EZwMood::Fight)
+		{
+			Me->Bark(TEXT("contact"));
+			Turn(EZwMood::Fight);
+		}
 	}
-	else if (!bFights && Mood != EZwMood::Flee)
+	else if (Mood != EZwMood::Flee)
 	{
 		if (FMath::FRand() < 0.4f) Me->Bark(TEXT("help"));
 		Turn(EZwMood::Flee);
@@ -326,25 +338,43 @@ void AZwMind::Alarm(const FVector& At)
 
 void AZwMind::HearNoise(const FVector& At, FName What, AZwPerson* By)
 {
-	if (Mood == EZwMood::Down || Mood == EZwMood::Fight || Mood == EZwMood::Flee || By == Me) return;
+	if (Mood == EZwMood::Down || Mood == EZwMood::Fight || By == Me) return;
 	const bool bGuard = Me->Spec.Role == TEXT("guard");
-	Interest = At;
 	if (What == TEXT("shot"))
 	{
 		if (By && By->Spec.Role == TEXT("guard") && !Game->IsHunted()) return;
-		if (bGuard) { Me->Bark(TEXT("shots")); Turn(EZwMood::Search); }
+		if (Mood == EZwMood::Flee) { Since = 0; return; }
+		Interest = At;
+		if (bGuard)
+		{
+			Me->Bark(TEXT("shots"));
+			if (Mood == EZwMood::Search) { Since = 0; bThere = false; Goal = FVector::ZeroVector; Me->Do(NAME_None); StopMovement(); }
+			else Turn(EZwMood::Search);
+		}
 		else Turn(EZwMood::Flee);
 		return;
 	}
+	if (Mood == EZwMood::Flee || Mood == EZwMood::Warn) return;
 	if (Mood == EZwMood::Routine)
 	{
+		Interest = At;
 		if (FMath::FRand() < 0.5f) Me->Bark(TEXT("what"));
 		Turn(EZwMood::Wonder);
+	}
+	else if (Mood == EZwMood::Wonder)
+	{
+		Interest = At;
+		Since = 0;
+		bThere = false;
+		Goal = FVector::ZeroVector;
+		Me->Do(NAME_None);
+		StopMovement();
 	}
 }
 
 void AZwMind::Send(FName Spot)
 {
+	if (!IsValid(Me)) return;
 	for (int32 i = 0; i < Me->Spec.Route.Num(); ++i) if (Me->Spec.Route[i].Spot == Spot) { Stop = i; bThere = false; Goal = FVector::ZeroVector; return; }
 	FZwStop Next;
 	Next.Spot = Spot;
@@ -360,6 +390,7 @@ void AZwMind::WentDown()
 	StopMovement();
 	Mood = EZwMood::Down;
 	Notice = 0;
+	AtSpot = NAME_None;
 }
 
 void AZwMind::CameBack()
@@ -461,7 +492,7 @@ void AZwMind::Live(float DeltaSeconds)
 		if (Since < 45)
 		{
 			FNavLocation Next;
-			if (const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld()); Ways && Ways->GetRandomReachablePointInRadius(Interest, 1500, Next)) Interest = Next.Location;
+			if (const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld()); Ways && (Ways->GetRandomReachablePointInRadius(Interest, 1500, Next) || Ways->GetRandomReachablePointInRadius(Me->GetActorLocation(), 1500, Next))) Interest = Next.Location;
 			bThere = false;
 			Goal = FVector::ZeroVector;
 			Me->Do(NAME_None);
@@ -471,9 +502,10 @@ void AZwMind::Live(float DeltaSeconds)
 	case EZwMood::Warn:
 	{
 		if (WarnRate <= 0) { Me->Bark(TEXT("thanks")); Notice = 0; Turn(EZwMood::Routine); return; }
-		if (Lost > 4) { Turn(EZwMood::Search); return; }
+		if (Lost > 4) { Interest = LastSeen; Turn(Me->Spec.Role == TEXT("guard") ? EZwMood::Search : EZwMood::Wonder); return; }
 		if (!IsMild(WarnWhy)) { Why = WarnWhy; if (Why != TEXT("hunted")) Game->Provoke(); Game->Seen(Me, Why); Alarm(LastSeen); return; }
-		if (Go(Hero->GetActorLocation(), 230, 170, Hero)) Face(Hero->GetActorLocation(), DeltaSeconds);
+		const FVector Target = Lost > 0.4f ? LastSeen : Hero->GetActorLocation();
+		if (Go(Target, 230, 170, Lost > 0.4f ? nullptr : Hero)) Face(Target, DeltaSeconds);
 		const float Before = Patience;
 		Patience -= DeltaSeconds;
 		if (Before > 4 && Patience <= 4) Me->Bark(TEXT("last"));
@@ -483,6 +515,7 @@ void AZwMind::Live(float DeltaSeconds)
 	case EZwMood::Fight:
 	{
 		if (!Hero->IsUp() || Lost > 14) { Turn(EZwMood::Search); Interest = LastSeen; return; }
+		if (Me->bSeated || Me->IsSettling()) { Go(Hero->GetActorLocation(), 420, 150, Hero); return; }
 		Me->Draw(true);
 		const float Far = FVector::Dist(Me->GetActorLocation(), Hero->GetActorLocation());
 		// Whoever has only been where they should not be is run after and called to. Shots are for those who are dangerous, or who do not stop.
@@ -499,7 +532,7 @@ void AZwMind::Live(float DeltaSeconds)
 		if (Me->Anim()) Me->Anim()->Pitch = (Hero->Chest() - Me->Chest()).Rotation().Pitch;
 		Face(Hero->GetActorLocation(), DeltaSeconds);
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (bShoots && bClear && Since > 1.2f && Game->MayShoot() && Now > ShotIn)
+		if (bShoots && bClear && Lost == 0 && Since > 1.2f && Game->MayShoot() && Now > ShotIn)
 		{
 			if (Me->Rounds <= 0) { Me->Do(TEXT("reload")); Me->Rounds = 12; Me->LastShot = Now + 1.6; ShotIn = Now + 2.2; return; }
 			// The first shots go wide, moving helps, and so does distance.
@@ -514,8 +547,9 @@ void AZwMind::Live(float DeltaSeconds)
 		{
 			if (Goal.IsZero())
 			{
+				const FVector Danger = !Interest.IsZero() ? Interest : Me->GetActorLocation();
 				Interest = Game->Refuge(Me);
-				if (Since < 0.3f) Game->CallGuards(LastSeen.IsZero() ? Me->GetActorLocation() : LastSeen);
+				if (Since < 0.3f) Game->CallGuards(Danger);
 			}
 			if (Go(Interest, 480, 150)) { bThere = true; Me->Do(TEXT("cower")); }
 			return;
