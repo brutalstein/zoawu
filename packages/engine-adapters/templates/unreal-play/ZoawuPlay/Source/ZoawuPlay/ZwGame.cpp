@@ -364,9 +364,23 @@ FVector AZwGame::Refuge(const AZwPerson* From) const
 
 void AZwGame::Noise(const FVector& At, float Radius, FName What, AZwPerson* By)
 {
+	// Walls and floors take most of a small noise. What is heard over half an island goes through a house.
+	const bool bLoud = Radius > 3000;
+	FCollisionQueryParams Without(FName(TEXT("ZwHear")), false, By);
+	if (By && By->Skin) Without.AddIgnoredActor(By->Skin);
 	for (AZwPerson* Who : People)
 	{
-		if (Who->IsUp() && FVector::Dist(Who->GetActorLocation(), At) < Radius) if (AZwMind* Mind = Cast<AZwMind>(Who->GetController())) Mind->HearNoise(At, What, By);
+		if (!Who->IsUp()) continue;
+		const float Far = FVector::Dist(Who->GetActorLocation(), At);
+		if (Far >= Radius) continue;
+		if (!bLoud && Far > Radius * 0.35f)
+		{
+			FCollisionQueryParams Between = Without;
+			Between.AddIgnoredActor(Who);
+			if (Who->Skin) Between.AddIgnoredActor(Who->Skin);
+			if (GetWorld()->LineTraceTestByChannel(At + FVector(0, 0, 40), Who->Chest(), ECC_Visibility, Between)) continue;
+		}
+		if (AZwMind* Mind = Cast<AZwMind>(Who->GetController())) Mind->HearNoise(At, What, By);
 	}
 }
 

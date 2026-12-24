@@ -58,6 +58,15 @@ private:
 	FName StopName, WarnWhy;
 	int32 Stop = 0;
 	bool bThere = false, bSent = false, bFailed = false, bCharged = false, bClear = true;
+	/** The nearest floor where the hero may be, how near he came to it, and when that is looked at again. */
+	FVector WayOut = FVector::ZeroVector;
+	double OutFar = 0, OutIn = 0;
+	bool bLeaves = false;
+	/** Finds the way out of a private place, and tells whether the hero is on it. */
+	void ShowOut();
+	bool Leaves();
+	/** Whoever lies here and is seen to. */
+	TWeakObjectPtr<AZwPerson> Tends;
 	float LookIn = 0, LookStep = 0.15f, Left = 0, Since = 0, Lost = 0, Patience = 0, WarnRate = 0;
 	FVector Interest = FVector::ZeroVector, LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector;
 	/** Where it last got on, and since when: whoever stands in the way must not hold a whole house up. */
