@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ambienceFile, draftPlan, SafePathBroker, synthesizeSounds, wordFile } from "@zoawu/core";
+import { ambienceFile, draftPlan, PolicyBroker, SafePathBroker, synthesizeSounds, wordFile } from "@zoawu/core";
 import { type CameraRecord, fileNameOf, filesUnder, proveCamera, proveSubtitles, RealUnityEngineAdapter, wavPeak, writeZip } from "@zoawu/engine-adapters";
 import { loadForgeKits } from "@zoawu/providers";
+import { scanPage, studioReleaseBlockers } from "../../packages/core/src/orchestration/release-rights.js";
 
 const tempDirs: string[] = [];
 function tempDir(): string {
@@ -60,6 +62,35 @@ describe("sounds", () => {
 });
 
 describe("release archives", () => {
+  it("names uncleared World surfaces, growth assets and Play voices", () => {
+    const root = new SafePathBroker(tempDir());
+    const write = (file: string, value: string) => {
+      const dest = root.resolveRelative(file);
+      mkdirSync(path.dirname(dest), { recursive: true });
+      writeFileSync(dest, value);
+    };
+    const at = [0, 0, 0];
+    write("world/island.json", JSON.stringify({
+      name: "Island", sky: { sun_height: 30, sun_bearing: 0, clouds: 0, fog: 0, rain: 0, wet: 0, wind: 0, wind_bearing: 0, exposure: 0, warmth: 6500 },
+      pieces: [
+        { id: "ground", what: "land", at, size: [100, 100], layers: { sand: "cleared-sand", soil: "uncleared-soil", rock: "uncleared-rock" } },
+        { id: "house", what: "house", at, drawing: {}, of: { wall: { surface: "uncleared-wall" } } },
+        { id: "trees", what: "grow", at, on: "ground", size: [100, 100], every: 40, kinds: [{ asset: "/Game/Tree", skins: { 0: "/Game/Bark" } }] },
+      ],
+    }));
+    write("Scans/cleared-sand/source.json", JSON.stringify({ source: scanPage("cleared-sand"), license: "cc0" }));
+    const voice = "Content/Zoawu/Play/mission";
+    for (const name of ["unknown.wav", "restricted.wav", "cleared.wav", "changed.wav"]) write(`${voice}/${name}`, name);
+    write(`${voice}/restricted.wav.json`, JSON.stringify({ license: "non_commercial" }));
+    write(`${voice}/cleared.wav.json`, JSON.stringify({ license: "commercial", sha256: createHash("sha256").update("cleared.wav").digest("hex") }));
+    write(`${voice}/changed.wav.json`, JSON.stringify({ license: "commercial", sha256: "old" }));
+    const blockers = studioReleaseBlockers(root, new PolicyBroker());
+    expect(blockers).toHaveLength(8);
+    for (const name of ["uncleared-soil", "uncleared-rock", "uncleared-wall", "/Game/Tree", "/Game/Bark", "unknown.wav", "restricted.wav", "changed.wav"]) {
+      expect(blockers).toContainEqual(expect.stringContaining(name));
+    }
+  });
+
   it("names files after the title", () => {
     expect(fileNameOf("Kayıp Gemi: Son")).toBe("Kayip-Gemi-Son");
     expect(fileNameOf("???")).toBe("Game");

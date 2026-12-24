@@ -250,7 +250,18 @@ export class BudgetLedger {
         )
         .get(input.projectId, input.idempotencyKey) as Record<string, unknown> | undefined;
       if (existing) {
-        return this.mapRow(existing);
+        const reservation = this.mapRow(existing);
+        if (reservation.task_id !== input.taskId || reservation.reserved_micros < input.amountMicros || reservation.state !== "RESERVED") {
+          throw new PolicyViolationError("RESERVATION_CONFLICT", "The existing reservation cannot cover this request.");
+        }
+        return reservation;
+      }
+      const outstanding = this.zdb.db.prepare(
+        `SELECT 1 FROM budget_reservations WHERE project_id = ? AND task_id = ?
+         AND (state IN ('RESERVED', 'RECONCILING') OR (state = 'SETTLED' AND reserved_micros > 0)) LIMIT 1`,
+      ).get(input.projectId, input.taskId);
+      if (outstanding) {
+        throw new PolicyViolationError("RESERVATION_CONFLICT", "This task already has an outstanding reservation or a settled charge.");
       }
 
       const summary = this.getSummary(input.projectId);
@@ -330,7 +341,7 @@ export class BudgetLedger {
     });
   }
 
-  release(reservationId: string): BudgetReservation {
+  release(reservationId: string, { reconciled = false } = {}): BudgetReservation {
     return this.zdb.transaction(() => {
       const row = this.zdb.db
         .prepare("SELECT * FROM budget_reservations WHERE reservation_id = ?")
@@ -341,6 +352,9 @@ export class BudgetLedger {
       if (current.state === "RELEASED") return current;
       if (current.state === "SETTLED") {
         throw new Error("Cannot release an already settled reservation.");
+      }
+      if (current.state === "RECONCILING" && !reconciled) {
+        throw new PolicyViolationError("RECONCILIATION_REQUIRED", "Reconcile this reservation before releasing it.");
       }
 
       const now = new Date().toISOString();
@@ -357,6 +371,13 @@ export class BudgetLedger {
         .get(reservationId) as Record<string, unknown>;
       return this.mapRow(updated);
     });
+  }
+
+  reconcileTaskReservations(projectId: string, taskId: string): number {
+    return Number(this.zdb.db.prepare(
+      `UPDATE budget_reservations SET state = 'RECONCILING', updated_at = ?
+       WHERE project_id = ? AND task_id = ? AND state = 'RESERVED'`,
+    ).run(new Date().toISOString(), projectId, taskId).changes);
   }
 
   markReconciling(reservationId: string): BudgetReservation {

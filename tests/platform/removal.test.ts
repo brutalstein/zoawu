@@ -8,6 +8,7 @@ import { Library, startLocalDaemon, type StartedDaemon, type Tools } from "@zoaw
 import { PolyHaven } from "@zoawu/providers";
 import { atoll } from "../support/atoll.js";
 import { fakeEditor, testServices } from "../support/doubles.js";
+import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 
 let home: string;
 let root: string;
@@ -60,6 +61,17 @@ afterEach(async () => {
 });
 
 describe("what is removed", () => {
+  it("finishes an interrupted trash move before permanently forgetting it", async () => {
+    const broker = engine.getProjectPathBroker(id);
+    lay("world/alley.json");
+    lay("Saved/World/alley/take.png");
+    const removed = new Trash().put(broker, { what: "place", of: "alley", name: "Alley" }, ["world/alley.json", "Saved/World/alley"], new Promise(() => {}));
+    const restarted = new Trash();
+    expect(restarted.list(broker)).toEqual([removed]);
+    await restarted.forget(broker, removed.id);
+    expect(existsSync(at("Saved/World/alley"))).toBe(false);
+    expect(restarted.list(broker)).toEqual([]);
+  });
   it("leaves the game with all that was made of it, and comes back as it was", async () => {
     await call("POST", `/${id}/world`, { id: "alley", name: "Back alley" });
     lay("Content/Zoawu/Worlds/alley.umap", "level");
