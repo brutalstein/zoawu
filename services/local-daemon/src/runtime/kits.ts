@@ -1,0 +1,188 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync } from "node:fs";
+import { rename, rm, statfs } from "node:fs/promises";
+import path from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
+import { OrchestratorError, writeFileAtomicSync } from "@zoawu/core";
+
+interface KitFile {
+  url: string;
+  sha256: string;
+  bytes: number;
+  /** Its name in the kit's folder. A .zip is unpacked into a folder of that name, without the ending. */
+  to: string;
+}
+export interface Kit {
+  id: string;
+  files: KitFile[];
+  /** Written as `<id>.json` when everything is there. The programs that use the kit read it. */
+  card: Record<string, string>;
+}
+
+const hub = (repo: string, revision: string, file: string) => `https://huggingface.co/${repo}/resolve/${revision}/${file}`;
+const git = (repo: string, tag: string, file: string) => `https://github.com/${repo}/releases/download/${tag}/${file}`;
+
+const AUDIO_GGUF = ["audio-cpp/audio.cpp-gguf", "11e3c47bb075d56ca5ecce2a71efd10a912188a9"] as const;
+const AUDIO_APP: KitFile = { url: git("0xShug0/audio.cpp", "v0.9.9", "audio-v0.9.9-bin-windows-x64-vulkan-portable.zip"), sha256: "99e8a05111441e504b9c3df7a4f8c4a3d79abc3fd2c4ea14e50d09e11718295f", bytes: 59411087, to: "app.zip" };
+const TRELLIS = ["ilintar/trellis2-gguf", "b351a711f70feb136c98297c501a69b28586e594"] as const;
+const trellis = (name: string, bytes: number, sha256: string): KitFile => ({ url: hub(...TRELLIS, `q8/${name}.gguf`), sha256, bytes, to: `models/${name}.gguf` });
+
+/** Programs that Zoawu fetches by itself. Every file is pinned: its address, its size and its hash. All of them may be used commercially. */
+export const KITS: Kit[] = [
+  {
+    id: "voice",
+    files: [
+      AUDIO_APP,
+      { url: hub(...AUDIO_GGUF, "VoxCPM2-GGUF/voxcpm2-q8_0.gguf"), sha256: "8df1faf274e1bdeedef1fd9ddd6aba6632536f66f2e080991d2352af35ceef72", bytes: 2955007488, to: "voxcpm2.gguf" },
+    ],
+    card: { name: "VoxCPM2", cli: "app/audiocpp_server.exe", model: "voxcpm2.gguf", license: "apache_2_0" },
+  },
+  {
+    id: "effects",
+    files: [
+      AUDIO_APP,
+      { url: hub(...AUDIO_GGUF, "MOSS-SoundEffect-v2-GGUF/moss-soundeffect-v2-q8_0.gguf"), sha256: "99feab80176e5fdd178aa005fa5e4079f8f6a8c45e576b8c4b48f26981ce63a1", bytes: 4001175520, to: "moss-soundeffect-v2.gguf" },
+    ],
+    card: { name: "MOSS-SoundEffect 2", cli: "app/audiocpp_server.exe", model: "moss-soundeffect-v2.gguf", license: "apache_2_0" },
+  },
+  {
+    id: "pictures",
+    files: [
+      { url: git("leejet/stable-diffusion.cpp", "master-1300-43c763e", "sd-master-43c763e-bin-win-vulkan-x64.zip"), sha256: "cf6b9b5a947d8f718fa1a1473ebadcc82658d300082cb5eceb071ca72f06d3a5", bytes: 32961382, to: "app.zip" },
+      { url: hub("leejet/Z-Image-Turbo-GGUF", "c61c0e422dc8b541b7548cf33a4ef8302b0f8085", "z_image_turbo-Q4_K.gguf"), sha256: "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd", bytes: 3864250304, to: "z-image-turbo.gguf" },
+      { url: hub("Qwen/Qwen3-4B-GGUF", "bc640142c66e1fdd12af0bd68f40445458f3869b", "Qwen3-4B-Q4_K_M.gguf"), sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", bytes: 2497280256, to: "words.gguf" },
+      { url: hub("Comfy-Org/z_image_turbo", "6fc90a3b1b653e935a0d175e260736de25b84df5", "split_files/vae/ae.safetensors"), sha256: "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38", bytes: 335304388, to: "ae.safetensors" },
+    ],
+    card: { name: "Z-Image Turbo", cli: "app/sd-cli.exe", model: "z-image-turbo.gguf", license: "apache_2_0" },
+  },
+  {
+    id: "shapes",
+    files: [
+      { url: git("pwilkin/trellis.cpp", "v0.8.1", "trellis-vulkan-windows-x64.zip"), sha256: "d6c70678635f5367f9aa93261e9310e7c0c327ca8395399cf2ef869ccc2e72ba", bytes: 14131887, to: "app.zip" },
+      trellis("birefnet", 882749024, "10c5dd4dcac904cf81c9a16180eb66f167dd52ab55867f54a44567b0b2babbc1"),
+      trellis("dinov3", 323657920, "0dd4ffd4b46a248f5b7d49c35275d68461fbf73f57ddb4c1fa8afb4f7bb45a0d"),
+      trellis("ss_flow", 1376059040, "ea6d8a42b20661a5c6a52e5ffbdc1df7aca9b212792193873b418c69f871422c"),
+      trellis("ss_dec", 147379392, "2790b5eecb261cc877d9bf175ce2bd6dd48cd65be8c042c5f5bc023dfca01cf7"),
+      trellis("shape_flow_512", 1376125952, "29b639f4ff22ded8f91b619376a835f64b9874b0ebcadb9ac6c305195bf5d1f9"),
+      trellis("shape_flow_1024", 1376125952, "997e9fc10ab95fda11c4cd1cbaf425101980ac36a2ef80e9c83e0b9c4bfc9680"),
+      trellis("shape_dec", 881361568, "0de7c7a675022dd8696d526a9279e5a50b2a35c8a79452f434a72dc53d40f169"),
+      trellis("tex_flow_512", 1376178176, "389a2cbdda59d53b21e5989650d9d36b7ac603266eaef06712cd07a9fc377210"),
+      trellis("tex_flow_1024", 1376178176, "cb2cb3aee74ba09c018f918ed8c146bc7e4f96335b61fa0d1fc1ff1a7811e6da"),
+      trellis("tex_dec", 881344576, "88b4fced46455e02f316664d5c43584a311921dd9a1cdc1b7b7d981cca9214d4"),
+    ],
+    card: { name: "TRELLIS.2", cli: "app/trellis-cli.exe", model: "models", license: "mit" },
+  },
+];
+
+/** The computer keeps this much free, whatever is fetched. */
+const SPARE = 8e9;
+const total = (kit: Kit) => kit.files.reduce((sum, f) => sum + f.bytes, 0);
+
+const unzip = async (zip: string, to: string) => {
+  mkdirSync(to, { recursive: true });
+  const tar = process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+  await promisify(execFile)(tar, ["-xf", zip, "-C", to], { windowsHide: true });
+};
+
+async function hashOf(file: string): Promise<string> {
+  const hash = createHash("sha256");
+  await pipeline(createReadStream(file), hash);
+  return hash.digest("hex");
+}
+
+/** Fetches kits, one after the other. What was fetched before a break is not fetched again. */
+export class Kits {
+  private readonly going = new Map<string, { done: number; of: number; stop: AbortController; problem?: string }>();
+  private turn: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly homeDir: string, private readonly kits: readonly Kit[] = KITS, private readonly get: typeof fetch = fetch, private readonly unpack = unzip) {}
+
+  /** How far each one is, of those that were asked for in this run. */
+  state(id: string): { done: number; of: number; problem?: string } | undefined {
+    const now = this.going.get(id);
+    return now && { done: now.done, of: now.of, ...(now.problem && { problem: now.problem }) };
+  }
+  bytes(id: string): number | undefined {
+    const kit = this.kits.find((k) => k.id === id);
+    return kit && total(kit);
+  }
+
+  /** Starts to fetch. The promise is for tests and scripts: the Studio asks for the state instead. */
+  fetch(id: string): Promise<void> {
+    const kit = this.kits.find((k) => k.id === id);
+    if (!kit) throw new OrchestratorError("KIT_NOT_FOUND", `Zoawu cannot fetch '${id}'.`);
+    const old = this.going.get(id);
+    if (old && !old.problem) throw new OrchestratorError("KIT_BUSY", "This is being fetched already.");
+    const job = { done: 0, of: total(kit), stop: new AbortController() };
+    this.going.set(id, job);
+    const work = this.turn.then(() => this.bring(kit, job));
+    this.turn = work.catch(() => undefined);
+    return work.then(
+      () => void this.going.delete(id),
+      (err: unknown) => {
+        if (job.stop.signal.aborted) this.going.delete(id);
+        else this.going.set(id, { ...job, problem: err instanceof Error ? err.message : String(err) });
+        throw err;
+      },
+    );
+  }
+
+  stop(id: string): void {
+    this.going.get(id)?.stop.abort();
+  }
+
+  private async bring(kit: Kit, job: { done: number; stop: AbortController }): Promise<void> {
+    const signal = job.stop.signal;
+    signal.throwIfAborted();
+    const home = path.join(this.homeDir, "tools", kit.id), coming = `${home}.coming`;
+    mkdirSync(coming, { recursive: true });
+    const had = kit.files.reduce((sum, { to }) => sum + (existsSync(path.join(coming, to)) ? statSync(path.join(coming, to)).size : 0), 0);
+    const { bavail, bsize } = await statfs(coming);
+    const wanted = total(kit) - had + SPARE;
+    if (bavail * bsize < wanted) throw new Error(`There is not enough room on the disk: ${Math.ceil((wanted - bavail * bsize) / 1e9)} GB are missing.`);
+    for (const file of kit.files) await this.file(file, path.join(coming, file.to), (bytes) => (job.done += bytes), signal);
+    for (const { to } of kit.files.filter((f) => f.to.endsWith(".zip"))) {
+      const zip = path.join(coming, to);
+      await this.unpack(zip, zip.slice(0, -4));
+      await rm(zip);
+    }
+    writeFileAtomicSync(path.join(coming, `${kit.id}.json`), `${JSON.stringify(kit.card, null, 1)}\n`);
+    const before = `${home}.going-${Date.now()}`;
+    if (existsSync(home)) await rename(home, before);
+    await rename(coming, home);
+    await rm(before, { recursive: true, force: true });
+  }
+
+  /** One file, from where it broke off. It gets its name only when its hash is right. */
+  private async file(file: KitFile, at: string, tell: (bytes: number) => void, signal: AbortSignal): Promise<void> {
+    mkdirSync(path.dirname(at), { recursive: true });
+    if (existsSync(at)) return tell(file.bytes);
+    const part = `${at}.part`;
+    let from = existsSync(part) ? statSync(part).size : 0;
+    if (from > file.bytes) await rm(part), (from = 0);
+    if (from < file.bytes) {
+      const answer = await this.get(file.url, { signal, ...(from && { headers: { range: `bytes=${from}-` } }) });
+      if (!answer.ok || !answer.body) throw new Error(`${new URL(file.url).host} answered ${answer.status} for ${path.basename(file.to)}.`);
+      if (answer.status !== 206) from = 0;
+      tell(from);
+      let got = from;
+      const count = new Transform({
+        transform(chunk: Buffer, _enc, next) {
+          got += chunk.length;
+          tell(chunk.length);
+          next(got > file.bytes ? new Error(`${path.basename(file.to)} is longer than it should be.`) : null, chunk);
+        },
+      });
+      await pipeline(Readable.fromWeb(answer.body as never), count, createWriteStream(part, { flags: from ? "a" : "w" }), { signal });
+      if (got < file.bytes) throw new Error(`The connection broke off at ${path.basename(file.to)}. Start again: it goes on from there.`);
+    } else tell(from);
+    if ((await hashOf(part)) !== file.sha256) {
+      await rm(part);
+      throw new Error(`${path.basename(file.to)} is not the file that Zoawu knows, so it was thrown away.`);
+    }
+    await rename(part, at);
+  }
+}
