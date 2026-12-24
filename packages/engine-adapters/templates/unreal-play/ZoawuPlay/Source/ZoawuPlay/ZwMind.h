@@ -16,6 +16,7 @@ class AZwMind : public AAIController
 public:
 	AZwMind(const FObjectInitializer& How);
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void OnUnPossess() override;
 	void Begin(AZwGame* InGame);
 
 	void HearNoise(const FVector& At, FName What, AZwPerson* By);
@@ -47,7 +48,7 @@ private:
 	void Live(float DeltaSeconds);
 	void Sure();
 	void Turn(EZwMood To);
-	bool Go(const FVector& Where, float Speed, float Near = 60);
+	bool Go(const FVector& Where, float Speed, float Near = 60, const AZwPerson* Moving = nullptr);
 	void Face(const FVector& Where, float DeltaSeconds);
 
 	UPROPERTY() TObjectPtr<AZwGame> Game;
@@ -59,6 +60,8 @@ private:
 	/** Where it last got on, and since when: whoever stands in the way must not hold a whole house up. */
 	FVector Mark = FVector::ZeroVector;
 	double MarkedAt = 0;
+	TWeakObjectPtr<const AZwPerson> Following;
+	double WayIn = 0;
 	int32 Held = 0;
 	/** Until when they walk without the crowd: two who both give way in a door stand there for ever. */
 	double Alone = -1;

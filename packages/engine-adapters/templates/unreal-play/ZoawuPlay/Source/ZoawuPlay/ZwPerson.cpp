@@ -50,6 +50,15 @@ AZwPerson::AZwPerson()
 	bUseControllerRotationYaw = false;
 }
 
+void AZwPerson::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (IsValid(Game)) Game->Forget(this);
+	if ((Reason == EEndPlayReason::Destroyed || Reason == EEndPlayReason::RemovedFromWorld) && IsValid(Skin)) Skin->Destroy();
+	Skin = nullptr;
+	Frame.Reset();
+	Super::EndPlay(Reason);
+}
+
 void AZwPerson::Become(AZwGame* InGame, const FZwPersonSpec& InSpec)
 {
 	Game = InGame;
@@ -118,6 +127,7 @@ AActor* AZwPerson::PutOn(UClass* Class)
 	How.Owner = this;
 	How.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AActor* On = GetWorld()->SpawnActor<AActor>(Class, GetMesh()->GetComponentTransform(), How);
+	if (!On) return nullptr;
 	On->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	GetMesh()->SetSkeletalMeshAsset(nullptr);
 	return On;
@@ -126,14 +136,16 @@ AActor* AZwPerson::PutOn(UClass* Class)
 void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Tint)
 {
 	Frame = nullptr;
-	if (Skin) { Skin->Destroy(); Skin = nullptr; }
+	if (IsValid(Skin)) Skin->Destroy();
+	Skin = nullptr;
 	if (UMetaHumanInstance* Whole = Dress.Pieces.Num() ? PutTogether(this, Dress) : nullptr)
 	{
 		UClass* Class = LoadClass<AActor>(nullptr, *Dress.Actor);
 		if (Class && Class->ImplementsInterface(UMetaHumanCharacterActorInterface::StaticClass()))
 		{
 			Skin = PutOn(Class);
-			IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(Skin, Whole);
+			if (Skin) IMetaHumanCharacterActorInterface::Execute_SetMetaHumanInstance(Skin, Whole);
+			if (!IsValid(Skin)) Skin = nullptr;
 		}
 	}
 	const bool bBlueprint = Path.EndsWith(TEXT("_C"));
@@ -206,7 +218,7 @@ USkeletalMeshComponent* AZwPerson::Body() const
 {
 	if (Frame.IsValid()) return Frame.Get();
 	Frame = GetMesh();
-	if (Skin)
+	if (IsValid(Skin))
 	{
 		TInlineComponentArray<USkeletalMeshComponent*> Parts(Skin);
 		if (Parts.Num()) Frame = Parts[0];
@@ -218,7 +230,7 @@ USkeletalMeshComponent* AZwPerson::Body() const
 void AZwPerson::Spare(bool bMay)
 {
 	// The player is always close.
-	TInlineComponentArray<USkeletalMeshComponent*> Parts(Skin ? Skin.Get() : this);
+	TInlineComponentArray<USkeletalMeshComponent*> Parts(IsValid(Skin) ? Skin.Get() : this);
 	bMay &= !IsA<AZwHero>();
 	for (USkeletalMeshComponent* Part : Parts)
 		Part->bEnableUpdateRateOptimizations = bMay;
@@ -444,8 +456,9 @@ void AZwPerson::WakeUp()
 	Now->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	// They may lie against a wall or half below a table, and nobody gets up inside of that.
 	SetActorLocation(WayNear(At - FVector(0, 0, 12)) + FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2), false, nullptr, ETeleportType::TeleportPhysics);
-	Now->AttachToComponent(Skin ? Skin->GetRootComponent() : GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-	if (!Skin) Now->SetRelativeLocationAndRotation(FVector(0, 0, -91), FRotator(0, -90, 0));
+	const bool bHasSkin = IsValid(Skin);
+	Now->AttachToComponent(bHasSkin ? Skin->GetRootComponent() : GetCapsuleComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	if (!bHasSkin) Now->SetRelativeLocationAndRotation(FVector(0, 0, -91), FRotator(0, -90, 0));
 	Spare(true);
 	Do(NAME_None);
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
@@ -460,7 +473,7 @@ void AZwPerson::Hide()
 	Body()->SetAllBodiesSimulatePhysics(false);
 	Body()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetActorHiddenInGame(true);
-	if (Skin) Skin->SetActorHiddenInGame(true);
+	if (IsValid(Skin)) Skin->SetActorHiddenInGame(true);
 }
 
 void AZwPerson::Draw(bool bShow)
@@ -508,7 +521,7 @@ AZwPerson* AZwPerson::Company(float Within, bool bSpeaks) const
 void AZwPerson::Choose()
 {
 	const AZwMind* Mind = Cast<AZwMind>(GetController());
-	if (Mind && (Mind->Notice > 0.1f || Mind->Mood == EZwMood::Warn || Mind->Mood == EZwMood::Fight) && !Game->Hero->bHidden)
+	if (Mind && (Mind->Notice > 0.1f || Mind->Mood == EZwMood::Warn || Mind->Mood == EZwMood::Fight) && IsValid(Game->Hero) && !Game->Hero->bHidden)
 	{
 		Watched = Game->Hero;
 		Interest = 1;
@@ -580,14 +593,14 @@ bool AZwPerson::Shoot(const FVector& From, const FVector& Towards, bool bSilence
 
 void AZwPerson::PassBy()
 {
-	TArray<AZwPerson*> All = Game->People;
-	All.Add(Game->Hero);
-	for (AZwPerson* Who : All)
+	const auto Pass = [&](AZwPerson* Who)
 	{
-		if (Who == this || Passing.Contains(Who) || FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) > 130) continue;
+		if (!IsValid(Who) || Who == this || Passing.Contains(Who) || FVector::Dist2D(Who->GetActorLocation(), GetActorLocation()) > 130) return;
 		MoveIgnoreActorAdd(Who);
 		Passing.Add(Who);
-	}
+	};
+	for (AZwPerson* Who : Game->People) Pass(Who);
+	Pass(Game->Hero);
 }
 
 void AZwPerson::Settle(const FVector& Floor, float Yaw, bool bSeat)

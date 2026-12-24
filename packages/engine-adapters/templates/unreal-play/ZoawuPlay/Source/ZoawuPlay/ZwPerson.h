@@ -16,6 +16,7 @@ class AZwPerson : public ACharacter
 public:
 	AZwPerson();
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	void Become(AZwGame* InGame, const FZwPersonSpec& InSpec);
 	/** Puts on a body: parts of a collection, a blueprint such as a MetaHuman, or a skeletal mesh. */

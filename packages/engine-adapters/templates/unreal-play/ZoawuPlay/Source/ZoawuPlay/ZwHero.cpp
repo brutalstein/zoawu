@@ -44,9 +44,24 @@ void AZwHero::PossessedBy(AController* NewController)
 	if (APlayerController* Player = Cast<APlayerController>(NewController))
 	{
 		Player->SetInputMode(FInputModeGameOnly());
-		Player->PlayerCameraManager->ViewPitchMin = -65;
-		Player->PlayerCameraManager->ViewPitchMax = 60;
+		if (APlayerCameraManager* Camera = Player->PlayerCameraManager)
+		{
+			Camera->ViewPitchMin = -65;
+			Camera->ViewPitchMax = 60;
+		}
 	}
+}
+
+void AZwHero::UnPossessed()
+{
+	if (UCrowdManager* Crowd = UCrowdManager::GetCurrent(GetWorld())) Crowd->UnregisterAgent(this);
+	Super::UnPossessed();
+}
+
+void AZwHero::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (UCrowdManager* Crowd = UCrowdManager::GetCurrent(GetWorld())) Crowd->UnregisterAgent(this);
+	Super::EndPlay(Reason);
 }
 
 void AZwHero::GetCrowdAgentCollisions(float& Radius, float& Half) const { GetCapsuleComponent()->GetScaledCapsuleSize(Radius, Half); }
@@ -58,7 +73,7 @@ void AZwHero::Choose()
 	Watched = nullptr;
 	Interest = 0.9f;
 	if (bAims) { Glance = Eyes() + GetControlRotation().Vector() * 2000; Interest = 1; return; }
-	if (AZwThing* Thing = Wanted ? Wanted.Get() : Near.Get()) { Glance = Thing->Middle(); return; }
+	if (AZwThing* Thing = IsValid(Wanted) ? Wanted.Get() : Near.Get()) { Glance = Thing->Middle(); return; }
 	if (Beside) { Watched = Beside; return; }
 	Watched = Company(600, true);
 	if (Watched.IsValid()) return;
@@ -140,15 +155,18 @@ void AZwHero::Tick(float DeltaSeconds)
 			const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), Hips = Limbs->GetSocketLocation(TEXT("pelvis"));
 			// It comes up in the hands, and is not torn off the ground.
 			const float Holds = FMath::SmoothStep(0.2f, 1.1f, HoldsFor);
+			// Each sixtieth leaves the same share of the speed still to go.
+			const float Frames = DeltaSeconds * 60.f;
+			const float Lift = Frames == 1.f ? Holds : 1.f - FMath::Pow(1.f - Holds, Frames);
 			for (int32 i = 0; i < 2; ++i)
 			{
 				const FName Shoulder = i ? TEXT("upperarm_r") : TEXT("upperarm_l");
 				const FVector At = Limbs->GetSocketLocation(Shoulder), To = Feet + GetActorForwardVector() * 40 + GetActorRightVector() * (i ? 17 : -17) + FVector(0, 0, 60);
-				Limbs->SetPhysicsLinearVelocity(FMath::Lerp(Limbs->GetPhysicsLinearVelocity(Shoulder), ((To - At) * 9).GetClampedToMaxSize(320), Holds), false, Shoulder);
+				Limbs->SetPhysicsLinearVelocity(FMath::Lerp(Limbs->GetPhysicsLinearVelocity(Shoulder), ((To - At) * 9).GetClampedToMaxSize(320), Lift), false, Shoulder);
 				if (Anim()) Anim()->Keep(i, At + (Hips - At).GetSafeNormal() * 7 - FVector(0, 0, 3));
 			}
 			const FVector Chest = Limbs->GetSocketLocation(TEXT("spine_04")), Up = Feet + GetActorForwardVector() * 52 + FVector(0, 0, 50);
-			Limbs->SetPhysicsLinearVelocity(FMath::Lerp(Limbs->GetPhysicsLinearVelocity(TEXT("spine_04")), ((Up - Chest) * 9).GetClampedToMaxSize(320), Holds), false, TEXT("spine_04"));
+			Limbs->SetPhysicsLinearVelocity(FMath::Lerp(Limbs->GetPhysicsLinearVelocity(TEXT("spine_04")), ((Up - Chest) * 9).GetClampedToMaxSize(320), Lift), false, TEXT("spine_04"));
 			const FVector Along = (Hips - GetActorLocation()) * FVector(1, 1, 0);
 			if (Along.Size() > 20) SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0, Along.Rotation().Yaw, 0), DeltaSeconds, 5));
 		}
@@ -219,7 +237,9 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 	}
 	if (Kick > 0.01f)
 	{
-		const float Step = Kick * FMath::Min(1.f, DeltaSeconds * 14);
+		// At sixty pictures a second this takes the same kick as before.
+		const float Frames = DeltaSeconds * 60.f;
+		const float Step = Kick * (Frames == 1.f ? DeltaSeconds * 14 : 1.f - FMath::Pow(1.f - (1.f / 60.f) * 14, Frames));
 		Kick -= Step;
 		AddControllerPitchInput(-Step);
 	}
@@ -264,7 +284,7 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 		const FVector2D Move = Will.Move.GetClampedToMaxSize(1);
 		const FVector Along = View.RotateVector(FVector(Move.X, Move.Y, 0));
 		// Whoever walks on towards a thing still wants it.
-		if (Wanted && FVector::DotProduct(Along.GetSafeNormal2D(), (Wanted->Middle() - GetActorLocation()).GetSafeNormal2D()) < 0.3) Wanted = nullptr;
+		if (IsValid(Wanted) && FVector::DotProduct(Along.GetSafeNormal2D(), (Wanted->Middle() - GetActorLocation()).GetSafeNormal2D()) < 0.3) Wanted = nullptr;
 		AddMovementInput(Along, Move.Size());
 		// Nobody can close a jetty by standing on it.
 		Blocked = GetVelocity().Size2D() < 40 ? Blocked + DeltaSeconds : 0;
@@ -338,7 +358,7 @@ bool AZwHero::Fetch(float DeltaSeconds)
 
 bool AZwHero::Approach(float DeltaSeconds)
 {
-	if (!Wanted) return false;
+	if (!IsValid(Wanted)) return false;
 	const FVector To = (Wanted->Middle() - GetActorLocation()) * FVector(1, 1, 0);
 	const bool bStuck = (WantedFor += DeltaSeconds) > 0.35f && GetVelocity().Size2D() < 20;
 	// Doors and ways out answer at once; what is taken in the hand has to be in reach of it.

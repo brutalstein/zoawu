@@ -195,7 +195,8 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 	Still = Go < 15 && Turning < 20 ? Still + Seconds : 0;
 
 	// A kerb or a stair lifts the capsule at once. The body follows.
-	if (bKnown && Sense.bStands && FMath::Abs(Now.Z - Here.Z) > 3) Smooth = FMath::Clamp(Smooth - (Now.Z - Here.Z), -45.f, 45.f);
+	const double Rise = Now.Z - Here.Z;
+	if (bKnown && Sense.bStands && FMath::Abs(Rise) > 3.f * (Seconds * 60.f)) Smooth = FMath::Clamp(Smooth - Rise, -45.f, 45.f);
 	Smooth *= Fade(9, Seconds);
 	Here = Now;
 
@@ -295,9 +296,11 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 	{
 		const FTransform To = Sense.Grip * Rig.At(EZwBone::HandR), At = Rig.At(EZwBone::HandL);
 		Rig.Limb(EZwBone::ArmL, EZwBone::ForearmL, EZwBone::HandL, FMath::Lerp(At.GetLocation(), To.GetLocation(), Sense.Grips), FQuat::Slerp(At.GetRotation(), To.GetRotation(), Sense.Grips));
+#if !UE_BUILD_SHIPPING
 		if (Sense.Grips >= 1) { Gauge.Gap += FVector::Dist(Rig.Place(EZwBone::HandL), To.GetLocation()); ++Gauge.Gripped; }
 		// Both hands stay on it while it goes up or down: that is not aimed badly.
 		if (Sense.Grips >= 1 && Sense.Aims >= 1) { ++Gauge.Aimed; Gauge.Astray += FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Points(), Aim), -1.0, 1.0))); }
+#endif
 	}
 
 	// ---- the feet
@@ -320,6 +323,7 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 
 	Hips = Sense.Root.TransformPosition(Rig.Place(EZwBone::Pelvis));
 
+#if !UE_BUILD_SHIPPING
 	// ---- how well it went. Frames too far apart tell nothing.
 	const bool bCounts = Sense.DeltaSeconds > 0 && Sense.DeltaSeconds < 0.1f;
 	const EZwBone Hinges[] = { EZwBone::CalfL, EZwBone::CalfR, EZwBone::ForearmL, EZwBone::ForearmR };
@@ -351,6 +355,7 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 		It.Shown = Shows;
 		It.bLay = bLies;
 	}
+#endif
 }
 
 FTransform ZwBeside(const UAnimSequence* Sequence, float Time, FName Bone, FName Of)

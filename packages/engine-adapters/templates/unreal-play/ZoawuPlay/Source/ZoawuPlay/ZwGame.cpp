@@ -61,7 +61,9 @@ APawn* AZwGame::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActo
 	if (!Mission) return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
 	FActorSpawnParameters How;
 	How.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	Hero = GetWorld()->SpawnActor<AZwHero>(AZwHero::StaticClass(), Mission->Start + FVector(0, 0, 95), FRotator(0, Mission->StartYaw, 0), How);
+	AZwHero* Pawn = GetWorld()->SpawnActor<AZwHero>(AZwHero::StaticClass(), Mission->Start + FVector(0, 0, 95), FRotator(0, Mission->StartYaw, 0), How);
+	if (!Pawn) return nullptr;
+	Hero = Pawn;
 	FZwPersonSpec Who = Mission->Hero;
 	if (const FZwOutfit* Look = OutfitOf(Who.Outfit))
 	{
@@ -103,10 +105,11 @@ void AZwGame::StartPlay()
 	if (!Mission) return;
 	// Said in every mission: what the one before it set would stay.
 	AZwTrail::Wild(GetWorld(), Mission->Paths.Num() ? 2.5f : 1.f);
-	for (const FZwPath& Path : Mission->Paths) GetWorld()->SpawnActor<AZwTrail>()->Lie(Path);
+	for (const FZwPath& Path : Mission->Paths) if (AZwTrail* Trail = GetWorld()->SpawnActor<AZwTrail>()) Trail->Lie(Path);
 	for (const FZwThingSpec& Spec : Mission->Things)
 	{
 		AZwThing* Thing = GetWorld()->SpawnActor<AZwThing>();
+		if (!Thing) continue;
 		Thing->Become(this, Spec);
 		// What the hero has from the start lies nowhere.
 		if (Mission->StartWith.Contains(Spec.Id)) { Thing->bUsed = true; Thing->SetActorHiddenInGame(true); Fact(TEXT("has"), Spec.Id); }
@@ -126,12 +129,15 @@ void AZwGame::StartPlay()
 		Who->Become(this, Spec);
 		People.Add(Who);
 		AZwMind* Mind = GetWorld()->SpawnActor<AZwMind>();
-		Mind->Possess(Who);
-		Mind->Begin(this);
+		if (Mind)
+		{
+			Mind->Possess(Who);
+			Mind->Begin(this);
+		}
 	}
 	Ear->Begin(Mission);
 #if !UE_BUILD_SHIPPING
-	if (FParse::Param(FCommandLine::Get(), TEXT("ZwTest"))) GetWorld()->SpawnActor<AZwTester>()->Begin(this);
+	if (IsValid(Hero) && FParse::Param(FCommandLine::Get(), TEXT("ZwTest"))) if (AZwTester* Tester = GetWorld()->SpawnActor<AZwTester>()) Tester->Begin(this);
 #endif
 	Tell(Mission->Briefing);
 }
@@ -194,17 +200,17 @@ AZwPerson* AZwGame::NearestUp(const FVector& At, float Within) const
 
 bool AZwGame::AnybodyNear(const FVector& At, float Within) const
 {
-	return NearestUp(At, Within) || (Hero && FVector::Dist2D(Hero->GetActorLocation(), At) < Within);
+	return NearestUp(At, Within) || (IsValid(Hero) && FVector::Dist2D(Hero->GetActorLocation(), At) < Within);
 }
 
 // ---------------------------------------------------------------- what is allowed
 
 FZwVerdict AZwGame::Judge(const AZwPerson* Eye) const
 {
-	if (bGhost) return {};
+	if (bGhost || !IsValid(Hero)) return {};
 	const FName Wears = Hero->Outfit;
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (InHand) return { TEXT("body"), 3 };
+	if (Dragged()) return { TEXT("body"), 3 };
 	if (Now < GuiltyUntil || (Now < TampersUntil && FVector::Dist(Eye->GetActorLocation(), Hero->GetActorLocation()) < Tampering)) return { TEXT("crime"), 2.5f };
 	const bool bHidesWeapon = !Hero->bDrawn;
 	const FZwZone* Zone = ZoneAt(Hero->GetActorLocation());
@@ -234,6 +240,7 @@ void AZwGame::Seen(AZwMind* By, FName Why) { Seen(Cast<AZwPerson>(By->GetPawn())
 
 void AZwGame::Seen(AZwPerson* By, FName Why)
 {
+	if (!IsValid(Hero)) return;
 	if (!Burnt.Contains(Hero->Outfit)) { ++Spotted; UE_LOG(LogTemp, Display, TEXT("ZoawuPlay %s sees through the hero: %s"), By ? *By->Spec.Id.ToString() : TEXT("somebody"), *Why.ToString()); Tell(TEXT("Your disguise is compromised")); Sound(TEXT("spotted"), Hero->GetActorLocation()); }
 	Burnt.Add(Hero->Outfit);
 	Hunted = 40;
@@ -247,7 +254,7 @@ void AZwGame::CallGuards(const FVector& At)
 		if (!Who->IsUp() || Who->Spec.Role != TEXT("guard") || FVector::Dist(Who->GetActorLocation(), At) > 6000) continue;
 		AZwMind* Mind = Cast<AZwMind>(Who->GetController());
 		if (!Mind) continue;
-		if (Hunted > 0 && Burnt.Contains(Hero->Outfit) && FVector::Dist(Who->GetActorLocation(), At) < 2500) Mind->Alarm(At);
+		if (IsValid(Hero) && Hunted > 0 && Burnt.Contains(Hero->Outfit) && FVector::Dist(Who->GetActorLocation(), At) < 2500) Mind->Alarm(At);
 		else Mind->HearNoise(At, TEXT("shot"), Hero);
 	}
 }
@@ -277,6 +284,7 @@ FVector AZwGame::Refuge(const AZwPerson* From) const
 {
 	// Away from the hero, at a spot that people know.
 	FVector Best = From->GetActorLocation();
+	if (!IsValid(Hero)) return Best;
 	float Most = 0;
 	for (const FZwSpot& Each : Mission->Spots)
 	{
@@ -309,7 +317,7 @@ void AZwGame::Sound(FName Name, const FVector& At)
 
 void AZwGame::WasHurt(AZwPerson* Who, AZwPerson* By)
 {
-	if (Who == Hero || By != Hero || !Who->IsUp()) return;
+	if (!IsValid(Hero) || Who == Hero || By != Hero || !Who->IsUp()) return;
 	Crime(Hero, 3);
 	Seen(Who, TEXT("crime"));
 	if (AZwMind* Mind = Cast<AZwMind>(Who->GetController())) Mind->Alarm(Hero->GetActorLocation());
@@ -420,14 +428,25 @@ void AZwGame::Arm(AZwThing* Trap)
 	}
 }
 
+void AZwGame::Forget(AZwPerson* Who)
+{
+	People.Remove(Who);
+	if (Hero.Get() == Who) { Hero = nullptr; InHand = nullptr; return; }
+	if (IsValid(Hero) && Hero->Beside == Who) Hero->Beside = nullptr;
+	if (InHand == Who) Drag(nullptr);
+}
+
+AZwPerson* AZwGame::Dragged() const { return IsValid(InHand) ? InHand.Get() : nullptr; }
+
 void AZwGame::Drag(AZwPerson* Body)
 {
 	InHand = Body;
-	Hero->Do(Body ? FName(TEXT("drag")) : NAME_None);
+	if (IsValid(Hero)) Hero->Do(Body ? FName(TEXT("drag")) : NAME_None);
 }
 
 void AZwGame::HideHero(AZwThing* In)
 {
+	if (!IsValid(Hero)) return;
 	if (In && IsHunted())
 	{
 		for (AZwPerson* Who : People) if (const AZwMind* Mind = Cast<AZwMind>(Who->GetController()); Mind && Mind->Mood == EZwMood::Fight && Mind->Sees(Hero->Chest(), Hero, 3000)) { Tell(TEXT("Not while they see you")); return; }
@@ -435,7 +454,7 @@ void AZwGame::HideHero(AZwThing* In)
 	Hero->HiddenIn = In;
 	Hero->bHidden = In != nullptr;
 	Hero->SetActorHiddenInGame(Hero->bHidden);
-	if (Hero->Skin) Hero->Skin->SetActorHiddenInGame(Hero->bHidden);
+	if (IsValid(Hero->Skin)) Hero->Skin->SetActorHiddenInGame(Hero->bHidden);
 	Hero->GetCapsuleComponent()->SetCollisionEnabled(In ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
 	Hero->GetCharacterMovement()->SetMovementMode(In ? MOVE_None : MOVE_Walking);
 	if (In) Hero->Draw(false);
@@ -444,6 +463,7 @@ void AZwGame::HideHero(AZwThing* In)
 void AZwGame::LeaveClothes()
 {
 	// What the hero takes off lies there, to be put on again.
+	if (!IsValid(Hero)) return;
 	const FZwOutfit* Old = OutfitOf(Hero->Outfit);
 	const FVector At = Hero->GetActorLocation() - FVector(0, 0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const auto IsClothes = [](const AZwThing* Each) { return Each->Spec.Kind == TEXT("outfit"); };
@@ -456,6 +476,7 @@ void AZwGame::LeaveClothes()
 	Left.Does = Old->Id;
 	Left.At = At;
 	AZwThing* Thing = GetWorld()->SpawnActor<AZwThing>();
+	if (!Thing) return;
 	Thing->Become(this, Left);
 	Things.Add(Thing);
 }
@@ -463,7 +484,7 @@ void AZwGame::LeaveClothes()
 void AZwGame::Dress(FName Outfit, AZwPerson* From)
 {
 	const FZwOutfit* Look = OutfitOf(Outfit);
-	if (!Look) return;
+	if (!Look || !IsValid(Hero)) return;
 	Hero->Draw(false);
 	LeaveClothes();
 	Hero->Outfit = Outfit;
@@ -476,7 +497,7 @@ void AZwGame::Dress(FName Outfit, AZwPerson* From)
 
 void AZwGame::Heard(AZwPerson* Who, const FString& Text, const FString& Voice)
 {
-	if (FVector::Dist(Who->GetActorLocation(), Hero->GetActorLocation()) > 1500) return;
+	if (!IsValid(Hero) || FVector::Dist(Who->GetActorLocation(), Hero->GetActorLocation()) > 1500) return;
 	Lines.Add({ Who->Spec.Name, Text, GetWorld()->GetTimeSeconds() + 1.6 + Text.Len() * 0.055 });
 	if (Lines.Num() > 3) Lines.RemoveAt(0);
 	Ear->Speak(Voice, Who);
@@ -496,9 +517,9 @@ bool AZwGame::Holds(const FString& When) const
 {
 	FString Kind, Of;
 	if (!When.Split(TEXT(":"), &Kind, &Of)) return false;
-	if (Kind == TEXT("wears")) return Hero->Outfit == FName(*Of);
-	if (Kind == TEXT("dead")) { const AZwPerson* Who = Person(FName(*Of)); return Who && Who->bDead; }
-	if (Kind == TEXT("near")) { const FZwSpot* At = Spot(FName(*Of)); return At && FVector::Dist(At->At, Hero->GetActorLocation()) < 400; }
+	if (Kind == TEXT("wears")) return IsValid(Hero) && Hero->Outfit == FName(*Of);
+	if (Kind == TEXT("dead")) if (const AZwPerson* Who = Person(FName(*Of))) return Who->bDead;
+	if (Kind == TEXT("near")) { const FZwSpot* At = Spot(FName(*Of)); return IsValid(Hero) && At && FVector::Dist(At->At, Hero->GetActorLocation()) < 400; }
 	return Facts.Contains(FString::Printf(TEXT("%s:%s"), *Kind, *Of.ToLower()));
 }
 
@@ -535,7 +556,7 @@ void AZwGame::Follow()
 void AZwGame::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!Mission || !Hero || IsOver()) return;
+	if (!Mission || !IsValid(Hero) || IsOver()) return;
 	const double Now = GetWorld()->GetTimeSeconds();
 	Lines.RemoveAll([Now](const FZwLine& Line) { return Line.Until < Now; });
 	if (Hunted > 0)
@@ -569,7 +590,7 @@ void AZwGame::Finish(bool bWon, const FString& Text)
 	};
 	UE_LOG(LogTemp, Display, TEXT("ZoawuPlay end won=%d rank=%s seconds=%d others=%d bodies=%d spotted=%d"), bWon, *End->Rank, Seconds, Innocent, Bodies, Spotted);
 	Ear->EndMusic(bWon);
-	Sound(bWon ? TEXT("won") : TEXT("lost"), Hero->GetActorLocation());
+	if (IsValid(Hero)) Sound(bWon ? TEXT("won") : TEXT("lost"), Hero->GetActorLocation());
 }
 
 void AZwGame::Again() { UGameplayStatics::OpenLevel(this, FName(*UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName()))); }

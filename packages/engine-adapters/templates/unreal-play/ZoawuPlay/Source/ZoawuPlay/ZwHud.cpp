@@ -91,7 +91,7 @@ void SZwScreen::Construct(const FArguments& Args)
 int32 SZwScreen::OnPaint(const FPaintArgs& Args, const FGeometry& Space, const FSlateRect& Clip, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const
 {
 	const AZwGame* Rules = Game.Get();
-	if (!Rules || !Rules->Mission || !Rules->Hero) return Layer;
+	if (!Rules || !Rules->Mission || !IsValid(Rules->Hero)) return Layer;
 	AZwHero* Hero = Rules->Hero;
 	const APlayerController* Player = Cast<APlayerController>(Hero->GetController());
 	if (!Player) return Layer;

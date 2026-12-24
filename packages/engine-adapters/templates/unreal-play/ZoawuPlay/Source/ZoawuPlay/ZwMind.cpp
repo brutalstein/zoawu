@@ -22,6 +22,7 @@ void AZwMind::Begin(AZwGame* InGame)
 {
 	Game = InGame;
 	Me = Cast<AZwPerson>(GetPawn());
+	if (!IsValid(Me)) return;
 	LookIn = FMath::FRand() * 0.15f;
 	if (UCrowdFollowingComponent* Ways = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent()))
 	{
@@ -94,7 +95,7 @@ bool AZwMind::Put(const FVector& Floor)
 	return true;
 }
 
-bool AZwMind::Go(const FVector& Where, float Speed, float Near)
+bool AZwMind::Go(const FVector& Where, float Speed, float Near, const AZwPerson* Moving)
 {
 	if (Me->IsSettling()) return false;
 	if (Me->bSeated)
@@ -124,9 +125,13 @@ bool AZwMind::Go(const FVector& Where, float Speed, float Near)
 		StopMovement();
 		if (UCrowdFollowingComponent* Ways = Cast<UCrowdFollowingComponent>(GetPathFollowingComponent())) Ways->SetCrowdSimulationState(bNow ? ECrowdSimulationState::ObstacleOnly : ECrowdSimulationState::Enabled);
 	}
-	if (!Goal.Equals(Where, 40) || GetMoveStatus() == EPathFollowingStatus::Idle)
+	// A moving person can lead us a little way before we work out a new way to them.
+	const bool bWait = Moving && Following.Get() == Moving && !Goal.IsZero() && Now < WayIn;
+	if (!bWait && (!Goal.Equals(Where, 40) || GetMoveStatus() == EPathFollowingStatus::Idle))
 	{
 		Goal = Where;
+		Following = Moving;
+		WayIn = Now + 0.25;
 		if (Me->Anim() && Me->Anim()->IsActing()) Me->Do(NAME_None);
 		// On this floor and not on the roof above it: the engine looks for ground 250 cm up, and then somebody climbs.
 		FNavLocation Floor;
@@ -165,6 +170,7 @@ void AZwMind::Face(const FVector& Where, float DeltaSeconds)
 
 bool AZwMind::Sees(const FVector& Point, const AActor* Of, float Far) const
 {
+	if (!IsValid(Me)) return false;
 	const FVector Eyes = Me->Eyes();
 	const FVector To = Point - Eyes;
 	if (To.SizeSquared() > FMath::Square(Far)) return false;
@@ -190,10 +196,16 @@ void AZwMind::Turn(EZwMood To)
 	StopMovement();
 }
 
+void AZwMind::OnUnPossess()
+{
+	Me = nullptr;
+	Super::OnUnPossess();
+}
+
 void AZwMind::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!Game || !Me || Mood == EZwMood::Down || Game->IsOver()) return;
+	if (!IsValid(Game) || !IsValid(Me) || !IsValid(Game->Hero) || Mood == EZwMood::Down || Game->IsOver()) return;
 	Since += DeltaSeconds;
 	if ((LookIn -= DeltaSeconds) <= 0)
 	{
@@ -225,9 +237,9 @@ void AZwMind::Look(float DeltaSeconds)
 	Lost = bSees ? 0 : Lost + DeltaSeconds;
 
 	if (Mood == EZwMood::Fight || Mood == EZwMood::Flee) return;
-	for (AZwPerson* Body : Game->Fallen())
+	for (AZwPerson* Body : Game->People)
 	{
-		if (Body->bHidden || Body->bFound || Body == Me) continue;
+		if (Body->IsUp() || Body->bHidden || Body->bFound || Body == Me) continue;
 		if (!Sees(Body->GetActorLocation(), Body, 1800)) continue;
 		Body->bFound = true;
 		Game->BodyFound(Body, Me);
@@ -346,7 +358,7 @@ void AZwMind::Live(float DeltaSeconds)
 			}
 			const FVector Beside = Flank;
 			const float Away = FVector::Dist2D(Me->GetActorLocation(), Beside);
-			if (Away > 160) Go(Beside, Away > 500 ? 330 : FMath::Max(150.f, static_cast<float>(Charge->GetVelocity().Size2D()) * 1.15f), 50);
+			if (Away > 160) Go(Beside, Away > 500 ? 330 : FMath::Max(150.f, static_cast<float>(Charge->GetVelocity().Size2D()) * 1.15f), 50, Charge);
 			else { StopMovement(); Goal = FVector::ZeroVector; Face(Me->GetActorLocation() + Charge->GetActorForwardVector() * 300, DeltaSeconds); }
 			return;
 		}
@@ -403,7 +415,7 @@ void AZwMind::Live(float DeltaSeconds)
 				bThere = true;
 				Left = 6;
 				Me->Do(TEXT("search"));
-				for (AZwPerson* Body : Game->Fallen()) if (Body->bOut && !Body->bHidden && Body != Game->Dragged() && FVector::Dist(Body->GetActorLocation(), Me->GetActorLocation()) < 300) Game->Revive(Body);
+				for (AZwPerson* Body : Game->Fallen()) if (IsValid(Body) && Body->bOut && !Body->bHidden && Body != Game->Dragged() && FVector::Dist(Body->GetActorLocation(), Me->GetActorLocation()) < 300) Game->Revive(Body);
 			}
 			return;
 		}
@@ -424,7 +436,7 @@ void AZwMind::Live(float DeltaSeconds)
 		if (Verdict.Rate <= 0) { Me->Bark(TEXT("thanks")); Notice = 0; Turn(EZwMood::Routine); return; }
 		if (Lost > 4) { Turn(EZwMood::Search); return; }
 		if (!IsMild(Verdict.Why)) { Why = Verdict.Why; if (Why != TEXT("hunted")) Game->Provoke(); Game->Seen(Me, Why); Alarm(LastSeen); return; }
-		if (Go(Hero->GetActorLocation(), 230, 170)) Face(Hero->GetActorLocation(), DeltaSeconds);
+		if (Go(Hero->GetActorLocation(), 230, 170, Hero)) Face(Hero->GetActorLocation(), DeltaSeconds);
 		const float Before = Patience;
 		Patience -= DeltaSeconds;
 		if (Before > 4 && Patience <= 4) Me->Bark(TEXT("last"));
@@ -439,11 +451,12 @@ void AZwMind::Live(float DeltaSeconds)
 		// Whoever has only been where they should not be is run after and called to. Shots are for those who are dangerous, or who do not stop.
 		const bool bShoots = Game->IsProvoked() || Since > 8;
 		// Nobody shoots through their own people: they come closer until the way is free.
-		const bool bClear = !Game->People.ContainsByPredicate([&](const AZwPerson* Who) { return Who != Me && Who->IsUp() && FMath::PointDistToSegment(Who->Chest(), Me->Eyes(), Hero->Chest()) < 60; });
+		const FVector Eyes = Me->Eyes(), Chest = Hero->Chest();
+		const bool bClear = !Game->People.ContainsByPredicate([&](const AZwPerson* Who) { return Who != Me && Who->IsUp() && FMath::PointDistToSegment(Who->Chest(), Eyes, Chest) < 60; });
 		if (Lost > 0.4f || Far > (bShoots ? 1800 : 450) || (!bClear && Far > 250))
 		{
 			if (!bShoots && Since > 3 && Since - DeltaSeconds <= 3) Me->Bark(TEXT("last"));
-			Go(Lost > 0.4f ? LastSeen : Hero->GetActorLocation(), 420, 150);
+			Go(Lost > 0.4f ? LastSeen : Hero->GetActorLocation(), 420, 150, Lost > 0.4f ? nullptr : Hero);
 			return;
 		}
 		StopMovement();
