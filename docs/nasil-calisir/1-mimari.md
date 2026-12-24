@@ -64,6 +64,7 @@ Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem 
 
 - Bir görevin adımları sırayla yürür. Her adımın süresi ve sonucu saklanır.
 - Bir adım bozulursa zincir orada durur. Düzeltip **aynı adımdan** devam edilir.
+- Durdurulan ya da bozulan bir deneme, kazanılmış yolları baştan oynamaz. Bunun şartı hiçbir şeyin değişmemiş olmasıdır: görev, yer, oyun kuralları ve motor sürümü bir kayıtta (`Saved/Play/<görev>.record.json`) özetleriyle durur, biri bile değiştiyse bütün yollar yeniden oynanır.
 - Ses kaydı, dünya kurma, deneme gibi ekran kartını isteyen işlerden aynı anda yalnızca biri çalışır. Bu sıra bütün odalar için ortaktır: Unreal görevleri, hafif oyunun denemesi ve sesleri, model yapımı, Cast ve Film kayıtları, Blender ve Unity işleri. Sırası gelmeyen iş bekler. Bekleyen ya da süren kayıt durdurulabilir.
 - İş sürerken yazdığın istek dosyada durur. Zoawu o sırada kapanırsa istek kaybolmaz: *Go on* dediğinde yapılır, kendiliğinden başlamaz.
 - Bilgisayarın tek bir Unreal düzenleyicisi vardır. World, Cast ve Film odaları onu paylaşır.
@@ -74,6 +75,7 @@ Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem 
 | Kural | Nasıl sağlanır |
 |---|---|
 | Dışarıdan erişim yok | Daemon yalnızca `127.0.0.1` dinler ve gizli anahtar ister |
+| Başka program Studio'yu açamaz | Sayfa, içindeki anahtarla birlikte yalnızca senin izin verdiğin tarayıcıya gider. Zoawu açılırken bir bağlantı yazar; onu bir kez açman yeter. `pnpm zoawu studio` bağlantıyı yeniden gösterir |
 | Proje dışına yazma yok | Her dosya yolu denetlenir; `..` ve dışarı çıkan bağlantılar reddedilir |
 | Anahtarlar açıkta durmaz | Windows'un kendi şifrelemesiyle (DPAPI) saklanır |
 | Sürpriz fatura yok | Yerel ya da abonelikli bir araçtan ücretliye kendiliğinden geçilmez. Claude ve Codex çağrılırken ücretli API anahtarları ortamdan çıkarılır |

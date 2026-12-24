@@ -169,6 +169,7 @@ The asset packs are not in this repository, because their licenses do not allow 
 | [Architecture](docs/architecture.md) | How the repository is laid out |
 | [Decisions](docs/adr) | Why it is built this way |
 | [Status](docs/status.md) | The Unity path, its proofs and gaps |
+| [Production readiness](docs/production-readiness.md) | What was proven, how, and what is left |
 | [Roadmap](roadmap/README.md) | Research and what comes next |
 | [Contributing](CONTRIBUTING.md) | How to work on Zoawu |
 

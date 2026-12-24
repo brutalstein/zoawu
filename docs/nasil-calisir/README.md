@@ -1,6 +1,6 @@
 # Zoawu nasıl çalışır?
 
-Bu klasör Zoawu'nun bugünkü halini baştan sona anlatır: hangi parçalardan oluştuğunu, hangi aracı ne zaman seçtiğini, bir cümlenin nasıl oyuna dönüştüğünü ve henüz neyi yapamadığını. Anlatılanlar 24 Aralık 2026 tarihli koda dayanır. Tasarlanan ama yazılmayan şeyler ayrıca belirtilmiştir.
+Bu klasör Zoawu'nun bugünkü halini baştan sona anlatır: hangi parçalardan oluştuğunu, hangi aracı ne zaman seçtiğini, bir cümlenin nasıl oyuna dönüştüğünü ve henüz neyi yapamadığını. Anlatılanlar 25 Aralık 2026 tarihli koda dayanır. Tasarlanan ama yazılmayan şeyler ayrıca belirtilmiştir. Denemelerden kareler ve filmler [kanıt galerisinde](../evidence/gallery/README.md), her alanın kanıtlı durumu [puan kartında](../production-readiness.md) durur.
 
 | Bölüm | Ne anlatır |
 |---|---|

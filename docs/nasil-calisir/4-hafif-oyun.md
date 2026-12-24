@@ -61,4 +61,6 @@ Tür tarifleri tek dokunuş, sonsuz koşu, platform, eşleştirme, kule savunma,
 
 ## Ne kadar kanıtlı?
 
+Hafif oyunun yapamadığı bir şey istersen (birlikte oynama, reklam, satın alma, iPhone uygulaması, oyun kolu) sohbet bunu baştan söyler ve oyun onsuz yazılır.
+
 Bu yol, küçük örnek oyunlarla otomatik testlerden geçer; Android uygulaması testte gerçekten derlenir ve imzalanır. **Bir modelin bu yolla yazdığı oyun henüz canlı denenip değerlendirilmedi.**

@@ -2,6 +2,23 @@
 
 Kısa cevap: **Hitman tarzı tek görev ve hafif oyunlar için temel zincir tamam. Her türden AAA oyun için değil.** Aşağıda alan alan durum var.
 
+Zoawu yapamadığını kendisi de söyler: istediğin şey listede yoksa başlangıç ekranında ve sohbette adı geçer. Kanıtıyla birlikte 22 alanlık İngilizce puan kartı: [production-readiness.md](../production-readiness.md).
+
+## Hangi yol neyi yapabilir?
+
+Bu tablo koddaki listenin aynısıdır (`features.ts`). "Evet" yalnızca o yolda kodu olan şey demektir.
+
+| İstek | Unreal görevi | Hafif oyun | Unity odası |
+|---|:--:|:--:|:--:|
+| Gerçekçi insanlar | evet | hayır | hayır |
+| Telefon, tarayıcı | hayır | evet | hayır |
+| Araç sürme | hayır | basit | hayır |
+| Yakın dövüş, yapı kurma, hayatta kalma, seviye atlama | hayır | basit | hayır |
+| Kar, çöl, şehir, orman | hayır (tropik, kuzey, Akdeniz kıyısı) | çizilmiş arka plan | hayır |
+| Oyunun ortasında kayıt | hayır | evet | hayır |
+| Oyun kolu | evet | hayır | hayır |
+| Birlikte oynama, konsol, iOS uygulaması, sanal gerçeklik, satın alma | hayır | hayır | hayır |
+
 ## Sinematik, AAA'ya yakın oyun
 
 | Alan | Bugün | Durum |
@@ -51,7 +68,7 @@ Yeni araç eklemek iki kayıt ister: `packages/engine-adapters/src/tools.ts` iç
 
 - Kendi kendini oynayan oyuncu görevin **kazanılabildiğini** gösterir; eğlenceli ya da güzel olduğunu göstermez.
 - Paketlenmiş oyun yalnızca yapıldığı bilgisayarda ve yalnızca doğrudan yolla denendi.
-- Kare hızı 60'ı her an tutmaz: 1280×720'de on beş deneme ortalaması saniyede 51 ile 75 kare.
+- Kare hızı 60'ı her an tutmaz. 1280×720 ve üç kat hızda son denemeler saniyede 63 ile 74 kare verdi, ama en yavaş yüz karede biri 23 ile 31 milisaniye sürdü. Gerçek hızda, Full HD ölçümü yazıldı, henüz çalıştırılmadı.
 - Hafif oyun yolunda bir modelin yazdığı oyun canlı denenmedi.
 - VoxCPM2, MOSS-SoundEffect 2, Z-Image Turbo ve TRELLIS.2 ile konuşan kod yalnızca yerlerine geçen deneme programlarıyla sınandı. Üretilen ses ve modeller henüz dinlenmedi, görülmedi.
 
