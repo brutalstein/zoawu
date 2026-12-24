@@ -18,6 +18,7 @@ import { HANDS, lastDeed, PLAIN_QUESTIONS, report, say, sayLacking, settled, typ
 import { keepPaper, noted, openPapers, papersFolder, type Paper } from "./papers.js";
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
 import { hidePaths } from "./takes.js";
+import { inputsOf, keepRecord, openRecord, recordFile } from "./record.js";
 import { joined, Waiting } from "./waiting.js";
 import { recordSounds, stagedSounds, type Foley } from "./things.js";
 
@@ -449,7 +450,7 @@ export class Plays {
       ? (() => {
           const file = this.readable(projectId, id);
           const seen = ["plain", ...(file?.mission.stories.map((s) => s.id) ?? [])].map((way) => `Saved/Play/${id}-${way}`);
-          return { name: file?.plan.title ?? id, files: [`play/${id}.json`, `play/earlier/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
+          return { name: file?.plan.title ?? id, files: [`play/${id}.json`, `play/earlier/${id}.json`, `Saved/Play/${id}.json`, recordFile(id), `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, papersFolder(id), ...seen] };
         })()
       : { name: this.state(projectId, id).wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission", files: [`Saved/Play/${id}.json`, papersFolder(id)] };
     const removed = trash.put(root, { what: "mission", of: id, name }, files);
@@ -779,11 +780,17 @@ export class Plays {
     },
     test: async (projectId, id, signal) => {
       const root = this.root(projectId), { mission } = this.read(projectId, id);
-      const { fullPath } = readUProject(root.canonicalRoot);
-      let again = 0;
+      const { fullPath, engineAssociation } = readUProject(root.canonicalRoot);
+      const record = openRecord(root, id, inputsOf(root, id, this.state(projectId, id).built ?? "", engineAssociation));
+      let again = 0, before = 0;
       const lost: string[] = [], ways = [undefined, ...mission.stories.map((s) => s.id)];
       for (const way of ways) {
         const name = `${id}-${way ?? "plain"}`;
+        // Won in a run that did not get to its end, and nothing has changed since.
+        if (record.trials[way ?? "plain"]) {
+          before++;
+          continue;
+        }
         // Somebody may come round the corner at the worst moment, as with any player: a story that can be won is won when it is begun again.
         let trial: Trial;
         for (let tries = 1; ; tries++) {
@@ -792,15 +799,20 @@ export class Plays {
           rmSync(root.resolveRelative(`Saved/Play/${name}`), { recursive: true, force: true });
           trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name, way, log: root.resolveRelative(`Saved/Logs/play-${name}.log`), signal, tell: (said) => this.tell(this.key(projectId, id), said) });
           if (trial.won && tries > 1) again++;
+          if (trial.won) {
+            record.trials[way ?? "plain"] = { at: new Date().toISOString(), seconds: trial.seconds, tries, end: trial.told.findLast((t) => t.startsWith("end ")) ?? "", ...(trial.pace && { pace: trial.pace }) };
+            keepRecord(root, id, record);
+          }
           if (trial.won || tries === TRIES) break;
         }
         if (!trial.won) lost.push(`${way ?? "plain"}: ${trial.told.at(-1) ?? "it did not start"}`);
       }
       if (lost.length) throw new OrchestratorError("PLAY_LOST", `The self-player could not end it.\n${lost.join("\n")}`);
-      return `${ways.length} ways played to the end${again ? `, ${again} of them at the second try` : ""}`;
+      keepRecord(root, id, { ...record, done: true });
+      return `${ways.length} ways played to the end${before ? `, ${before} of them before this run` : ""}${again ? `, ${again} of them at the second try` : ""}`;
     },
     pack: async (projectId, id, signal) => {
-      const root = this.root(projectId), { fullPath, projectName } = readUProject(root.canonicalRoot), folder = `Builds/${id}`;
+      const root = this.root(projectId), { fullPath, projectName, engineAssociation } = readUProject(root.canonicalRoot), folder = `Builds/${id}`;
       if (!hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap")) throw new OrchestratorError("PLAY_NOT_BUILT", "The place is not built yet.");
       const free = () => {
         const { bavail, bsize } = statfsSync(root.canonicalRoot, { bigint: true });
@@ -824,7 +836,7 @@ export class Plays {
       const trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name: `${id}-packed`, log: root.resolveRelative(`Saved/Logs/play-${id}-packed.log`), signal, exe });
       if (!trial.won) throw new OrchestratorError("PLAY_LOST", `The packed game could not be ended: ${trial.told.at(-1) ?? "it did not start"}`);
       const played = `${folder}/Windows, played to the end: ${sayPace(trial.pace)}`;
-      writeFileAtomicSync(root.resolveRelative(`${folder}/pace.json`), `${JSON.stringify({ profile: { width: 1920, height: 1080, speed: 1, build: "Development", most_ms: PACE_MS }, seconds: trial.seconds, pace: trial.pace ?? null, kept: trial.pace ? trial.pace.most <= PACE_MS : null }, null, 2)}\n`);
+      writeFileAtomicSync(root.resolveRelative(`${folder}/pace.json`), `${JSON.stringify({ profile: { width: 1920, height: 1080, speed: 1, build: "Development", most_ms: PACE_MS }, made_of: inputsOf(root, id, this.state(projectId, id).built ?? "", engineAssociation), seconds: trial.seconds, pace: trial.pace ?? null, kept: trial.pace ? trial.pace.most <= PACE_MS : null }, null, 2)}\n`);
       const { rights_blockers: rights } = this.engine.exportAuditReport(projectId);
       if (!rights.length) return played;
       // Whoever finds the folder later sees it too.

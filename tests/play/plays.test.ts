@@ -735,12 +735,43 @@ describe("a mission on its way from a plan to a game", () => {
     expect([(await one!).problem, (await three!).problem, most]).toEqual([null, null, 1]);
   });
 
+  it("goes on with the ways that were not won yet, as long as nothing has changed", async () => {
+    let tried: string[] = [], stopAt = 2;
+    const all: Plays = plays(async ({ way = "plain", signal }) => {
+      if (tried.push(way) === stopAt) all.stop(projectId, "atoll");
+      signal?.throwIfAborted();
+      return { won: true, told: ["end won=1 seconds=80"], seconds: 1 };
+    });
+    const ways = ["plain", ...all.lay(projectId, "atoll", atoll()).stories.map((s) => s.id)];
+    const rules = path.join(root, "Plugins/ZoawuPlay/Source/Rules.cpp"), record = path.join(root, "Saved/Play/atoll.record.json");
+    const test = async (at = 0) => ((tried = []), (stopAt = at), (await all.make(projectId, "atoll", "test")).went.at(-1)?.said);
+    await test(2);
+    expect(JSON.parse(readFileSync(record, "utf8"))).toMatchObject({ done: false, trials: { plain: { tries: 1, end: "end won=1 seconds=80" } } });
+    expect(await test()).toBe(`${ways.length} ways played to the end, 1 of them before this run`);
+    expect(tried).toEqual(ways.slice(1));
+    // Whoever asks again when all is won wants all of it again.
+    await test();
+    expect(tried).toEqual(ways);
+    // With other rules of play the old wins say nothing.
+    await test(2);
+    mkdirSync(path.dirname(rules), { recursive: true });
+    writeFileSync(rules, "// changed");
+    await test();
+    expect(tried).toEqual(ways);
+    // A record that cannot be read costs work, not the mission.
+    await test(2);
+    writeFileSync(record, "{");
+    await test();
+    expect(tried).toEqual(ways);
+  });
+
   it("does not call a mission done that the self-player lost", async () => {
     const all = plays(async ({ way }) => ({ won: !way, told: ["stuck at the pier"], seconds: 1 }));
     const [story] = all.lay(projectId, "atoll", atoll()).stories;
     expect((await all.make(projectId, "atoll", "test")).problem).toContain(`${story!.id}: stuck at the pier`);
     // Bad luck happens to everybody once, and it is said.
     const tried = new Set<string>();
+    rmSync(path.join(root, "Saved/Play/atoll.record.json"));
     const unlucky = plays(async ({ way = "" }) => ({ won: tried.size === tried.add(way).size, told: [], seconds: 1 }));
     expect((await unlucky.make(projectId, "atoll", "test")).went.at(-1)!.said).toMatch(/^(\d+) ways played to the end, \1 of them at the second try$/);
   });
