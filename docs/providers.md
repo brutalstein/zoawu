@@ -26,6 +26,8 @@ What each department uses, checked on 2026-12-23. Everything here costs nothing;
 | Step1X-3D | Free license, but about 27 GB of graphics memory |
 | TripoSR | Would run on 8 GB, with a free license. The quality is under that of a scan. Worth having for things that no library holds |
 | Freesound | The interface for programs is free for non-commercial use only |
+| Jolt Physics (MIT) | Unreal moves bodies, cloth and falling things with its own Chaos. A second world of physics beside it would have to be kept in step with the first, for nothing that a mission lacks. Looked at on 2026-12-24 |
+| Recast Navigation as a library of our own (zlib) | It is in Unreal already, and everybody in a mission walks by it. As a check of a plan before the engine starts, it was tried on 1,500 rooms with furniture at random (2026-12-24): it refused none that our own check lets through, and took twelve times as long |
 
 ## Adding a library of scans
 
