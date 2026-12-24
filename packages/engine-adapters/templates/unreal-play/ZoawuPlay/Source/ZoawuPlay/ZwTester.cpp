@@ -91,13 +91,15 @@ void AZwTester::Portrait(float DeltaSeconds)
 {
 	const float Before = Since;
 	Since += DeltaSeconds;
-	if (Sitter < 0 || Since > 2.4f)
+	const bool bNext = Sitter < 0 || Since > 2.4f;
+	if (bNext)
 	{
 		if (++Sitter >= Game->People.Num()) { Stop(TEXT("everybody was looked at")); return; }
 		Since = 0;
 	}
 	if (!Game->People.IsValidIndex(Sitter)) { Stop(TEXT("everybody was looked at")); return; }
 	AZwPerson* Who = Game->People[Sitter];
+	if (bNext) Who->RefreshPose();
 	const FVector Face = Who->Eyes(), From = Face + Who->GetActorRotation().RotateVector(FVector(95, 22, 2));
 	Look(From, Face - FVector(0, 0, 4));
 	// The picture needs a moment to become sharp before anybody speaks.
@@ -204,6 +206,7 @@ void AZwTester::Show(float DeltaSeconds)
 		{
 			if (FString(Scenes[FMath::Min<int32>(Scene, UE_ARRAY_COUNT(Scenes) - 1)].Name) != First) continue;
 			Hero->TeleportTo(Stage, FRotator::ZeroRotator);
+			Hero->RefreshPose();
 			Laws.Put(Hero);
 			Hand->SetControlRotation(FRotator::ZeroRotator);
 		}
@@ -251,6 +254,7 @@ void AZwTester::Show(float DeltaSeconds)
 			{
 				AZwPerson* Who = Game->People.Last();
 				Who->TeleportTo(Hero->GetActorLocation() + Hero->GetActorForwardVector() * 85, FRotator(0, Hero->GetActorRotation().Yaw + 180, 0), false, true);
+				Who->RefreshPose();
 				Laws.Put(Who);
 				Who->Fall(false, true, Hero->GetActorForwardVector() * 60);
 			}
@@ -273,6 +277,7 @@ void AZwTester::Show(float DeltaSeconds)
 	}
 	else if (AZwPerson* Who = Others[Scene - Alone].Get())
 	{
+		if (bNew) Who->RefreshPose();
 		const FVector Middle = Who->GetActorLocation() - FVector(0, 0, 4);
 		if (bNew)
 		{

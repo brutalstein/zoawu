@@ -239,11 +239,12 @@ void AZwHero::ComeBack()
 	Astray = 0;
 	GetCharacterMovement()->StopMovementImmediately();
 	SetActorLocation(Footing, false, nullptr, ETeleportType::TeleportPhysics);
+	RefreshPose();
 }
 
 void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 {
-	if (Will.bPause) UGameplayStatics::SetGamePaused(this, true);
+	if (Will.bPause && !Game->IsOver()) UGameplayStatics::SetGamePaused(this, true);
 	if (Game->IsOver())
 	{
 		if (Will.bAgain) Game->Again();
@@ -273,11 +274,20 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 
 	FZwThingSpec Gun;
 	const bool bGun = Pistol(Gun);
-	if (Will.bWeapon && bGun && !bHauls) { Draw(!bDrawn); Game->Sound(TEXT("draw"), GetActorLocation()); }
-	Aim(Will.bAim);
+	if (Will.bWeapon && bGun && !bHauls && !bBusy && !bSeated && !IsSettling())
+	{
+		if (!Blend.IsNone()) Blend = NAME_None;
+		Draw(!bDrawn);
+		Game->Sound(TEXT("draw"), GetActorLocation());
+	}
+	Aim(Will.bAim && !bBusy && !bSeated && !IsSettling() && !bHauls);
 	if (Anim()) Anim()->Pitch = bAims ? FRotator::NormalizeAxis(GetControlRotation().Pitch) : 0;
 
-	if (Will.bSneak) { if (bIsCrouched) UnCrouch(); else Crouch(); }
+	if (Will.bSneak && !bSeated && !IsSettling() && !bHauls)
+	{
+		if (!Blend.IsNone()) { Blend = NAME_None; Do(NAME_None); }
+		if (bIsCrouched) UnCrouch(); else Crouch();
+	}
 	if (bHauls) GetCharacterMovement()->bOrientRotationToMovement = HoldsFor < 0;
 	const bool bRuns = Will.bRun && !bAims && !bHauls && !bIsCrouched;
 	GetCharacterMovement()->MaxWalkSpeed = bHauls && HoldsFor >= 0 ? 85 : bRuns ? 480 : bAims ? 150 : 190;
@@ -314,22 +324,22 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 
 	if (Will.bFire)
 	{
-		if (bAims)
+		if (bAims && ShowIn < 0)
 		{
 			if (Shoot(Eye->GetComponentLocation() + Eye->GetForwardVector() * Arm->TargetArmLength, Eye->GetComponentLocation() + Eye->GetForwardVector() * 10000, Gun.Silenced)) { Kick += 1.1f; AddControllerYawInput(FMath::FRandRange(-0.25f, 0.25f)); }
 		}
-		else if (Beside && Beside->IsUp()) Strike();
-		else if (Beside && !Beside->bDead && !bHauls) Finish();
+		else if (!bHauls && Beside && Beside->IsUp()) Strike();
+		else if (!bHauls && Beside && !Beside->bDead) Finish();
 	}
-	if (Will.bReload && bDrawn && Rounds < 12) { Busy = Loaded = Now + FMath::Max(1.2f, Do(TEXT("reload"))); Game->Sound(TEXT("reload"), GetActorLocation()); }
-	if (Will.bCoin && Coins() > 0) Toss();
+	if (Will.bReload && bDrawn && !bHauls && Rounds < 12) { Busy = Loaded = Now + FMath::Max(1.2f, Do(TEXT("reload"))); Game->Sound(TEXT("reload"), GetActorLocation()); }
+	if (Will.bCoin && !bHauls && Coins() > 0) Toss();
 	if (Will.bDrag)
 	{
 		if (bHauls) Game->Drag(nullptr);
 		else if (Beside && !Beside->IsUp()) { Draw(false); Game->Drag(Beside); }
 		else if (Beside && Beside->IsUp()) Strike();
 	}
-	if (Will.bTake && Beside && !Beside->IsUp() && !Beside->bStripped)
+	if (Will.bTake && !bHauls && Beside && !Beside->IsUp() && !Beside->bStripped)
 	{
 		Facing = Beside->Chest();
 		Busy = Now + 1.6f * Handle(TEXT("take"), Facing);
@@ -340,10 +350,15 @@ void AZwHero::Obey(const FZwWill& Will, float DeltaSeconds)
 	if (Will.bUse)
 	{
 		// What needs no hand on it answers in passing.
-		if (Near) { Wanted = Near; WantedFor = 0; if (!Near->IsHandled()) Approach(DeltaSeconds); }
-		else if (Blend.IsNone())
+		if (Near && (!bHauls || Near->Spec.Kind == TEXT("container") || Near->Spec.Kind == TEXT("door"))) { Wanted = Near; WantedFor = 0; if (!Near->IsHandled()) Approach(DeltaSeconds); }
+		else if (!bHauls && Blend.IsNone())
 		{
-			for (const FZwSpot& Spot : Game->Mission->Spots)
+			const bool bSeenFighting = Game->People.ContainsByPredicate([this](const AZwPerson* Who)
+			{
+				const AZwMind* Mind = Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr;
+				return Mind && Mind->Mood == EZwMood::Fight && Mind->Sees(Chest(), this, 3000);
+			});
+			if (!bSeenFighting) for (const FZwSpot& Spot : Game->Mission->Spots)
 			{
 				if (!Spot.Blends.Contains(Outfit) || FVector::Dist(Spot.At, GetActorLocation()) > 190) continue;
 				Blend = Spot.Id;
@@ -440,7 +455,7 @@ void AZwHero::Toss()
 	UGameplayStatics::PredictProjectilePath(this, Throw, Flight);
 	const FVector At = Flight.LastTraceDestination.Location;
 	FTimerHandle Later;
-	GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, At] { Game->Sound(TEXT("coin"), At); Game->Noise(At, 1100, TEXT("coin"), nullptr); }), 0.35f + Flight.LastTraceDestination.Time, false);
+	GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, At] { if (IsValid(Game)) { Game->Sound(TEXT("coin"), At); Game->Noise(At, 1100, TEXT("coin"), nullptr); } }), 0.35f + Flight.LastTraceDestination.Time, false);
 }
 
 void AZwHero::Find()
@@ -453,6 +468,7 @@ void AZwHero::Find()
 	float Best = -1;
 	for (AZwThing* Thing : Game->Things)
 	{
+		if (Thing->IsHidden()) continue;
 		const FVector To = Thing->Middle() - From;
 		const float Reach = Thing->Spec.Kind == TEXT("exit") ? 260 : 185;
 		if (To.Size2D() > Reach || FMath::Abs(To.Z) > 160) continue;
@@ -469,7 +485,15 @@ void AZwHero::Find()
 		const FVector At = Who->IsUp() ? Who->GetActorLocation() : Who->Body()->GetSocketLocation(TEXT("pelvis"));
 		const FVector To = At - From;
 		if (To.Size2D() > Closest || FMath::Abs(To.Z) > 150) continue;
-		if (Who->IsUp() && FVector::DotProduct(To.GetSafeNormal2D(), Ahead) < 0.2f) continue;
+		if (Who->IsUp())
+		{
+			if (FVector::DotProduct(To.GetSafeNormal2D(), Ahead) < 0.2f) continue;
+			FCollisionQueryParams Without(FName(TEXT("ZwReach")), false, this);
+			if (Skin) Without.AddIgnoredActor(Skin);
+			Without.AddIgnoredActor(Who);
+			if (Who->Skin) Without.AddIgnoredActor(Who->Skin);
+			if (GetWorld()->LineTraceTestByChannel(Eyes(), Who->Chest(), ECC_Visibility, Without)) continue;
+		}
 		Closest = To.Size2D();
 		Beside = Who;
 	}

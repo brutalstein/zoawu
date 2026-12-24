@@ -7,6 +7,7 @@
 void FZwMouth::Read(const int16* Samples, int32 Count, int32 Channels, int32 Rate)
 {
 	Steps.Reset();
+	if (!Samples || Count <= 0 || Rate <= 0) return;
 	const int32 Size = FMath::Max(1, FMath::RoundToInt32(Rate * Every)), Frames = Count / FMath::Max(1, Channels);
 	float Loudest = 0;
 	for (int32 From = 0; From + Size <= Frames; From += Size)

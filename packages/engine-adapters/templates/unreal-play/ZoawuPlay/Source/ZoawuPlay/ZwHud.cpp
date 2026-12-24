@@ -298,10 +298,12 @@ int32 SZwScreen::OnPaint(const FPaintArgs& Args, const FGeometry& Space, const F
 	}
 
 	// who is watching, and from where
+	static const FName TargetRole(TEXT("target")), DoorKind(TEXT("door"));
 	for (const AZwPerson* Who : Rules->People)
 	{
+		if (!IsValid(Who) || !Who->IsUp()) continue;
 		const AZwMind* Mind = Cast<AZwMind>(Who->GetController());
-		if (!Who->IsUp() || !Mind) continue;
+		if (!Mind) continue;
 		const bool bFights = Mind->Mood == EZwMood::Fight;
 		const float Much = bFights ? 1 : Mind->Notice;
 		const FVector To = Who->GetActorLocation() - Hero->GetActorLocation();
@@ -313,7 +315,7 @@ int32 SZwScreen::OnPaint(const FPaintArgs& Args, const FGeometry& Space, const F
 			Pen.Arc(Middle, 178 * U, Angle - Half, Angle + Half, bFights ? Red : FMath::Lerp(White, Amber, Much), 5);
 		}
 		FVector2f At;
-		const bool bTarget = Who->Spec.Role == TEXT("target");
+		const bool bTarget = Who->Spec.Role == TargetRole;
 		if ((Hero->bInstinct || bTarget && To.Size() < 1200) && Project(Who->Eyes() + FVector(0, 0, 26), At))
 		{
 			const FLinearColor Colour = bTarget ? Red : Who->Spec.Knows.Contains(Hero->Outfit) ? Amber : White;
@@ -326,7 +328,7 @@ int32 SZwScreen::OnPaint(const FPaintArgs& Args, const FGeometry& Space, const F
 		for (const AZwThing* Thing : Rules->Things)
 		{
 			FVector2f At;
-			if (Thing->bUsed || Thing->Spec.Kind == TEXT("door") || FVector::Dist(Thing->Middle(), Hero->GetActorLocation()) > 4000 || !Project(Thing->Middle(), At)) continue;
+			if (!IsValid(Thing) || Thing->bUsed || Thing->Spec.Kind == DoorKind || FVector::Dist(Thing->Middle(), Hero->GetActorLocation()) > 4000 || !Project(Thing->Middle(), At)) continue;
 			Pen.Box(At - FVector2f(2, 2) * U, FVector2f(4, 4) * U, Amber);
 			Pen.Text(At + FVector2f(0, 8 * U), Thing->Spec.Name, Small, Amber, 0.5f);
 		}
@@ -357,7 +359,7 @@ int32 SZwScreen::OnPaint(const FPaintArgs& Args, const FGeometry& Space, const F
 		if (!Rows.IsEmpty())
 		{
 			const int32 Pages = (Rows.Num() + 1) / 2;
-			const double Elapsed = FMath::Clamp((Now - Line.Since) / (Line.Until - Line.Since), 0.0, 1.0);
+			const double Elapsed = FMath::Clamp((Now - Line.Since) / FMath::Max(Line.Until - Line.Since, 0.01), 0.0, 1.0);
 			const int32 First = 2 * FMath::Min(Pages - 1, FMath::FloorToInt(Elapsed * Pages));
 			const int32 Count = FMath::Min(2, Rows.Num() - First);
 			float Wide = Pen.Measure(Rows[First], SpeechType).X;
@@ -400,5 +402,6 @@ void AZwHud::BeginPlay()
 void AZwHud::EndPlay(const EEndPlayReason::Type Reason)
 {
 	if (UGameViewportClient* View = GetWorld()->GetGameViewport(); View && Screen) View->RemoveViewportWidgetContent(Screen.ToSharedRef());
+	Screen.Reset();
 	Super::EndPlay(Reason);
 }

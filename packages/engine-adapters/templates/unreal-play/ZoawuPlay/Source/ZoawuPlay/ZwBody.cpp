@@ -27,6 +27,7 @@ namespace
 		FCompactPoseBoneIndex Of(EZwBone Bone) const { return Index[static_cast<int32>(Bone)]; }
 		FTransform Whole(FCompactPoseBoneIndex Bone) const
 		{
+			if (Bone == INDEX_NONE) return FTransform::Identity;
 			FTransform Sum = Pose[Bone];
 			for (FCompactPoseBoneIndex At = Bones.GetParentBoneIndex(Bone); At != INDEX_NONE; At = Bones.GetParentBoneIndex(At)) Sum *= Pose[At];
 			return Sum;
@@ -53,12 +54,14 @@ namespace
 		{
 			const FVector A = Place(Upper), B = Place(Lower), C = Place(End);
 			const double Long = FVector::Dist(A, B), Short = FVector::Dist(B, C);
+			if (Long < 1e-3 || Short < 1e-3) return;
 			const double Far = FMath::Clamp(FVector::Dist(A, To), FMath::Abs(Long - Short) + 1, (Long + Short) * 0.998);
 			const auto Open = [&](double Reach) { return FMath::Acos(FMath::Clamp((Long * Long + Short * Short - Reach * Reach) / (2 * Long * Short), -1.0, 1.0)); };
 			FVector Hinge = FVector::CrossProduct(C - B, A - B);
 			if (!Hinge.Normalize(1e-3)) Hinge = At(Lower).GetRotation().RotateVector(Up);
 			Turn(Lower, FQuat(Hinge, Open(FVector::Dist(A, C)) - Open(Far)));
-			Turn(Upper, FQuat::FindBetweenVectors(Place(End) - A, To - A));
+			const FVector Reach = Place(End) - A, Goal = To - A;
+			if (!Reach.IsNearlyZero() && !Goal.IsNearlyZero()) Turn(Upper, FQuat::FindBetweenVectors(Reach, Goal));
 		}
 	};
 
@@ -118,7 +121,7 @@ void FZwBody::Place(int32 Side, const FVector& Ball, const FZwSense& Sense)
 	// How fast the clip carries the foot over the ground. A foot that stands does not go at all, when clip and way agree.
 	const float Pace = Now.bKnown ? (Sense.Root.TransformVector(Ball - Now.Was) / Seconds + Sense.Velocity).Size2D() : 0;
 	// A foot that carries goes back under the body.
-	Now.bCarries = Go < 15 || FVector::DotProduct(Sense.Root.TransformVector(Ball - Now.Was) / Seconds, Sense.Velocity.GetSafeNormal2D()) < -0.3f * Go;
+	Now.bCarries = Go < 15 || (Now.bKnown && FVector::DotProduct(Sense.Root.TransformVector(Ball - Now.Was) / Seconds, Sense.Velocity.GetSafeNormal2D()) < -0.3f * Go);
 	Now.Was = Ball;
 	Now.bKnown = true;
 	// Whoever stands does not push the feet over the ground into another stance, but lifts them.
@@ -188,6 +191,7 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 	const float Seconds = FMath::Max(Sense.DeltaSeconds, 1e-3f);
 	const FVector Now = Sense.Root.GetLocation();
 	if (bKnown && (Sense.DeltaSeconds > 0.3f || FVector::Dist(Now, Here) > 120 + 2 * Sense.Velocity.Size() * Seconds)) Reset();
+	const bool bWasKnown = bKnown;
 	const float WasHeading = Heading;
 	Heading = Sense.Root.Rotator().Yaw;
 	Clock += Seconds * (0.9f + 0.2f * Sense.Nature);
@@ -331,7 +335,7 @@ void FZwBody::Solve(FCompactPose& Pose, const FBoneContainer& Bones, const FZwSe
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const FQuat Bent = Pose[Rig.Of(Hinges[i])].GetRotation();
-		bJerks |= FMath::RadiansToDegrees(Bent.AngularDistance(Joints[i])) > FMath::Max(25.f, 1300 * Seconds);
+		bJerks |= bWasKnown && FMath::RadiansToDegrees(Bent.AngularDistance(Joints[i])) > FMath::Max(25.f, 1300 * Seconds);
 		Joints[i] = Bent;
 	}
 	if (bCounts) { ++Gauge.Frames; Gauge.Jerks += bJerks; }

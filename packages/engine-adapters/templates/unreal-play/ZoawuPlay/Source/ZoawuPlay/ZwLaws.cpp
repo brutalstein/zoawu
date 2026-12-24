@@ -35,7 +35,7 @@ void FZwLaws::Watch(AZwGame* Game, float DeltaSeconds)
 {
 	TArray<AZwPerson*> All;
 	for (AZwPerson* Who : Game->People) if (Who && Who->IsUp() && !Who->bHidden) All.Add(Who);
-	if (Game->Hero && Game->Hero->IsUp()) All.Add(Game->Hero);
+	if (Game->Hero && Game->Hero->IsUp() && !Game->Hero->bHidden) All.Add(Game->Hero);
 	if ((LookIn += DeltaSeconds) >= Every)
 	{
 		const float Took = LookIn;

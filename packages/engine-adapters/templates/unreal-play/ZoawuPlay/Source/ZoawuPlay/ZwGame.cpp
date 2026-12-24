@@ -70,7 +70,15 @@ APawn* AZwGame::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActo
 		if (!Look->HeroBody.IsEmpty()) Who.Body = Look->HeroBody;
 		Who.Dress = Look->HeroDress;
 	}
-	for (const FName Item : Mission->StartWith) Who.Carries.Add(Item);
+	for (const FName Item : Mission->StartWith)
+	{
+		const FZwThingSpec* Found = Mission->Things.FindByPredicate([Item](const FZwThingSpec& Each) { return Each.Id == Item; });
+		if (Found && Found->Kind == TEXT("coin"))
+		{
+			for (int32 i = 0; i < FMath::Max(1, Found->Count); ++i) Who.Carries.Add(TEXT("coin"));
+		}
+		else Who.Carries.Add(Item);
+	}
 	Hero->Become(this, Who);
 	NewPlayer->SetControlRotation(FRotator(-8, Mission->StartYaw, 0));
 	return Hero;
@@ -97,14 +105,20 @@ namespace
 	}
 }
 
+void AZwGame::EndPlay(const EEndPlayReason::Type Reason)
+{
+	AZwTrail::Wild(GetWorld(), 1.f);
+	Super::EndPlay(Reason);
+}
+
 void AZwGame::StartPlay()
 {
 	Super::StartPlay();
 	Calm(GetWorld());
 	Began = GetWorld()->GetTimeSeconds();
-	if (!Mission) return;
 	// Said in every mission: what the one before it set would stay.
-	AZwTrail::Wild(GetWorld(), Mission->Paths.Num() ? 2.5f : 1.f);
+	AZwTrail::Wild(GetWorld(), Mission && Mission->Paths.Num() ? 2.5f : 1.f);
+	if (!Mission) return;
 	for (const FZwPath& Path : Mission->Paths) if (AZwTrail* Trail = GetWorld()->SpawnActor<AZwTrail>()) Trail->Lie(Path);
 	for (const FZwThingSpec& Spec : Mission->Things)
 	{
@@ -123,25 +137,39 @@ void AZwGame::StartPlay()
 		for (const FName Item : Spec.Carries) if (AZwThing* Kept = Thing(Item)) { Kept->bUsed = true; Kept->SetActorHiddenInGame(true); }
 		const FZwSpot* First = Spec.Route.Num() ? Spot(Spec.Route[0].Spot) : nullptr;
 		FVector At = First ? First->At : Mission->Start;
-		if (!Spec.Guards.IsNone()) if (const AZwPerson* Charge = Person(Spec.Guards))
+		if (!Spec.Guards.IsNone())
 		{
-			const FVector Feet = Charge->GetActorLocation() - FVector(0, 0, Charge->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-			At = Feet - FVector(150, FMath::FRandRange(-120.f, 120.f), 0);
-			// Put bodyguards on walkable ground beside their charge, never off a ledge or on a steep slope.
-			const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
-			FNavLocation Start, Floor;
-			if (Ground && Ground->ProjectPointToNavigation(Feet, Start, FVector(150, 150, 120)))
+			const AZwPerson* Charge = Person(Spec.Guards);
+			FVector Feet = At;
+			bool bHasCharge = false;
+			if (Charge)
 			{
-				FVector Hit;
-				if (UNavigationSystemV1::NavigationRaycast(GetWorld(), Start.Location, At, Hit)) At = Hit;
-				At = Ground->ProjectPointToNavigation(At, Floor, FVector(100, 100, 120)) ? Floor.Location : Start.Location;
+				Feet = Charge->GetActorLocation() - FVector(0, 0, Charge->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+				bHasCharge = true;
 			}
-			else if (Ground && Ground->ProjectPointToNavigation(At, Floor, FVector(150, 150, 120))) At = Floor.Location;
-			else
+			else if (const FZwPersonSpec* ChargeSpec = Mission->People.FindByPredicate([Id = Spec.Guards](const FZwPersonSpec& Each) { return Each.Id == Id; }))
 			{
-				FHitResult Hit;
-				if (GetWorld()->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 120), At - FVector(0, 0, 120), ECC_Pawn, FCollisionQueryParams(FName(TEXT("ZwGuard")), false, Charge)) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > 0.75f) At = Hit.ImpactPoint;
-				else At = Feet;
+				if (const FZwSpot* ChargeSpot = ChargeSpec->Route.Num() ? Spot(ChargeSpec->Route[0].Spot) : nullptr) { Feet = ChargeSpot->At; bHasCharge = true; }
+			}
+			if (bHasCharge)
+			{
+				At = Feet - FVector(150, FMath::FRandRange(-120.f, 120.f), 0);
+				// Put bodyguards on walkable ground beside their charge, never off a ledge or on a steep slope.
+				const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
+				FNavLocation Start, Floor;
+				if (Ground && Ground->ProjectPointToNavigation(Feet, Start, FVector(150, 150, 120)))
+				{
+					FVector Hit;
+					if (UNavigationSystemV1::NavigationRaycast(GetWorld(), Start.Location, At, Hit)) At = Hit;
+					At = Ground->ProjectPointToNavigation(At, Floor, FVector(100, 100, 120)) ? Floor.Location : Start.Location;
+				}
+				else if (Ground && Ground->ProjectPointToNavigation(At, Floor, FVector(150, 150, 120))) At = Floor.Location;
+				else
+				{
+					FHitResult Hit;
+					if (GetWorld()->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 120), At - FVector(0, 0, 120), ECC_Pawn, FCollisionQueryParams(FName(TEXT("ZwGuard")), false, Charge)) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > 0.75f) At = Hit.ImpactPoint;
+					else At = Feet;
+				}
 			}
 		}
 		AZwPerson* Who = GetWorld()->SpawnActor<AZwPerson>(AZwPerson::StaticClass(), At + FVector(0, 0, 95), FRotator(0, First ? First->Yaw : 0, 0), How);
@@ -220,7 +248,7 @@ AZwPerson* AZwGame::NearestUp(const FVector& At, float Within) const
 
 bool AZwGame::AnybodyNear(const FVector& At, float Within) const
 {
-	return NearestUp(At, Within) || (IsValid(Hero) && FVector::Dist2D(Hero->GetActorLocation(), At) < Within);
+	return NearestUp(At, Within) || (IsValid(Hero) && FVector::DistSquared2D(Hero->GetActorLocation(), At) < Within * Within && FMath::Abs(Hero->GetActorLocation().Z - At.Z) < 200);
 }
 
 bool AZwGame::WayStart(FVector& Out) const
@@ -239,7 +267,7 @@ bool AZwGame::WayStart(FVector& Out) const
 
 FZwVerdict AZwGame::Judge(const AZwPerson* Eye) const
 {
-	if (bGhost || !IsValid(Hero)) return {};
+	if (bGhost || !IsValid(Hero) || Hero->bHidden) return {};
 	const FName Wears = Hero->Outfit;
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (Dragged()) return { TEXT("body"), 3 };
@@ -247,9 +275,9 @@ FZwVerdict AZwGame::Judge(const AZwPerson* Eye) const
 	const bool bHidesWeapon = !Hero->bDrawn;
 	const FZwZone* Zone = ZoneAt(Hero->GetActorLocation());
 	const FZwPersonSpec* Fellow = Mission->People.FindByPredicate([Wears](const FZwPersonSpec& Each) { return Each.Outfit == Wears && Each.Armed; });
-	if (!bHidesWeapon && !Fellow) return { TEXT("weapon"), 1.6f };
-	if (!Hero->Blend.IsNone()) return {};
+	if (Hero->bAims || (!bHidesWeapon && !Fellow)) return { TEXT("weapon"), 1.6f };
 	if (Burnt.Contains(Wears)) return { TEXT("hunted"), IsHunted() ? 1.8f : 0.9f };
+	if (!Hero->Blend.IsNone()) return {};
 	const float Far = FVector::Dist(Eye->GetActorLocation(), Hero->GetActorLocation());
 	// The hero's own clothes are nobody else's: there is nothing to see through.
 	if (Wears != Mission->Hero.Outfit && Eye->Spec.Knows.Contains(Wears) && Far < 1300) return { TEXT("disguise"), 0.5f };
@@ -317,7 +345,7 @@ FVector AZwGame::Refuge(const AZwPerson* From) const
 	// Away from the hero, at a spot that people know.
 	FVector Best = From->GetActorLocation();
 	if (!IsValid(Hero)) return Best;
-	float Most = 0;
+	float Most = -1e30f;
 	for (const FZwSpot& Each : Mission->Spots)
 	{
 		// One to a place: whoever runs to where somebody else runs ends up inside them.
@@ -382,28 +410,39 @@ void AZwGame::CameTo(AZwPerson* Who, FName At)
 	for (int32 i = Armed.Num() - 1; i >= 0; --i)
 	{
 		AZwThing* Trap = Armed[i].Get();
-		if (!Trap || Trap->Spec.Spot != At || Who->Spec.Role != TEXT("target")) continue;
+		if (!Trap) { Armed.RemoveAt(i); continue; }
+		if (Trap->Spec.Spot != At || Who->Spec.Role != TEXT("target")) continue;
 		Armed.RemoveAt(i);
 		++Falling;
 		TWeakObjectPtr<AZwPerson> Victim = Who;
+		TWeakObjectPtr<AZwThing> TrapRef = Trap;
 		const FName Does = Trap->Spec.Does;
 		const FString Own = Trap->Spec.WorkSound;
 		const FVector Where = Trap->GetActorLocation();
+		const FZwSpot* TrapSpot = Spot(At);
+		const FVector SpotAt = TrapSpot ? TrapSpot->At : Where;
+		const float TrapReach = FMath::Max(Trap->Spec.Reach, 350.f);
 		FTimerHandle Later;
 		// The glass has to be drunk, the button pushed.
-		GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does, Where, Own]
+		GetWorldTimerManager().SetTimer(Later, FTimerDelegate::CreateWeakLambda(this, [this, Victim, TrapRef, Does, Where, SpotAt, TrapReach, Own]
 		{
 			--Falling;
-			if (!Victim.IsValid() || !Victim->IsUp()) return;
+			const bool bAway = Does != TEXT("poison") && (!Victim.IsValid() || FVector::Dist(Victim->GetActorLocation(), SpotAt) > TrapReach);
+			if (!Victim.IsValid() || !Victim->IsUp() || bAway)
+			{
+				if (TrapRef.IsValid() && Victim.IsValid() && !Victim->bDead) Armed.Add(TrapRef.Get());
+				return;
+			}
 			if (const float Down = Does == TEXT("crush") ? Drop(Victim->Eyes()) : 0; Down > 0)
 			{
 				// They are hit when it gets there.
 				++Falling;
+				const FVector DropAt = Victim->GetActorLocation();
 				FTimerHandle Hits;
-				GetWorldTimerManager().SetTimer(Hits, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does, Own]
+				GetWorldTimerManager().SetTimer(Hits, FTimerDelegate::CreateWeakLambda(this, [this, Victim, Does, DropAt, Own]
 				{
 					--Falling;
-					if (!Victim.IsValid() || !Victim->IsUp()) return;
+					if (!Victim.IsValid() || !Victim->IsUp() || FVector::Dist2D(Victim->GetActorLocation(), DropAt) > 250.f) return;
 					Sound(Does, Victim->GetActorLocation(), Own);
 					Victim->Fall(true, true, FVector(0, 0, -400), NAME_None);
 				}), Down, false);
@@ -436,7 +475,7 @@ float AZwGame::Drop(const FVector& Head) const
 	if (!Above) return 0;
 	for (TActorIterator<APointLight> It(GetWorld()); It; ++It) if (FVector::Dist(It->GetActorLocation(), Above->Bounds.Origin) < Above->Bounds.SphereRadius + 40) It->SetEnabled(false);
 	const FVector Way = Head - Above->Bounds.Origin;
-	const float Seconds = FMath::Sqrt(2 * FMath::Max(-Way.Z - Above->Bounds.BoxExtent.Z, 5.f) / -GetWorld()->GetGravityZ());
+	const float Seconds = FMath::Sqrt(2 * FMath::Max(-Way.Z - Above->Bounds.BoxExtent.Z, 5.f) / FMath::Max(-GetWorld()->GetGravityZ(), 1.f));
 	Above->SetCollisionProfileName(TEXT("PhysicsActor"));
 	Above->SetUseCCD(true);
 	Above->SetSimulatePhysics(true);
@@ -480,9 +519,10 @@ void AZwGame::Drag(AZwPerson* Body)
 void AZwGame::HideHero(AZwThing* In)
 {
 	if (!IsValid(Hero)) return;
-	if (In && IsHunted())
+	if (In)
 	{
-		for (AZwPerson* Who : People) if (const AZwMind* Mind = Cast<AZwMind>(Who->GetController()); Mind && Mind->Mood == EZwMood::Fight && Mind->Sees(Hero->Chest(), Hero, 3000)) { Tell(TEXT("Not while they see you")); return; }
+		for (AZwPerson* Who : People) if (const AZwMind* Mind = Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr; Mind && (Mind->Mood == EZwMood::Fight || Mind->Mood == EZwMood::Warn) && Mind->Sees(Hero->Chest(), Hero, 3000)) { Tell(TEXT("Not while they see you")); return; }
+		Hero->Blend = NAME_None;
 	}
 	Hero->HiddenIn = In;
 	Hero->bHidden = In != nullptr;
@@ -525,6 +565,12 @@ void AZwGame::Dress(FName Outfit, AZwPerson* From)
 	Sound(TEXT("clothes"), Hero->GetActorLocation());
 	Tell(FString::Printf(TEXT("You are now dressed as: %s"), *Look->Name));
 	Fact(TEXT("wears"), Outfit);
+	const bool bWatched = People.ContainsByPredicate([this](const AZwPerson* Who)
+	{
+		const AZwMind* Mind = Who->IsUp() ? Cast<AZwMind>(Who->GetController()) : nullptr;
+		return Mind && Mind->Mood == EZwMood::Fight && Mind->Sees(Hero->Chest(), Hero, 3000);
+	});
+	if (bWatched) Burnt.Add(Outfit);
 	if (!Burnt.Contains(Outfit)) Hunted = FMath::Min(Hunted, 6.f);
 }
 

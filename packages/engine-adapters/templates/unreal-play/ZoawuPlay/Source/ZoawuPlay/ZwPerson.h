@@ -21,6 +21,8 @@ public:
 	void Become(AZwGame* InGame, const FZwPersonSpec& InSpec);
 	/** Puts on a body: parts of a collection, a blueprint such as a MetaHuman, or a skeletal mesh. */
 	void Wear(const FString& Path, const FZwDress& Dress, FLinearColor Tint);
+	/** Brings body and face to the current pose at once, after a teleport, cut or change of clothes. */
+	void RefreshPose();
 
 	USkeletalMeshComponent* Body() const;
 	UZwAnim* Anim() const;
@@ -73,6 +75,7 @@ public:
 	UPROPERTY() TObjectPtr<AActor> Skin;
 	/** Found once for each set of clothes: it is asked for all the time. */
 	mutable TWeakObjectPtr<USkeletalMeshComponent> Frame;
+	TWeakObjectPtr<USkeletalMeshComponent> HeadPart;
 	/** Who is far away moves in fewer steps, with the frames between filled in. A body that falls needs each one. */
 	void Spare(bool bMay);
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Held;

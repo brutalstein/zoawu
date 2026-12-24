@@ -283,7 +283,8 @@ void UZwAnim::NativeUpdateAnimation(float DeltaSeconds)
 		const FVector Local = Pawn->GetActorRotation().UnrotateVector(Pawn->GetVelocity());
 		Going = FVector2f(FMath::Vector2DInterpTo(FVector2D(Going), FVector2D(Local.X, Local.Y), DeltaSeconds, 10));
 	}
-	const FName Wanted = Clips->Ways.Contains(Way) ? Way : FName(TEXT("unarmed"));
+	static const FName Unarmed(TEXT("unarmed")), Sit(TEXT("sit"));
+	const FName Wanted = Clips->Ways.Contains(Way) ? Way : Unarmed;
 	if (Wanted != Now)
 	{
 		if (Wanted == Before && Change < 1)
@@ -332,7 +333,7 @@ void UZwAnim::NativeUpdateAnimation(float DeltaSeconds)
 		Each.Weight = FMath::FInterpConstantTo(Each.Weight, Each.Target, DeltaSeconds, 5);
 		if (Each.Weight <= 0 && Each.Target <= 0) Playing.RemoveAt(i);
 	}
-	if (bSits && !Seat.Clip.Sequence) if (const FZwClip* Found = Clips->Acts.Find(TEXT("sit"))) Choose(Seat, *Found);
+	if (bSits && !Seat.Clip.Sequence) if (const FZwClip* Found = Clips->Acts.Find(Sit)) Choose(Seat, *Found);
 	if (Seat.Clip.Sequence)
 	{
 		Seat.Time = FMath::Fmod(Seat.Time + DeltaSeconds, FMath::Max(Seat.Clip.Sequence->GetPlayLength(), 0.01f));
@@ -374,8 +375,9 @@ void UZwAnim::Feel(float DeltaSeconds)
 	Sense.Nature = Nature;
 
 	// The ground is looked for where somebody may see the feet.
+	static const FName FeetTag(TEXT("ZwFeet"));
 	const float Under = Sense.Root.GetLocation().Z - 1;
-	FCollisionQueryParams Without(FName(TEXT("ZwFeet")), false, Pawn);
+	FCollisionQueryParams Without(FeetTag, false, Pawn);
 	Without.AddIgnoredActor(Mesh->GetOwner()); // a dressed body is an actor of its own, with shoes to stand on
 	const FCollisionObjectQueryParams Hard(FCollisionObjectQueryParams::InitType(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)));
 	const auto Below = [&](const FVector& At, float From, float To, FHitResult& Hit)
@@ -495,9 +497,30 @@ bool FZwAnimProxy::Evaluate(FPoseContext& Output)
 		for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex()) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Share);
 	}
 
-	const int32 Spine = Bones.GetPoseBoneIndexForBoneName(TEXT("spine_01"));
-	const FCompactPoseBoneIndex From = Spine == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Spine));
-	const auto Above = [&](FCompactPoseBoneIndex Bone) { return From != INDEX_NONE && (Bone == From || Bones.BoneIsChildOf(Bone, From)); };
+	if (MaskSerial != Bones.GetSerialNumber() || SpineMask.Num() != Output.Pose.GetNumBones())
+	{
+		static const FName SpineName(TEXT("spine_01")), HandLName(TEXT("hand_l")), HandRName(TEXT("hand_r"));
+		MaskSerial = Bones.GetSerialNumber();
+		const auto FindBone = [&](FName Name)
+		{
+			const int32 At = Bones.GetPoseBoneIndexForBoneName(Name);
+			return At == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(At));
+		};
+		SpineBone = FindBone(SpineName);
+		const FCompactPoseBoneIndex HandL = FindBone(HandLName), HandR = FindBone(HandRName);
+		const int32 NumBones = Output.Pose.GetNumBones();
+		SpineMask.Init(false, NumBones);
+		HandLMask.Init(false, NumBones);
+		HandRMask.Init(false, NumBones);
+		for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex())
+		{
+			const int32 Idx = Bone.GetInt();
+			if (SpineBone != INDEX_NONE && (Bone == SpineBone || Bones.BoneIsChildOf(Bone, SpineBone))) SpineMask[Idx] = true;
+			if (HandL != INDEX_NONE && Bones.BoneIsChildOf(Bone, HandL)) HandLMask[Idx] = true;
+			if (HandR != INDEX_NONE && Bones.BoneIsChildOf(Bone, HandR)) HandRMask[Idx] = true;
+		}
+	}
+	const FCompactPoseBoneIndex From = SpineBone;
 	for (const FZwLayer& Layer : Over)
 	{
 		if (!Layer.Sequence || Layer.Weight <= 0) continue;
@@ -523,7 +546,7 @@ bool FZwAnimProxy::Evaluate(FPoseContext& Output)
 		}
 		for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex())
 		{
-			if (!Layer.bUpper || Above(Bone)) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Share);
+			if (!Layer.bUpper || SpineMask[Bone.GetInt()]) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Share);
 		}
 	}
 
@@ -531,14 +554,12 @@ bool FZwAnimProxy::Evaluate(FPoseContext& Output)
 	{
 		FPoseContext Next(this);
 		Sample(Fingers, Next.Pose, Next.Curve, Next.CustomAttributes);
-		const auto Close = [&](const TCHAR* Name, float Weight)
+		const auto Close = [&](const TBitArray<>& Mask, float Weight)
 		{
-			const int32 Palm = Bones.GetPoseBoneIndexForBoneName(Name);
-			const FCompactPoseBoneIndex Hand = Palm == INDEX_NONE ? FCompactPoseBoneIndex(INDEX_NONE) : Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Palm));
-			if (Hand != INDEX_NONE && Weight > 0) for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex()) if (Bones.BoneIsChildOf(Bone, Hand)) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Weight);
+			if (Weight > 0) for (const FCompactPoseBoneIndex Bone : Output.Pose.ForEachBoneIndex()) if (Mask[Bone.GetInt()]) Output.Pose[Bone].BlendWith(Next.Pose[Bone], Weight);
 		};
-		Close(TEXT("hand_r"), FMath::Max(Fingers.Weight, Loose));
-		Close(TEXT("hand_l"), Loose);
+		Close(HandRMask, FMath::Max(Fingers.Weight, Loose));
+		Close(HandLMask, Loose);
 	}
 	Body.Solve(Output.Pose, Bones, Sense);
 	Output.Pose.NormalizeRotations();
