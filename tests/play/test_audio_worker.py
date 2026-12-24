@@ -330,13 +330,14 @@ class VoiceLinesTest(unittest.TestCase):
                 replaced.append(dst)
                 return real_replace(src, dst)
 
-            env = {"ZOAWU_EAR_CLI": "", "ZOAWU_VOICE_LICENSE": "mit"}
+            env = {"ZOAWU_EAR_CLI": "", "ZOAWU_VOICE_LICENSE": "mit", "ZOAWU_VOICE_MODEL": "/models/calm-2.gguf"}
             with mock.patch.dict(lines.ENV, env), mock.patch.object(lines, "Speaker", FakeSpeaker), mock.patch.object(lines.os, "replace", side_effect=spy_replace), redirect_stdout(io.StringIO()):
                 lines.main(str(listing))
 
             self.assertFalse(slip_present_during_wav_replace)
             self.assertIn(slip, replaced)
             self.assertEqual(json.loads(Path(slip).read_text(encoding="utf-8"))["says"], "New line")
+            self.assertEqual(json.loads(Path(slip).read_text(encoding="utf-8"))["model"], "calm-2.gguf")
 
             listing.write_text(json.dumps({
                 "voices": {"ada": spec},

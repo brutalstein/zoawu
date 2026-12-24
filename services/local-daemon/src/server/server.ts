@@ -858,6 +858,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const models = new Models(engine);
   const films = new Films(engine, stage, options.homeDir, recordings, cast, world);
   const drawn = (kind: "world" | "cast" | "film") => ({ easel, draw: (projectId: string, id: string, ask: string, mind: MindChoice) => sketch(kind, projectId, id, ask, mind) });
+  engine.endCutRuns();
   const plays = new Plays(engine, world, path.join(options.homeDir, "warehouse"), (projectId, { ask, mind }, plan, signal, tell) => writePlan(services, mind, { project: engine.getProject(projectId), ask, plan, signal, tell }), {
     program: () => {
       const voice = voiceProgram(options.homeDir);

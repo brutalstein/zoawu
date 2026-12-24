@@ -9,6 +9,7 @@ import { bringPacks, bringPlay, bringPlugins, hasAsset, killProcessTree, packsOf
 import { z } from "zod";
 import type { MindChoice } from "../runtime/minds.js";
 import { Line } from "../runtime/line.js";
+import { Runs } from "../runtime/runs.js";
 import type { Removed, Trash } from "../runtime/trash.js";
 import { unreal, WORKERS } from "../runtime/room.js";
 import type { MusicProgram, VoiceProgram } from "../runtime/tools.js";
@@ -18,7 +19,7 @@ import { HANDS, lastDeed, PLAIN_QUESTIONS, report, say, sayLacking, settled, typ
 import { keepPaper, noted, openPapers, papersFolder, type Paper } from "./papers.js";
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
 import { hidePaths } from "./takes.js";
-import { inputsOf, keepRecord, openRecord, recordFile } from "./record.js";
+import { inputsOf, keepRecord, madeWith, openRecord, recordFile } from "./record.js";
 import { joined, Waiting } from "./waiting.js";
 import { recordSounds, stagedSounds, type Foley } from "./things.js";
 
@@ -53,6 +54,7 @@ export interface Wish {
   /** Files that came with it and were not read yet. What they say goes into `ask`. */
   papers?: string[] | undefined;
 }
+const mindName = (wish: Wish | undefined) => (wish ? [wish.mind.tool, wish.mind.model].filter(Boolean).join(" ") : "by hand");
 /** Writes a plan, or changes the one there is. */
 export type Writer = (projectId: string, wish: Wish, plan: SitePlan | undefined, signal: AbortSignal, tell: (said: string) => void) => Promise<SitePlan>;
 /** What is still open about a wish. */
@@ -264,6 +266,7 @@ export class Plays {
   /** What was asked for while something else was being made. */
   private readonly next = new Waiting((projectId, id) => `${this.stateFile(this.root(projectId), id).slice(0, -5)}.next.json`);
   private inLine = 0;
+  private readonly runs: Runs;
 
   constructor(
     private readonly engine: ZoawuEngine,
@@ -280,7 +283,9 @@ export class Plays {
     private readonly reader: PaperReader = (_projectId, _wish, papers) => Promise.resolve(papers.map((p) => ("text" in p ? p.text : p.name)).join("\n")),
     /** Those who have the computer for a heavy step, or wait for it, one behind the other. */
     private readonly line = new Line(),
-  ) {}
+  ) {
+    this.runs = new Runs(engine, "play");
+  }
 
   list(projectId: string) {
     const root = this.root(projectId);
@@ -615,7 +620,7 @@ export class Plays {
     const first = PLAY_STEPS.indexOf(from);
     const state: PlayState = { now: null, went: before.went.filter((w) => PLAY_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, built: before.built, talk: this.talkOf(projectId, id) };
     const keep = () => this.keep(root, id, state);
-    let card: ToolLine | undefined;
+    let card: ToolLine | undefined, close: ReturnType<Runs["begin"]> | undefined;
     try {
       if (from === "plan" && state.wish?.papers?.length) {
         state.now = "plan";
@@ -632,14 +637,19 @@ export class Plays {
         const stands = step === "world" && from !== "world" && state.built === recipe && hasAsset(root)(`/Game/Zoawu/Worlds/${id}`, "umap");
         if (step === "world" && !stands) state.built = undefined;
         keep();
+        close = this.runs.begin(projectId, id, step, PLAY_STEPS[PLAY_STEPS.indexOf(step) - 1]);
         const said = stands ? "as it was" : HEAVY.has(step) ? await this.alone(projectId, id, step, end.signal) : await this.steps[step](projectId, id, end.signal);
         end.signal.throwIfAborted();
         if (recipe) state.built = recipe;
         state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
         this.finish(card, true, said);
+        close({ state: "SUCCEEDED", said, by: this.doneBy(root, step, state.wish), input_hashes: this.hashesOf(root, id, step, state.built) });
+        close = undefined;
       }
     } catch (error) {
       state.problem = end.signal.aborted ? "Stopped." : this.plain(root, error);
+      const step = state.now as PlayStep;
+      close?.({ state: end.signal.aborted ? "CANCELED" : "FAILED", said: state.problem, by: this.doneBy(root, step, state.wish), input_hashes: this.hashesOf(root, id, step, state.built) });
       if (card) this.finish(card, false, state.problem);
     } finally {
       this.doing.delete(key);
@@ -647,6 +657,18 @@ export class Plays {
       keep();
     }
     return state;
+  }
+
+  private doneBy(root: SafePathBroker, step: PlayStep, wish: Wish | undefined): string {
+    if (step === "plan") return mindName(wish);
+    if (step === "voices") return this.voices.program()?.voice.name ?? "zoawu";
+    if (step === "music") return [this.music.program()?.name, this.music.effects()?.name].filter(Boolean).join(", ") || "zoawu";
+    return HANDS[step][0] === "unreal" ? `unreal ${readUProject(root.canonicalRoot).engineAssociation}` : "zoawu";
+  }
+
+  /** What was played, by content. The steps before it have nothing yet that could be told apart. */
+  private hashesOf(root: SafePathBroker, id: string, step: PlayStep, built = ""): string[] {
+    return step === "test" || step === "pack" ? Object.values(inputsOf(root, id, built, "")).filter((hash) => /^[a-f0-9]{64}$/.test(hash)) : [];
   }
 
   private talkOf(projectId: string, id: string): Said[] {
@@ -782,6 +804,7 @@ export class Plays {
       const root = this.root(projectId), { mission } = this.read(projectId, id);
       const { fullPath, engineAssociation } = readUProject(root.canonicalRoot);
       const record = openRecord(root, id, inputsOf(root, id, this.state(projectId, id).built ?? "", engineAssociation));
+      record.made_with = this.madeWith(projectId, id);
       let again = 0, before = 0;
       const lost: string[] = [], ways = [undefined, ...mission.stories.map((s) => s.id)];
       for (const way of ways) {
@@ -837,13 +860,20 @@ export class Plays {
       const trial = await this.play({ projectFile: fullPath, map: `/Game/Zoawu/Worlds/${id}`, name: `${id}-packed`, log: root.resolveRelative(`Saved/Logs/play-${id}-packed.log`), signal, exe });
       if (!trial.won) throw new OrchestratorError("PLAY_LOST", `The packed game could not be ended: ${trial.told.at(-1) ?? "it did not start"}`);
       const played = `${folder}/Windows, played to the end: ${sayPace(trial.pace)}`;
-      writeFileAtomicSync(root.resolveRelative(`${folder}/pace.json`), `${JSON.stringify({ profile: { width: 1920, height: 1080, speed: 1, build: "Development", most_ms: PACE_MS }, made_of: inputsOf(root, id, this.state(projectId, id).built ?? "", engineAssociation), seconds: trial.seconds, pace: trial.pace ?? null, kept: trial.pace ? trial.pace.most <= PACE_MS : null }, null, 2)}\n`);
+      writeFileAtomicSync(root.resolveRelative(`${folder}/pace.json`), `${JSON.stringify({ profile: { width: 1920, height: 1080, speed: 1, build: "Development", most_ms: PACE_MS }, made_of: inputsOf(root, id, this.state(projectId, id).built ?? "", engineAssociation), made_with: this.madeWith(projectId, id), seconds: trial.seconds, pace: trial.pace ?? null, kept: trial.pace ? trial.pace.most <= PACE_MS : null }, null, 2)}\n`);
       if (!rights.length) return played;
       // Whoever finds the folder later sees it too.
       writeFileAtomicSync(root.resolveRelative(`${folder}/Windows/PRIVATE TEST ONLY.txt`), `This build is only for your own tests, and the version for players was not made. Do not sell it or give it away: these things have no commercial rights.\r\n\r\n${rights.map((r) => `- ${r}`).join("\r\n")}\r\n`);
       return `${played}. Private test only, ${rights.length} ${rights.length === 1 ? "thing has" : "things have"} no commercial rights: ${rights[0]}`;
     },
   };
+
+  /** The packs that the place and the mission as it was staged name, which is what is played. */
+  private madeWith(projectId: string, id: string) {
+    const root = this.root(projectId), staged = root.resolveRelative(`Content/Zoawu/Play/${id}.json`);
+    const used = packsOf(this.world.read(projectId, id).recipe, existsSync(staged) ? JSON.parse(readFileSync(staged, "utf8")) : null);
+    return madeWith(root, id, mindName(this.state(projectId, id).wish), used, (playBook("people") as Wardrobe).packs);
+  }
 
   /** Lays the mission where the plugin looks for it. */
   private stage(root: SafePathBroker, id: string, mission: Mission, people: Wardrobe | undefined): string {

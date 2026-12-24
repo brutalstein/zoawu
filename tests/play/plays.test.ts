@@ -769,6 +769,59 @@ describe("a mission on its way from a plan to a game", () => {
     expect(tried).toEqual(ways);
   });
 
+  it("tells which models and packs a mission was made with", async () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    const put = (file: string, text: string) => (mkdirSync(path.dirname(path.join(root, file)), { recursive: true }), writeFileSync(path.join(root, file), text));
+    const [plugin] = (playBook("people") as { packs: string[] }).packs, home = "Content/Zoawu/Play/atoll";
+    put(`${home}.json`, JSON.stringify({ Chair: "/Game/Resort/Chair.Chair" }));
+    put("Content/Resort/Chair.uasset", "chair");
+    put(`Plugins/${plugin}/${plugin}.uplugin`, `\uFEFF${JSON.stringify({ Version: 3, VersionName: "1.4" })}`);
+    for (const [file, slip] of [["ada-1", { license: "MIT", model: "calm.gguf" }], ["ada-2", { license: "MIT", model: "calm.gguf" }], ["ada-3", { license: "MIT" }], ["music/calm", { license: "Apache-2.0", model: "acestep" }]] as const) {
+      put(`${home}/${file}.wav`, "RIFF");
+      put(`${home}/${file}.wav.json`, JSON.stringify(slip));
+    }
+    put(`${home}/ada-4.wav.json`, JSON.stringify({ license: "MIT", model: "never heard", used: false }));
+    interface Made { mind: string; recordings: unknown[]; packs: Array<{ name: string; version: string }> }
+    const test = async () => {
+      await all.make(projectId, "atoll", "test");
+      return (JSON.parse(readFileSync(path.join(root, "Saved/Play/atoll.record.json"), "utf8")) as { made_with: Made }).made_with;
+    };
+    const versionOf = (made: Made, name: string) => made.packs.find((p) => p.name === name)?.version;
+    const made = await test();
+    expect(made.mind).toBe("by hand");
+    expect(made.recordings).toEqual([
+      { of: "voices", model: "calm.gguf", license: "MIT", files: 2 },
+      { of: "voices", model: "unknown", license: "MIT", files: 1 },
+      { of: "music", model: "acestep", license: "Apache-2.0", files: 1 },
+    ]);
+    expect([versionOf(made, "Resort"), versionOf(made, plugin!)]).toEqual([expect.stringMatching(/^sha256:[a-f0-9]{64}$/), "1.4"]);
+    put("Content/Resort/Chair.uasset", "another chair");
+    expect(versionOf(await test(), "Resort")).not.toBe(versionOf(made, "Resort"));
+  });
+
+  it("writes every step into the record that the departments use, with what was played as evidence", async () => {
+    stock();
+    let wins = true;
+    const all = plays(async () => ({ won: wins, told: ["stuck at the pier"], seconds: 1 }));
+    all.lay(projectId, "atoll", atoll());
+    await all.make(projectId, "atoll");
+    const tasks = () => Object.fromEntries(engine.listTasks(projectId).map((t) => [t.capability, t]));
+    expect(Object.values(tasks()).map((t) => [t.capability, t.state])).toEqual(["place", "voices", "music", "packs", "plugin", "world", "test"].map((s) => [`play.${s}`, "SUCCEEDED"]));
+    const played = tasks()["play.test"]!, proof = () => engine.exportAuditReport(projectId).evidence.filter((e) => e.task_id === played.task_id);
+    expect(played.depends_on).toEqual([tasks()["play.world"]!.task_id]);
+    expect(proof()).toMatchObject([{ passed: true, engine_or_provider_version: "unreal 5.9", cost_micros: 0, summary: expect.stringMatching(/ways played to the end$/) }]);
+    expect(proof()[0]!.input_hashes.length).toBeGreaterThan(0);
+    wins = false;
+    await all.make(projectId, "atoll", "test");
+    expect(tasks()["play.test"]).toMatchObject({ task_id: played.task_id, state: "FAILED", attempt: 2, error_message: expect.stringContaining("stuck at the pier") });
+    expect(proof().map((e) => e.passed)).toEqual([true, false]);
+    // What comes after a step that was done again rests on something that is no longer there.
+    errors = ["ZwMind.cpp: error"];
+    await all.make(projectId, "atoll", "plugin");
+    expect([tasks()["play.plugin"]!.state, tasks()["play.world"]!.stale]).toEqual(["FAILED", true]);
+  });
+
   it("does not call a mission done that the self-player lost", async () => {
     const all = plays(async ({ way }) => ({ won: !way, told: ["stuck at the pier"], seconds: 1 }));
     const [story] = all.lay(projectId, "atoll", atoll()).stories;

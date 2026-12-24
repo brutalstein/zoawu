@@ -6,12 +6,23 @@ import { writeFileAtomicSync, type SafePathBroker } from "@zoawu/core";
 import { z } from "zod";
 
 const PaceSchema = z.object({ fps: z.number(), usual: z.number(), most: z.number(), slow: z.number(), worst: z.number(), frames: z.number() });
+const MadeWithSchema = z.object({
+  /** Who wrote the plan last. */
+  mind: z.string(),
+  /** The models whose recordings lie with the mission, as their own slips name them. */
+  recordings: z.array(z.object({ of: z.enum(["voices", "music", "sounds"]), model: z.string(), license: z.string(), files: z.number() })),
+  /** A content plugin says its version. A pack has none, so it is known by the names and sizes of its files. */
+  packs: z.array(z.object({ name: z.string(), version: z.string() })),
+});
+/** Tells how a mission came about. No trial has to be played again for it. */
+export type MadeWith = z.infer<typeof MadeWithSchema>;
 const RecordSchema = z.object({
   version: z.literal(1),
   /** SHA-256 of all that a trial depends on. */
   inputs: z.record(z.string(), z.string()),
   trials: z.record(z.string(), z.object({ at: z.string(), seconds: z.number(), tries: z.number(), end: z.string(), pace: PaceSchema.optional() })),
   done: z.boolean(),
+  made_with: MadeWithSchema.optional(),
 });
 /** What a mission was made of, and which of its ways were won with exactly that. */
 export type ProductionRecord = z.infer<typeof RecordSchema>;
@@ -39,6 +50,51 @@ export function inputsOf(root: SafePathBroker, id: string, place: string, engine
     mission: hashOf(root.resolveRelative(`Content/Zoawu/Play/${id}.json`)),
     rules: hashOf(root.resolveRelative("Plugins/ZoawuPlay/Source")),
   };
+}
+
+const filesIn = (folder: string) => (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }) : []).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)).sort();
+
+function packVersion(root: SafePathBroker, name: string): string | undefined {
+  const content = root.resolveRelative(`Content/${name}`), files = filesIn(content);
+  if (!files.length) return;
+  const hash = createHash("sha256");
+  for (const file of files) hash.update(`${path.relative(content, file).replaceAll("\\", "/")}\0${statSync(file).size}\0`);
+  return `sha256:${hash.digest("hex")}`;
+}
+
+function pluginVersion(root: SafePathBroker, name: string): string | undefined {
+  const file = root.resolveRelative(`Plugins/${name}/${name}.uplugin`);
+  if (!existsSync(file)) return;
+  try {
+    const { VersionName, Version } = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as { VersionName?: unknown; Version?: unknown };
+    return String(VersionName || Version || "unknown");
+  } catch {
+    return "unknown";
+  }
+}
+
+export function madeWith(root: SafePathBroker, id: string, mind: string, packs: readonly string[], plugins: readonly string[]): MadeWith {
+  const home = root.resolveRelative(`Content/Zoawu/Play/${CastIdSchema.parse(id)}`), found = new Map<string, MadeWith["recordings"][number]>();
+  for (const [of, folder] of [["voices", home], ["music", path.join(home, "music")], ["sounds", path.join(home, "sounds")]] as const) {
+    for (const name of existsSync(folder) ? readdirSync(folder).sort() : []) {
+      if (!name.endsWith(".wav.json") || !existsSync(path.join(folder, name.slice(0, -5)))) continue;
+      let slip = {} as { model?: unknown; license?: unknown } | null;
+      try {
+        slip = JSON.parse(readFileSync(path.join(folder, name), "utf8")) as typeof slip;
+      } catch {
+        // It is counted all the same, as one that nobody can tell the origin of.
+      }
+      const [model, license] = [slip?.model, slip?.license].map((v) => (typeof v === "string" && v ? v : "unknown")) as [string, string];
+      const key = JSON.stringify([of, model, license]), had = found.get(key);
+      if (had) had.files++;
+      else found.set(key, { of, model, license, files: 1 });
+    }
+  }
+  const versions = (names: readonly string[], versionOf: typeof packVersion) => names.flatMap((name) => {
+    const version = versionOf(root, name);
+    return version ? [{ name, version }] : [];
+  });
+  return { mind, recordings: [...found.values()], packs: [...versions(packs, packVersion), ...versions(plugins, pluginVersion)] };
 }
 
 /** What was won before with the same inputs and was left unfinished. Anything else begins anew. */

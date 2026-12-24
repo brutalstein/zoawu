@@ -18,11 +18,11 @@ State of 25 December 2026, branch `feat/production-grade-studio`. A status says 
 
 | # | Category | It is met when | Status | Evidence and tests | What is left |
 | --: | --- | --- | --- | --- | --- |
-| 1 | Architecture correctness | Layers use only what is below them, checked in every run | AUTOMATED TEST VERIFIED | `tests/platform/structure.test.ts`, [architecture](architecture.md) | Missions keep their state in files and the Unity path in SQLite: two kinds of task records |
+| 1 | Architecture correctness | Layers use only what is below them, and all work is in one record | AUTOMATED TEST VERIFIED | `tests/platform/structure.test.ts`, `orchestrator-durability.test.ts`, [ADR-0012](adr/ADR-0012-one-record-of-work.md) | Missions still run their steps themselves; only the record is shared |
 | 2 | Extensibility | A new tool or ability is one entry and a test | AUTOMATED TEST VERIFIED | `features.ts`, `toolset.ts`, `tests/platform/features.test.ts` | Rules of play are one plugin, not modules to combine |
 | 3 | Maintainability | Types, lint and all tests clean | AUTOMATED TEST VERIFIED | `pnpm check`, CI on Windows and Linux | `server.ts` and `play.ts` are long |
 | 4 | Production reliability | A stop, a crash or a broken file loses no work | AUTOMATED TEST VERIFIED | `plays.test.ts`, `orchestrator-durability.test.ts`, `removal.test.ts` | Running out of video memory and a network that fails are not tried on purpose |
-| 5 | Reproducibility | What a trial depended on is recorded, and unchanged work is not repeated | PARTIAL | `play/record.ts`, `plays.test.ts` | Versions of models and packs are not in the record of a mission |
+| 5 | Reproducibility | What a trial depended on is recorded, and unchanged work is not repeated | AUTOMATED TEST VERIFIED | `play/record.ts`, `plays.test.ts` | A model is known by its file name, not by its content; lines recorded before 2026-12-25 name no model |
 | 6 | AI efficiency | Only decisions cost tokens; a repair sends differences | AUTOMATED TEST VERIFIED | `writer.test.ts`, `talk.test.ts` | Tokens of a whole game were never measured |
 | 7 | Provider independence | Every provider keeps the same rules; never local to paid in silence | AUTOMATED TEST VERIFIED | `conformance.test.ts` runs over all that the daemon registers, `tools.test.ts` | The paid services were never used with a real account |
 | 8 | Gameplay flexibility | What is asked for is made or named as missing before work begins | PARTIAL | `features.test.ts`, [ADR-0011](adr/ADR-0011-capabilities-before-ranking.md) | One cinematic genre. No vehicles, melee, building or saving in missions |
@@ -37,7 +37,7 @@ State of 25 December 2026, branch `feat/production-grade-studio`. A status says 
 | 17 | User experience | Every state shown is real; the way of making a game works in a browser test | AUTOMATED TEST VERIFIED | `studio-in-browser.test.ts` | No outside user has tried it |
 | 18 | Privacy and safety | Loopback only, a token, the page only for an admitted browser, writing only in the project | AUTOMATED TEST VERIFIED | `security-and-storage.test.ts`, `phase1-adapters-and-planner.test.ts` | No outside security review |
 | 19 | Licensing and provenance | Unknown rights block a release | AUTOMATED TEST VERIFIED | `release-and-sound.test.ts`, `plays.test.ts` | A mission without all rights gets only a private test build with a log; that was not yet tried with the real packer |
-| 20 | Test coverage and evidence | Tests, live records and pictures for each claim | AUTOMATED TEST VERIFIED | 592 tests pass, 1 skipped; [evidence](evidence) | Coverage is not measured |
+| 20 | Test coverage and evidence | Tests, live records and pictures for each claim | AUTOMATED TEST VERIFIED | 597 tests pass, 1 skipped; [evidence](evidence) | Coverage is not measured |
 | 21 | Native project ownership | The project opens and builds without Zoawu | PARTIAL | [phase-1-t2-evidence.json](evidence/phase-1-t2-evidence.json) (Unity) | Not checked for an Unreal mission on a clean computer |
 | 22 | Packaging and release | A build runs on another computer, with a report of rights | PARTIAL | [packed-mission.json](evidence/packed-mission.json), `downloads.test.ts` | Builds ran only on the computer that made them, unsigned |
 
@@ -58,7 +58,7 @@ State of 25 December 2026, branch `feat/production-grade-studio`. A status says 
 
 ## Checkpoint
 
-Start `af8811e`. Done on this branch: engine choice by ability with the gaps told (ADR-0011); a packed game tried at normal speed against a budget; one set of rules that every provider is tested by; no version for players of a mission without all rights; a record of inputs with trials that go on after a stop; the Studio page only for an admitted browser; the gallery.
+Start `af8811e`. Done on this branch: engine choice by ability with the gaps told (ADR-0011); a packed game tried at normal speed against a budget; one set of rules that every provider is tested by; no version for players of a mission without all rights; a record of inputs with trials that go on after a stop; the Studio page only for an admitted browser; the gallery; models and packs in the record of a mission; one record of work for all kinds of games (ADR-0012); downloads that end with a removed project.
 
 By the owner's wish of 25 December, no live trials and no changes inside the game for now. That holds back:
 
@@ -68,5 +68,5 @@ By the owner's wish of 25 December, no live trials and no changes inside the gam
 
 Next without live trials, in this order:
 
-1. Versions of models and packs in the record of a mission.
-2. One kind of task record for missions and the Unity path.
+1. Tests that try a full video memory and a failing network on purpose.
+2. The tokens of a whole game, measured.

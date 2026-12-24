@@ -319,7 +319,7 @@ def main(path):
                 line, file, order = job
                 clear, sound = best(speaker, folder, line["says"], order["voice"]["seed"], voice_id=names[line["voice"]], instruction=line["how"])
                 used = sound is not None and clear >= ENOUGH
-                slip, said = file + ".json", {**order, "used": used, "heard": round(clear, 3)}
+                slip, said = file + ".json", {**order, "used": used, "heard": round(clear, 3), "model": os.path.basename(ENV.get("ZOAWU_VOICE_MODEL", "")) or "unknown"}
                 with tempfile.TemporaryDirectory(dir=os.path.dirname(file)) as here:
                     pending, receipt = os.path.join(here, "voice.wav"), os.path.join(here, "voice.json")
                     if used:

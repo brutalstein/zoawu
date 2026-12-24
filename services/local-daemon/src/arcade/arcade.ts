@@ -13,6 +13,7 @@ import { report, say, sayLacking, settled, type Answer, type Question, type Said
 import { hidePaths } from "../play/takes.js";
 import type { Foley } from "../play/things.js";
 import type { Line } from "../runtime/line.js";
+import { Runs } from "../runtime/runs.js";
 import { program } from "../runtime/tools.js";
 import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
@@ -85,7 +86,11 @@ export class Arcade {
   /** Serializes first-time Android keystore creation across projects. */
   private keying: Promise<void> = Promise.resolve();
 
-  constructor(private readonly engine: ZoawuEngine, private readonly home: string, private readonly hands: ArcadeHands, private readonly line: Line) {}
+  private readonly runs: Runs;
+
+  constructor(private readonly engine: ZoawuEngine, private readonly home: string, private readonly hands: ArcadeHands, private readonly line: Line) {
+    this.runs = new Runs(engine, "arcade");
+  }
 
   busy = (projectId: string): boolean => this.running.has(projectId);
 
@@ -514,6 +519,7 @@ export class Arcade {
     };
 
     this.keep(root, state);
+    let close: ReturnType<Runs["begin"]> | undefined, by = "";
     try {
       if (first === 0) pictures = await this.readPapers(projectId, state, signal, Boolean(game));
       for (const step of ARCADE_STEPS.slice(first)) {
@@ -521,14 +527,19 @@ export class Arcade {
         this.keep(root, state);
         const began = Date.now(), [tool, command] = HANDS[step];
         if (step !== "write" && !game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
+        by = tool || [state.wish.mind.tool, state.wish.mind.model].filter(Boolean).join(" ");
+        close = this.runs.begin(projectId, ID, step, ARCADE_STEPS[ARCADE_STEPS.indexOf(step) - 1]);
         const said = await this.card(root, state, step, tool || state.wish.mind.tool, step === "write" && game ? "changes the game" : command, async (tell) => {
           const said = await steps[step](tell);
           return [said, said];
         }, signal);
         state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
+        close({ state: "SUCCEEDED", said, by });
+        close = undefined;
       }
     } catch (error) {
       state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
+      close?.({ state: signal.aborted ? "CANCELED" : "FAILED", said: state.problem, by });
     }
     state.now = !signal.aborted && this.next.has(projectId, ID) ? "write" : null;
     this.keep(root, state);

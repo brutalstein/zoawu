@@ -68,7 +68,11 @@ Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem 
 - Ses kaydı, dünya kurma, deneme gibi ekran kartını isteyen işlerden aynı anda yalnızca biri çalışır. Bu sıra bütün odalar için ortaktır: Unreal görevleri, hafif oyunun denemesi ve sesleri, model yapımı, Cast ve Film kayıtları, Blender ve Unity işleri. Sırası gelmeyen iş bekler. Bekleyen ya da süren kayıt durdurulabilir.
 - İş sürerken yazdığın istek dosyada durur. Zoawu o sırada kapanırsa istek kaybolmaz: *Go on* dediğinde yapılır, kendiliğinden başlamaz.
 - Bilgisayarın tek bir Unreal düzenleyicisi vardır. World, Cast ve Film odaları onu paylaşır.
-- Unity yolunda işler veritabanında tutulur. Program çökerse kaldığı yerden sürer.
+- Yapılan her adım aynı veritabanına yazılır: Unity işleri, Unreal görevleri ve hafif oyunlar. Kaçıncı deneme olduğu, sonucu ve kanıtı orada durur. Önceki bir adım yeniden yapılırsa ona dayananlar "eskidi" diye işaretlenir.
+- Program çökerse Unity işi kaldığı yerden sürer. Görev ve hafif oyun kendiliğinden başlamaz: yarım kalan adım "kesildi" diye kapanır, *Go on* dediğinde oradan sürer.
+- Görevin dosyası projeyle birlikte taşınır. Veritabanı ise bu bilgisayarın geçmişidir.
+- Görevin kaydında planı kimin yazdığı, sesleri hangi modellerin ürettiği ve hangi paketin hangi sürümünün kullanıldığı da yazar. Bunlar yalnızca bilgidir, değişmeleri yeni deneme istemez.
+- Bir proje silinirse onun için süren indirmeler de biter.
 
 ## Güvenlik kuralları
 

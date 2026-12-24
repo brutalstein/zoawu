@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Browser } from "playwright-core";
 import { ArcadeDesignSchema } from "@zoawu/contracts";
-import { MemorySecretVault, SafePathBroker, type SecretVault, type ZoawuEngine } from "@zoawu/core";
+import { MemorySecretVault, SafePathBroker, type RunEnd, type SecretVault, type ZoawuEngine } from "@zoawu/core";
 import { webGame } from "@zoawu/engine-adapters";
 import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
 import { Line } from "../../services/local-daemon/src/runtime/line.js";
@@ -77,7 +77,7 @@ function player(page: string) {
 const persistentVault = (): SecretVault => Object.assign(new MemorySecretVault(), { backendName: "test-persistent-vault" });
 
 function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemorySecretVault(), line = new Line()) {
-  const roots = new Map<string, string>([["p", root]]);
+  const roots = new Map<string, string>([["p", root]]), runs: Array<[task: string, state: RunEnd["state"], by: string]> = [];
   const engine = {
     getProject: (id: string) => ({ project_id: id }),
     getProjectPathBroker: (id: string) => {
@@ -86,6 +86,9 @@ function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemoryS
       return new SafePathBroker(dir);
     },
     vault,
+    zdb: { db: { isOpen: true } },
+    beginRun: ({ capability }: { capability: string }) => ({ task_id: capability }),
+    endRun: (task: string, end: RunEnd) => void runs.push([task, end.state, end.by]),
   } as unknown as ZoawuEngine;
   const all = {
     ask: vi.fn(async () => LIGHT_QUESTIONS.slice(0, 1)),
@@ -97,7 +100,7 @@ function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemoryS
     windows: () => ({ missing: "the Windows C# compiler" }),
     ...hands,
   } satisfies ArcadeHands;
-  return { arcade: new Arcade(engine, home, all, line), hands: all };
+  return { arcade: new Arcade(engine, home, all, line), hands: all, runs };
 }
 
 describe("the way of a light game", () => {
@@ -165,7 +168,7 @@ describe("the way of a light game", () => {
   });
 
   it("asks first, then writes, plays, looks and packs, and tells all of it", async () => {
-    const { arcade, hands } = make();
+    const { arcade, hands, runs } = make();
     arcade.hear("p", { ask: "A jumper", mind });
     await arcade.wish("p", { ask: "A jumper", mind });
     expect(arcade.state("p")).toMatchObject({ now: null, problem: null, asks: [{ ask: LIGHT_QUESTIONS[0]!.ask }], files: [] });
@@ -173,6 +176,7 @@ describe("the way of a light game", () => {
     expect(hands.write.mock.calls[0]).toMatchObject([{ ask: expect.stringContaining("Level by level") }, {}]);
     const state = arcade.state("p");
     expect(state.went.map((w) => w.step)).toEqual(["write", "try", "look", "export"]);
+    expect(runs).toEqual([["arcade.write", "SUCCEEDED", mind.tool], ["arcade.try", "SUCCEEDED", "zoawu"], ["arcade.look", "SUCCEEDED", mind.tool], ["arcade.export", "SUCCEEDED", "zoawu"]]);
     expect(state).toMatchObject({ now: null, problem: null, design: { title: "Sky Hop" }, files: [{ kind: "html", name: "sky-hop.html" }] });
     expect(state.asks).toBeUndefined();
     expect(state.talk!.filter((s) => s.who === "tool").map((s) => s.who === "tool" && [s.step, s.ok])).toEqual([["ask", true], ["write", true], ["try", true], ["look", true], ["export", true]]);
@@ -195,6 +199,7 @@ describe("the way of a light game", () => {
     const never = make({ play: vi.fn(async () => breaks("On a phone: it fell")), change: vi.fn(async () => say("no")) });
     await never.arcade.wish("p", { ask: "Make it red", mind });
     expect(never.arcade.state("p").problem).toContain("still has faults");
+    expect(never.runs.map(([task, state]) => [task, state])).toEqual([["arcade.write", "SUCCEEDED"], ["arcade.try", "FAILED"]]);
     expect(never.hands.play).toHaveBeenCalledTimes(4);
     // The broken change must never overwrite the last good game or its built files.
     expect(readFileSync(path.join(root, "arcade", "game.js"), "utf8")).toBe(say("2").code);
