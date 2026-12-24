@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +14,7 @@ let engine: ZoawuEngine;
 let daemon: StartedDaemon;
 let base: string;
 let recorded: string[];
+let waitForVoice: Promise<void> | undefined;
 const leaving = () => path.join(home, "hold-editor");
 
 async function call(method: string, route: string, body?: unknown) {
@@ -46,11 +48,16 @@ beforeEach(async () => {
   );
   engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: true });
   recorded = [];
+  waitForVoice = undefined;
   const programs = {
     openEditor: (input: Parameters<typeof fakeEditor>[0]) => fakeEditor(input, leaving()),
-    record: async ({ recipe }: { recipe: string }) => {
-      recorded.push(JSON.parse(readFileSync(recipe, "utf8")).motions["line-01"].speech.says);
-      writeFileSync(path.join(root, "cast", "voice", "line-01.wav"), "RIFF");
+    record: async ({ recipe, voice }: { recipe: string; voice: { license: string } }) => {
+      const speech = JSON.parse(readFileSync(recipe, "utf8")).motions["line-01"].speech;
+      recorded.push(speech.says);
+      await waitForVoice;
+      const file = path.join(root, "cast", "voice", "line-01.wav");
+      writeFileSync(file, "RIFF");
+      writeFileSync(`${file}.json`, JSON.stringify({ says: speech.says, voice: speech.voice, license: voice.license }));
     },
   };
   daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine, home), programs });
@@ -210,6 +217,105 @@ describe("the cast, from the panel to the editor", () => {
     expect(takes["voice/line-01.wav"]).toBeGreaterThan(0);
     const wav = await fetch(`${base}/agent/file/voice/line-01.wav`, { headers: { authorization: `Bearer ${daemon.token}` } });
     expect(wav.headers.get("content-type")).toBe("audio/wav");
+  });
+
+  it("does not report a completed background recording for a line edited in the meantime", async () => {
+    const release = Promise.withResolvers<void>();
+    waitForVoice = release.promise;
+    try {
+      expect((await call("POST", "/agent/record")).status).toBe(202);
+      const { recipe, revision } = (await call("GET", "/agent")).json;
+      recipe.motions["line-01"].speech.says = "Different words.";
+      expect((await call("PUT", "/agent", { recipe, revision })).status).toBe(200);
+    } finally {
+      release.resolve();
+    }
+    const { takes } = await until((s) => !s.recording);
+    expect(takes["voice/line-01.wav"]).toBeUndefined();
+
+    waitForVoice = undefined;
+    expect((await call("POST", "/agent/record")).status).toBe(202);
+    expect((await until((s) => !s.recording && s.takes["voice/line-01.wav"])).takes["voice/line-01.wav"]).toBeGreaterThan(0);
+
+    const next = (await call("GET", "/agent")).json;
+    next.recipe.motions["line-01"].speech.voice.seed += 1;
+    expect((await call("PUT", "/agent", next)).status).toBe(200);
+    expect((await call("GET", "/agent/state")).json.takes["voice/line-01.wav"]).toBeUndefined();
+  });
+
+  it("skips stale cast speech receipts in score.py", () => {
+    const py = ["python", "python3"].find((cmd) => !spawnSync(cmd, ["--version"]).error);
+    if (!py) throw new Error("python is required for score.py verification");
+    const check = `
+import json, os, sys, tempfile, types
+from pathlib import Path
+
+sheet = types.SimpleNamespace(
+    set_display_rate=lambda *a: None,
+    get_bindings=lambda: [],
+    set_playback_start=lambda *a: None,
+    set_playback_end=lambda *a: None,
+    add_possessable=lambda *a: types.SimpleNamespace(
+        add_track=lambda *a: types.SimpleNamespace(
+            add_section=lambda: types.SimpleNamespace(
+                set_range=lambda *a: None,
+                get_editor_property=lambda *a: types.SimpleNamespace(set_editor_property=lambda *a: None),
+                set_editor_property=lambda *a: None,
+            )
+        )
+    ),
+)
+sys.modules["unreal"] = types.SimpleNamespace(
+    AssetToolsHelpers=types.SimpleNamespace(get_asset_tools=lambda: types.SimpleNamespace(create_asset=lambda *a: sheet)),
+    EditorAssetLibrary=types.SimpleNamespace(does_asset_exist=lambda p: True),
+    load_asset=lambda p: sheet,
+    FrameRate=lambda *a: a,
+    LevelSequence=object,
+    LevelSequenceFactoryNew=object,
+    LevelSequenceEditorBlueprintLibrary=types.SimpleNamespace(close_level_sequence=lambda: None, open_level_sequence=lambda *a: None),
+    SkeletalMeshComponent=object,
+    MovieSceneSkeletalAnimationTrack=object,
+)
+sys.path.insert(0, str(Path("workers/unreal").resolve()))
+import score
+
+with tempfile.TemporaryDirectory() as folder:
+    os.makedirs(os.path.join(folder, "voice"))
+    wav = os.path.join(folder, "voice", "line-01.wav")
+    Path(wav).write_bytes(b"RIFF")
+    Path(wav + ".json").write_text(json.dumps({"says": "Old words", "voice": {"instruction": "Calm", "seed": 1}, "license": "mit"}), encoding="utf-8")
+
+    actor = types.SimpleNamespace(get_components_by_class=lambda *a: [types.SimpleNamespace(get_name=lambda: "Face"), types.SimpleNamespace(get_name=lambda: "Body")])
+    s = score.Score(actor, folder)
+    matching = {"Face": "F", "Body": "B", "speech": {"file": "voice/line-01.wav", "says": "Old words", "voice": {"instruction": "Calm", "seed": 1}}}
+    edited_says = {"Face": "F", "Body": "B", "speech": {"file": "voice/line-01.wav", "says": "New words", "voice": {"instruction": "Calm", "seed": 1}}}
+    edited_voice = {"Face": "F", "Body": "B", "speech": {"file": "voice/line-01.wav", "says": "Old words", "voice": {"instruction": "Calm", "seed": 2}}}
+
+    assert s.recorded(matching) is not None
+    assert s.recorded(edited_says) is None
+    assert s.recorded(edited_voice) is None
+
+    composed = []
+    def fake_compose(motion):
+        composed.append(motion)
+        clip = types.SimpleNamespace(get_play_length=lambda: 1.0)
+        if False:
+            yield
+        return {"Face": clip, "Body": clip}
+    s.compose = fake_compose
+    for _ in s.play(edited_says):
+        pass
+    assert "speech" not in composed[-1], composed[-1]
+    for _ in s.play(matching):
+        pass
+    assert composed[-1].get("speech") == matching["speech"], composed[-1]
+
+    os.remove(wav + ".json")
+    assert s.recorded(matching) is None
+`;
+    const run = spawnSync(py, ["-B", "-c", check], { encoding: "utf8" });
+    expect(run.stderr).toBe("");
+    expect(run.status).toBe(0);
   });
 
   it("says so when the editor falls over", async () => {

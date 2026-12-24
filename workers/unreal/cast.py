@@ -344,7 +344,7 @@ class Desk(desk.Desk):
                 yield from self.score.at(shot.get("at", 0) + i / rate)
                 yield from self.photograph({**shot, "name": f"{shot['name']}/{i:04}", "settle": 2 if i else 60, "delay": 0.0})
                 self.say("working", shot["name"], picture={"file": f"{shot['name']}/{i:04}.png", "quality": "film", "of": [i + 1, count]})
-            voices = [(os.path.join(self.score.folder, motion["speech"]["file"]), motion["speech"].get("at", 1.0) - shot.get("at", 0))] if "speech" in motion else []
+            voices = [(os.path.join(self.score.folder, motion["speech"]["file"]), motion["speech"].get("at", 1.0) - shot.get("at", 0))] if self.score.recorded(motion) is not None else []
             whole = yield from splice(folder, rate, count, voices, folder + ".mp4", stopped)
             keep = whole is False
             if keep:

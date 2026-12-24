@@ -66,7 +66,11 @@ class Speaker:
             [server, ENV["ZOAWU_VOICE_MODEL"], "--port", str(self.port), "--ws-port", "-1", "--parallel", str(STREAMS), "--voices-dir", voices],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-        self.tied = tie(self.program)
+        try:
+            self.tied = tie(self.program)
+        except BaseException:
+            self.end()
+            raise
 
     def ready(self):
         for _ in range(240):
@@ -93,7 +97,11 @@ class Speaker:
 
     def end(self):
         self.program.terminate()
-        self.program.wait(20)
+        try:
+            self.program.wait(20)
+        except subprocess.TimeoutExpired:
+            self.program.kill()
+            self.program.wait(5)
 
 
 def words(text):
@@ -105,6 +113,9 @@ def heard(file, says):
     if not ENV.get("ZOAWU_EAR_CLI"):
         return 1.0
     out = subprocess.run([ENV["ZOAWU_EAR_CLI"], "-m", ENV["ZOAWU_EAR_MODEL"], "-f", file, "-nt", "-np", "-t", "4"], capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if out.returncode:
+        tail = out.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise RuntimeError(tail[-1] if tail else f"the ear program exited with code {out.returncode}")
     return difflib.SequenceMatcher(None, " ".join(words(says)), " ".join(words(out.stdout.decode("utf-8", "replace"))), autojunk=False).ratio()
 
 
@@ -223,19 +234,33 @@ def main(path):
                 with urllib.request.urlopen(ask, timeout=120):
                     pass
 
-            list(pool.map(voice, names))
+            list(pool.map(voice, {name: who for who, name in names.items()}.values()))
 
             def speak(job):
                 line, file, order = job
                 clear, sound = best(speaker, folder, line["says"], order["voice"]["seed"], voice_id=names[line["voice"]], instruction=line["how"])
                 used = sound is not None and clear >= ENOUGH
-                if used:
-                    store(file + ".new", sound)
-                    os.replace(file + ".new", file)
-                elif os.path.exists(file):
-                    os.remove(file)
-                with open(file + ".json", "w", encoding="utf-8") as f:
-                    json.dump({**order, "used": used, "heard": round(clear, 3)}, f, indent=1, ensure_ascii=False)
+                slip = file + ".json"
+                with tempfile.TemporaryDirectory(dir=os.path.dirname(file)) as here:
+                    pending, receipt = os.path.join(here, "voice.wav"), os.path.join(here, "voice.json")
+                    if used:
+                        store(pending, sound)
+                    with open(receipt, "w", encoding="utf-8") as f:
+                        json.dump({**order, "used": used, "heard": round(clear, 3)}, f, indent=1, ensure_ascii=False)
+                    before = os.path.join(here, "before.json")
+                    if os.path.exists(slip):
+                        # Move the old receipt aside before anyone can mistake the new take for it.
+                        os.replace(slip, before)
+                    try:
+                        if used:
+                            os.replace(pending, file)
+                        elif os.path.exists(file):
+                            os.remove(file)
+                    except OSError:
+                        if os.path.exists(before):
+                            os.replace(before, slip)
+                        raise
+                    os.replace(receipt, slip)
                 print(json.dumps({"file": line["file"], "used": used, "heard": round(clear, 3)}), flush=True)
 
             list(pool.map(speak, owed))

@@ -179,8 +179,11 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     return name.startsWith("voice/") ? `film/${name}` : super.place(id, name);
   }
   protected override room(root: SafePathBroker, id: string) {
-    const bytes = existsSync(this.recipeFile(root, id)) ? this.recipeBytes(root, id) : undefined;
-    return { ...super.room(root, id), empty: bytes ? this.timing(root, id, bytes) : this.empty, shelf: path.join(this.homeDir, "library", "cast") };
+    return {
+      ...super.room(root, id),
+      empty: () => (existsSync(this.recipeFile(root, id)) ? this.timing(root, id, this.recipeBytes(root, id)) : this.empty),
+      shelf: path.join(this.homeDir, "library", "cast"),
+    };
   }
 
   // ---- what follows from the recipe

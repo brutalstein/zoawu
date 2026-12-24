@@ -132,8 +132,21 @@ class Score(Lines):
 
     def recorded(self, motion):
         """When the line of a motion was recorded: a new recording is a new motion."""
-        path = os.path.join(self.folder, motion["speech"]["file"]) if motion and "speech" in motion else ""
-        return os.path.getmtime(path) if os.path.exists(path) else None
+        speech = motion.get("speech") if motion else None
+        if not speech:
+            return None
+        path = os.path.join(self.folder, speech["file"])
+        if not os.path.exists(path):
+            return None
+        if "says" in speech or "voice" in speech:
+            try:
+                with open(path + ".json", encoding="utf-8") as f:
+                    slip = json.load(f)
+            except (OSError, ValueError):
+                return None
+            if not isinstance(slip, dict) or slip.get("says") != speech.get("says") or slip.get("voice") != speech.get("voice"):
+                return None
+        return os.path.getmtime(path)
 
     def clear(self):
         self.rest()
@@ -143,11 +156,12 @@ class Score(Lines):
 
     def play(self, motion):
         """A generator: the solver of a speech works while the editor goes on."""
-        now = (motion, self.recorded(motion))
+        recorded = self.recorded(motion)
+        now = (motion, recorded)
         if now == self.playing:
             return
         self.clear()
-        clips = yield from self.compose(motion)
+        clips = yield from self.compose(motion if recorded is not None or "speech" not in motion else {k: v for k, v in motion.items() if k != "speech"})
         end = int(min(clip.get_play_length() for clip in clips.values()) * self.RATE)
         self.sheet.set_playback_start(0)
         self.sheet.set_playback_end(end)
