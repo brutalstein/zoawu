@@ -312,6 +312,15 @@ form.chat-write:focus-within {
 .play-first .chat-write {
   background: var(--fill-2);
 }
+/* Nothing was said yet: the question stands in the middle, with the field right under it. */
+.play-first:has([data-fresh]) {
+  grid-template-rows: auto auto;
+  align-content: center;
+}
+.play-first .chat[data-fresh] {
+  height: auto;
+  max-height: calc(100vh - var(--top) - 120px);
+}
 .play-first [data-fresh] > header {
   display: none;
 }
