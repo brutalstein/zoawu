@@ -14,7 +14,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@iconify-json/fluent-emoji": "^1.2.7",
     "@zoawu/contracts": "workspace:*",
-    "@zoawu/core": "workspace:*"
+    "@zoawu/core": "workspace:*",
+    "cannon-es": "^0.20.0",
+    "esbuild": "^0.28.2",
+    "phaser": "^4.3.0",
+    "three": "^0.188.0"
   }
 }

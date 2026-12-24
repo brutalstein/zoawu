@@ -1,0 +1,54 @@
+# 5. Diğer odalar
+
+Play odası her şeyi kendisi kurar. Bu odalar ise bir parçayı elle yapmak ya da düzeltmek içindir.
+
+```mermaid
+flowchart LR
+  G[Game<br>fikir ve plan] --> W[World<br>yer]
+  G --> C[Cast<br>insanlar]
+  W --> F[Film<br>sahne]
+  C --> F
+  CR[Create<br>eşya] --> W
+  L[Library<br>taramalar, modeller] --> W
+```
+
+## World: yer
+
+Bir tarif dosyası yeri anlatır; Unreal onu kurar ve görüntüsünü tarayıcıya canlı gönderir (Pixel Streaming). Arazi, bina, oda, bitki ve ışık, düzenleyici açıkken değişir. İstersen elle değiştirir, istersen cümleyle söylersin.
+
+![Kuşbakışı deneme adası](../images/island.webp)
+
+## Cast: insanlar
+
+MetaHuman kullanılır. Yüz, beden, ten, saç ve kıyafet ayarlanır; Epic'in otomatik iskelet servisi yüzü konuşabilir hale getirir (ölçülen süre kişi başına yaklaşık 100 saniye). Kalabalık için hazır insanlardan bir takım kurulur: aynı işi yapanlar aynı giyinir, misafirler ayrı ayrı giyinir. Görevlerin kalabalığında bugün 16 farklı baş vardır.
+
+![Konuşan insanlar](../images/people.webp)
+
+## Film: sahne
+
+```mermaid
+flowchart LR
+  A[Model: kim, nerede, ne der, ne hisseder] --> B[Yönetmen kodu:<br>hangi plan, ne kadar, neden]
+  B --> C[Unreal içinde kamera çözücü:<br>duvara ve insana çarpmayan yer]
+  C --> D[Yüze göre ışık ölçümü]
+  D --> E[Kareler ve sesler]
+  E --> F[FFmpeg: film]
+```
+
+Model kamera yazmaz. Türün ağırlığına göre (gerilim, dram gibi) planları sabit kurallar seçer.
+
+## Create: eşya
+
+Blender arka planda çalışır ve sekiz hazır türden ölçülü eşya üretir: kapı, terminal, kart, sandık, varil, lamba, boru, panel. Renk, yıpranma ve boyut cümleden ya da düğmelerden gelir. Bu bir "yazıdan 3D model" aracı değildir; cümlendeki kelimeleri türlerle eşleştirir.
+
+![Create odası](gorseller/create-odasi.webp)
+
+## Library: taranmış nesneler ve kendi modellerin
+
+Poly Haven ve ambientCG kataloglarını tek listede gösterir. İstenen şey o an projeye iner, kaynağı ve lisansı yanına yazılır. Kendi GLB modelini de ekleyebilirsin; önce denetlenir.
+
+## Unity yolu: tek odalık oyun
+
+"Su basmış denizaltı, iki vanayı çevir, üç dakikada kaç" gibi istekler Unity'ye gider. Plan onaylanınca departmanlar aynı anda çalışır: stil, ses, eşyalar, oda, altyazı (Türkçe ve İngilizce), giriş sahnesi, Windows derlemesi, oyunun kendi kendine bitirilmesi ve onayından sonra yayın paketi. Her adım hangi bilgiyi okuduğunu bildirir; bir satırı değiştirirsen yalnızca o satırı okuyan adımlar yeniden yapılır.
+
+Sınırı: tek kapalı oda, en çok beş hedef. Düşman, silah, karakter yoktur.

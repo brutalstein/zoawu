@@ -48,6 +48,23 @@ describe("tool set", () => {
     expect(readGame("Adada bir suikast: hedefe sessizce ulaş.")).toMatchObject({ people: 2, combat: 2 });
   });
 
+  it("takes a light game for what it is, on whatever it is played, and never a tale for one", () => {
+    const all = ready("unreal", "unity", "web", "metahuman", "claude", "blender", "polyhaven", "voice", "ace-step", "ffmpeg");
+    for (const brief of ["A 2D platformer with a fox", "Hypercasual bir oyun yap", "Telefon oyunu: şeker eşleştirme", "Endless runner in a neon city", "Kule savunma oyunu", "Telefon için şeker eşleştirme", "Telefon için tek dokunuşluk kuş oyunu", "a bird game for phones", "a word game for phones", "Piksel bir uzay oyunu", "A calm puzzle"]) {
+      expect(readGame(brief), brief).toMatchObject({ light: 3, people: 0 });
+      expect(pickOf(brief, all), brief).toEqual({ engine: "web", writing: "claude" });
+    }
+    for (const brief of [AGENT, ROOM, "She answers the phone in an endless storm, realistic", "Gerçekçi bir ajan mobil bir üsse sızar", "Hitman on an island"]) {
+      expect(readGame(brief).light, brief).toBe(0);
+      expect(pickOf(brief, all).engine, brief).not.toBe("web");
+    }
+    expect(pickOf("Hitman on an island", all, { engine: "web" })).toMatchObject({ engine: "web", writing: "claude" });
+  });
+
+  it("never sends open country to the engine that builds one closed room", () => {
+    for (const brief of ["Açık dünya, araba kullanmalı bir oyun", "Drive through a desert"]) expect(pickOf(brief, ready("unreal", "unity")).engine, brief).toBe("unreal");
+  });
+
   it("tells a closed room with valves from everything else", () => {
     const kits = loadForgeKits();
     expect([ROOM, AGENT, "Bir otelde hedefi bul ve kapıdan kaç."].map((brief) => asksForRoom(brief, kits))).toEqual([true, false, false]);

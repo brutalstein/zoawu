@@ -22,6 +22,7 @@ import { Library } from "../create/Library";
 import { morph } from "../shared/morph";
 import { askName, complain, menu, More, settled, tell, Voices } from "../shared/Menu";
 import { Pipeline } from "./Pages";
+import { Arcade } from "../arcade/Arcade";
 import { Play } from "../play/Play";
 import { latestRevisions, useThumb } from "../shared/parts";
 import { SeasonPicker, useSeason, Weather } from "../season/Season";
@@ -188,27 +189,31 @@ export function App() {
         ]
       : [];
 
+  // A light game is made in one room, whichever was open before.
+  const light = activeEngine === "web";
+  const view: ViewId = light && route.view !== "new" && route.view !== "tools" ? "play" : route.view;
+
   // The name of the window is the first thing that a screen reader says of a room.
-  const room = VIEWS.find(([id]) => id === route.view)?.[1] ?? "New game";
+  const room = VIEWS.find(([id]) => id === view)?.[1] ?? "New game";
   useEffect(() => void (document.title = [room, active?.name, "Zoawu"].filter(Boolean).join(" · ")), [room, active?.name]);
 
   const ready = data?.id === projectId ? data : undefined;
   const minds = useMemo(() => mindsOf(desk.tools, models), [desk.tools, models]);
 
   const link = ([id, label, Icon]: (typeof VIEWS)[number]) => (
-    <a key={id} href={`#/${id}`} aria-label={label} title={label} aria-current={route.view === id ? "page" : undefined} data-on={route.view === id || undefined}>
-      <Icon aria-hidden weight={route.view === id ? "fill" : "regular"} />
+    <a key={id} href={`#/${id}`} aria-label={label} title={label} aria-current={view === id ? "page" : undefined} data-on={view === id || undefined}>
+      <Icon aria-hidden weight={view === id ? "fill" : "regular"} />
       <span>{label}</span>
     </a>
   );
-  const place = VIEWS.findIndex(([id]) => id === route.view);
+  const place = VIEWS.findIndex(([id]) => id === view);
   const trail = useRef({ place, way: 0 });
   if (trail.current.place !== place) trail.current = { place, way: Math.sign(place - trail.current.place) };
-  const { host: rooms } = useThumb<HTMLElement>(route.view);
+  const { host: rooms } = useThumb<HTMLElement>(view);
 
   return (
-    <div className="app" data-room={route.view}>
-      <Weather season={look.season} still={PICTURES.includes(route.view)} />
+    <div className="app" data-room={view}>
+      <Weather season={look.season} still={PICTURES.includes(view)} />
       <button type="button" className="btn skip" onClick={() => document.getElementById("main")?.focus()}>
         Skip to content
       </button>
@@ -233,7 +238,7 @@ export function App() {
           {active && <More title={active.name} acts={ofGame} />}
         </div>
         <nav ref={rooms} className="capsule glass rooms" aria-label="Main">
-          {VIEWS.slice(0, ROOMS).map(link)}
+          {VIEWS.slice(0, ROOMS).filter(([id]) => !light || id === "play").map(link)}
         </nav>
         <div className="capsule glass about">
           {ready && ready.budget.max_micros > 0 && (
@@ -246,16 +251,16 @@ export function App() {
         </div>
       </header>
 
-      <main key={route.view} id="main" tabIndex={-1} style={{ ["--way" as string]: trail.current.way }}>
+      <main key={view} id="main" tabIndex={-1} style={{ ["--way" as string]: trail.current.way }}>
         <Fuse>
-          {route.view === "tools" ? (
+          {view === "tools" ? (
             <ToolsRoom
               desk={desk}
               project={ready && { id: ready.id, name: ready.project.name, engine: ready.project.engine.id, privacy: ready.project.privacy, toolset: ready.toolset }}
               onProjectChange={refresh}
               notify={setNotice}
             />
-          ) : route.view === "new" || projects?.length === 0 ? (
+          ) : view === "new" || projects?.length === 0 ? (
             <Start
               desk={desk}
               models={models}
@@ -273,11 +278,13 @@ export function App() {
                 else open();
               }}
             />
+          ) : ready && light ? (
+            <Arcade key={ready.id} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : !ready || kits.length === 0 ? (
             <div className="loading" role="status" aria-label="Loading" />
-          ) : route.view === "game" && ready.project.engine.id === "unreal" && !ready.gdd ? (
+          ) : view === "game" && ready.project.engine.id === "unreal" && !ready.gdd ? (
             <Story key={ready.id} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} open={openIn} />
-          ) : route.view === "game" ? (
+          ) : view === "game" ? (
             <Game
               key={ready.id}
               projectId={ready.id}
@@ -292,15 +299,15 @@ export function App() {
                 go("pipeline");
               }}
             />
-          ) : route.view === "world" ? (
+          ) : view === "world" ? (
             <World key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} brief={ready.brief} made={latestRevisions(ready.assets)} notify={setNotice} />
-          ) : route.view === "cast" ? (
+          ) : view === "cast" ? (
             <Cast key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
-          ) : route.view === "film" ? (
+          ) : view === "film" ? (
             <Film key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
-          ) : route.view === "play" ? (
+          ) : view === "play" ? (
             <Play key={ready.id} open={route.assetId} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
-          ) : route.view === "create" ? (
+          ) : view === "create" ? (
             <Create
               key={ready.id}
               projectId={ready.id}
@@ -312,7 +319,7 @@ export function App() {
               refresh={refresh}
               notify={setNotice}
             />
-          ) : route.view === "library" ? (
+          ) : view === "library" ? (
             <Library key={ready.id} projectId={ready.id} assets={ready.assets} open={openIn} refresh={refresh} />
           ) : (
             <Pipeline

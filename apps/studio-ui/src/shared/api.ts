@@ -1,4 +1,4 @@
-import type { AssetRevision, CastRecipe, CastView, CreateCrowd, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, SitePlan, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
+import type { ArcadeDesign, AssetRevision, CastRecipe, CastView, CreateCrowd, CutSheet, FilmRecipe, ForgeKit, ForgeSpec, GameReading, GddRevision, PlanIdea, SitePlan, Stock, Story, Toolset, ToolStatus, WorldDesk, WorldRecipe } from "@zoawu/contracts";
 import type { Draft } from "@zoawu/core/studio";
 import type { Picture, Vector } from "./eyeline";
 
@@ -372,6 +372,9 @@ export const studioApi = {
   tools: (again: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools${again ? "?again=1" : ""}`),
   allowTool: (id: string, on: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/allow`, { method: "POST", body: JSON.stringify({ on }) }),
   startTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/start`, { method: "POST" }),
+  removeTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/remove`, { method: "POST" }),
+  stock: () => request<Stock>("/v1/stock"),
+  removeStock: (id: string) => request<Stock>(`/v1/stock/${encodeURIComponent(id)}`, { method: "DELETE" }),
   readBrief: (brief: string, mind?: { tool: string; model?: string | undefined }) =>
     request<{ title: string; reading: GameReading; folder: string }>("/v1/read", { method: "POST", body: JSON.stringify({ brief, ...mind }) }),
   pickFolder: () => request<{ folder: string | null }>("/v1/pick-folder", { method: "POST" }),
@@ -467,10 +470,12 @@ export const storyApi = {
 
 /** The way from words to a mission that was won. */
 export type PlayStep = "plan" | "place" | "voices" | "music" | "packs" | "plugin" | "world" | "test" | "pack";
-/** One line of the chat about a mission. */
+/** The way from words to a light game. */
+export type ArcadeStep = "write" | "try" | "look" | "export";
+/** One line of the chat about a game. */
 export type Said =
   | { at: number; who: "you" | "zoawu"; text: string; papers?: string[] }
-  | { at: number; who: "tool"; step: PlayStep | "ask" | "papers"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
+  | { at: number; who: "tool"; step: PlayStep | ArcadeStep | "ask" | "papers"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
 /** Words, who works from them, and the files that came along. */
 export type Wish = Drawer & { ask: string; papers?: string[] };
 export interface PlayState {
@@ -513,6 +518,31 @@ export const playApi = {
     request<{ name: string }>(`${playRoute(projectId, id, "papers")}?name=${encodeURIComponent(name)}`, { method: "POST", body: data, headers: { "content-type": data.type } }),
   stop: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "stop"), { method: "POST" }),
   start: (projectId: string, id: string) => request<PlayState>(playRoute(projectId, id, "start"), { method: "POST" }),
+};
+
+/** A light game: how its making stands, and what there is of it. */
+export interface ArcadeState extends Omit<PlayState, "now" | "went" | "doing"> {
+  now: ArcadeStep | "ask" | null;
+  went: Array<{ step: ArcadeStep; seconds: number; said: string }>;
+  design?: ArcadeDesign;
+  /** Grows with every change of the game. */
+  version: number;
+  files: Array<{ kind: "html" | "apk"; name: string; bytes: number }>;
+}
+const arcadeRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/arcade${action}`;
+export const arcadeApi = {
+  state: (projectId: string) => request<ArcadeState>(arcadeRoute(projectId)),
+  /** The whole game as one page. It is shown in a closed frame, never opened under this address. */
+  page: async (projectId: string) => (await fileOf(arcadeRoute(projectId, "/page"), "page")).text(),
+  picture: (projectId: string, name: string) => fileOf(arcadeRoute(projectId, `/shots/${name}`), name),
+  file: (projectId: string, kind: "html" | "apk", name: string) => fileOf(arcadeRoute(projectId, `/out/${kind}`), name),
+  wish: (projectId: string, wish: Wish) => request<ArcadeState>(arcadeRoute(projectId, "/wish"), { method: "POST", body: JSON.stringify(wish) }),
+  make: (projectId: string, how: { from?: ArcadeStep } | { answers: Array<{ ask: string; answer: string }> }) => request<ArcadeState>(arcadeRoute(projectId, "/make"), { method: "POST", body: JSON.stringify(how) }),
+  /** Seen at once, and it costs nothing. */
+  tune: (projectId: string, change: { colors?: Partial<ArcadeDesign["colors"]>; music?: Partial<ArcadeDesign["music"]>; title?: string }) => request<ArcadeState>(arcadeRoute(projectId, "/design"), { method: "PUT", body: JSON.stringify(change) }),
+  bring: (projectId: string, name: string, data: Blob) =>
+    request<{ name: string }>(`${arcadeRoute(projectId, "/papers")}?name=${encodeURIComponent(name)}`, { method: "POST", body: data, headers: { "content-type": data.type } }),
+  stop: (projectId: string) => request<ArcadeState>(arcadeRoute(projectId, "/stop"), { method: "POST" }),
 };
 
 export interface Thing {

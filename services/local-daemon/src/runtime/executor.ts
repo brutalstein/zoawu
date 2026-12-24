@@ -146,6 +146,7 @@ export function createLocalServices(engine: ZoawuEngine, homeDir: string): Local
     tools: new Tools(homeDir),
     engineFor,
     prepareProject: async (project) => {
+      if (project.engine.id === "web") return; // a light game is made of files that Zoawu writes itself
       const pathBroker = engine.getProjectPathBroker(project.project_id);
       const root = pathBroker.canonicalRoot;
       if (existsSync(root) && readdirSync(root).length > 0) return;
@@ -658,7 +659,7 @@ async function runTask(
 
   throw new OrchestratorError(
     "STEP_UNKNOWN",
-    `Nobody in the studio can do '${task.capability}' for ${project.engine.id === "unreal" ? "an Unreal" : "a Unity"} project.`,
+    `Nobody in the studio can do '${task.capability}' for ${{ unreal: "an Unreal", unity: "a Unity", web: "a light" }[project.engine.id]} project.`,
   );
 }
 

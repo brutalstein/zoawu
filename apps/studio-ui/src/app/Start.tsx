@@ -2,17 +2,24 @@ import type { ForgeKit, GameReading, Toolset } from "@zoawu/contracts";
 import { asksForRoom, chooseTools, readGame } from "@zoawu/core/studio";
 import { ArrowLeft, ArrowUp, CircleNotch, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { playApi, storyApi, studioApi, type LocalModel, type ProjectSummary } from "../shared/api";
+import { arcadeApi, playApi, storyApi, studioApi, type LocalModel, type ProjectSummary } from "../shared/api";
 import { ReadingFields, ToolsetPicker, type ToolDesk } from "./Tools";
 import { complain } from "../shared/Menu";
 import { AttachButton, handOver, PaperShelf, usePapers } from "../shared/papers";
+import { Segments } from "../shared/parts";
 import { Sign } from "../shared/Sign";
 
 const EXAMPLES = [
   ["Rain over the harbour", "A tired field agent follows a courier through a harbour city at night in the rain. Third person, realistic, with a pistol, cover and acted scenes. Called Cold Water."],
   ["Submarine", "A flooded submarine has lost power. Turn two valves, restart the power and escape through the rusty red door within 3 minutes."],
   ["Frontier town", "An old sheriff walks through a dusty frontier town at sunset and talks to people about a missing horse. Realistic, third person."],
+  ["Neon runner", "A quick 3D runner through a neon city at night. Three lanes, coins, jumps, and it gets faster and faster."],
+  ["Fox platformer", "A 2D platformer with a small fox in an autumn forest, eight short levels, secret places in each."],
+  ["Cake tower", "A calm one-tap phone game: slices of cake swing across, and I stack them as high as I can."],
 ] as const;
+/** What kind of game it is to be. Left alone, the words decide. */
+const KINDS = [["", "Zoawu decides"], ["unreal", "Lifelike 3D"], ["web", "Light: 2D, casual, mobile"]] as const;
+const DEVICES = [["", "Phone and PC"], ["phones", "Phone"], ["computers", "PC"]] as const;
 
 interface Read {
   title: string;
@@ -34,6 +41,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
   const [read, setRead] = useState<Read>();
   const [picks, setPicks] = useState<Toolset["picks"]>({});
   const [busy, setBusy] = useState<"reading" | "creating">();
+  const [device, setDevice] = useState<(typeof DEVICES)[number][0]>("");
   const [error, setError] = useState<string>();
   const tools = desk.tools ?? [];
   // While the person writes, the built-in reader follows along.
@@ -46,26 +54,28 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
   const readerName = tools.find((t) => t.id === reader)?.name;
 
   const unreal = tools.find((t) => t.id === "unreal")?.state === "ready";
+  const light = chosen.find((p) => p.craft === "engine")?.tool === "web";
   // A closed room with valves and terminals is Unity's. Everything else becomes a mission that is talked about while it is made.
-  const straight = Boolean(reader && reader !== "zoawu" && unreal && picks.engine !== "unity" && (papers.papers.length || !asksForRoom(brief, props.kits)));
+  const straight = Boolean(reader && reader !== "zoawu" && (light || (unreal && picks.engine !== "unity" && (picks.engine === "unreal" || papers.papers.length || !asksForRoom(brief, props.kits)))));
   const canGo = brief.trim().length > 2 && !busy && !papers.reading;
 
   /** Enter: the game is begun, and the talk about it opens. */
   async function begin() {
     if (!canGo) return;
     if (!straight) {
+      if (light) return setError("A light game is written by a writer such as Claude. Turn one on in Tools.");
       if (papers.papers.length) return setError("Files are read by a writer such as Claude, for a game in Unreal Engine. Turn both on in Tools, or take the files out.");
       return next();
     }
     setError(undefined);
     setBusy("creating");
     try {
-      const wanted = { ...picks, engine: "unreal" };
+      const wanted = { ...picks, engine: light ? "web" : "unreal" };
       const { title, folder, reading } = await studioApi.readBrief(brief);
       const { project } = await studioApi.createProject({
         name: title === "New game" ? nameFrom(brief) || title : title,
         root_path: title === "New game" ? undefined : folder,
-        engine: "unreal",
+        engine: wanted.engine,
         brief,
         toolset: { reading, picks: Object.fromEntries(chooseTools(reading, tools, wanted).map((p) => [p.craft, p.tool])) },
       });
@@ -78,10 +88,17 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
 
   /** Gives the wish and its files to the room that makes the game, and goes there. */
   async function hand(project: ProjectSummary) {
-    const existing = await playApi.list(project.project_id).catch(() => []);
+    const id = project.project_id;
+    const by = reader === "ollama" ? { tool: reader, model } : { tool: reader! };
+    if (project.engine.id === "web") {
+      const names = await handOver((name, data) => arcadeApi.bring(id, name, data), papers.papers);
+      await arcadeApi.wish(id, { ask: device ? `${brief}\n\nIt is mainly for ${device}.` : brief, ...by, ...(names.length > 0 && { papers: names }) });
+      return props.onCreated(project, "play");
+    }
+    const existing = await playApi.list(id).catch(() => []);
     if (existing.length === 0) {
-      const names = await handOver(project.project_id, "mission", papers.papers);
-      await playApi.ask(project.project_id, "mission", { ask: brief, ...(reader === "ollama" ? { tool: reader, model } : { tool: reader! }), ...(names.length > 0 && { papers: names }) });
+      const names = await handOver((name, data) => playApi.bring(id, "mission", name, data), papers.papers);
+      await playApi.ask(id, "mission", { ask: brief, ...by, ...(names.length > 0 && { papers: names }) });
     }
     props.onCreated(project, "play");
   }
@@ -116,6 +133,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
       const able = project.engine.id === "unreal" && reader && reader !== "zoawu";
       const chosenMind = reader === "ollama" ? { tool: reader, model } : { tool: reader! };
       // A game of people and danger is made to the end from this one sentence. For any other, the story is told while the person looks around.
+      if (project.engine.id === "web" && reader && reader !== "zoawu") return await hand(project);
       const plays = able && read.reading.people > 0 && read.reading.combat > 0;
       if (plays) return await hand(project);
       if (able) await storyApi.tell(project.project_id, chosenMind).catch(() => undefined);
@@ -164,6 +182,10 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
               {busy ? <CircleNotch className="spin" aria-hidden /> : <ArrowUp aria-hidden weight="bold" />}
             </button>
           </div>
+        </div>
+        <div className="start-kind">
+          <Segments label="Kind of game" options={KINDS} value={(picks.engine ?? "") as (typeof KINDS)[number][0]} onChange={(engine) => setPicks(({ engine: _, ...rest }) => (engine ? { ...rest, engine } : rest))} />
+          {light && <Segments label="Made for" options={DEVICES} value={device} onChange={setDevice} />}
         </div>
         <div className="start-row">
           <div className="chips">

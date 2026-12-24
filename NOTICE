@@ -35,6 +35,11 @@ The following open-source projects were audited during Phase -1 (see docs/eviden
 Bundled or Referenced Dependencies
 ==================================
 - three.js (MIT), bundled in the Studio UI.
+- Phaser (MIT) and three.js (MIT), written into the page of every light game that uses them.
+- cannon-es (MIT), written into light 3D games with true bodies.
+- Fluent Emoji by Microsoft, through @iconify-json/fluent-emoji (MIT). The pictures that a light game names are written into its page.
+- esbuild (MIT), puts the scripts of a light game together and checks them.
+- Playwright, playwright-core (Apache-2.0), plays light games in the Chrome or Edge of the computer.
 - PDF.js, pdfjs-dist (Apache-2.0), bundled in the Studio UI.
 - Phosphor Icons, @phosphor-icons/react (MIT), bundled in the Studio UI.
 - Instrument Sans via Fontsource (SIL Open Font License 1.1), bundled in the Studio UI.

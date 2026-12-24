@@ -1,0 +1,33 @@
+import { z } from "zod";
+import { HexColorSchema } from "./forge.js";
+
+const Word = z.string().trim().min(1).max(40);
+
+/** A light game: quick rounds in two or three dimensions, for a phone, a browser or a computer. What it does is in its script. */
+export const ArcadeDesignSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/),
+  title: z.string().trim().min(1).max(40),
+  tagline: z.string().trim().max(90),
+  /** Such as "one-tap climber". */
+  kind: z.string().trim().min(1).max(60),
+  language: z.string().regex(/^[a-z]{2}$/),
+  depth: z.enum(["2d", "3d"]),
+  shape: z.enum(["portrait", "landscape"]),
+  /** How it is played, for a finger and for keys, in one or two short sentences. */
+  controls: z.string().trim().min(1).max(160),
+  /** The score is what a round is about. A puzzle with levels may have none. */
+  scored: z.boolean(),
+  /** Drawn in big square points. */
+  pixel: z.boolean(),
+  colors: z.object({ back: HexColorSchema, ink: HexColorSchema, accent: HexColorSchema, onAccent: HexColorSchema, main: HexColorSchema, second: HexColorSchema, good: HexColorSchema, bad: HexColorSchema }),
+  music: z.object({ mood: z.enum(["happy", "calm", "tense", "epic", "spooky"]), bpm: z.number().int().min(60).max(180), key: z.number().int().min(0).max(11) }),
+  /** `simple`: things that move, fall and touch, quick for hundreds. `solid`: true bodies that roll, stack, swing and tip over. */
+  physics: z.enum(["simple", "solid"]),
+  /** Ready pictures that come along, by their names in the Fluent set, such as `fox` or `gem-stone`. */
+  art: z.array(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)).max(30),
+  /** Small aims over many rounds: reached when `stat` was counted so often. */
+  goals: z.array(z.object({ say: z.string().trim().min(1).max(60), stat: z.string().regex(/^[a-z][a-z0-9-]*$/), count: z.number().int().min(1).max(100_000) })).max(9),
+  /** What the screens around the game say, in its language. */
+  words: z.object({ play: Word, again: Word, go: Word, paused: Word, won: Word, lost: Word, best: Word, record: Word, level: Word, sound: Word }),
+});
+export type ArcadeDesign = z.infer<typeof ArcadeDesignSchema>;

@@ -22,5 +22,6 @@ export default defineConfig({
       "tests/**/*.test.ts",
     ],
     testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });

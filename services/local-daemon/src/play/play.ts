@@ -18,7 +18,7 @@ import { keepPaper, noted, openPapers, papersFolder, type Paper } from "./papers
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
 
 /** Two wishes that are done in one go. The later one says who does it. */
-const joined = (a: Wish, b: Wish): Wish => {
+export const joined = (a: Wish, b: Wish): Wish => {
   const papers = [...(a.papers ?? []), ...(b.papers ?? [])];
   return { ask: `${a.ask}\n${b.ask}`, mind: b.mind, ...(papers.length && { papers }) };
 };
@@ -36,7 +36,7 @@ export type PlayStep = (typeof PLAY_STEPS)[number];
 const ASKED: PlayStep = "pack";
 /** Each of these wants the graphics card or the engine for itself. */
 const HEAVY: ReadonlySet<PlayStep> = new Set(["voices", "music", "plugin", "world", "test", "pack"]);
-interface Went {
+export interface Went {
   step: PlayStep;
   seconds: number;
   said: string;

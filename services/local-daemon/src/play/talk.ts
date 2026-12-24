@@ -2,6 +2,7 @@ import { SitePlanSchema, type Project } from "@zoawu/contracts";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, unusable, type MindChoice } from "../runtime/minds.js";
+import type { ArcadeStep } from "../arcade/arcade.js";
 import type { PlayStep } from "./play.js";
 
 /** What the Studio wants to know before it begins. The person takes an option, or says it in other words. */
@@ -16,7 +17,7 @@ export type Answer = z.infer<typeof AnswersSchema>[number];
 /** One line of the chat about a mission: words of the person or the Studio, or a tool at work with what it reported. */
 export type Said =
   | { at: number; who: "you" | "zoawu"; text: string; /** Files that came with the words. */ papers?: string[] }
-  | { at: number; who: "tool"; step: PlayStep | "ask" | "papers"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
+  | { at: number; who: "tool"; step: PlayStep | ArcadeStep | "ask" | "papers"; tool: string; command: string; lines: string[]; seconds?: number; ok?: boolean };
 export type ToolLine = Extract<Said, { who: "tool" }>;
 
 const MOST_SAID = 120;
@@ -98,14 +99,22 @@ export function parseQuestions(raw: unknown): Question[] | undefined {
   return kept;
 }
 
+/** What a wish is for, what can come of it, and what is worth asking about. */
+export interface Openness {
+  of: string;
+  can: string;
+  about: string;
+}
+const MISSION: Openness = { of: "this mission of a stealth game", can: CAN, about: "place, time, target, guards, mood, a way they want to see" };
+
 /** One short question to the mind, once for each new mission. The whole of what this chat costs: all else in it is told by the tools themselves. */
-export async function openQuestions(services: LocalRuntimeServices, mind: MindChoice, input: { project: Project; ask: string; signal: AbortSignal }): Promise<Question[]> {
+export async function openQuestions(services: LocalRuntimeServices, mind: MindChoice, input: { project: Project; ask: string; signal: AbortSignal }, { of, can, about } = MISSION): Promise<Question[]> {
   const raw = await askJson(services, mind, {
     project: input.project,
     schema: z.object({ questions: z.array(QuestionSchema).max(4) }),
     signal: input.signal,
     quick: true,
-    prompt: `Somebody wants this mission of a stealth game:\n${input.ask}\n\n${CAN} Offer nothing else. If the wish needs something else, the first question says in a few words what is not possible yet and offers what comes nearest.\n\nAsk up to 4 questions whose answers would change the game most and that the wish leaves open: place, time, target, guards, mood, a way they want to see. None if all is said. One short sentence each, 2 to 4 options of at most 5 words, in the language of the wish.`,
+    prompt: `Somebody wants ${of}:\n${input.ask}\n\n${can} Offer nothing else. If the wish needs something else, the first question says in a few words what is not possible yet and offers what comes nearest.\n\nAsk up to 4 questions whose answers would change the game most and that the wish leaves open: ${about}. None if all is said. One short sentence each, 2 to 4 options of at most 5 words, in the language of the wish.`,
     raw: true,
   });
   const questions = parseQuestions(raw);

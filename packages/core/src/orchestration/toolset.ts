@@ -18,6 +18,8 @@ interface Craft {
   label: string;
   /** The craft is left out when the game does not ask for it. */
   needs?: GameNeed;
+  /** Only games of these engines have use for it. */
+  engines?: string[];
   tools: Candidate[];
 }
 
@@ -31,7 +33,9 @@ export const CRAFTS: Craft[] = [
     label: "Engine",
     tools: [
       { tool: "unreal", base: 2, per: { people: 2, realism: 2, film: 2, combat: 1, open: 2 }, why: "Lifelike people, light and film scenes" },
-      { tool: "unity", base: 8, per: { film: 1 }, why: "Small rooms, built and played in minutes" },
+      { tool: "web", base: 1, per: { light: 6 }, why: "Two or simple three dimensions, for phones, browsers and computers" },
+      // It builds one closed room, so open country is not for it.
+      { tool: "unity", base: 8, per: { film: 1, open: -6 }, why: "Small rooms, built and played in minutes" },
     ],
   },
   {
@@ -59,6 +63,7 @@ export const CRAFTS: Craft[] = [
   {
     id: "props",
     label: "Objects",
+    engines: ["unreal", "unity"],
     tools: [
       { tool: "blender", base: 5, why: "Built to size, colored and worn as you say, with light versions" },
       { tool: "polyhaven", base: 2, per: { realism: 2 }, why: "Scanned from real things, free for any use" },
@@ -67,6 +72,7 @@ export const CRAFTS: Craft[] = [
   {
     id: "light",
     label: "Light and surfaces",
+    engines: ["unreal", "unity"],
     tools: [
       { tool: "polyhaven", base: 3, per: { realism: 2, open: 1 }, engine: "unreal", why: "Measured skies and scanned ground" },
       { tool: "ambientcg", base: 2, per: { realism: 2 }, engine: "unreal", why: "Two thousand more scanned surfaces, free for any use" },
@@ -76,6 +82,7 @@ export const CRAFTS: Craft[] = [
   {
     id: "voice",
     label: "Voices",
+    engines: ["unreal", "unity"],
     needs: "speech",
     tools: [
       { tool: "voice", base: 4, per: { speech: 1 }, why: "Natural English voices, made from a description" },
@@ -90,6 +97,7 @@ export const CRAFTS: Craft[] = [
   {
     id: "film",
     label: "Film",
+    engines: ["unreal", "unity"],
     needs: "film",
     tools: [{ tool: "ffmpeg", base: 3, why: "Turns the pictures and the sound of a shot into a film" }],
   },
@@ -97,7 +105,7 @@ export const CRAFTS: Craft[] = [
 
 const worth = (c: Candidate, r: GameReading) =>
   c.base +
-  Object.entries(c.per ?? {}).reduce((sum, [need, gain]) => sum + gain * (need === "open" ? (r.space === "open" ? 1 : 0) : r[need as GameNeed]), 0);
+  Object.entries(c.per ?? {}).reduce((sum, [need, gain]) => sum + gain * (need === "open" ? (r.space === "open" ? 1 : 0) : (r[need as GameNeed] ?? 0)), 0);
 
 export interface Pick {
   craft: string;
@@ -119,7 +127,7 @@ export function chooseTools(reading: GameReading, tools: Array<{ id: string; sta
   const stateOf = (id: string): ToolState => (id === BUILT_IN ? "ready" : (tools.find((t) => t.id === id)?.state ?? "missing"));
   let engine: string | undefined;
   return CRAFTS.flatMap((craft) => {
-    if (craft.needs && reading[craft.needs] === 0) return [];
+    if ((craft.needs && !reading[craft.needs]) || (craft.engines && !craft.engines.includes(engine ?? ""))) return [];
     const ranked = craft.tools
       .filter((c) => !c.engine || c.engine === engine)
       .sort((a, b) => worth(b, reading) - worth(a, reading));
@@ -151,6 +159,15 @@ const has = (text: string, rule: RegExp) => rule.test(text);
 export function readGame(brief: string): GameReading {
   const text = fold(brief);
   const named = /\b(gta|first light|007|james bond|red dead|rdr|last of us|cyberpunk|uncharted|hitman|metal gear|call of duty|witcher|assassin)/.test(text);
+  const flat = has(text, /\b2d\b|two.?dimension|iki boyut|side.?scroll|yandan|platformer|platform oyun|pixel|piksel|retro|8.?bit|16.?bit/);
+  const casual = has(text, /hyper.?casual|hiper.?(casual|kejual)|\bcasual|match.?3|uclu esles|eslestirme|(phone|mobile|telefon|mobil) (game|oyun)|(for|on) (phones?|mobile)|telefon(lar)? icin|endless runner|sonsuz kosu|\brunner\b|kosu oyunu|\bcards? game|kart oyunu|board game|masa oyunu|\bquiz|bilgi yarisma|kelime oyunu|word game|tower.?defen[cs]e|kule savunma|idle game|clicker|yilan oyunu|snake game|tetris|flappy|breakout|pinball|\bchess|satranc|sudoku|solitaire|(mobile?|phone|telefon|android)\w* (game|oyun)|(for|on) (mobile|phones?|android)\b|one.?tap|tek dokun|shoot.?.?em.?up|bullet.?hell|arcade game|arcade oyun/);
+  // These words also stand in tales of people and places. There they say nothing about the kind of game.
+  const hint = has(text, /arcade|puzzle|bulmaca|endless|sonsuz|mobile|mobil|roguelike|\bidle\b|\bcards?\b/) && !has(text, /realist|gercekc|cinematic|sinematik|(first|third).?person|sahis|agent|ajan|suikast|assassin|\broom\b|\boda|escape|submarine/);
+  const light: Level = !named && (flat || casual || hint) ? 3 : 0;
+  if (light) {
+    const view = has(text, /top.?down|isometric|izometrik|kusbakisi|tower.?defen|kule savunma/) ? "top" : flat ? "side" : "fixed";
+    return { kind: `${flat ? "2D" : "Light"} ${has(text, /puzzle|bulmaca|match.?3|esles|sudoku|kelime|word/) ? "puzzle" : has(text, /platform/) ? "platformer" : has(text, /runner|kosu|endless|sonsuz/) ? "runner" : "arcade game"}`, view, space: "room", people: 0, realism: 0, speech: 0, film: 0, combat: has(text, /shoot|ates|bullet|silah|gun\b/) ? 2 : 0, light };
+  }
   const real = named || has(text, /realist|gercekc|photoreal|lifelike|cinematic|sinematik|aaa\b|next.?gen/);
   const simple = has(text, /low.?poly|cartoon|pixel|stylized|cizgi film|minimal/);
   const combat: Level = has(text, /shoot|gun|pistol|rifle|weapon|combat|fight|silah|tabanca|tufek|ates et|dovus|savas/) || named ? 3 : has(text, /stealth|sneak|infiltrat|assassinat|\btarget\b|\bkill|gizli|suikast|hedef|sizma|enemy|enemies|dusman|guard|koruma/) ? 2 : 0;
@@ -168,5 +185,6 @@ export function readGame(brief: string): GameReading {
     speech,
     film,
     combat,
+    light,
   };
 }

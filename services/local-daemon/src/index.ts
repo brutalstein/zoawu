@@ -14,6 +14,7 @@ export * from "./film/scene.js";
 export * from "./film/story.js";
 export * from "./world/world.js";
 export * from "./runtime/tools.js";
+export * from "./runtime/stock.js";
 export * from "./server/server.js";
 export * from "./runtime/easel.js";
 export { asFar } from "./runtime/minds.js";

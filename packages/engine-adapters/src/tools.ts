@@ -2,6 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { ToolGroup, ToolState, ToolStatus } from "@zoawu/contracts";
+import { findAndroid } from "./android.js";
 import { discoverBlenderExecutable } from "./blender-adapter.js";
 import { discoverUnityInstallations } from "./unity-adapter.js";
 import { discoverUnrealInstallations } from "./unreal-adapter.js";
@@ -22,7 +23,15 @@ export interface Tool {
   probe(): Promise<Probe>;
   /** Brings a tool that is `stopped` or waits for `sign_in` to life. The person sees the tool's own window. */
   start?: { label: string; run(): void };
+  /** The commands that bring the program and take it off again, each in a window of its own where the person confirms. */
+  installer?: { get: string; remove: string | (() => string); removal?: string };
+  /** Where it lies, to say how much room it takes. */
+  folder?(): string | undefined;
 }
+
+export const OLLAMA = "http://127.0.0.1:11434";
+/** The package manager of Windows. It asks before it changes anything, and shows whose program it is. */
+const winget = (id: string) => ({ get: `winget install --id ${id} -e`, remove: `winget uninstall --id ${id} -e` });
 
 /** The full path of a program on the PATH, without asking a shell. */
 export function findProgram(name: string): string | undefined {
@@ -63,7 +72,7 @@ export function run(
 const versionIn = (text: string) => /\d+\.\d+(?:\.\d+)?/.exec(text)?.[0];
 
 /** A window of its own, where the owner signs in to their own account. Nothing of it passes through Zoawu. */
-function terminal(command: string): void {
+export function terminal(command: string): void {
   if (process.platform !== "win32") throw new Error(`Run '${command}' in a terminal.`);
   spawn("cmd.exe", ["/c", "start", "", "cmd.exe", "/k", command], { detached: true, stdio: "ignore" }).unref();
 }
@@ -175,8 +184,13 @@ const mindTool = (mind: Mind): Tool => {
   };
 };
 
+const androidHome = () => {
+  const kit = findAndroid();
+  return "missing" in kit ? undefined : path.dirname(path.dirname(kit.tools));
+};
+
 /** The daemon's home folder knows where the voice and music programs are. */
-export function localTools({ voice, music }: { voice: () => string | undefined; music: () => string | undefined }): Tool[] {
+export function localTools({ voice, music, ear }: Record<"voice" | "music" | "ear", () => string | undefined>): Tool[] {
   const unreal = () => discoverUnrealInstallations()[0];
   return [
     ...MINDS.map(mindTool),
@@ -186,9 +200,10 @@ export function localTools({ voice, music }: { voice: () => string | undefined; 
       group: "mind",
       does: "Reads your brief with a model that runs on this computer.",
       get: "https://ollama.com/download",
+      installer: winget("Ollama.Ollama"),
       probe: async () => {
         try {
-          const res = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(1500) });
+          const res = await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(1500) });
           const { models = [] } = (await res.json()) as { models?: unknown[] };
           return models.length > 0
             ? { state: "ready", note: `${models.length} ${models.length === 1 ? "model" : "models"} installed.` }
@@ -214,6 +229,8 @@ export function localTools({ voice, music }: { voice: () => string | undefined; 
       group: "engine",
       does: "Builds and shows worlds with lifelike people, light and film scenes.",
       get: "https://www.unrealengine.com/download",
+      installer: { get: winget("EpicGames.EpicGamesLauncher").get, remove: "start com.epicgames.launcher://ue/library", removal: "Remove in the Epic launcher" },
+      folder: () => unreal()?.rootDir,
       probe: async () => {
         const found = unreal();
         return found ? { state: "ready", version: found.version } : { state: "missing" };
@@ -225,10 +242,20 @@ export function localTools({ voice, music }: { voice: () => string | undefined; 
       group: "engine",
       does: "Builds small rooms with goals, a script and film scenes.",
       get: "https://unity.com/download",
+      installer: { get: winget("Unity.UnityHub").get, remove: "start unityhub://", removal: "Remove in Unity Hub" },
+      folder: () => discoverUnityInstallations()[0]?.editorDir,
       probe: async () => {
         const [found] = discoverUnityInstallations();
         return found ? { state: "ready", version: found.version } : { state: "missing" };
       },
+    },
+    {
+      id: "web",
+      name: "Light games",
+      group: "engine",
+      does: "Makes 2D, hypercasual and simple 3D games for phones, browsers and computers, with Phaser and three.js.",
+      get: "https://phaser.io",
+      probe: async () => ({ state: "ready", note: "Comes with Zoawu." }),
     },
     {
       id: "metahuman",
@@ -251,6 +278,11 @@ export function localTools({ voice, music }: { voice: () => string | undefined; 
       group: "make",
       does: "Builds objects to your size, with textures and light versions.",
       get: "https://www.blender.org/download/",
+      installer: winget("BlenderFoundation.Blender"),
+      folder: () => {
+        const { executable } = discoverBlenderExecutable();
+        return executable && path.dirname(executable);
+      },
       probe: async () => {
         const { executable } = discoverBlenderExecutable();
         return executable ? { state: "ready", version: versionIn(path.basename(path.dirname(executable))) } : { state: "missing" };
@@ -296,6 +328,17 @@ export function localTools({ voice, music }: { voice: () => string | undefined; 
       },
     },
     {
+      id: "ear",
+      name: "Speech check",
+      group: "voice",
+      does: "Listens to recorded lines and has wrong ones spoken again.",
+      get: "https://github.com/ggml-org/whisper.cpp/releases",
+      probe: async () => {
+        const name = ear();
+        return name ? { state: "ready", note: name } : { state: "missing" };
+      },
+    },
+    {
       id: "ace-step",
       name: "ACE-Step 1.5",
       group: "music",
@@ -312,9 +355,35 @@ export function localTools({ voice, music }: { voice: () => string | undefined; 
       group: "film",
       does: "Puts the pictures and sound of a shot together as a film.",
       get: "https://ffmpeg.org/download.html",
+      installer: winget("Gyan.FFmpeg"),
       probe: async () => {
         const exe = findProgram("ffmpeg");
         return exe ? { state: "ready", version: versionIn((await run({ exe, args: [] }, ["-version"])).out) } : { state: "missing" };
+      },
+    },
+    {
+      id: "browser",
+      name: "Chrome or Edge",
+      group: "ship",
+      does: "Plays every light game on a phone and a computer before you do.",
+      get: "https://www.google.com/chrome/",
+      probe: async () => {
+        const at = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].flatMap((dir) => (dir ? ["Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"].map((exe) => path.join(dir, exe)) : []));
+        return { state: at.some((exe) => existsSync(exe)) || ["google-chrome", "chrome", "msedge"].some(findProgram) ? "ready" : "missing" };
+      },
+    },
+    {
+      id: "android",
+      name: "Android SDK",
+      group: "ship",
+      does: "Packs light games as signed apps for Android phones.",
+      get: "https://developer.android.com/studio",
+      // The SDK is a folder of its own, which stays when Android Studio goes.
+      installer: { get: winget("Google.AndroidStudio").get, remove: () => `explorer "${androidHome()}"`, removal: "Show its folder" },
+      folder: androidHome,
+      probe: async () => {
+        const kit = findAndroid();
+        return "missing" in kit ? { state: "missing", note: `What is missing: ${kit.missing}. Open Android Studio once after installing it.` } : { state: "ready", version: String(kit.level) };
       },
     },
   ];
@@ -323,7 +392,7 @@ export function localTools({ voice, music }: { voice: () => string | undefined; 
 /** Asks every tool at the same time. `allowed` are the online ones the person has turned on. */
 export async function askTools(tools: Tool[], allowed: ReadonlySet<string>): Promise<ToolStatus[]> {
   return Promise.all(
-    tools.map(async ({ id, name, group, does, get, sends, probe, start }) => {
+    tools.map(async ({ id, name, group, does, get, sends, probe, start, installer }) => {
       const found = await probe().catch((err: unknown): Probe => ({ state: "stopped", note: err instanceof Error ? err.message : String(err) }));
       const state = found.state === "ready" && sends && !allowed.has(id) ? "off" : found.state;
       return {
@@ -335,6 +404,7 @@ export async function askTools(tools: Tool[], allowed: ReadonlySet<string>): Pro
         ...found,
         ...(sends && { sends }),
         ...(start && (state === "stopped" || state === "sign_in") && { action: start.label }),
+        ...(process.platform === "win32" && installer && (state === "missing" ? { action: "Install" } : { removal: installer.removal ?? "Remove" })),
         state,
       };
     }),

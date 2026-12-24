@@ -93,6 +93,43 @@
 .tool-groups p {
   color: var(--muted);
 }
+.tool-acts {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+}
+.disk-room {
+  padding-top: 34px;
+}
+.disk-room > p {
+  max-width: 70ch;
+  color: var(--muted);
+}
+.disk-room summary {
+  padding: 8px 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+.disk-room summary small {
+  margin-left: 4px;
+  font-weight: 450;
+}
+.disk-room li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+}
+.disk-room li small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.disk-room li > span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .toolset {
   display: grid;
   gap: 14px;

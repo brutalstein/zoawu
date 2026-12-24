@@ -8,9 +8,21 @@ import { handOver } from "../shared/papers";
 import { usePicture } from "../shared/useRecipe";
 import { nameOfTool, useWords, type Mind } from "../shared/words";
 import { Workspace } from "../shared/Workspace";
-import { Chat } from "./Chat";
+import { Chat, type ChatAbout } from "./Chat";
 import { STEPS, time } from "./steps";
 
+const MISSION: ChatAbout = {
+  labels: Object.fromEntries(STEPS.map(([step, label]) => [step, label])),
+  hello: "Say it once. I ask what is still open, then you watch every tool at work until the game was played to its end.",
+  examples: [
+    ["Private island", "One target on a private island in the Maldives. He leaves at sunset. Many ways to get to him, and nobody may know I was there."],
+    ["Diving station", "A smuggler hides behind a diving school on a small reef. Tonight he sells his last secret. I arrive as one of the divers."],
+    ["Beach wedding", "The bride's father is the target, at sunset, in front of all the guests. It has to look like an accident."],
+  ],
+  done: "It was played to its end by every way. Play it, or tell me what should change.",
+  begin: "Where are we, who is the target, how should it feel?",
+  change: "Add a story at the pool, make it night",
+};
 const LOOK_MS = 1200;
 const START_COOLDOWN_MS = 750;
 
@@ -105,7 +117,7 @@ export function Play(props: PlayProps) {
   const hasPlan = planned || Boolean(plan) || missions.some((m) => m.id === id && m.people > 0);
   const words = useWords({ ...props, work: async (ask, mind, papers) => {
     // A new mission is asked about first. A change of one that is there says what it wants.
-    const names = await handOver(projectId, id!, papers);
+    const names = await handOver((name, data) => playApi.bring(projectId, id!, name, data), papers);
     const next = await (hasPlan || now ? playApi.make : playApi.ask)(projectId, id!, { ask, ...mind, ...(names.length > 0 && { papers: names }) });
     if (selected.current === id) {
       stateVersion.current++;
@@ -150,6 +162,7 @@ export function Play(props: PlayProps) {
   const chat = (
     <Chat
       key={id}
+      about={MISSION}
       state={state}
       words={words}
       brief={missions.length ? null : props.brief}

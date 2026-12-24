@@ -1,0 +1,81 @@
+# 1. Mimari
+
+## Çalışan programlar
+
+```mermaid
+flowchart LR
+  subgraph Bilgisayarın
+    UI[Studio<br>tarayıcıda sayfa] <-->|HTTP ve WebSocket<br>127.0.0.1, anahtarlı| D[Daemon<br>Node.js]
+    CLI[zoawu komutu] --> D2[Aynı çekirdek]
+    D --> DB[(SQLite<br>projeler, işler, onaylar)]
+    D --> F[Proje klasörleri]
+    D --> UE[Unreal Engine]
+    D --> UN[Unity]
+    D --> BL[Blender]
+    D --> PY[Python<br>ses ve müzik]
+    D --> CH[Chrome ya da Edge<br>oyun denemesi]
+    D --> OL[Ollama]
+    D --> CC[Claude ve Codex<br>komut satırı programları]
+  end
+  CC -.->|izin verirsen| NET1[Kendi aboneliğin]
+  D -.->|izin verirsen| NET2[Poly Haven, ambientCG, Fab]
+```
+
+- **Studio** gördüğün arayüzdür (React). Kendi başına iş yapmaz, daemon'a sorar.
+- **Daemon** arkadaki yönetmendir. Programları başlatır, izler, durdurur, çıkanı denetler ve kaydeder.
+- **Motorlar ve araçlar** ayrı programlardır. Daemon bunları komutla açar; dosya, çıktı ve yerel bağlantı üzerinden konuşur.
+
+## Katmanlar
+
+Her katman yalnızca altındakileri kullanır. Bir test bunu denetler.
+
+```mermaid
+flowchart TD
+  A[Uygulamalar<br>apps/studio-ui, apps/cli] --> B[Daemon<br>services/local-daemon]
+  B --> C[Bağlayıcılar<br>packages/engine-adapters, packages/providers]
+  B --> W[İşçiler<br>workers: Unreal, Blender, ses, müzik]
+  C --> S[Sağlayıcı sözleşmesi<br>packages/provider-sdk]
+  C --> K[Çekirdek kurallar<br>packages/core]
+  S --> K
+  K --> Z[Veri sözleşmeleri<br>packages/contracts]
+```
+
+| Katman | Görevi | Örnek |
+|---|---|---|
+| Sözleşmeler | Verinin biçimini tanımlar. Uymayan veri kabul edilmez | Görev planı, oyun tasarımı, araç durumu |
+| Çekirdek | Ağ ve motor kullanmayan saf hesap | Yerleşim, kamera yolu, araç seçimi, kim ne giyer |
+| Bağlayıcılar | Dış programlarla konuşur | Unreal, Unity, Blender, Android, Claude, Codex, Ollama |
+| Daemon | İşi sıraya koyar ve yürütür | Görev adımları, stok, canlı görüntü |
+| İşçiler | Başka programın içinde çalışan Python | `world.py` Unreal içinde dünyayı kurar |
+
+Kod aynı zamanda **departmanlara** ayrılır: `plan`, `script`, `sound`, `cast`, `world`, `film`, `play`, `arcade`, `library`. Bir departmanın adı bütün katmanlarda aynıdır.
+
+## Veriler nerede durur?
+
+| Yer | İçindekiler |
+|---|---|
+| Zoawu'nun ev klasörü (`%LOCALAPPDATA%\zoawu`) | Veritabanı, şifreli anahtar kasası, araç izinleri, ses ve müzik programları, hazır paketlerin deposu |
+| Proje klasörü | Normal bir Unreal ya da Unity projesi, plan dosyaları, sesler, deneme kayıtları |
+| Hazır paket deposu (`warehouse`) | Fab'den gelen mobilya, bitki, animasyon ve ses paketleri |
+
+Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem oyunda görünür ve diskte bir kez yer tutar. Bu yüzden depodan bir paketi silmek, onu kullanan oyunu bozmaz.
+
+## İşler nasıl sıraya girer?
+
+- Bir görevin adımları sırayla yürür. Her adımın süresi ve sonucu saklanır.
+- Bir adım bozulursa zincir orada durur. Düzeltip **aynı adımdan** devam edilir.
+- Ses kaydı, dünya kurma, deneme gibi ekran kartını isteyen işlerden aynı anda yalnızca biri çalışır. İkinci görev sırada bekler ve bunu söyler.
+- Bilgisayarın tek bir Unreal düzenleyicisi vardır. World, Cast ve Film odaları onu paylaşır.
+- Unity yolunda işler veritabanında tutulur. Program çökerse kaldığı yerden sürer.
+
+## Güvenlik kuralları
+
+| Kural | Nasıl sağlanır |
+|---|---|
+| Dışarıdan erişim yok | Daemon yalnızca `127.0.0.1` dinler ve gizli anahtar ister |
+| Proje dışına yazma yok | Her dosya yolu denetlenir; `..` ve dışarı çıkan bağlantılar reddedilir |
+| Anahtarlar açıkta durmaz | Windows'un kendi şifrelemesiyle (DPAPI) saklanır |
+| Sürpriz fatura yok | Yerel ya da abonelikli bir araçtan ücretliye kendiliğinden geçilmez. Claude ve Codex çağrılırken ücretli API anahtarları ortamdan çıkarılır |
+| Bilgin izinsiz gitmez | İnternete bir şey gönderen her araç kapalı gelir, sen açarsın. Bir projeyi "bilgisayarımda kalsın" yaparsan açık araçlar da onu göremez |
+| Hakkı belirsiz içerik yayınlanmaz | Yayın denetimi lisansı bilinmeyen ya da ticari olmayan içeriği durdurur |
+| Hafif oyun dışarı bağlanamaz | Sayfa ağ bağlantısına kapalıdır; Android uygulaması internet izni istemez |

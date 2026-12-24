@@ -1,11 +1,12 @@
-import type { GameReading, ToolGroup, ToolStatus, Toolset } from "@zoawu/contracts";
+import type { GameReading, Stock, StockItem, ToolGroup, ToolStatus, Toolset } from "@zoawu/contracts";
 import { BUILT_IN, chooseTools, type Pick } from "@zoawu/core/studio";
 import {
-  ArrowSquareOut, Books, Check, Cube, Cpu, Engine, ExclamationMark, Eye, FilmSlate, FilmStrip, Fingerprint, Desktop, HardDrives, Lamp, MapTrifold, Memory, MicrophoneStage, PenNib, Person, SpeakerHigh, Sword, UsersThree, type Icon,
+  ArrowSquareOut, Books, Check, Cube, Cpu, Engine, ExclamationMark, Eye, FilmSlate, FilmStrip, Fingerprint, Desktop, HardDrives, Lamp, MapTrifold, Package, Memory, MicrophoneStage, PenNib, Person, SpeakerHigh, Sword, UsersThree, type Icon,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { studioApi, type DoctorData, type LocalModel } from "../shared/api";
 import { Slider } from "../shared/parts";
+import { askSure } from "../shared/Menu";
 import { Sign, SignPicker } from "../shared/Sign";
 
 const GROUPS: Record<ToolGroup, [name: string, icon: Icon]> = {
@@ -16,6 +17,7 @@ const GROUPS: Record<ToolGroup, [name: string, icon: Icon]> = {
   voice: ["Voices", MicrophoneStage],
   music: ["Music", SpeakerHigh],
   film: ["Film", FilmStrip],
+  ship: ["Trying and packing", Package],
 };
 /** By the craft that `packages/core/src/orchestration/toolset.ts` names. */
 const CRAFT_ICONS: Record<string, Icon> = { engine: Engine, people: Person, writing: PenNib, props: Cube, light: Lamp, voice: MicrophoneStage, music: SpeakerHigh, film: FilmStrip };
@@ -59,6 +61,7 @@ export function useTools(notify: (message: string) => void) {
     busy,
     allow: (id: string, on: boolean) => void act(id, studioApi.allowTool(id, on)),
     start: (id: string) => void act(id, studioApi.startTool(id)),
+    remove: (id: string) => void act(id, studioApi.removeTool(id)),
   };
 }
 export type ToolDesk = ReturnType<typeof useTools>;
@@ -98,6 +101,85 @@ const Works = ({ state }: { state: ToolStatus["state"] }) => (
     {state === "ready" ? <Check weight="bold" /> : state === "off" ? null : <ExclamationMark weight="bold" />}
   </i>
 );
+
+const room = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : "under 1 MB");
+
+/** What takes up room on this computer. While folders are being measured it asks again. */
+function useStock(notify: (message: string) => void) {
+  const [stock, setStock] = useState<Stock>();
+  const [going, setGoing] = useState<string>();
+  useEffect(() => {
+    if (stock && !stock.measuring) return;
+    const wait = setTimeout(() => studioApi.stock().then(setStock, (e: Error) => notify(e.message)), stock ? 1500 : 0);
+    return () => clearTimeout(wait);
+  }, [stock]);
+  const remove = (item: StockItem) =>
+    askSure(
+      `Delete ${item.name} from this computer?`,
+      `${item.bytes === null ? "" : `This frees ${room(item.bytes)}. `}${item.kind === "pack" && item.shared ? `${room(item.shared)} stay, because your games hold the same files. ` : ""}${item.needed ? "The Studio uses it, so new games will miss it. " : ""}To have it again: ${item.back}`,
+      "Delete",
+      async () => {
+        setGoing(item.id);
+        try {
+          setStock(await studioApi.removeStock(item.id));
+          notify(`${item.name} is deleted.`);
+        } catch (error) {
+          notify(error instanceof Error ? error.message : String(error));
+        } finally {
+          setGoing(undefined);
+        }
+      },
+    );
+  return { stock, going, remove };
+}
+
+const KINDS: Record<StockItem["kind"], string> = { program: "Programs of the Studio", model: "Models on this computer", pack: "Ready packs for Unreal", leftover: "Made again when needed" };
+
+function Room({ stock, going, remove }: ReturnType<typeof useStock>) {
+  const total = (items: StockItem[]) => items.reduce((sum, i) => sum + (i.bytes ?? 0), 0);
+  return (
+    <section className="disk-room">
+      <h2>
+        <HardDrives aria-hidden /> Room on this computer
+      </h2>
+      <p>
+        What Zoawu keeps beside your games. Delete what you do not need. Your games and projects are never touched here.{" "}
+        <span role="status">{!stock || stock.measuring ? "Measuring…" : `All of it: ${room(total(stock.items))}.`}</span>
+      </p>
+      {(Object.keys(KINDS) as Array<StockItem["kind"]>).map((kind) => {
+        const items = (stock?.items ?? []).filter((i) => i.kind === kind).sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0));
+        return (
+          items.length > 0 && (
+            <details key={kind} open={kind !== "pack"}>
+              <summary>
+                {KINDS[kind]}{" "}
+                <small>
+                  {items.length}, {room(total(items))}
+                </small>
+              </summary>
+              <ul>
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <small>
+                        {item.about} {item.kind === "pack" && item.shared ? `${room(item.shared)} more are held by your games and stay with them.` : ""}
+                      </small>
+                    </div>
+                    <span>{item.bytes === null ? "…" : room(item.bytes)}</span>
+                    <button type="button" className="btn" aria-label={`Delete ${item.name}`} disabled={going !== undefined} onClick={() => remove(item)}>
+                      {going === item.id ? "Deleting…" : "Delete"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )
+        );
+      })}
+    </section>
+  );
+}
 
 const nameOf = (id: string, tools: ToolStatus[]) => (id === BUILT_IN ? "Zoawu itself" : (tools.find((t) => t.id === id)?.name ?? id));
 
@@ -215,6 +297,7 @@ export function ToolsRoom(props: {
 }) {
   const { desk, project, notify } = props;
   const [report, setReport] = useState<DoctorData>();
+  const space = useStock(notify);
   useEffect(() => {
     studioApi.doctor().then(setReport, (e: Error) => notify(e.message));
   }, []);
@@ -270,7 +353,7 @@ export function ToolsRoom(props: {
                       </Sign>
                       <div>
                         <strong>
-                          {tool.name} {tool.version && <small>{tool.version}</small>}
+                          {tool.name} {tool.version && <small>{tool.version}</small>} {space.stock?.programs[tool.id] !== undefined && <small>{room(space.stock.programs[tool.id]!)}</small>}
                         </strong>
                         <p>{tool.does}</p>
                         {tool.state !== "ready" && tool.state !== "off" && <small>{STATES[tool.state]}. {tool.note}</small>}
@@ -280,7 +363,14 @@ export function ToolsRoom(props: {
                           </small>
                         )}
                       </div>
-                      <Bring tool={tool} desk={desk} />
+                      <div className="tool-acts">
+                        <Bring tool={tool} desk={desk} />
+                        {tool.removal && (
+                          <button type="button" className="btn" aria-label={`${tool.removal}: ${tool.name}`} disabled={desk.busy === tool.id} onClick={() => desk.remove(tool.id)}>
+                            {tool.removal}
+                          </button>
+                        )}
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -320,6 +410,7 @@ export function ToolsRoom(props: {
           </section>
         </div>
       )}
+      <Room {...space} />
     </div>
   );
 }

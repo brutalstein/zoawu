@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
 import { fakeEditor, testServices } from "../support/doubles.js";
+import { design, FLAT } from "../support/arcade.js";
 import { atoll } from "../support/atoll.js";
 import * as writer from "../../services/local-daemon/src/play/writer.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
@@ -20,7 +21,7 @@ let game: string;
 
 const ROOMS = ["world", "cast", "film", "play"];
 const doors = (project: string, id: string): Array<[method: string, route: string]> => [
-  ["GET", "/v1/doctor"], ["GET", "/v1/projects"], ["GET", "/v1/tools"], ["GET", "/v1/kits"], ["GET", "/v1/live"], ["GET", "/v1/events"], ["GET", "/v1/local-models"], ["GET", "/v1/providers/capabilities"],
+  ["GET", "/v1/doctor"], ["GET", "/v1/projects"], ["GET", "/v1/tools"], ["POST", "/v1/tools/unreal/remove"], ["GET", "/v1/stock"], ["DELETE", "/v1/stock/pack.Weapons"], ["GET", "/v1/kits"], ["GET", "/v1/live"], ["GET", "/v1/events"], ["GET", "/v1/local-models"], ["GET", "/v1/providers/capabilities"],
   ["POST", "/v1/projects/create"], ["POST", "/v1/projects/adopt"], ["POST", "/v1/read"], ["POST", "/v1/tasks"], ["POST", "/v1/approvals"], ["GET", `/v1/tasks/${id}`], ["POST", `/v1/tasks/${id}/cancel`],
   ["GET", `/v1/projects/${project}`], ["PUT", `/v1/projects/${project}`], ["POST", `/v1/projects/${project}/back`],
   ...["tasks", "bible", "trash", "models", "story", ...ROOMS].map((what): [string, string] => ["GET", `/v1/projects/${project}/${what}`]),
@@ -70,7 +71,7 @@ describe("the doors of the daemon", () => {
           "$owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])",
           "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
           "$acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and $rules[0].IdentityReference -eq $owner",
-        ].join("; ")], { env: { ...process.env, ZOAWU_TEST_ENDPOINT: other.endpointFile }, encoding: "utf8" });
+        ].join("; ")], { env: { ...process.env, PSModulePath: undefined /* that of a newer PowerShell hides Get-Acl */, ZOAWU_TEST_ENDPOINT: other.endpointFile }, encoding: "utf8" });
         expect.soft(privateToOwner.trim()).toBe("True");
       } else expect(statSync(other.endpointFile).mode & 0o777).toBe(0o600);
     } finally {
@@ -86,6 +87,23 @@ describe("the doors of the daemon", () => {
     });
     expect(reply.status).toBe(400);
     expect(engine.getProject(game)).toEqual(before);
+  });
+
+  it("makes a light game by its own route, and never runs it under the address of the Studio", async () => {
+    const id = engine.createProject({ name: "Hop", root_path: path.join(home, "hop"), engine: { id: "web", version: "1" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
+    const at = `/v1/projects/${id}/arcade`, get = (more = "") => knock("GET", `${at}${more}`, { token: daemon.token });
+    expect((await knock("GET", at)).status).toBe(401);
+    expect(JSON.parse((await get()).text)).toMatchObject({ now: null, went: [], version: 0, files: [], pictures: [] });
+    for (const nothing of ["/page", "/out/apk", "/shots/phone-1-title.jpg", "/shots/..%2f..%2fstate.json", "/nonsense"]) expect((await get(nothing)).status, nothing).toBeGreaterThanOrEqual(400);
+    expect((await post(`${at}/make`, {})).status).toBeGreaterThanOrEqual(400);
+    mkdirSync(path.join(home, "hop", "arcade"), { recursive: true });
+    writeFileSync(path.join(home, "hop", "arcade", "design.json"), JSON.stringify(design()));
+    writeFileSync(path.join(home, "hop", "arcade", "game.js"), FLAT);
+    const page = await fetch(`${daemon.url}${at}/page`, { headers: { authorization: `Bearer ${daemon.token}` } });
+    expect(page.headers.get("content-type")).toContain("text/plain");
+    expect(page.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await page.text()).toContain("Zoawu.game");
+    expect(JSON.parse((await get()).text)).toMatchObject({ design: { title: "Sky Hop" } });
   });
 
   it("rejects mission requests before accepting work that cannot start", async () => {
