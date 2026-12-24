@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
-import { bringPacks, bringPlay, packsOf, playBook, settle, type RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
+import { bringPacks, bringPlay, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { Plays, readTrial, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 import type { Speaker } from "../../services/local-daemon/src/play/voices.js";
@@ -111,7 +111,7 @@ describe("a mission on its way from a plan to a game", () => {
       done();
     }
   };
-  const plays = (player?: Player, write: Writer = async () => atoll(), compose: Composer = async () => undefined) => {
+  const plays = (player?: Player, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter) => {
     const world = {
       list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
       create: (_: string, id: string, recipe: WorldRecipe) => recipes.set(id, recipe),
@@ -126,7 +126,7 @@ describe("a mission on its way from a plan to a game", () => {
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }), packageWindowsBuild: async () => ({ passed: !errors.length, outputTail: `Cooking\n${errors.join("\n")}` }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
-    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player ?? winner, () => adapter);
+    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player ?? winner, () => compiler ?? adapter);
   };
   const stock = () => {
     packsOf(playBook("goods"), playBook("looks")).forEach(pack);
@@ -252,6 +252,79 @@ describe("a mission on its way from a plan to a game", () => {
     expect(await world("world")).toBe("7 pieces");
     all.lay(projectId, "atoll", { ...atoll(), land: { ...atoll().land, hour: 9 } });
     expect(await world()).toBe("7 pieces");
+  });
+
+  it("will rebuild after an interrupted rebuild leaves a map behind", async () => {
+    stock();
+    const all = plays(), map = path.join(root, "Content/Zoawu/Worlds/atoll.umap");
+    all.lay(projectId, "atoll", atoll());
+    const built = await all.make(projectId, "atoll", "world");
+    expect(built.built).toBeTruthy();
+    mkdirSync(path.dirname(map), { recursive: true });
+    writeFileSync(map, "partial map");
+    status = { ...status, problem: "Editor crashed during rebuild" };
+    expect((await all.make(projectId, "atoll", "world")).problem).toBe("Editor crashed during rebuild");
+    status = { ...status, problem: null };
+    const rebuild = async () => (await plays().make(projectId, "atoll", "place")).went.find((w) => w.step === "world")?.said;
+    expect(await rebuild()).toBe("7 pieces");
+
+    writeFileSync(path.join(root, "Saved/Play/atoll.json"), JSON.stringify({ ...built, now: "world" }));
+    expect(await rebuild()).toBe("7 pieces");
+  });
+
+  it("passes stop through to the plugin compiler's command runner", async () => {
+    let commandSignal: AbortSignal | undefined;
+    let begun!: () => void, finish!: () => void;
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const compiler = new RealUnrealEngineAdapter({
+      installations: [{ version: "5.9", rootDir: home, editorExe: "editor", editorCmdExe: "editor-cmd", buildScript: "build", runUatScript: "package" }],
+      runner: async (_exe, _args, { signal }) => {
+        commandSignal = signal;
+        begun();
+        await finished;
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    const all = plays(undefined, undefined, undefined, compiler);
+    all.lay(projectId, "atoll", atoll());
+    const work = all.make(projectId, "atoll", "plugin");
+    await Promise.race([started, work.then((state) => { throw new Error(state.problem ?? "The compiler did not start."); })]);
+    all.stop(projectId, "atoll");
+    finish();
+    expect((await work).problem).toBe("Stopped.");
+    expect(commandSignal?.aborted).toBe(true);
+  });
+
+  it("lets a mission be retried after its unreadable state is repaired", async () => {
+    const all = plays(), file = path.join(root, "Saved/Play/atoll.json");
+    all.lay(projectId, "atoll", atoll());
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, "{");
+    await expect(all.make(projectId, "atoll", "test")).rejects.toThrow(SyntaxError);
+    writeFileSync(file, JSON.stringify({ now: null, went: [], problem: null }));
+    expect((await all.make(projectId, "atoll", "test")).problem).toBeNull();
+  });
+
+  it("rejects a replacement plan while the same mission is being played", async () => {
+    let begun!: () => void, finish!: () => void;
+    const started = new Promise<void>((resolve) => (begun = resolve));
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    const all = plays(async () => {
+      begun();
+      await finished;
+      return { won: true, told: [], seconds: 1 };
+    });
+    all.lay(projectId, "atoll", atoll());
+    const work = all.make(projectId, "atoll", "test");
+    await started;
+    try {
+      expect(() => all.lay(projectId, "atoll", { ...atoll(), title: "Replacement" })).toThrow(/being made/);
+      expect(all.read(projectId, "atoll").plan.title).toBe("Still Water");
+    } finally {
+      finish();
+      await work;
+    }
   });
 
   it("packs a game only when asked, and calls it packed when the packed one was won", async () => {

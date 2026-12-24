@@ -36,6 +36,17 @@ describe("a mission", () => {
     expect(checkMission(m)).toEqual([{ where: "glass", say: "No target ever comes to Viktor's glass." }]);
   });
 
+  it("rejects a required item that can only be picked up with a key it unlocks", () => {
+    const m = yard();
+    m.people.find((p) => p.id === "guard-gate")!.carries = [];
+    m.things.find((t) => t.id === "office-key")!.needs = "ledger";
+    m.things.find((t) => t.id === "ledger")!.needs = "office-key";
+    m.goals.find((g) => g.id === "ledger")!.optional = false;
+    expect(checkMission(m)).toContainEqual({ where: "ledger", say: "Ledger is locked behind an item that cannot be obtained." });
+    m.start_with.push("office-key");
+    expect(checkMission(m)).toEqual([]);
+  });
+
   it("is staged in the words of the engine", () => {
     const staged = stageMission(yard(), { ...nothing, bodies: { guard: "/Game/G", viktor: "/Game/V" }, lines: [{ person: "viktor", says: "Another one. And colder this time.", how: "", file: "yard/v.wav" }, { person: "guard-gate", of: "what", says: "What was that?", how: "" }] });
     expect(staged.Start).toEqual({ X: -1800, Y: 0, Z: 0 });
