@@ -50,7 +50,7 @@ describe("tool set", () => {
 
   it("takes a light game for what it is, on whatever it is played, and never a tale for one", () => {
     const all = ready("unreal", "unity", "web", "metahuman", "claude", "blender", "polyhaven", "voice", "ace-step", "ffmpeg");
-    for (const brief of ["A 2D platformer with a fox", "Hypercasual bir oyun yap", "Telefon oyunu: şeker eşleştirme", "Endless runner in a neon city", "Kule savunma oyunu", "a word game for phones", "Piksel bir uzay oyunu", "A calm puzzle"]) {
+    for (const brief of ["A 2D platformer with a fox", "Hypercasual bir oyun yap", "Telefon oyunu: şeker eşleştirme", "Endless runner in a neon city", "Kule savunma oyunu", "Telefon için şeker eşleştirme", "Telefon için tek dokunuşluk kuş oyunu", "a bird game for phones", "a word game for phones", "Piksel bir uzay oyunu", "A calm puzzle"]) {
       expect(readGame(brief), brief).toMatchObject({ light: 3, people: 0 });
       expect(pickOf(brief, all), brief).toEqual({ engine: "web", writing: "claude" });
     }
@@ -59,6 +59,10 @@ describe("tool set", () => {
       expect(pickOf(brief, all).engine, brief).not.toBe("web");
     }
     expect(pickOf("Hitman on an island", all, { engine: "web" })).toMatchObject({ engine: "web", writing: "claude" });
+  });
+
+  it("never sends open country to the engine that builds one closed room", () => {
+    for (const brief of ["Açık dünya, araba kullanmalı bir oyun", "Drive through a desert"]) expect(pickOf(brief, ready("unreal", "unity")).engine, brief).toBe("unreal");
   });
 
   it("tells a closed room with valves from everything else", () => {

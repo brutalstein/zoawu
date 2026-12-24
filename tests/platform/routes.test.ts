@@ -71,7 +71,7 @@ describe("the doors of the daemon", () => {
           "$owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])",
           "$rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])",
           "$acl.AreAccessRulesProtected -and $rules.Count -eq 1 -and $rules[0].IdentityReference -eq $owner",
-        ].join("; ")], { env: { ...process.env, ZOAWU_TEST_ENDPOINT: other.endpointFile }, encoding: "utf8" });
+        ].join("; ")], { env: { ...process.env, PSModulePath: undefined /* that of a newer PowerShell hides Get-Acl */, ZOAWU_TEST_ENDPOINT: other.endpointFile }, encoding: "utf8" });
         expect.soft(privateToOwner.trim()).toBe("True");
       } else expect(statSync(other.endpointFile).mode & 0o777).toBe(0o600);
     } finally {

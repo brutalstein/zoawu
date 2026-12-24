@@ -34,7 +34,8 @@ export const CRAFTS: Craft[] = [
     tools: [
       { tool: "unreal", base: 2, per: { people: 2, realism: 2, film: 2, combat: 1, open: 2 }, why: "Lifelike people, light and film scenes" },
       { tool: "web", base: 1, per: { light: 6 }, why: "Two or simple three dimensions, for phones, browsers and computers" },
-      { tool: "unity", base: 8, per: { film: 1 }, why: "Small rooms, built and played in minutes" },
+      // It builds one closed room, so open country is not for it.
+      { tool: "unity", base: 8, per: { film: 1, open: -6 }, why: "Small rooms, built and played in minutes" },
     ],
   },
   {
@@ -159,7 +160,7 @@ export function readGame(brief: string): GameReading {
   const text = fold(brief);
   const named = /\b(gta|first light|007|james bond|red dead|rdr|last of us|cyberpunk|uncharted|hitman|metal gear|call of duty|witcher|assassin)/.test(text);
   const flat = has(text, /\b2d\b|two.?dimension|iki boyut|side.?scroll|yandan|platformer|platform oyun|pixel|piksel|retro|8.?bit|16.?bit/);
-  const casual = has(text, /hyper.?casual|hiper.?(casual|kejual)|\bcasual|match.?3|uclu esles|eslestirme oyun|endless runner|sonsuz kosu|\brunner\b|kosu oyunu|\bcards? game|kart oyunu|board game|masa oyunu|\bquiz|bilgi yarisma|kelime oyunu|word game|tower.?defen[cs]e|kule savunma|idle game|clicker|yilan oyunu|snake game|tetris|flappy|breakout|pinball|\bchess|satranc|sudoku|solitaire|(mobile?|phone|telefon|android)\w* (game|oyun)|(for|on) (mobile|phones?|android)\b|one.?tap|tek dokun|shoot.?.?em.?up|bullet.?hell|arcade game|arcade oyun/);
+  const casual = has(text, /hyper.?casual|hiper.?(casual|kejual)|\bcasual|match.?3|uclu esles|eslestirme|(phone|mobile|telefon|mobil) (game|oyun)|(for|on) (phones?|mobile)|telefon(lar)? icin|endless runner|sonsuz kosu|\brunner\b|kosu oyunu|\bcards? game|kart oyunu|board game|masa oyunu|\bquiz|bilgi yarisma|kelime oyunu|word game|tower.?defen[cs]e|kule savunma|idle game|clicker|yilan oyunu|snake game|tetris|flappy|breakout|pinball|\bchess|satranc|sudoku|solitaire|(mobile?|phone|telefon|android)\w* (game|oyun)|(for|on) (mobile|phones?|android)\b|one.?tap|tek dokun|shoot.?.?em.?up|bullet.?hell|arcade game|arcade oyun/);
   // These words also stand in tales of people and places. There they say nothing about the kind of game.
   const hint = has(text, /arcade|puzzle|bulmaca|endless|sonsuz|mobile|mobil|roguelike|\bidle\b|\bcards?\b/) && !has(text, /realist|gercekc|cinematic|sinematik|(first|third).?person|sahis|agent|ajan|suikast|assassin|\broom\b|\boda|escape|submarine/);
   const light: Level = !named && (flat || casual || hint) ? 3 : 0;

@@ -1,6 +1,7 @@
 # Documents
 
 - [How the repository is laid out](architecture.md): layers, departments, and where something new goes.
+- [Zoawu nasıl çalışır?](nasil-calisir/README.md): the whole system explained in Turkish, with diagrams and scenarios.
 - [Free sources](providers.md): what each department uses, its rights, and what was left out.
 - [Status of the first phases](status.md)
 - [Decisions](adr): one record for each decision that is hard to turn back.

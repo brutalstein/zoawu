@@ -537,7 +537,8 @@ describe("a mission on its way from a plan to a game", () => {
     const stat = vi.mocked(lstatSync).getMockImplementation()!;
     vi.mocked(lstatSync).mockImplementation(((file, options) => {
       const info = stat(file, options);
-      return file === previous && typeof info?.size === "bigint" ? Object.assign(info, { size: 2n ** 31n, blocks: 2n ** 22n }) : info;
+      // The temporary folder may have a short name (RUNNER~1), which the project folder has not.
+      return path.basename(String(file)) === "previous.pak" && typeof info?.size === "bigint" ? Object.assign(info, { size: 2n ** 31n, blocks: 2n ** 22n }) : info;
     }) as typeof lstatSync);
     try {
       vi.mocked(statfsSync).mockReturnValueOnce(diskWith(20n)).mockReturnValueOnce(diskWith(22n));
