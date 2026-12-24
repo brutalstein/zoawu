@@ -80,6 +80,21 @@ describe("the room that things take", () => {
     expect(existsSync(path.join(home, "far/voice.gguf"))).toBe(true);
   });
 
+  it("counts and removes the new kits, including a folder of shape models", async () => {
+    for (const id of ["effects", "pictures", "shapes"]) {
+      const model = id === "shapes" ? "models" : "model.bin";
+      put(`tools/${id}/app.exe`, 2);
+      put(`tools/${id}/${id === "shapes" ? "models/model.bin" : model}`, 9);
+      const card = JSON.stringify({ name: id, cli: "app.exe", model });
+      writeFileSync(path.join(home, "tools", id, `${id}.json`), card);
+      const answer = await measured();
+      expect(answer.programs[id]).toBe(11 + Buffer.byteLength(card));
+      expect(answer.items).toMatchObject([{ id: `program.${id}`, kind: "program", bytes: answer.programs[id], back: "Install it again under Tools." }]);
+      expect((await stock.remove(`program.${id}`)).items).toEqual([]);
+      expect(existsSync(path.join(home, "tools", id))).toBe(false);
+    }
+  });
+
   it("has Ollama delete its own models", async () => {
     const asked: Array<[string | undefined, unknown]> = [];
     let models = [{ name: "qwen3:8b", size: 5e9 }];

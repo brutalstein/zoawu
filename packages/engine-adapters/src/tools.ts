@@ -189,8 +189,15 @@ const androidHome = () => {
   return "missing" in kit ? undefined : path.dirname(path.dirname(kit.tools));
 };
 
-/** The daemon's home folder knows where the voice and music programs are. */
-export function localTools({ voice, music, ear }: Record<"voice" | "music" | "ear", () => string | undefined>): Tool[] {
+/** The daemon's home folder knows where its own programs are. */
+export function localTools(program: (id: string) => string | undefined): Tool[] {
+  const local = (id: string, name: string, group: ToolGroup, does: string, get: string): Tool => ({
+    id, name, group, does, get,
+    probe: async () => {
+      const note = program(id);
+      return note ? { state: "ready", note } : { state: "missing" };
+    },
+  });
   const unreal = () => discoverUnrealInstallations()[0];
   return [
     ...MINDS.map(mindTool),
@@ -288,6 +295,8 @@ export function localTools({ voice, music, ear }: Record<"voice" | "music" | "ea
         return executable ? { state: "ready", version: versionIn(path.basename(path.dirname(executable))) } : { state: "missing" };
       },
     },
+    local("pictures", "Pictures", "make", "Draws pictures from words on this computer.", "https://github.com/leejet/stable-diffusion.cpp"),
+    local("shapes", "Shapes", "make", "Makes a 3D model from a picture or a sentence.", "https://github.com/pwilkin/trellis.cpp"),
     {
       id: "fab",
       name: "Fab",
@@ -316,28 +325,9 @@ export function localTools({ voice, music, ear }: Record<"voice" | "music" | "ea
       // Its pictures come apart, and FFmpeg puts them together.
       probe: async () => (findProgram("ffmpeg") ? { state: "ready" } : { state: "missing", detail: "Needs FFmpeg." }),
     },
-    {
-      id: "voice",
-      name: "Voice studio",
-      group: "voice",
-      does: "Records spoken lines in English, in a voice you describe.",
-      get: "https://github.com/brutalstein/zoawu/tree/main/workers/voice",
-      probe: async () => {
-        const name = voice();
-        return name ? { state: "ready", note: name } : { state: "missing" };
-      },
-    },
-    {
-      id: "ear",
-      name: "Speech check",
-      group: "voice",
-      does: "Listens to recorded lines and has wrong ones spoken again.",
-      get: "https://github.com/ggml-org/whisper.cpp/releases",
-      probe: async () => {
-        const name = ear();
-        return name ? { state: "ready", note: name } : { state: "missing" };
-      },
-    },
+    local("voice", "Voice studio", "voice", "Records spoken lines in English, in a voice you describe.", "https://github.com/brutalstein/zoawu/tree/main/workers/voice"),
+    local("ear", "Speech check", "voice", "Listens to recorded lines and has wrong ones spoken again.", "https://github.com/ggml-org/whisper.cpp/releases"),
+    local("effects", "Sound effects", "music", "Makes short sounds from a description.", "https://github.com/0xShug0/audio.cpp"),
     {
       id: "ace-step",
       name: "ACE-Step 1.5",
@@ -345,7 +335,7 @@ export function localTools({ voice, music, ear }: Record<"voice" | "music" | "ea
       does: "Composes instrumental music for missions on this computer.",
       get: "https://github.com/ace-step/ACE-Step-1.5",
       probe: async () => {
-        const name = music();
+        const name = program("music");
         return name ? { state: "ready", note: name } : { state: "missing" };
       },
     },

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { ToolStatus } from "@zoawu/contracts";
 import { ZoawuEngine } from "@zoawu/core";
 import { MINDS, type Tool } from "@zoawu/engine-adapters";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
@@ -144,6 +145,44 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await page.getByRole("button", { name: "Delete Old Rocks" }).waitFor({ state: "detached" });
     expect(existsSync(pack)).toBe(false);
+  }, SLOW);
+
+  it("shows a kit's size before installing and follows it until it is ready", async () => {
+    let starts = 0, polls = 0, ready = false;
+    const bytes = 4.1e9;
+    const tool: ToolStatus = {
+      id: "effects", name: "Sound effects", group: "music", does: "Makes short sounds from a description.",
+      state: "missing", get: "https://example.invalid", action: "Install", kit: { bytes },
+    };
+    const url = /\/v1\/tools(?:\?[^/]*|\/effects\/start)?$/;
+    const show = async (route: Route) => {
+      if (route.request().method() === "POST") starts++;
+      else if (starts) polls++;
+      const reply = ready ? { ...tool, state: "ready", action: undefined, note: "MOSS-SoundEffect 2" }
+        : starts ? { ...tool, action: undefined, kit: { bytes, progress: { done: bytes / 2 } } }
+        : tool;
+      await route.fulfill({ json: { tools: [reply] } });
+    };
+    const kitPage = await browser!.newPage();
+    await kitPage.route(url, show);
+    try {
+      await kitPage.goto(`${daemon.url}/#/tools`);
+      const row = kitPage.getByRole("listitem").filter({ hasText: "Sound effects" });
+      await row.getByText("4.1 GB download").waitFor();
+      expect(starts).toBe(0);
+      await row.getByRole("button", { name: "Install" }).click();
+      const progress = row.getByRole("progressbar", { name: "Downloading Sound effects" });
+      await progress.waitFor();
+      await row.getByRole("button", { name: "Stop" }).waitFor();
+      expect(await progress.getAttribute("value")).toBe(String(bytes / 2));
+      await expect.poll(() => polls).toBeGreaterThan(0);
+      ready = true;
+      await row.getByText("MOSS-SoundEffect 2").waitFor();
+      await progress.waitFor({ state: "detached" });
+      expect(starts).toBe(1);
+    } finally {
+      await kitPage.close();
+    }
   }, SLOW);
 
   it("shows what it understood and which tools it takes, to whoever wants to look first", async () => {

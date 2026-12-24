@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ToolStatus } from "@zoawu/contracts";
-import { OrchestratorError, writeFileAtomicSync } from "@zoawu/core";
+import { OrchestratorError, PolicyBroker, PolicyViolationError, recordingLicense, writeFileAtomicSync } from "@zoawu/core";
 import { askTools, localTools, terminal, type Tool } from "@zoawu/engine-adapters";
+import { Kits } from "./kits.js";
 
 /** A program that somebody has just installed or signed in to shows up after this long at the latest. */
 const FRESH_MS = 30_000;
@@ -40,14 +41,28 @@ export const voiceProgram = (homeDir: string) => program(homeDir, "voice");
 /** The one that listens to recordings and writes down what it hears: `<home>/tools/ear/ear.json`. */
 export const earProgram = (homeDir: string) => program(homeDir, "ear");
 
-function program(homeDir: string, kind: "voice" | "ear"): VoiceProgram | null {
+export function program(homeDir: string, kind: string): VoiceProgram | null {
   const folder = path.join(homeDir, "tools", kind);
-  const file = path.join(folder, `${kind}.json`);
-  if (!existsSync(file)) return null;
-  const { name, cli, model, license } = JSON.parse(readFileSync(file, "utf8")) as Partial<VoiceProgram>;
-  if (!name || !cli || !model) return null;
-  const voice = { name, cli: path.resolve(folder, cli), model: path.resolve(folder, model), license: license ?? "unknown" };
-  return existsSync(voice.cli) && existsSync(voice.model) ? voice : null;
+  try {
+    const { name, cli, model, license } = JSON.parse(readFileSync(path.join(folder, `${kind}.json`), "utf8")) as Partial<VoiceProgram>;
+    if (typeof name !== "string" || !name || typeof cli !== "string" || !cli || typeof model !== "string" || !model) return null;
+    const found = { name, cli: path.resolve(folder, cli), model: path.resolve(folder, model), license: typeof license === "string" ? license : "unknown" };
+    const weights = statSync(found.model, { throwIfNoEntry: false });
+    return statSync(found.cli, { throwIfNoEntry: false })?.isFile() && (kind === "shapes" ? weights?.isDirectory() : weights?.isFile()) ? found : null;
+  } catch {
+    return null;
+  }
+}
+
+const policy = new PolicyBroker();
+function replaceVoice(found: VoiceProgram): boolean {
+  try {
+    policy.evaluateAssetReleaseRights(recordingLicense(found.license), "allowed");
+    return false;
+  } catch (error) {
+    if (!(error instanceof PolicyViolationError)) throw error;
+    return true;
+  }
 }
 
 /** What this computer has to make games with, and which online tools its owner has turned on. */
@@ -56,8 +71,9 @@ export class Tools {
 
   constructor(
     private readonly homeDir: string,
-    private readonly tools: Tool[] = localTools({ voice: () => voiceProgram(homeDir)?.name, music: () => musicProgram(homeDir)?.name, ear: () => earProgram(homeDir)?.name }),
+    private readonly tools: Tool[] = localTools((id) => (id === "music" ? musicProgram(homeDir) : program(homeDir, id))?.name),
     private readonly window: (command: string) => void = terminal,
+    private readonly kits = new Kits(homeDir),
   ) {}
 
   private get file() {
@@ -70,11 +86,25 @@ export class Tools {
     return new Set(allowed ?? []);
   }
 
-  list(again = false): Promise<ToolStatus[]> {
+  async list(again = false): Promise<ToolStatus[]> {
     if (again || !this.seen || Date.now() - this.seen.at > FRESH_MS) {
       this.seen = { at: Date.now(), answer: askTools(this.tools, this.allowed()) };
     }
-    return this.seen.answer;
+    return (await this.seen.answer).map((tool) => {
+      const bytes = this.kits.bytes(tool.id);
+      if (bytes === undefined) return tool;
+      const found = program(this.homeDir, tool.id);
+      const replace = found && tool.id === "voice" && replaceVoice(found);
+      const progress = this.kits.state(tool.id);
+      return {
+        ...tool,
+        state: found ? "ready" : "missing",
+        note: replace ? `${found.name}. Recordings of this voice program may not be sold.` : found?.name,
+        action: progress ? (progress.problem ? "Continue" : undefined) : replace ? "Replace" : found ? undefined : "Install",
+        removal: found && (!progress || progress.problem) ? "Remove" : undefined,
+        kit: { bytes, progress: progress && { done: progress.done, problem: progress.problem } },
+      };
+    });
   }
 
   /** Turns an online tool on or off. This is the owner's consent, so only a person's click calls it. */
@@ -89,11 +119,32 @@ export class Tools {
 
   async start(id: string): Promise<void> {
     const { start, installer, probe, name } = this.find(id);
+    if (this.hasKit(id)) {
+      const found = program(this.homeDir, id);
+      if (found && !(id === "voice" && replaceVoice(found))) throw new OrchestratorError("TOOL_NO_START", `${name} is already installed.`);
+      void this.kits.fetch(id).catch(() => undefined); // The Tools room reads the problem from the job.
+      return;
+    }
     const missing = installer && (await probe()).state === "missing";
     if (missing) this.window(installer.get);
     else if (start) start.run();
     else throw new OrchestratorError("TOOL_NO_START", `${name} cannot be started from here.`);
     this.seen = undefined;
+  }
+
+  hasKit(id: string): boolean {
+    return this.kits.bytes(id) !== undefined;
+  }
+
+  fetching(id: string): boolean {
+    const progress = this.kits.state(id);
+    return Boolean(progress && !progress.problem);
+  }
+
+  stop(id: string): void {
+    const { name } = this.find(id);
+    if (!this.hasKit(id)) throw new OrchestratorError("TOOL_NO_STOP", `${name} cannot be stopped from here.`);
+    this.kits.stop(id);
   }
 
   /** Opens the program's own way to uninstall it. The person confirms there. */

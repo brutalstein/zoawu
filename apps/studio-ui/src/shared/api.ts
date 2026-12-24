@@ -372,6 +372,7 @@ export const studioApi = {
   tools: (again: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools${again ? "?again=1" : ""}`),
   allowTool: (id: string, on: boolean) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/allow`, { method: "POST", body: JSON.stringify({ on }) }),
   startTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/start`, { method: "POST" }),
+  stopTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/stop`, { method: "POST" }),
   removeTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/remove`, { method: "POST" }),
   stock: () => request<Stock>("/v1/stock"),
   removeStock: (id: string) => request<Stock>(`/v1/stock/${encodeURIComponent(id)}`, { method: "DELETE" }),

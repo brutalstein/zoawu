@@ -1,10 +1,11 @@
 """Records the lines of a recipe: python say.py cast/agent.json
 
-  ZOAWU_VOICE_CLI    breeze-cli of Breeze-TTS-2.cpp
-  ZOAWU_VOICE_MODEL  its model (.gguf). The model's license allows no commercial use, of recordings neither.
+  ZOAWU_VOICE_CLI    audiocpp_server of audio.cpp with VoxCPM2, or breeze-cli of Breeze-TTS-2.cpp
+  ZOAWU_VOICE_MODEL  its model (.gguf). Breeze's license allows no commercial use, of recordings neither.
   ZOAWU_VOICE_LICENSE  what its owner says of that. It goes into the slip next to a recording, for the release.
 
-A line says what is said (`says`) and who says it and how (`voice`: the options of breeze-cli). Only a line
+A line says what is said (`says`) and who says it and how (`voice`: the options of breeze-cli). With VoxCPM2
+everybody keeps one voice: `person` is how they sound in every line, `how` the manner of this one. Only a line
 that changed, or whose license did, is recorded again. The recording is not touched afterwards: moving its pitch makes it a robot.
 """
 
@@ -15,6 +16,32 @@ import subprocess
 import sys
 import tempfile
 import time
+
+import lines
+
+
+class Voices:
+    """Speaks the lines of a recipe with VoxCPM2. It starts with the first line that is owed."""
+
+    def __init__(self, folder):
+        self.folder, self.speaker = folder, None
+
+    def record(self, speech, out):
+        if not self.speaker:
+            os.makedirs(self.folder, exist_ok=True)
+            self.speaker = lines.speaker_of(self.folder)
+            self.speaker.ready()
+        person = speech.get("person", speech["voice"])
+        name = lines.named(person, self.speaker.kind)
+        lines.cast(self.speaker, self.folder, name, person)
+        _, sound = lines.best(self.speaker, self.folder, speech["says"], person["seed"], voice_id=name, instruction=speech.get("how", ""))
+        if sound is None:
+            raise RuntimeError("The voice program could not speak this line: " + speech["says"])
+        lines.store(out, sound)
+
+    def end(self):
+        if self.speaker:
+            self.speaker.end()
 
 
 def replace(source, target):
@@ -29,6 +56,14 @@ def replace(source, target):
 
 
 def main(path):
+    voices = Voices(os.path.join(os.path.dirname(os.path.abspath(path)), "voices"))
+    try:
+        record(path, voices)
+    finally:
+        voices.end()
+
+
+def record(path, voices):
     with open(path, encoding="utf-8") as f:
         motions = json.load(f).get("motions", {})
     until = time.monotonic() + 540
@@ -52,8 +87,11 @@ def main(path):
         options = [part for key, value in speech["voice"].items() for part in (f"--{key}", str(value))]
         with tempfile.TemporaryDirectory(dir=os.path.dirname(out)) as folder:
             pending, receipt = os.path.join(folder, "voice.wav"), os.path.join(folder, "voice.json")
-            command = [os.environ["ZOAWU_VOICE_CLI"], os.environ["ZOAWU_VOICE_MODEL"], "--text", speech["says"], *options, "--output", pending]
-            subprocess.run(command, check=True, capture_output=True, timeout=max(0, until - time.monotonic()))
+            if os.path.basename(os.environ["ZOAWU_VOICE_CLI"]).startswith("audiocpp"):
+                voices.record(speech, pending)
+            else:
+                command = [os.environ["ZOAWU_VOICE_CLI"], os.environ["ZOAWU_VOICE_MODEL"], "--text", speech["says"], *options, "--output", pending]
+                subprocess.run(command, check=True, capture_output=True, timeout=max(0, until - time.monotonic()))
             with open(pending, "rb") as audio:
                 order["sha256"] = hashlib.sha256(audio.read()).hexdigest()
             with open(receipt, "w", encoding="utf-8") as f:

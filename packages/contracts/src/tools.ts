@@ -28,8 +28,12 @@ export const ToolStatusSchema = z.object({
   get: z.string().url(),
   /** What the button that brings it to `ready` says. Without one the page above is the way. */
   action: z.string().optional(),
-  /** What the button that takes it off this computer opens: its own way to uninstall, where the person confirms. */
+  /** What the removal button says. */
   removal: z.string().optional(),
+  kit: z.object({
+    bytes: z.number().int().positive(),
+    progress: z.object({ done: z.number().int().nonnegative(), problem: z.string().optional() }).optional(),
+  }).optional(),
 });
 export type ToolStatus = z.infer<typeof ToolStatusSchema>;
 

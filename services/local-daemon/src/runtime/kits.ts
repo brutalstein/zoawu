@@ -1,12 +1,11 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, statSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { rename, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { promisify } from "node:util";
-import { OrchestratorError, writeFileAtomicSync } from "@zoawu/core";
+import { OrchestratorError, SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
 
 interface KitFile {
   url: string;
@@ -81,24 +80,45 @@ export const KITS: Kit[] = [
 const SPARE = 8e9;
 const total = (kit: Kit) => kit.files.reduce((sum, f) => sum + f.bytes, 0);
 
-const unzip = async (zip: string, to: string) => {
+const unzip = async (zip: string, to: string, signal: AbortSignal) => {
   mkdirSync(to, { recursive: true });
   const tar = process.platform === "win32" ? path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
-  await promisify(execFile)(tar, ["-xf", zip, "-C", to], { windowsHide: true });
+  await new Promise<void>((resolve, reject) => {
+    let error: Error | undefined;
+    const child = execFile(tar, ["-xf", zip, "-C", to], { windowsHide: true, signal });
+    child.on("error", (err) => { error = err; });
+    child.once("close", (code) => {
+      if (code === 0 && !error) resolve();
+      else reject(error ?? new OrchestratorError("KIT_UNPACK", "The kit could not be unpacked."));
+    });
+  });
 };
 
-async function hashOf(file: string): Promise<string> {
+const freeBytes = async (dir: string) => {
+  const { bavail, bsize } = await statfs(dir);
+  return bavail * bsize;
+};
+
+async function hashOf(file: string, signal: AbortSignal): Promise<string> {
   const hash = createHash("sha256");
-  await pipeline(createReadStream(file), hash);
+  for await (const chunk of createReadStream(file, { signal })) hash.update(chunk);
   return hash.digest("hex");
+}
+
+interface Job {
+  done: number;
+  of: number;
+  stop: AbortController;
+  started?: boolean;
+  problem?: string;
 }
 
 /** Fetches kits, one after the other. What was fetched before a break is not fetched again. */
 export class Kits {
-  private readonly going = new Map<string, { done: number; of: number; stop: AbortController; problem?: string }>();
+  private readonly going = new Map<string, Job>();
   private turn: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly homeDir: string, private readonly kits: readonly Kit[] = KITS, private readonly get: typeof fetch = fetch, private readonly unpack = unzip) {}
+  constructor(private readonly homeDir: string, private readonly kits: readonly Kit[] = KITS, private readonly get: typeof fetch = fetch, private readonly unpack = unzip, private readonly free = freeBytes) {}
 
   /** How far each one is, of those that were asked for in this run. */
   state(id: string): { done: number; of: number; problem?: string } | undefined {
@@ -116,73 +136,143 @@ export class Kits {
     if (!kit) throw new OrchestratorError("KIT_NOT_FOUND", `Zoawu cannot fetch '${id}'.`);
     const old = this.going.get(id);
     if (old && !old.problem) throw new OrchestratorError("KIT_BUSY", "This is being fetched already.");
-    const job = { done: 0, of: total(kit), stop: new AbortController() };
+    const job: Job = { done: 0, of: total(kit), stop: new AbortController() };
     this.going.set(id, job);
     const work = this.turn.then(() => this.bring(kit, job));
     this.turn = work.catch(() => undefined);
     return work.then(
       () => void this.going.delete(id),
       (err: unknown) => {
-        if (job.stop.signal.aborted) this.going.delete(id);
-        else this.going.set(id, { ...job, problem: err instanceof Error ? err.message : String(err) });
+        if (job.stop.signal.aborted) job.problem = "Download stopped.";
+        else if ((err as NodeJS.ErrnoException)?.code === "ENOSPC") job.problem = "There is not enough room on the disk.";
+        else job.problem = err instanceof OrchestratorError ? err.message : "The kit could not be installed. Try again.";
         throw err;
       },
     );
   }
 
   stop(id: string): void {
-    this.going.get(id)?.stop.abort();
+    const job = this.going.get(id);
+    if (!job || job.problem) return;
+    job.stop.abort();
+    if (!job.started) job.problem = "Download stopped.";
   }
 
-  private async bring(kit: Kit, job: { done: number; stop: AbortController }): Promise<void> {
+  private async bring(kit: Kit, job: Job): Promise<void> {
     const signal = job.stop.signal;
     signal.throwIfAborted();
-    const home = path.join(this.homeDir, "tools", kit.id), coming = `${home}.coming`;
+    job.started = true;
+    const broker = new SafePathBroker(this.homeDir);
+    const own = (relative: string) => {
+      const at = broker.resolveRelative(relative);
+      if (path.relative(path.join(broker.canonicalRoot, relative), at)) throw new OrchestratorError("KIT_PATH", "The kit folder has been moved. Put it back and try again.");
+      return at;
+    };
+    const dir = `tools/${kit.id}`, stage = `${dir}.coming`;
+    const home = own(dir), coming = own(stage), next = own(`${stage}/kit`), before = own(`${dir}.before`);
+    if (!existsSync(home) && existsSync(before)) renameSync(before, home);
     mkdirSync(coming, { recursive: true });
-    const had = kit.files.reduce((sum, { to }) => sum + (existsSync(path.join(coming, to)) ? statSync(path.join(coming, to)).size : 0), 0);
-    const { bavail, bsize } = await statfs(coming);
-    const wanted = total(kit) - had + SPARE;
-    if (bavail * bsize < wanted) throw new Error(`There is not enough room on the disk: ${Math.ceil((wanted - bavail * bsize) / 1e9)} GB are missing.`);
-    for (const file of kit.files) await this.file(file, path.join(coming, file.to), (bytes) => (job.done += bytes), signal);
-    for (const { to } of kit.files.filter((f) => f.to.endsWith(".zip"))) {
-      const zip = path.join(coming, to);
-      await this.unpack(zip, zip.slice(0, -4));
-      await rm(zip);
+    const files = kit.files.map((file) => {
+      const zipped = file.to.endsWith(".zip");
+      const place = `${stage}/${zipped ? "" : "kit/"}${file.to}`;
+      return { file, at: own(place), part: own(`${place}.part`), out: zipped ? own(`${stage}/kit/${file.to.slice(0, -4)}`) : undefined };
+    });
+    const room = async (wanted: number) => {
+      const short = wanted + SPARE - await this.free(coming);
+      if (short > 0) throw new OrchestratorError("KIT_SPACE", `There is not enough room on the disk. Free ${Math.ceil(short / 1e9)} GB and try again.`);
+    };
+    const size = (file: string) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+    const had = files.reduce((sum, { file, at, part }) => {
+      const partial = size(part);
+      return sum + (size(at) === file.bytes ? file.bytes : partial <= file.bytes ? partial : 0);
+    }, 0);
+    await room(total(kit) - had);
+    for (const { file, at, part } of files) await this.file(file, at, part, (bytes) => (job.done += bytes), signal);
+    for (const { at, out } of files) {
+      if (!out) continue;
+      signal.throwIfAborted();
+      await rm(out, { recursive: true, force: true });
+      try {
+        await this.unpack(at, out, signal);
+        await room(0);
+      } catch (error) {
+        await rm(out, { recursive: true, force: true });
+        throw error;
+      }
     }
-    writeFileAtomicSync(path.join(coming, `${kit.id}.json`), `${JSON.stringify(kit.card, null, 1)}\n`);
-    const before = `${home}.going-${Date.now()}`;
-    if (existsSync(home)) await rename(home, before);
-    await rename(coming, home);
-    await rm(before, { recursive: true, force: true });
+    signal.throwIfAborted();
+    const card = own(`${stage}/kit/${kit.id}.json`);
+    if (!statSync(own(`${stage}/kit/${kit.card.cli}`), { throwIfNoEntry: false })?.isFile() ||
+        !existsSync(own(`${stage}/kit/${kit.card.model}`))) {
+      throw new OrchestratorError("KIT_INCOMPLETE", "Some of the kit's files are missing.");
+    }
+    writeFileAtomicSync(card, `${JSON.stringify(kit.card, null, 1)}\n`);
+
+    try {
+      if (existsSync(home)) {
+        await rm(before, { recursive: true, force: true });
+        signal.throwIfAborted();
+        renameSync(home, before);
+      }
+      try {
+        renameSync(next, home);
+      } catch (error) {
+        if (existsSync(before)) renameSync(before, home);
+        throw error;
+      }
+    } catch (error) {
+      if (["EACCES", "EPERM", "EBUSY", "EEXIST", "ENOTEMPTY"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+        throw new OrchestratorError("KIT_IN_USE", "Close the program or wait for its work to finish, then try again.");
+      }
+      throw error;
+    }
+    // A Windows process may still hold files in the old folder after the swap.
+    await Promise.allSettled([rm(before, { recursive: true, force: true }), rm(coming, { recursive: true, force: true })]);
   }
 
   /** One file, from where it broke off. It gets its name only when its hash is right. */
-  private async file(file: KitFile, at: string, tell: (bytes: number) => void, signal: AbortSignal): Promise<void> {
+  private async file(file: KitFile, at: string, part: string, tell: (bytes: number) => void, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
     mkdirSync(path.dirname(at), { recursive: true });
-    if (existsSync(at)) return tell(file.bytes);
-    const part = `${at}.part`;
+    if (existsSync(at)) {
+      if (statSync(at).size === file.bytes && (await hashOf(at, signal)) === file.sha256) return tell(file.bytes);
+      await rm(at);
+      throw new OrchestratorError("KIT_HASH", `${path.basename(file.to)} did not match the kit and was thrown away.`);
+    }
     let from = existsSync(part) ? statSync(part).size : 0;
     if (from > file.bytes) await rm(part), (from = 0);
     if (from < file.bytes) {
-      const answer = await this.get(file.url, { signal, ...(from && { headers: { range: `bytes=${from}-` } }) });
-      if (!answer.ok || !answer.body) throw new Error(`${new URL(file.url).host} answered ${answer.status} for ${path.basename(file.to)}.`);
+      const broken = () => new OrchestratorError("KIT_DOWNLOAD", `The connection broke off at ${path.basename(file.to)}. Try again to continue.`);
+      const answer = await this.get(file.url, { signal, ...(from && { headers: { range: `bytes=${from}-` } }) }).catch(() => { throw broken(); });
+      if (!answer.ok || !answer.body || (answer.status === 206 && answer.headers.get("content-range") !== `bytes ${from}-${file.bytes - 1}/${file.bytes}`)) {
+        await answer.body?.cancel();
+        throw new OrchestratorError("KIT_DOWNLOAD", `Could not download ${path.basename(file.to)}. Try again.`);
+      }
       if (answer.status !== 206) from = 0;
       tell(from);
       let got = from;
       const count = new Transform({
         transform(chunk: Buffer, _enc, next) {
           got += chunk.length;
+          if (got > file.bytes) return next(new OrchestratorError("KIT_SIZE", `${path.basename(file.to)} is larger than expected.`));
           tell(chunk.length);
-          next(got > file.bytes ? new Error(`${path.basename(file.to)} is longer than it should be.`) : null, chunk);
+          next(null, chunk);
         },
       });
-      await pipeline(Readable.fromWeb(answer.body as never), count, createWriteStream(part, { flags: from ? "a" : "w" }), { signal });
-      if (got < file.bytes) throw new Error(`The connection broke off at ${path.basename(file.to)}. Start again: it goes on from there.`);
+      try {
+        await pipeline(Readable.fromWeb(answer.body as never), count, createWriteStream(part, { flags: from ? "a" : "w" }), { signal });
+      } catch (error) {
+        if (got > file.bytes) await rm(part, { force: true });
+        if (error instanceof OrchestratorError || signal.aborted || (error as NodeJS.ErrnoException).syscall) throw error;
+        throw broken();
+      }
+      if (got < file.bytes) throw broken();
     } else tell(from);
-    if ((await hashOf(part)) !== file.sha256) {
+    if ((await hashOf(part, signal)) !== file.sha256) {
       await rm(part);
-      throw new Error(`${path.basename(file.to)} is not the file that Zoawu knows, so it was thrown away.`);
+      throw new OrchestratorError("KIT_HASH", `${path.basename(file.to)} did not match the kit and was thrown away.`);
     }
+    signal.throwIfAborted();
     await rename(part, at);
   }
 }

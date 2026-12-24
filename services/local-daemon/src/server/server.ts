@@ -424,13 +424,18 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         sendJson(res, 200, { tools: await services.tools.list(url.searchParams.get("again") === "1") });
         return;
       }
-      const toolMatch = /^\/v1\/tools\/([a-z-]+)\/(allow|start|remove)$/.exec(url.pathname);
-      if (method === "POST" && toolMatch?.[1]) {
+      const toolMatch = /^\/v1\/tools\/([a-z-]+)\/(allow|start|stop|remove)$/.exec(url.pathname);
+      const toolId = toolMatch?.[1];
+      if (method === "POST" && toolId) {
+        const action = toolMatch[2];
         const body = await readJsonBody(req);
-        if (toolMatch[2] === "allow") await services.tools.allow(toolMatch[1], body.on === true);
-        else if (toolMatch[2] === "remove") services.tools.remove(toolMatch[1]);
-        else await services.tools.start(toolMatch[1]);
-        sendJson(res, 200, { tools: await services.tools.list(true) });
+        if (action === "allow") await services.tools.allow(toolId, body.on === true);
+        else if (action === "stop") services.tools.stop(toolId);
+        else if (action === "remove") {
+          if (services.tools.hasKit(toolId)) await stock.remove(`program.${toolId}`);
+          else services.tools.remove(toolId);
+        } else await services.tools.start(toolId);
+        sendJson(res, 200, { tools: await services.tools.list() });
         return;
       }
       if (method === "GET" && url.pathname === "/v1/stock") {

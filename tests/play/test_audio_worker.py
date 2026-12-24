@@ -12,12 +12,15 @@ import signal
 import subprocess
 import sys
 import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 import unittest
 from unittest import mock
+import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "workers" / "voice"))
 import lines
+import say
 
 
 WRAPPER = Path(__file__).resolve().parents[2] / "workers" / "audio_worker.py"
@@ -92,7 +95,7 @@ class AudioWorkerTest(unittest.TestCase):
                             raise
 
 
-class FakeSpeaker:
+class FakeSpeaker(lines.Speaker):
     port = 12345
 
     def __init__(self, voices):
@@ -106,6 +109,92 @@ class FakeSpeaker:
 
     def end(self):
         pass
+
+
+class FakeVox:
+    """Answers as audiocpp_server does, on the port of the plan that it is started with. The first request finds it busy."""
+
+    def __init__(self, command, **_):
+        plan = json.loads(Path(command[command.index("--config") + 1]).read_text(encoding="utf-8"))
+        asked = self.asked = []
+
+        class Answer(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+
+            def do_POST(self):
+                asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(503 if len(asked) == 1 else 200)
+                self.end_headers()
+                if len(asked) > 1:
+                    with io.BytesIO() as out:
+                        with wave.open(out, "wb") as w:
+                            w.setnchannels(1)
+                            w.setsampwidth(2)
+                            w.setframerate(48000)
+                            w.writeframes(array.array("h", [1000, 1000, -900, -900] * 24000).tobytes())
+                        self.wfile.write(out.getvalue())
+
+            def log_message(self, *_):
+                pass
+
+        self.server = ThreadingHTTPServer((plan["host"], plan["port"]), Answer)
+        Thread(target=self.server.serve_forever, daemon=True).start()
+        FakeVox.last = self
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def wait(self, *_):
+        return 0
+
+
+VOX = {"ZOAWU_VOICE_CLI": "audiocpp_server.exe", "ZOAWU_VOICE_MODEL": "voxcpm2.gguf", "ZOAWU_VOICE_LICENSE": "apache_2_0", "ZOAWU_EAR_CLI": ""}
+
+
+class VoxTest(unittest.TestCase):
+    def test_a_mission_keeps_each_voice_and_gets_the_manner_in_brackets(self):
+        with tempfile.TemporaryDirectory() as raw, mock.patch.dict(lines.ENV, VOX), mock.patch.object(lines, "tie"), mock.patch.object(lines.subprocess, "Popen", FakeVox), redirect_stdout(io.StringIO()):
+            folder = Path(raw).resolve()
+            (folder / "lines.json").write_text(json.dumps({
+                "voices": {"ada": {"instruction": "A woman (tall) with a low voice", "seed": 5}},
+                "lines": [{"file": "a.wav", "voice": "ada", "says": "(sigh) Who is there?", "how": "tense"}],
+            }), encoding="utf-8")
+            lines.main(str(folder / "lines.json"))
+            sample, line = FakeVox.last.asked[1:]
+            self.assertEqual(sample, {"model": "voice", "input": "(A woman with a low voice)" + lines.SAMPLE, "seed": 5})
+            self.assertEqual((line["input"], line["seed"]), ("(tense)Who is there?", 5))
+            self.assertTrue(Path(line["voice_ref"]["path"]).is_file())
+            with wave.open(str(folder / "a.wav")) as w:
+                self.assertEqual((w.getframerate(), round(w.getnframes() / 24000)), (24000, 2))
+            self.assertEqual(json.loads((folder / "a.wav.json").read_text(encoding="utf-8"))["license"], "apache_2_0")
+
+    def test_somebody_in_a_film_sounds_the_same_in_every_line(self):
+        with tempfile.TemporaryDirectory() as raw, mock.patch.dict(lines.ENV, VOX), mock.patch.object(lines, "tie"), mock.patch.object(lines.subprocess, "Popen", FakeVox), redirect_stdout(io.StringIO()):
+            folder = Path(raw).resolve()
+            person = {"instruction": "A man", "seed": 3}
+            speech = lambda n, how: {"speech": {"file": f"{n}.wav", "says": f"This is line {n}.", "voice": {**person, "instruction": f"A man Here: {how}."}, "person": person, "how": how}}
+            (folder / "recipe.json").write_text(json.dumps({"motions": {"one": speech(1, "angry"), "two": speech(2, "afraid")}}), encoding="utf-8")
+            say.main(str(folder / "recipe.json"))
+            asked = FakeVox.last.asked[1:]
+            self.assertEqual([a["input"] for a in asked], ["(A man)" + lines.SAMPLE, "(angry)This is line 1.", "(afraid)This is line 2."])
+            self.assertEqual(asked[1]["voice_ref"], asked[2]["voice_ref"])
+            before = FakeVox.last
+            say.main(str(folder / "recipe.json"))
+            self.assertIs(FakeVox.last, before)
+
+    def test_a_voice_of_another_program_is_not_taken_over(self):
+        asked = {"instruction": "A man", "seed": 3}
+        self.assertNotEqual(lines.named(asked, lines.Speaker.kind), lines.named(asked, lines.Vox.kind))
+
+    def test_half_the_samples_keep_a_low_tone_and_lose_a_hiss(self):
+        self.assertEqual(set(lines.halved(array.array("h", [1000] * 400))[4:-4]), {1000})
+        self.assertLess(max(map(abs, lines.halved(array.array("h", [1000, -1000] * 200))[4:-4])), 40)
 
 
 class VoiceLinesTest(unittest.TestCase):

@@ -249,7 +249,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
     const motions = Object.fromEntries(
       recipe.beats.flatMap((beat) => {
         const speech = this.speech(root, beat);
-        return speech ? [[beat.id, { speech: { file: path.posix.basename(voiceOf(id, beat)), ...speech } }]] : [];
+        return speech ? [[beat.id, { speech: { file: path.posix.basename(voiceOf(id, beat)), ...speech, ...this.manner(root, beat) } }]] : [];
       }),
     );
     const file = root.resolveRelative(`film/voice/${id}.lines.json`);
@@ -259,12 +259,20 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   }
 
   private speech(root: SafePathBroker, beat: FilmBeat) {
-    if (!beat.says) return undefined;
+    const voice = this.person(root, beat);
+    return beat.says && voice ? { says: beat.says, voice: { ...voice, instruction: `${voice.instruction} ${tone(beat)}`.trim() } } : undefined;
+  }
+
+  /** The same voice as in `speech`, apart from the manner of this one line. A program that keeps voices finds the person by it. */
+  private manner(root: SafePathBroker, beat: FilmBeat) {
+    return { person: this.person(root, beat), how: tone(beat).replace("Here: ", "") };
+  }
+
+  private person(root: SafePathBroker, beat: FilmBeat): Voice | undefined {
     const file = root.resolveRelative(`cast/${beat.who}.json`);
     if (!existsSync(file)) return undefined;
     const { story } = readStory(root);
-    const voice = soundsLike(CastRecipeSchema.parse(JSON.parse(readFileSync(file, "utf8"))), beat.who, story?.people.find((p) => p.id === beat.who));
-    return { says: beat.says, voice: { ...voice, instruction: `${voice.instruction} ${tone(beat)}`.trim() } };
+    return soundsLike(CastRecipeSchema.parse(JSON.parse(readFileSync(file, "utf8"))), beat.who, story?.people.find((p) => p.id === beat.who));
   }
 
   private recorded(root: SafePathBroker, file: string, beat: FilmBeat): string | undefined {

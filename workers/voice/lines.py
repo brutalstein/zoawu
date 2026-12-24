@@ -4,8 +4,9 @@ The list names the voices (`voices`: how each sounds, in words, and between whic
 Everybody keeps one voice: it is made once from its words, and all of their lines are spoken with it.
 Every take is listened to by a program that writes down what it hears. What cannot be understood is spoken again.
 
-  ZOAWU_VOICE_CLI      breeze-cli of Breeze-TTS-2.cpp; breeze-server lies next to it
-  ZOAWU_VOICE_MODEL    its model (.gguf). The model's license allows no commercial use, of recordings neither.
+  ZOAWU_VOICE_CLI      audiocpp_server of audio.cpp, with VoxCPM2 as its model,
+                       or breeze-cli of Breeze-TTS-2.cpp; breeze-server lies next to it
+  ZOAWU_VOICE_MODEL    its model (.gguf). Breeze's license allows no commercial use, of recordings neither.
   ZOAWU_VOICE_LICENSE  what its owner says of that. It goes into the slip next to a recording, for the release.
   ZOAWU_EAR_CLI        whisper-cli of whisper.cpp, and ZOAWU_EAR_MODEL its model. Without them nobody listens.
 
@@ -18,6 +19,7 @@ import concurrent.futures
 import ctypes
 import difflib
 import hashlib
+import io
 import json
 import math
 import os
@@ -56,14 +58,16 @@ def tie(program):
 class Speaker:
     """breeze-server, for as long as there is something to say."""
 
+    kind = None  # a voice that another program made is not taken over, since its license goes with it
+
     def __init__(self, voices):
+        self.voices = voices
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
-        cli = ENV["ZOAWU_VOICE_CLI"]
-        server = os.path.join(os.path.dirname(cli), "breeze-server" + os.path.splitext(cli)[1])
+        command = self.command(ENV["ZOAWU_VOICE_CLI"], ENV["ZOAWU_VOICE_MODEL"])
         self.program = subprocess.Popen(
-            [server, ENV["ZOAWU_VOICE_MODEL"], "--port", str(self.port), "--ws-port", "-1", "--parallel", str(STREAMS), "--voices-dir", voices],
+            command, cwd=os.path.dirname(command[0]) or None,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         try:
@@ -71,6 +75,10 @@ class Speaker:
         except BaseException:
             self.end()
             raise
+
+    def command(self, cli, model):
+        server = os.path.join(os.path.dirname(cli), "breeze-server" + os.path.splitext(cli)[1])
+        return [server, model, "--port", str(self.port), "--ws-port", "-1", "--parallel", str(STREAMS), "--voices-dir", self.voices]
 
     def ready(self):
         for _ in range(240):
@@ -83,17 +91,36 @@ class Speaker:
                 time.sleep(0.5)
         raise SystemExit("The voice program did not start.")
 
-    def say(self, **fields):
-        body = urllib.parse.urlencode(fields).encode()
+    def ask(self, body, kind):
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/audio/speech", body, {"Content-Type": kind})
         for _ in range(60):
             try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/v1/audio/speech", body, timeout=180) as answer:
-                    return array.array("h", answer.read())
+                with urllib.request.urlopen(request, timeout=180) as answer:
+                    return answer.read()
             except urllib.error.HTTPError as error:
-                if error.code != 409:
+                if error.code not in (409, 503):
                     raise
                 time.sleep(0.5)  # every stream is taken
         raise RuntimeError("the voice program is too busy")
+
+    def say(self, **fields):
+        return array.array("h", self.ask(urllib.parse.urlencode(fields).encode(), "application/x-www-form-urlencoded"))
+
+    def knows(self, name):
+        return os.path.exists(os.path.join(self.voices, name + ".breeze"))
+
+    def learn(self, name, sound):
+        """From now on `voice_id=name` speaks like this recording of SAMPLE."""
+        sample = os.path.join(self.voices, name + ".wav")
+        store(sample, sound)
+        with open(sample, "rb") as f:
+            clip = f.read()
+        line = "zoawu" + name
+        part = lambda key, more, data: f'--{line}\r\nContent-Disposition: form-data; name="{key}"{more}\r\n\r\n'.encode() + data + b"\r\n"
+        body = part("ref_audio", '; filename="v.wav"', clip) + part("ref_text", "", SAMPLE.encode()) + part("name", "", name.encode()) + f"--{line}--\r\n".encode()
+        ask = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/voices", body, {"Content-Type": f"multipart/form-data; boundary={line}"})
+        with urllib.request.urlopen(ask, timeout=120):
+            pass
 
     def end(self):
         self.program.terminate()
@@ -102,6 +129,64 @@ class Speaker:
         except subprocess.TimeoutExpired:
             self.program.kill()
             self.program.wait(5)
+
+
+class Vox(Speaker):
+    """audiocpp_server with VoxCPM2. It takes the manner in brackets before the words, and a recording as the voice."""
+
+    kind = "voxcpm2"
+
+    def command(self, cli, model):
+        plan = os.path.join(self.voices, "server.json")
+        with open(plan, "w", encoding="utf-8") as f:
+            json.dump({"host": "127.0.0.1", "port": self.port, "backend": "vulkan", "models": [{"id": "voice", "family": "voxcpm2", "path": model, "task": "tts", "mode": "offline"}]}, f)
+        return [cli, "--config", plan, "--no-ui"]
+
+    def say(self, text, seed, instruction="", voice_id=None):
+        # Its brackets are ours alone: a "(sigh)" in the words would be read as a manner or out loud.
+        plain = lambda s: " ".join(re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", s).split())
+        manner = plain(instruction)
+        order = {"model": "voice", "input": f"({manner}){plain(text)}" if manner else plain(text), "seed": seed}
+        if voice_id:
+            order["voice_ref"] = {"type": "path", "path": os.path.join(self.voices, voice_id + ".wav")}
+        with wave.open(io.BytesIO(self.ask(json.dumps(order).encode(), "application/json"))) as w:
+            if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, 48000):
+                raise RuntimeError("the voice program answered with an unknown kind of sound")
+            return halved(array.array("h", w.readframes(w.getnframes())))
+
+    def knows(self, name):
+        return os.path.exists(os.path.join(self.voices, name + ".wav"))
+
+    def learn(self, name, sound):
+        with tempfile.TemporaryDirectory(dir=self.voices) as here:
+            store(os.path.join(here, "v.wav"), sound)
+            os.replace(os.path.join(here, "v.wav"), os.path.join(self.voices, name + ".wav"))
+
+
+def speaker_of(voices):
+    """The program that this computer has, started."""
+    return (Vox if os.path.basename(ENV.get("ZOAWU_VOICE_CLI", "")).startswith("audiocpp") else Speaker)(voices)
+
+
+def halved(sound):
+    """From 48000 to 24000 samples a second. What is too high for that is taken out first, or it would hiss."""
+    s = array.array("h", [0] * 3) + sound + array.array("h", [0] * 4)
+    return array.array("h", (max(-32768, min(32767, (16 * s[i] + 9 * (s[i - 1] + s[i + 1]) - s[i - 3] - s[i + 3]) >> 5)) for i in range(3, len(s) - 4, 2)))
+
+
+def named(asked, kind):
+    """The file name of a voice. It changes with how the voice should sound and with the program that makes it."""
+    return "v" + hashlib.sha256(json.dumps([asked, SAMPLE, *([kind] if kind else [])]).encode()).hexdigest()[:16]
+
+
+def cast(speaker, folder, name, asked):
+    """Finds the voice of somebody, unless it is there."""
+    if speaker.knows(name):
+        return
+    _, sound = best(speaker, folder, SAMPLE, asked["seed"], between=asked.get("pitch"), instruction=asked["instruction"])
+    if sound is None:
+        raise RuntimeError("no voice came for: " + asked["instruction"])
+    speaker.learn(name, sound)
 
 
 def words(text):
@@ -221,31 +306,12 @@ def main(path):
             owed.append((line, file, order))
     if not owed:
         return
-    names = {who: "v" + hashlib.sha256(json.dumps([wanted["voices"][who], SAMPLE]).encode()).hexdigest()[:16] for who in {line["voice"] for line, _, _ in owed}}
-    speaker = Speaker(voices)
+    speaker = speaker_of(voices)
+    names = {who: named(wanted["voices"][who], speaker.kind) for who in {line["voice"] for line, _, _ in owed}}
     try:
         speaker.ready()
         with concurrent.futures.ThreadPoolExecutor(STREAMS) as pool:
-
-            def voice(who):
-                name, asked = names[who], wanted["voices"][who]
-                if os.path.exists(os.path.join(voices, name + ".breeze")):
-                    return
-                clear, sound = best(speaker, folder, SAMPLE, asked["seed"], between=asked.get("pitch"), instruction=asked["instruction"])
-                if sound is None:
-                    raise RuntimeError(f"no voice came for {who}")
-                sample = os.path.join(voices, name + ".wav")
-                store(sample, sound)
-                with open(sample, "rb") as f:
-                    clip = f.read()
-                line = "zoawu" + name
-                part = lambda key, more, data: f'--{line}\r\nContent-Disposition: form-data; name="{key}"{more}\r\n\r\n'.encode() + data + b"\r\n"
-                body = part("ref_audio", '; filename="v.wav"', clip) + part("ref_text", "", SAMPLE.encode()) + part("name", "", name.encode()) + f"--{line}--\r\n".encode()
-                ask = urllib.request.Request(f"http://127.0.0.1:{speaker.port}/v1/voices", body, {"Content-Type": f"multipart/form-data; boundary={line}"})
-                with urllib.request.urlopen(ask, timeout=120):
-                    pass
-
-            list(pool.map(voice, {name: who for who, name in names.items()}.values()))
+            list(pool.map(lambda of: cast(speaker, folder, of[0], wanted["voices"][of[1]]), {name: who for who, name in names.items()}.items()))
 
             def speak(job):
                 line, file, order = job

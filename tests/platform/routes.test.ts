@@ -1,11 +1,14 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ZoawuEngine } from "@zoawu/core";
-import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
+import { startLocalDaemon, Tools, type StartedDaemon } from "@zoawu/local-daemon";
+import { localTools } from "@zoawu/engine-adapters";
+import { Kits } from "../../services/local-daemon/src/runtime/kits.js";
 import { fakeEditor, testServices } from "../support/doubles.js";
 import { design, FLAT } from "../support/arcade.js";
 import { atoll } from "../support/atoll.js";
@@ -21,7 +24,7 @@ let game: string;
 
 const ROOMS = ["world", "cast", "film", "play"];
 const doors = (project: string, id: string): Array<[method: string, route: string]> => [
-  ["GET", "/v1/doctor"], ["GET", "/v1/projects"], ["GET", "/v1/tools"], ["POST", "/v1/tools/unreal/remove"], ["GET", "/v1/stock"], ["DELETE", "/v1/stock/pack.Weapons"], ["GET", "/v1/kits"], ["GET", "/v1/live"], ["GET", "/v1/events"], ["GET", "/v1/local-models"], ["GET", "/v1/providers/capabilities"],
+  ["GET", "/v1/doctor"], ["GET", "/v1/projects"], ["GET", "/v1/tools"], ["POST", "/v1/tools/voice/start"], ["POST", "/v1/tools/voice/stop"], ["POST", "/v1/tools/unreal/remove"], ["GET", "/v1/stock"], ["DELETE", "/v1/stock/pack.Weapons"], ["GET", "/v1/kits"], ["GET", "/v1/live"], ["GET", "/v1/events"], ["GET", "/v1/local-models"], ["GET", "/v1/providers/capabilities"],
   ["POST", "/v1/projects/create"], ["POST", "/v1/projects/adopt"], ["POST", "/v1/read"], ["POST", "/v1/tasks"], ["POST", "/v1/approvals"], ["GET", `/v1/tasks/${id}`], ["POST", `/v1/tasks/${id}/cancel`],
   ["GET", `/v1/projects/${project}`], ["PUT", `/v1/projects/${project}`], ["POST", `/v1/projects/${project}/back`],
   ...["tasks", "bible", "trash", "models", "story", ...ROOMS].map((what): [string, string] => ["GET", `/v1/projects/${project}/${what}`]),
@@ -48,7 +51,19 @@ beforeAll(async () => {
   writeFileSync(path.join(home, "game", "Game.uproject"), "{}");
   writeFileSync(path.join(home, "secret.json"), '{"secret":"not for you"}');
   engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: true });
-  daemon = await startLocalDaemon({ homeDir: home, engine, services: testServices(engine), programs: { openEditor: fakeEditor, bringPlayer: () => undefined } });
+  const services = testServices(engine);
+  const get = vi.fn<typeof fetch>()
+    .mockImplementationOnce(async (_, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    }))
+    .mockResolvedValueOnce(new Response("new"));
+  const kits = new Kits(home, [{
+    id: "voice",
+    files: [{ url: "https://example.invalid/voice", to: "voice.exe", bytes: 3, sha256: createHash("sha256").update("new").digest("hex") }],
+    card: { name: "New voice", cli: "voice.exe", model: "voice.exe", license: "apache_2_0" },
+  }], get, undefined, async () => 20e9);
+  services.tools = new Tools(home, localTools(() => undefined).filter(({ id }) => id === "voice"), undefined, kits);
+  daemon = await startLocalDaemon({ homeDir: home, engine, services, programs: { openEditor: fakeEditor, bringPlayer: () => undefined } });
   game = engine.adoptProject({ name: "Doors", root_path: path.join(home, "game"), engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
 });
 afterAll(async () => {
@@ -59,6 +74,28 @@ afterAll(async () => {
 
 describe("the doors of the daemon", () => {
   const post = (route: string, body: object) => knock("POST", route, { token: daemon.token, body: JSON.stringify(body) });
+
+  it("shows a kit's size, replaces an old voice, stops and continues, and removes it", async () => {
+    const at = "/v1/tools/voice";
+    const get = async (again = false) => JSON.parse((await knock("GET", `/v1/tools${again ? "?again=1" : ""}`, { token: daemon.token })).text).tools[0];
+    expect(await get()).toMatchObject({ state: "missing", action: "Install", kit: { bytes: 3 } });
+    const folder = path.join(home, "tools", "voice");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "old.exe"), "old");
+    writeFileSync(path.join(folder, "voice.json"), JSON.stringify({ name: "Breeze", cli: "old.exe", model: "old.exe", license: "non_commercial" }));
+    expect(await get()).toMatchObject({ state: "ready", action: "Replace", note: expect.stringContaining("Recordings of this voice program may not be sold.") });
+    const started = await post(`${at}/start`, {});
+    expect(started.status).toBe(200);
+    expect(JSON.parse(started.text).tools[0].kit.progress).toEqual({ done: 0 });
+    expect((await post(`${at}/remove`, {})).status).toBe(409);
+    expect((await post(`${at}/stop`, {})).status).toBe(200);
+    await expect.poll(get).toMatchObject({ state: "ready", action: "Continue", kit: { progress: { problem: "Download stopped." } } });
+    expect((await post(`${at}/start`, {})).status).toBe(200);
+    await expect.poll(get).toMatchObject({ state: "ready", note: "New voice", removal: "Remove" });
+    expect((await get()).action).toBeUndefined();
+    expect((await post(`${at}/remove`, {})).status).toBe(200);
+    expect(await get()).toMatchObject({ state: "missing", action: "Install" });
+  });
 
   it("keeps the endpoint file private and removes it on shutdown", async () => {
     const otherHome = path.join(home, "endpoint-test");

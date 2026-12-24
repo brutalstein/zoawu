@@ -1,10 +1,13 @@
-import { AndroidLogo, Browser, Cube, Ear, MusicNotes, Waveform, type Icon } from "@phosphor-icons/react";
+import { AndroidLogo, Browser, Cube, Ear, Image, MusicNotes, SpeakerHigh, Waveform, type Icon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { signOf } from "./signs";
 
 /** Tools that have no sign of their own. */
 const PLAIN: Record<string, [icon: Icon, tile: string]> = {
   voice: [Waveform, "linear-gradient(#ff8fa8, #d2466e)"],
+  effects: [SpeakerHigh, "linear-gradient(#71c5d1, #387884)"],
+  pictures: [Image, "linear-gradient(#c394e8, #8152ae)"],
+  shapes: [Cube, "linear-gradient(#6dbaa8, #3f786c)"],
   "ace-step": [MusicNotes, "linear-gradient(#7fb4ff, #3d6fd6)"],
   ear: [Ear, "linear-gradient(#a48dff, #6446dc)"],
   android: [AndroidLogo, "linear-gradient(#4fd68c, #1c9a5b)"],

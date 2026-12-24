@@ -29,6 +29,7 @@ const STATES: Record<ToolStatus["state"], string> = {
   stopped: "Not running",
   missing: "Not installed",
 };
+const fetching = (tool: ToolStatus) => Boolean(tool.kit?.progress && !tool.kit.progress.problem);
 
 /** The tools of this computer, asked again whenever the person comes back from installing or signing in. */
 export function useTools(notify: (message: string) => void) {
@@ -46,6 +47,24 @@ export function useTools(notify: (message: string) => void) {
     addEventListener("focus", back);
     return () => removeEventListener("focus", back);
   }, [load]);
+  const downloading = tools?.some(fetching);
+  useEffect(() => {
+    if (!downloading || busy) return;
+    let gone = false, timer: ReturnType<typeof setTimeout>;
+    const ask = async () => {
+      try {
+        const answer = await studioApi.tools(false);
+        if (gone) return;
+        setTools(answer.tools);
+        if (!answer.tools.some(fetching)) return;
+      } catch {
+        if (gone) return;
+      }
+      timer = setTimeout(ask, 1000);
+    };
+    timer = setTimeout(ask, 1000);
+    return () => { gone = true; clearTimeout(timer); };
+  }, [downloading, busy]);
   const act = async (id: string, work: Promise<{ tools: ToolStatus[] }>) => {
     setBusy(id);
     try {
@@ -59,8 +78,10 @@ export function useTools(notify: (message: string) => void) {
   return {
     tools,
     busy,
+    load,
     allow: (id: string, on: boolean) => void act(id, studioApi.allowTool(id, on)),
     start: (id: string) => void act(id, studioApi.startTool(id)),
+    stop: (id: string) => void act(id, studioApi.stopTool(id)),
     remove: (id: string) => void act(id, studioApi.removeTool(id)),
   };
 }
@@ -75,6 +96,16 @@ export const mindsOf = (tools: readonly ToolStatus[] | undefined, models: readon
 /** The one next step that brings a tool to work, or nothing when it does. */
 function Bring({ tool, desk }: { tool: ToolStatus; desk: ToolDesk }) {
   const busy = desk.busy === tool.id;
+  if (tool.kit && (fetching(tool) || tool.action)) {
+    return fetching(tool) ? (
+      <button type="button" className="btn" disabled={busy} onClick={() => desk.stop(tool.id)}>Stop</button>
+    ) : (
+      <div>
+        <button type="button" className="btn" disabled={busy} onClick={() => desk.start(tool.id)}>{tool.action}</button>
+        <small>{(tool.kit.bytes / 1e9).toFixed(1)} GB download</small>
+      </div>
+    );
+  }
   if (tool.state === "ready" && !tool.sends) return null;
   if (tool.state === "ready" || tool.state === "off") {
     const on = tool.state === "ready";
@@ -105,9 +136,10 @@ const Works = ({ state }: { state: ToolStatus["state"] }) => (
 const room = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : "under 1 MB");
 
 /** What takes up room on this computer. While folders are being measured it asks again. */
-function useStock(notify: (message: string) => void) {
+function useStock(notify: (message: string) => void, installed: string | undefined, reload: () => void) {
   const [stock, setStock] = useState<Stock>();
   const [going, setGoing] = useState<string>();
+  useEffect(() => setStock(undefined), [installed]);
   useEffect(() => {
     if (stock && !stock.measuring) return;
     const wait = setTimeout(() => studioApi.stock().then(setStock, (e: Error) => notify(e.message)), stock ? 1500 : 0);
@@ -122,6 +154,7 @@ function useStock(notify: (message: string) => void) {
         setGoing(item.id);
         try {
           setStock(await studioApi.removeStock(item.id));
+          if (item.kind === "program") reload();
           notify(`${item.name} is deleted.`);
         } catch (error) {
           notify(error instanceof Error ? error.message : String(error));
@@ -297,7 +330,8 @@ export function ToolsRoom(props: {
 }) {
   const { desk, project, notify } = props;
   const [report, setReport] = useState<DoctorData>();
-  const space = useStock(notify);
+  const installed = desk.tools?.filter((tool) => tool.kit && tool.state === "ready").map(({ id, note }) => `${id}:${note}`).join("|");
+  const space = useStock(notify, installed, () => desk.load(true));
   useEffect(() => {
     studioApi.doctor().then(setReport, (e: Error) => notify(e.message));
   }, []);
@@ -356,17 +390,29 @@ export function ToolsRoom(props: {
                           {tool.name} {tool.version && <small>{tool.version}</small>} {space.stock?.programs[tool.id] !== undefined && <small>{room(space.stock.programs[tool.id]!)}</small>}
                         </strong>
                         <p>{tool.does}</p>
-                        {tool.state !== "ready" && tool.state !== "off" && <small>{STATES[tool.state]}. {tool.note}</small>}
+                        {!fetching(tool) && tool.state !== "ready" && tool.state !== "off" && <small>{STATES[tool.state]}. {tool.note}</small>}
                         {(tool.state === "ready" || tool.state === "off") && (tool.note || tool.sends) && (
                           <small>
                             {tool.note} {tool.sends && `${tool.sends} ${tool.state === "ready" ? "go" : "would go"} to its service.`}
                           </small>
                         )}
+                        {tool.kit?.progress && (tool.kit.progress.problem ? (
+                          <small role="status">{tool.kit.progress.problem}</small>
+                        ) : (
+                          <>
+                            <small>{tool.kit.progress.done === tool.kit.bytes ? "Getting it ready…" : `Downloading… ${Math.floor(100 * tool.kit.progress.done / tool.kit.bytes)}%`}</small>
+                            <progress className="kit-progress" aria-label={`Downloading ${tool.name}`} value={tool.kit.progress.done} max={tool.kit.bytes} />
+                          </>
+                        ))}
                       </div>
                       <div className="tool-acts">
                         <Bring tool={tool} desk={desk} />
                         {tool.removal && (
-                          <button type="button" className="btn" aria-label={`${tool.removal}: ${tool.name}`} disabled={desk.busy === tool.id} onClick={() => desk.remove(tool.id)}>
+                          <button type="button" className="btn" aria-label={`${tool.removal}: ${tool.name}`} disabled={desk.busy === tool.id} onClick={() => (
+                            tool.kit
+                              ? askSure(`Remove ${tool.name}?`, "You can install it again here.", "Remove", () => desk.remove(tool.id))
+                              : desk.remove(tool.id)
+                          )}>
                             {tool.removal}
                           </button>
                         )}

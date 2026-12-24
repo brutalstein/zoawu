@@ -1,10 +1,10 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { lstat, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Stock, StockItem } from "@zoawu/contracts";
 import { OrchestratorError, SafePathBroker } from "@zoawu/core";
 import { OLLAMA, packsOf, playBook } from "@zoawu/engine-adapters";
-import { earProgram, musicProgram, voiceProgram, type Tools } from "./tools.js";
+import { musicProgram, program, type Tools } from "./tools.js";
 
 const FRESH_MS = 10 * 60_000;
 const HANDS = 16;
@@ -44,15 +44,16 @@ interface Thing extends Omit<StockItem, "bytes" | "shared"> {
 
 /** What Zoawu keeps on this computer beside the games, how much room it takes, and how it goes. */
 export class StockRoom {
-  private readonly sizes = new Map<string, { at: number; size?: Size }>();
+  private readonly sizes = new Map<string, { at: number; stamp?: string; size?: Size }>();
   private turn: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly homeDir: string, private readonly tools: Tools) {}
 
   async list(): Promise<Stock> {
     const things = await this.things();
-    const items = things.map(({ remove: _, size, ...thing }) => ({ ...thing, ...((typeof size === "function" ? this.measured(size()) : size) ?? { bytes: null, shared: null }) }));
+    const items = things.map(({ remove: _, size, ...thing }) => ({ ...thing, ...((typeof size === "function" ? this.measured(size(), thing.kind === "program") : size) ?? { bytes: null, shared: null }) }));
     const programs = Object.fromEntries(this.tools.folders().map(([id, folder]) => [id, this.measured(folder)]).flatMap(([id, size]) => (size ? [[id, (size as Size).bytes + (size as Size).shared]] : [])));
+    for (const item of items) if (item.kind === "program" && item.bytes !== null) programs[item.id.slice("program.".length)] = item.bytes + (item.shared ?? 0);
     return { items, programs, measuring: [...this.sizes.values()].some((s) => !s.size) };
   }
 
@@ -65,16 +66,19 @@ export class StockRoom {
   }
 
   /** Big folders take a while: the first call answers nothing and begins, one folder after the other. */
-  private measured(folder: string): Size | undefined {
+  private measured(folder: string, changes = false): Size | undefined {
     const known = this.sizes.get(folder);
-    if (known && (!known.size || Date.now() - known.at < FRESH_MS)) return known.size;
-    const next = { at: Date.now(), ...(known?.size && { size: known.size }) };
+    const info = changes && statSync(folder, { throwIfNoEntry: false });
+    const stamp = info ? `${info.dev}:${info.ino}:${info.mtimeMs}` : undefined;
+    const same = known?.stamp === stamp ? known : undefined;
+    if (same && (!same.size || Date.now() - same.at < FRESH_MS)) return same.size;
+    const next = { at: Date.now(), ...(stamp !== undefined && { stamp }), ...(same?.size && { size: same.size }) };
     this.sizes.set(folder, next);
     this.turn = this.turn.then(async () => {
       const size = await sizeOf(folder).catch(() => ({ bytes: 0, shared: 0 }));
-      if (this.sizes.get(folder) === next) this.sizes.set(folder, { at: Date.now(), size });
+      if (this.sizes.get(folder) === next) this.sizes.set(folder, { ...next, at: Date.now(), size });
     });
-    return known?.size;
+    return same?.size;
   }
 
   private async things(): Promise<Thing[]> {
@@ -83,21 +87,28 @@ export class StockRoom {
 
   private programs(): Thing[] {
     const of = [
-      ["voice", "Voice studio", voiceProgram, "Spoken lines are recorded with it."],
-      ["ear", "Speech check", earProgram, "Listens to recorded lines and finds words that went wrong."],
-      ["music", "Music studio", musicProgram, "Missions get their music from it."],
+      ["voice", "Voice studio", "Spoken lines are recorded with it."],
+      ["ear", "Speech check", "Listens to recorded lines and finds words that went wrong."],
+      ["music", "Music studio", "Missions get their music from it."],
+      ["effects", "Sound effects", "Makes short sounds."],
+      ["pictures", "Pictures", "Draws pictures."],
+      ["shapes", "Shapes", "Makes 3D models."],
     ] as const;
-    return of.flatMap(([kind, name, find, about]) => {
-      const found = find(this.homeDir);
+    return of.flatMap(([kind, name, about]) => {
+      const found = kind === "music" ? musicProgram(this.homeDir) : program(this.homeDir, kind);
       if (!found) return [];
-      const program = "python" in found ? found.root : path.dirname(found.model), own = path.join(this.homeDir, "tools", kind);
-      const inside = !path.relative(own, program).startsWith("..") && !path.isAbsolute(path.relative(own, program));
+      const location = "python" in found ? found.root : found.model, own = path.join(this.homeDir, "tools", kind);
+      const relative = path.relative(own, location);
+      const inside = relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
       return [{
         id: `program.${kind}`, name, kind: "program" as const, needed: true,
-        about: `${about} ${found.name}.${inside ? "" : ` The program itself lies in ${program}. Zoawu did not put it there and leaves it; delete that folder by hand.`}`,
-        back: "Set it up again as its guide says, under Tools.",
+        about: `${about} ${found.name}.${inside ? "" : ` The program itself lies in ${"python" in found ? location : path.dirname(location)}. Zoawu did not put it there and leaves it; delete that folder by hand.`}`,
+        back: this.tools.hasKit(kind) ? "Install it again under Tools." : "Set it up again as its guide says, under Tools.",
         size: () => own,
-        remove: () => this.away(this.homeDir, `tools/${kind}`),
+        remove: () => {
+          if (this.tools.fetching(kind)) throw new OrchestratorError("KIT_BUSY", "Stop the download before removing this program.");
+          return this.away(this.homeDir, `tools/${kind}`);
+        },
       }];
     });
   }

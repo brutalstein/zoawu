@@ -5,7 +5,7 @@ import type { SafePathBroker } from "../storage/path-broker.js";
 import { PolicyViolationError, type PolicyBroker } from "./policy-and-ledger.js";
 
 /** What the owner wrote about the program that made a recording. */
-function recordingLicense(said: unknown): LicenseClassification {
+export function recordingLicense(said: unknown): LicenseClassification {
   if (typeof said === "string") said = said.toLowerCase();
   if (said === "commercial") return "proprietary_cleared";
   const license = LicenseClassificationSchema.safeParse(said).data ?? "unknown";
