@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastDeed, report, say, settled, type Said, type ToolLine } from "../../services/local-daemon/src/play/talk.js";
+import { lastDeed, parseQuestions, report, say, settled, type Said, type ToolLine } from "../../services/local-daemon/src/play/talk.js";
 
 describe("the chat about a mission", () => {
   const card = (): ToolLine => ({ at: 0, who: "tool", step: "voices", tool: "voice", command: "", lines: [] });
@@ -22,5 +22,26 @@ describe("the chat about a mission", () => {
   it("hands the answers on with the wish", () => {
     expect(settled("An island", [])).toBe("An island");
     expect(settled("An island", [{ ask: "When?", answer: "Night" }])).toBe("An island\n\nSettled with the person:\n- When? Night");
+  });
+  it("cleans raw questions without throwing away overlong answers, and rejects unusable shapes", () => {
+    expect(parseQuestions({ questions: [] })).toEqual([]);
+    expect(parseQuestions({
+      questions: [
+        { ask: "  When?  ", options: ["Day", "Day", "x".repeat(80), "Night", "Dawn", "Extra"] },
+        { ask: "When?", options: ["Duplicate", "Question"] },
+        { ask: "Too few", options: ["Only one"] },
+        { ask: "Where?", options: ["Dock", "Villa"] },
+        { ask: "Mood?", options: ["Calm", "Tense"] },
+        { ask: "Guards?", options: ["Few", "Many"] },
+        { ask: "Fifth?", options: ["A", "B"] },
+      ],
+    })).toEqual([
+      { ask: "When?", options: ["Day", "x".repeat(60), "Night", "Dawn"] },
+      { ask: "Where?", options: ["Dock", "Villa"] },
+      { ask: "Mood?", options: ["Calm", "Tense"] },
+      { ask: "Guards?", options: ["Few", "Many"] },
+    ]);
+    expect(parseQuestions({ wrong: true })).toBeUndefined();
+    expect(parseQuestions({ questions: [{ ask: "Broken", options: ["Only one"] }] })).toBeUndefined();
   });
 });

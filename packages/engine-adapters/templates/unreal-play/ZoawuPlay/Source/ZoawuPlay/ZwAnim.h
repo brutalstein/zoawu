@@ -139,7 +139,7 @@ private:
 	{
 		const UAnimSequence* Is = nullptr;
 		const UAnimSequence* Was = nullptr;
-		float Time = 0, WasTime = 0, Into = 1, Stays = 0;
+		float Time = 0, WasTime = 0, Into = 1, Over = 1.1f, Stays = 0;
 		bool bBreak = false;
 	};
 	FStanding Standing, Left;
@@ -160,7 +160,7 @@ private:
 	float Lowered = 0, Gripping = 0, Out = 0;
 	FVector SeatFrom = FVector::ZeroVector;
 	float SeatHigh = 0, SeatFor = 0;
-	bool bSeat = false;
+	bool bSeat = false, bSeen = true;
 
 	TArray<FPlaying> Playing;
 	TArray<FZwLayer, TInlineAllocator<8>> Steps;

@@ -50,6 +50,9 @@
   scrollbar-width: thin;
   scrollbar-color: var(--fill-3) transparent;
 }
+.chat-log:focus-visible {
+  outline-offset: -2px;
+}
 /* What there is stands at the bottom, where the next line comes. */
 .chat-log > :first-child {
   margin-top: auto;
@@ -77,6 +80,7 @@
 }
 .chat-pair {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .chat-pair [data-who="you"] {
@@ -115,7 +119,7 @@
 .chat-work code {
   min-width: 0;
   overflow: hidden;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 0.72rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -160,18 +164,23 @@
   max-height: 220px;
   margin: 0 12px 12px 46px;
   overflow-y: auto;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 0.766rem;
   overflow-wrap: anywhere;
 }
 .chat-ask {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 16px;
   border-radius: 18px;
   background: var(--fill-2);
 }
+.chat-ask:focus:not(:focus-visible) {
+  outline: none;
+}
 .chat-ask h2 {
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 .chat-ask > small {
@@ -179,9 +188,12 @@
 }
 .chat-options {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .chat-options button {
+  min-width: 0;
+  max-width: 100%;
   min-height: 42px;
   padding: 8px 14px;
   border: 0;
@@ -189,14 +201,19 @@
   background: var(--fill-2);
   font-weight: 550;
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background 0.15s, transform 0.3s var(--spring);
 }
-.chat-options button:hover {
+.chat-options button:hover:not(:disabled) {
   background: var(--fill-3);
 }
-.chat-options button:active {
+.chat-options button:active:not(:disabled) {
   transform: scale(0.98);
+}
+.chat-options button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .chat-ask form {
   position: relative;
@@ -228,9 +245,11 @@
 }
 .chat-end {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   justify-items: start;
   padding: 6px 4px 2px;
+  overflow-wrap: anywhere;
   line-height: 1.5;
 }
 .chat-write {
@@ -243,7 +262,7 @@ p.chat-write {
   padding: 14px 16px;
 }
 form.chat-write:focus-within {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 .chat-write textarea,
 .chat-write textarea:hover {
@@ -262,7 +281,11 @@ form.chat-write:focus-within {
 }
 .chat-write small {
   flex: 1;
-  color: var(--faint);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat-send {
   display: grid;

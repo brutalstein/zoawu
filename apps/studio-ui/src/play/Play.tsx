@@ -34,12 +34,13 @@ interface PlayProps {
 export function Play(props: PlayProps) {
   const { projectId, notify } = props;
   const [id, setId] = useState<string>();
-  const [missions, setMissions] = useState<Array<{ id: string; title: string }>>([]);
+  const [missions, setMissions] = useState<Array<{ id: string; title: string; people: number }>>([]);
   const [listVersion, setListVersion] = useState(0);
   const [state, setState] = useState<PlayState>();
   const [plan, setPlan] = useState<SitePlan>();
   const [pending, setPending] = useState(false);
   const acting = useRef(false);
+  const stateVersion = useRef(0);
   const selected = useRef(id);
   selected.current = id;
   const say = useCallback((error: unknown) => notify(error instanceof Error ? error.message : String(error)), [notify]);
@@ -49,7 +50,8 @@ export function Play(props: PlayProps) {
       () => playApi.list(projectId),
       (all) => {
         setMissions(all);
-        setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now) ?? all[0])?.id ?? "mission");
+        const asking = (m: (typeof all)[number]) => "asks" in m && Array.isArray(m.asks) && m.asks.length > 0;
+        setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now || asking(m)) ?? all[0])?.id ?? "mission");
       },
       LOOK_MS,
       say,
@@ -60,18 +62,21 @@ export function Play(props: PlayProps) {
     if (!id) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
-    const look = () => void playApi.state(projectId, id).then(
-      (next) => {
-        if (stopped) return;
-        setState(next);
-        if (next.now) timer = setTimeout(tick, LOOK_MS);
-      },
-      (error: unknown) => {
-        if (stopped) return;
-        say(error);
-        timer = setTimeout(tick, LOOK_MS);
-      },
-    );
+    const look = () => {
+      const at = stateVersion.current;
+      void playApi.state(projectId, id).then(
+        (next) => {
+          if (stopped) return;
+          if (stateVersion.current === at) setState(next);
+          if (next.now || stateVersion.current !== at) timer = setTimeout(tick, LOOK_MS);
+        },
+        (error: unknown) => {
+          if (stopped) return;
+          say(error);
+          timer = setTimeout(tick, LOOK_MS);
+        },
+      );
+    };
     const tick = () => {
       if (document.hidden && now) timer = setTimeout(tick, LOOK_MS);
       else look();
@@ -90,18 +95,23 @@ export function Play(props: PlayProps) {
       () => playApi.read(projectId, id),
       ({ plan }) => {
         setPlan(plan);
-        setMissions((all) => [...all.filter((m) => m.id !== id), { id, title: plan.title }].sort((a, b) => a.id.localeCompare(b.id)));
+        setMissions((all) => [...all.filter((m) => m.id !== id), { id, title: plan.title, people: plan.people.length }].sort((a, b) => a.id.localeCompare(b.id)));
       },
       LOOK_MS,
     );
   }, [projectId, id, planned, now === "plan"]);
 
+  const hasPlan = planned || Boolean(plan) || missions.some((m) => m.id === id && m.people > 0);
   const words = useWords({ ...props, work: async (ask, mind) => {
     // A new mission is asked about first. A change of one that is there says what it wants.
-    const next = await (planned || now ? playApi.make : playApi.ask)(projectId, id!, { ask, ...mind });
-    if (selected.current === id) setState({ ...next, pictures: state?.pictures ?? [] });
+    const next = await (hasPlan || now ? playApi.make : playApi.ask)(projectId, id!, { ask, ...mind });
+    if (selected.current === id) {
+      stateVersion.current++;
+      setState((old) => ({ ...next, pictures: old?.pictures ?? [] }));
+    }
   } });
   const choose = (next: string) => {
+    stateVersion.current++;
     setState(undefined);
     setPlan(undefined);
     setHeld(undefined);
@@ -113,7 +123,10 @@ export function Play(props: PlayProps) {
     setPending(true);
     try {
       const next = await doing();
-      if (selected.current === id) setState((old) => ({ ...next, pictures: old?.pictures ?? [] }));
+      if (selected.current === id) {
+        stateVersion.current++;
+        setState((old) => ({ ...next, pictures: old?.pictures ?? [] }));
+      }
       if (cooldown) await new Promise((resolve) => setTimeout(resolve, cooldown));
     } catch (error) {
       say(error);
@@ -145,19 +158,22 @@ export function Play(props: PlayProps) {
       stop={() => void act(() => playApi.stop(projectId, id))}
       again={() => void act(() => {
         const { ask, mind } = state.wish ?? {};
+        const lastTool = state.talk?.findLast((s) => s.who === "tool");
+        if (!planned && ask && mind && lastTool?.step === "ask" && lastTool.ok !== true) return playApi.ask(projectId, id, { ask, ...mind });
         const stuck = STEPS.find(([s]) => !state.went.some((w) => w.step === s) && (s !== "plan" || state.wish))?.[0];
-        return !planned && ask && mind && !stuck ? playApi.ask(projectId, id, { ask, ...mind }) : playApi.make(projectId, id, { from: stuck ?? "place" });
+        return playApi.make(projectId, id, { from: stuck ?? "place" });
       })}
     />
   );
 
-  if (!planned && !missions.some((m) => m.id === id) && now !== "place") {
+  const other = missions.find((m) => m.id !== id && m.people > 0) ?? missions.find((m) => m.id !== id);
+  if (!hasPlan && now !== "place") {
     return (
       <div className="page play-first">
         {chat}
-        {missions[0] && !begun && !state.asks && (
-          <button type="button" className="btn" onClick={() => choose(missions[0]!.id)}>
-            Back to {missions[0].title}
+        {other && !begun && !state.asks && (
+          <button type="button" className="btn" onClick={() => choose(other.id)}>
+            Back to {other.title}
           </button>
         )}
       </div>

@@ -23,17 +23,17 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
   const wish = `${req.method ?? "GET"} ${action}`.trim();
   const make = (id: string, body: Record<string, unknown>, from?: PlayStep) => {
     plays.notLeaving(projectId, id);
-    if (body.ask) {
+    if (body.ask !== undefined) {
       const wish = { ask: briefOf({ brief: body.ask }), mind: mindOf(body) };
       plays.hear(projectId, id, wish.ask);
       if (plays.busy(projectId, id)) return plays.later(projectId, id, wish);
       return inBackground(projectId, plays.make(projectId, id, "plan", wish));
     }
     if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
-    if (body.answers) {
+    if (body.answers !== undefined) {
       inBackground(projectId, plays.make(projectId, id, "plan", plays.answered(projectId, id, AnswersSchema.parse(body.answers))));
     } else {
-      plays.read(projectId, id);
+      if (from !== "plan") plays.read(projectId, id);
       inBackground(projectId, plays.make(projectId, id, from));
     }
   };
@@ -65,7 +65,8 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
       const body = await readJsonBody(req), wish = { ask: briefOf({ brief: body.ask }), mind: mindOf(body) };
       if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
       plays.notLeaving(projectId, id);
-      plays.hear(projectId, id, wish.ask);
+      const before = plays.state(projectId, id), last = before.talk?.at(-1);
+      if (!(before.problem && before.wish?.ask === wish.ask && last?.who === "tool" && last.step === "ask" && last.ok !== true)) plays.hear(projectId, id, wish.ask);
       inBackground(projectId, plays.ask(projectId, id, wish));
       return answer(202, plays.state(projectId, id));
     }

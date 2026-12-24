@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync, utimesSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -10,7 +11,8 @@ import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, ZoawuEngine } from "@zoawu/core";
 import { bringPacks, bringPlay, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { recordLines } from "../../services/local-daemon/src/film/recordings.js";
-import { Plays, readTrial, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
+import { Plays, readTrial, type Asker, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
+import { playRoute } from "../../services/local-daemon/src/routes/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 import { speakLines, type Speaker } from "../../services/local-daemon/src/play/voices.js";
 import { composeMusic, type Composer } from "../../services/local-daemon/src/play/music.js";
@@ -164,7 +166,7 @@ describe("a mission on its way from a plan to a game", () => {
       done();
     }
   };
-  const plays = (player?: Player | null, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter) => {
+  const plays = (player?: Player | null, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter, asker?: Asker) => {
     const world = {
       list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
       create: (_: string, id: string, recipe: WorldRecipe) => recipes.set(id, recipe),
@@ -179,7 +181,7 @@ describe("a mission on its way from a plan to a game", () => {
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }), packageWindowsBuild: async () => ({ passed: !errors.length, outputTail: `Cooking\n${errors.join("\n")}` }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
-    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player === null ? undefined : player ?? winner, () => compiler ?? adapter);
+    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose }, player === null ? undefined : player ?? winner, () => compiler ?? adapter, undefined, asker);
   };
   const stock = () => {
     packsOf(playBook("goods"), playBook("looks")).forEach(pack);
@@ -635,5 +637,140 @@ describe("a mission on its way from a plan to a game", () => {
     await all.stopAll(projectId);
     expect([all.busy(projectId, "atoll"), (await again).problem]).toEqual([false, "Stopped."]);
     expect(() => all.read(projectId, "../x")).toThrow();
+  });
+
+  it("lists missions being asked about, recovers them after a restart, and blocks duplicate answers", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const mind = { tool: "claude" };
+    const all = plays(undefined, undefined, undefined, undefined, async () => {
+      await gate;
+      return [{ ask: "When?", options: ["Day", "Night"] }];
+    });
+    all.hear(projectId, "harbour", "A harbour at night");
+    const asking = all.ask(projectId, "harbour", { ask: "A harbour at night", mind });
+    expect(all.list(projectId)).toMatchObject([{ id: "harbour", title: "A harbour at night", people: 0, now: "ask" }]);
+    // A fresh Plays sees the daemon restart while asking, with wish and talk preserved.
+    expect(plays().list(projectId)).toMatchObject([{ id: "harbour", now: null, problem: "It was stopped before it was done." }]);
+    expect(plays().state(projectId, "harbour")).toMatchObject({ now: null, wish: { ask: "A harbour at night" }, problem: "It was stopped before it was done." });
+    release();
+    await asking;
+    expect(all.list(projectId)).toMatchObject([{ id: "harbour", now: null, asks: [{ ask: "When?", options: ["Day", "Night"] }] }]);
+    // Answers clear asks on disk immediately so a second submit fails even before make() runs, and survive a restart.
+    const wish = all.answered(projectId, "harbour", [{ ask: "When?", answer: "Night" }]);
+    expect(wish.ask).toContain("- When? Night");
+    expect(() => all.answered(projectId, "harbour", [{ ask: "When?", answer: "Day" }])).toThrow(/Nothing is asked/);
+    expect(plays().state(projectId, "harbour")).toMatchObject({ wish });
+    expect(plays().state(projectId, "harbour").asks).toBeUndefined();
+    const trash = new Trash();
+    all.remove(projectId, "harbour", trash);
+    expect(all.list(projectId)).toEqual([]);
+    await trash.settled();
+  });
+
+  it("empties queued wishes during ask, holds busy across chained runs, and scopes stopAll queues to one project", async () => {
+    stock();
+    const mind = { tool: "claude" };
+    // 1. Queued wish while asking folds into state.wish and empties the queue when questions come back.
+    let finishAsk!: () => void;
+    const askGate = new Promise<void>((resolve) => (finishAsk = resolve));
+    const withQuestions = plays(undefined, undefined, undefined, undefined, async () => {
+      await askGate;
+      return [{ ask: "Guards?", options: ["Light", "Heavy"] }];
+    });
+    const pendingAsk = withQuestions.ask(projectId, "dock", { ask: "Old dock", mind });
+    withQuestions.later(projectId, "dock", { ask: "In the rain", mind });
+    finishAsk();
+    const askedState = await pendingAsk;
+    expect(askedState.wish?.ask).toBe("Old dock\nIn the rain");
+    // Answering runs plan once — the queued wish was already folded in and emptied.
+    const runs: string[] = [];
+    const afterRestart = plays(undefined, async (_, { ask }) => (runs.push(ask), atoll()));
+    await afterRestart.make(projectId, "dock", "plan", afterRestart.answered(projectId, "dock", [{ ask: "Guards?", answer: "Heavy" }]));
+    expect(runs).toEqual(["Old dock\nIn the rain\n\nSettled with the person:\n- Guards? Heavy"]);
+
+    // 2. When ask returns no questions, stopAll waits through the chained make without a busy gap.
+    let planStarted!: () => void, planDone!: () => void;
+    const inPlan = new Promise<void>((resolve) => (planStarted = resolve));
+    const holdPlan = new Promise<void>((resolve) => (planDone = resolve));
+    const direct = plays(
+      undefined,
+      async (_, __, ___, signal) => {
+        planStarted();
+        await holdPlan;
+        signal.throwIfAborted();
+        return atoll();
+      },
+      undefined,
+      undefined,
+      async () => [],
+    );
+    const work = direct.ask(projectId, "pier", { ask: "Everything is settled", mind });
+    await inPlan;
+    expect(direct.busy(projectId, "pier")).toBe(true);
+    const stopping = direct.stopAll(projectId);
+    planDone();
+    await stopping;
+    expect((await work).problem).toBe("Stopped.");
+    expect(direct.busy(projectId, "pier")).toBe(false);
+
+    // 3. stopAll for another project does not wipe this project's queued follow-up.
+    let firstStarted!: () => void, releaseFirst!: () => void;
+    const started = new Promise<void>((resolve) => (firstStarted = resolve));
+    const hold = new Promise<void>((resolve) => (releaseFirst = resolve));
+    const seenWishes: string[] = [];
+    const queued = plays(undefined, async (_, { ask }) => {
+      seenWishes.push(ask);
+      if (seenWishes.length === 1) { firstStarted(); await hold; }
+      return atoll();
+    });
+    const making = queued.make(projectId, "hotel", "plan", { ask: "First wish", mind });
+    await started;
+    queued.later(projectId, "hotel", { ask: "Second wish", mind });
+    await queued.stopAll("other-project");
+    releaseFirst();
+    await making;
+    expect(seenWishes).toEqual(["First wish", "Second wish"]);
+  });
+
+  it("ignores late tell updates after a run ends and lets playRoute retry plan without a mission file", async () => {
+    stock();
+    let lateTell!: (said: string) => void;
+    const all = plays(undefined, async (_, __, ___, ____, tell) => {
+      lateTell = tell;
+      return atoll();
+    });
+    await all.make(projectId, "villa", "plan", { ask: "A villa", mind: { tool: "claude" } });
+    lateTell("Should not stick");
+    expect(all.state(projectId, "villa").doing).toBeUndefined();
+    expect(all.state(projectId, "villa").talk?.findLast((s) => s.who === "tool")?.lines).not.toContain("Should not stick");
+
+    // playRoute: POST /make { from: "plan" } works on a mission whose plan failed before play/<id>.json existed,
+    // and POST /ask retry after a failed ask does not duplicate the user's message.
+    const jobs: Promise<unknown>[] = [];
+    const failOnce = vi.fn<Asker>().mockImplementationOnce(async (_, __, signal) => {
+      await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      return [];
+    }).mockResolvedValueOnce([{ ask: "When?", options: ["Day", "Night"] }]);
+    const routed = plays(undefined, undefined, undefined, undefined, failOnce);
+    const route = playRoute(routed, (_p, work) => { jobs.push(work.catch(() => undefined)); });
+    const call = async (method: string, pathname: string, body?: unknown) => {
+      const stream = new PassThrough();
+      stream.end(body === undefined ? "" : JSON.stringify(body));
+      let status = 0, text = "";
+      const res = { writeHead(code: number) { status = code; return this; }, end(chunk = "") { text = String(chunk); return this; } } as unknown as ServerResponse;
+      await route(Object.assign(stream, { method, headers: {} }) as unknown as IncomingMessage, res, new URL(`http://127.0.0.1${pathname}`));
+      return { status, body: text ? JSON.parse(text) : undefined };
+    };
+    await call("POST", `/v1/projects/${projectId}/play/cliff/ask`, { ask: "A cliff house", tool: "claude" });
+    await call("POST", `/v1/projects/${projectId}/play/cliff/stop`);
+    await Promise.all(jobs.splice(0));
+    await call("POST", `/v1/projects/${projectId}/play/cliff/ask`, { ask: "A cliff house", tool: "claude" });
+    await Promise.all(jobs.splice(0));
+    expect(routed.state(projectId, "cliff").talk?.filter((s) => s.who === "you")).toHaveLength(1);
+    const makeRes = await call("POST", `/v1/projects/${projectId}/play/cliff/make`, { from: "plan" });
+    await Promise.all(jobs.splice(0));
+    expect(makeRes.status).toBe(202);
+    expect(routed.read(projectId, "cliff").plan.title).toBe("Still Water");
   });
 });

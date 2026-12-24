@@ -121,14 +121,17 @@ export interface MoveBook {
 
 /** What of the book this game can play. A way that lacks a step is left out whole, or feet would stop in mid-air. */
 export function chooseMoves(book: MoveBook, has: (asset: string) => boolean): Staging["moves"] {
+  const ok = (asset: string) => Boolean(asset) && has(asset);
   return {
     ways: Object.fromEntries(Object.entries(book.ways).flatMap(([name, w]) => {
-      const idle = w.idle.filter(has);
-      return idle.length && [...w.walk, ...w.jog].every(has) ? [[name, { ...w, idle, ...(w.breaks && { breaks: w.breaks.filter(has) }) }]] : [];
+      const idle = (w.idle ?? []).filter(ok);
+      const walk = w.walk ?? [], jog = w.jog ?? [];
+      return idle.length && walk.length && walk.every(ok) && jog.every(ok) ? [[name, { ...w, idle, walk, jog, ...(w.breaks && { breaks: w.breaks.filter(ok) }) }]] : [];
     })),
     acts: Object.fromEntries(Object.entries(book.acts).flatMap(([name, { clips, hold, or, ...how }]) => {
-      const clip = clips.find(has);
-      return clip ? [[name, { clip, ...how, ...(or && { or: or.filter(has) }), ...(hold && has(hold.mesh) && { hold }) }]] : [];
+      const rest = (or ?? []).filter(ok);
+      const clip = (clips ?? []).find(ok) ?? rest.shift();
+      return clip ? [[name, { clip, ...how, ...(or && { or: rest.filter((c) => c !== clip) }), ...(hold && ok(hold.mesh) && { hold }) }]] : [];
     })),
   };
 }
@@ -211,7 +214,7 @@ export function stageMission(mission: Mission, staging: Staging) {
     Paths: mission.paths.map((p) => ({ A: vector(p.a), B: vector(p.b), Wide: p.wide })),
     Goals: mission.goals.map((g) => ({ Id: g.id, Say: g.say, When: g.when, Optional: g.optional })),
     Moves: {
-      Ways: Object.fromEntries(Object.entries(staging.moves.ways).map(([name, w]) => [name, { Idle: w.idle, Breaks: w.breaks ?? [], Walk: w.walk, Jog: w.jog, Grips: w.grips ?? false }])),
+      Ways: Object.fromEntries(Object.entries(staging.moves.ways).map(([name, w]) => [name, { Idle: w.idle ?? [], Breaks: w.breaks ?? [], Walk: w.walk ?? [], Jog: w.jog ?? [], Grips: w.grips ?? false }])),
       Acts: Object.fromEntries(Object.entries(staging.moves.acts).map(([name, a]) => [name, { Clip: a.clip, Loop: a.loop ?? false, Upper: a.upper ?? false, Seat: a.seat ?? false, Back: a.back ?? false, Or: a.or ?? [],
         ...(a.hold && { Hold: { Mesh: a.hold.mesh, Up: a.hold.up ?? 0.5, Scale: a.hold.scale ?? 1, ...(a.hold.turn && { Turn: { Pitch: a.hold.turn.pitch, Yaw: a.hold.turn.yaw, Roll: a.hold.turn.roll } }) } }) }])),
     },
