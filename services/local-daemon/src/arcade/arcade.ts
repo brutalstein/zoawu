@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ArcadeDesignSchema, type ArcadeDesign, type Project } from "@zoawu/contracts";
@@ -77,6 +78,8 @@ export class Arcade {
   private readonly talks = new Map<string, Said[]>();
   /** What the person said while work went on. It is done right after. */
   private readonly next = new Map<string, Wish>();
+  /** Serializes first-time Android keystore creation across projects. */
+  private keying: Promise<void> = Promise.resolve();
 
   constructor(private readonly engine: ZoawuEngine, private readonly home: string, private readonly hands: ArcadeHands) {}
 
@@ -177,15 +180,27 @@ export class Arcade {
   /** Colours, music and title by hand: seen at once, and no mind is asked. */
   async tune(projectId: string, change: unknown): Promise<void> {
     if (this.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being changed already.");
-    const root = this.root(projectId), game = this.game(root), { state } = this.kept(root);
+    const root = this.root(projectId), game = this.game(root);
     if (!game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
     const { colors, music, title } = TuneSchema.parse(change), { design } = game;
     const next = { ...game, design: ArcadeDesignSchema.parse({ ...design, title: title ?? design.title, colors: { ...design.colors, ...colors }, music: { ...design.music, ...music } }) };
-    const html = await this.html(root, next, true);
-    if (this.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being changed already.");
-    this.keepGame(root, next);
-    this.keepPage(root, next.design, html);
-    this.keep(root, state, true);
+    let over!: () => void;
+    const run: Run = { end: new AbortController(), over: new Promise((resolve) => (over = resolve)) };
+    this.running.set(projectId, run);
+    try {
+      const html = await this.html(root, next, true);
+      run.end.signal.throwIfAborted();
+      this.keepGame(root, next);
+      this.keepPage(root, next.design, html);
+      this.keep(root, this.kept(root).state, true);
+    } finally {
+      const queued = !run.end.signal.aborted ? this.next.get(projectId) : undefined;
+      this.running.delete(projectId);
+      this.next.delete(projectId);
+      over();
+      // A wish queued during tune runs afterwards without holding PUT /design open.
+      if (queued) void this.wish(projectId, queued).catch(() => undefined);
+    }
   }
 
   /** Once more from where it stopped, or from a step that somebody names. */
@@ -226,15 +241,21 @@ export class Arcade {
   }
 
   private game(root: SafePathBroker): ArcadeGame | undefined {
+    const whole = root.resolveRelative(`${HOME}/game.json`);
+    if (existsSync(whole)) {
+      const parsed = JSON.parse(readFileSync(whole, "utf8")) as { design?: unknown; code?: unknown };
+      if (typeof parsed.code === "string") return { design: ArcadeDesignSchema.parse(parsed.design), code: parsed.code };
+    }
     const [design, code] = ["design.json", "game.js"].map((name) => root.resolveRelative(`${HOME}/${name}`));
     return existsSync(design!) && existsSync(code!) ? { design: ArcadeDesignSchema.parse(JSON.parse(readFileSync(design!, "utf8"))), code: readFileSync(code!, "utf8") } : undefined;
   }
   private keepGame(root: SafePathBroker, { design, code }: ArcadeGame): void {
+    // Drop stale builds first so a crash mid-save never leaves old binaries beside a new game.
+    rmSync(root.resolveRelative(`${HOME}/out`), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     mkdirSync(root.resolveRelative(HOME), { recursive: true });
+    writeFileAtomicSync(root.resolveRelative(`${HOME}/game.json`), JSON.stringify({ design, code }));
     writeFileAtomicSync(root.resolveRelative(`${HOME}/design.json`), JSON.stringify(design, null, 2));
     writeFileAtomicSync(root.resolveRelative(`${HOME}/game.js`), code);
-    // What was made of the game before is not this game.
-    rmSync(root.resolveRelative(`${HOME}/out`), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
   private keepPage(root: SafePathBroker, { id }: ArcadeDesign, html: string): void {
     mkdirSync(root.resolveRelative(`${HOME}/out`), { recursive: true });
@@ -407,9 +428,31 @@ export class Arcade {
         if ("missing" in kit) return [...made, `An Android app and Play Store bundle need ${kit.missing}`].join(". ");
         tell("Builds and signs the Android app and Play Store bundle");
         const { vault } = this.engine, name = "android.key";
-        const password = vault.get(name) ?? newKeyPassword();
-        vault.set(name, password);
-        await (this.hands.pack ?? packAndroid)({ kit, design, projectId, html, out: target("apk"), bundle: target("aab"), key: { file: path.join(this.home, "keys", "android.p12"), password }, signal });
+        const keyFile = path.join(this.home, "keys", "android.p12");
+        const keptPassword = vault.get(name);
+        if (existsSync(keyFile) && !keptPassword) {
+          throw new OrchestratorError("ANDROID_KEY_LOCKED", "The Android signing key exists, but its password is not in this computer's vault.");
+        }
+        if (!existsSync(keyFile) && vault.backendName === "memory-test-vault") {
+          throw new OrchestratorError("ANDROID_KEY_VAULT", "Android signing needs a persistent vault on this computer so the key password is not lost on restart.");
+        }
+        const password = keptPassword ?? newKeyPassword();
+        if (!keptPassword) vault.set(name, password);
+        const runPack = () => (this.hands.pack ?? packAndroid)({ kit, design, projectId, html, out: target("apk"), bundle: target("aab"), key: { file: keyFile, password }, signal });
+        if (!existsSync(keyFile)) {
+          const prev = this.keying;
+          let release!: () => void;
+          this.keying = prev.then(() => new Promise<void>((resolve) => (release = resolve)));
+          await prev;
+          try {
+            signal.throwIfAborted();
+            await runPack();
+          } finally {
+            release();
+          }
+        } else {
+          await runPack();
+        }
         return [...made, "Android app and Play Store bundle (signed with your Android key)"].join(". ");
       },
     };
@@ -437,8 +480,16 @@ export class Arcade {
 
   private shots(root: SafePathBroker, { pictures }: ArcadeTrial): void {
     const at = root.resolveRelative(`${HOME}/shots`);
-    rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-    mkdirSync(at, { recursive: true });
-    for (const { name, jpeg } of pictures) writeFileSync(root.resolveRelative(`${HOME}/shots/${name}.jpg`), jpeg);
+    const stageRel = `${HOME}/.shots.${randomBytes(4).toString("hex")}.tmp`;
+    const staging = root.resolveRelative(stageRel);
+    mkdirSync(staging, { recursive: true });
+    try {
+      for (const { name, jpeg } of pictures) writeFileAtomicSync(root.resolveRelative(`${stageRel}/${name}.jpg`), jpeg);
+      rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      renameSync(staging, at);
+    } catch (error) {
+      rmSync(staging, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      throw error;
+    }
   }
 }

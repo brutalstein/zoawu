@@ -30,7 +30,7 @@ const LOD_RATIOS = "0.6,0.35";
 export async function runBlenderScript(
   executable: string,
   runner: CommandRunner,
-  job: { script: string; args: string[]; cwd: string },
+  job: { script: string; args: string[]; cwd: string; signal?: AbortSignal | undefined },
 ) {
   const isolatedHome = mkdtempSync(path.join(os.tmpdir(), "zoawu-blender-env-"));
   try {
@@ -40,6 +40,7 @@ export async function runBlenderScript(
       {
         cwd: job.cwd,
         timeoutMs: 600_000,
+        ...(job.signal ? { signal: job.signal } : {}),
         env: {
           ...process.env,
           BLENDER_USER_RESOURCES: isolatedHome,
@@ -132,9 +133,10 @@ export class RealBlenderDccAdapter implements DccPort {
     pathBroker: SafePathBroker;
     sourceRelativePath: string;
     outputRelativePath: string;
-    maxTriangles?: number;
+    maxTriangles?: number | undefined;
     /** Also write LOD files and `preview.webp` beside the output. */
     withPreviewAndLods?: boolean;
+    signal?: AbortSignal | undefined;
   }): Promise<{
     mode: "real";
     outputPath: string;
@@ -171,6 +173,7 @@ export class RealBlenderDccAdapter implements DccPort {
       script: this.prepScriptPath,
       args,
       cwd: input.pathBroker.canonicalRoot,
+      ...(input.signal ? { signal: input.signal } : {}),
     });
 
     const combined = `${res.stdout}\n${res.stderr}`;
@@ -213,7 +216,7 @@ export class RealBlenderDccAdapter implements DccPort {
     };
   }
 
-  async normalizeAndValidateGlb(sourceBuffer: Buffer, budgetRules?: GlbBudgetRules) {
+  async normalizeAndValidateGlb(sourceBuffer: Buffer, budgetRules?: GlbBudgetRules, signal?: AbortSignal) {
     const tempWork = mkdtempSync(path.join(os.tmpdir(), "zoawu-dcc-buf-"));
     try {
       const broker = new SafePathBroker(tempWork);
@@ -222,8 +225,9 @@ export class RealBlenderDccAdapter implements DccPort {
         pathBroker: broker,
         sourceRelativePath: "input.glb",
         outputRelativePath: "output.glb",
-        maxTriangles: budgetRules?.maxTriangles,
+        ...(budgetRules?.maxTriangles !== undefined ? { maxTriangles: budgetRules.maxTriangles } : {}),
         withPreviewAndLods: true,
+        ...(signal ? { signal } : {}),
       });
       const outputBuffer = readFileSync(result.outputPath);
       const inspection = inspectGlbBuffer(outputBuffer, budgetRules);

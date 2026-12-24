@@ -179,6 +179,7 @@ export async function executeLeasedTask(
   services: LocalRuntimeServices,
   task: Task,
   workerId: string,
+  signal?: AbortSignal,
 ): Promise<{ task: Task; evidenceId: string }> {
   // Blender and Unity runs outlive the 30 s lease.
   const beat = setInterval(() => {
@@ -187,11 +188,16 @@ export async function executeLeasedTask(
     } catch {
       clearInterval(beat); // canceled or taken over
     }
-  }, 10_000);
+  }, 10_000).unref();
   try {
-    return await runTask(services, task, workerId);
+    return await runTask(services, task, workerId, signal);
   } catch (err) {
-    return failFrom(services, task, workerId, err);
+    try {
+      return failFrom(services, task, workerId, err);
+    } catch {
+      if (signal?.aborted) return { task, evidenceId: "" };
+      throw err;
+    }
   } finally {
     clearInterval(beat);
   }
@@ -201,7 +207,9 @@ async function runTask(
   services: LocalRuntimeServices,
   task: Task,
   workerId: string,
+  signal?: AbortSignal,
 ): Promise<{ task: Task; evidenceId: string }> {
+  signal?.throwIfAborted();
   const project = services.engine.getProject(task.project_id);
   const pathBroker = services.engine.getProjectPathBroker(task.project_id);
 
@@ -250,6 +258,7 @@ async function runTask(
         idempotencyKey: task.idempotency_key,
         capability: "primitive_prop",
         accessMode: "LOCAL",
+        ...(signal ? { signal } : {}),
         params: {
           asset_name: assetId,
           triangle_count:
@@ -259,6 +268,7 @@ async function runTask(
         },
       });
       handle = job;
+      signal?.throwIfAborted();
 
       if (job.status === "unknown" || (job.actualMicros === undefined && reservation.reserved_micros > 0)) {
         throw new OrchestratorError(
@@ -276,11 +286,13 @@ async function runTask(
       }
 
       const downloaded = await adapter.download(job.providerJobId);
+      signal?.throwIfAborted();
       const rawStored = services.engine.artifacts.put(downloaded.bytes);
 
       const normalized = await services.dcc.normalizeAndValidateGlb(downloaded.bytes, {
         maxTriangles,
-      });
+      }, signal);
+      signal?.throwIfAborted();
       if (!normalized.inspection.valid) {
         return services.engine.zdb.transaction(() => {
           services.engine.ledger.settle(reservation.reservation_id, actualMicros, job.providerJobId);
@@ -531,7 +543,8 @@ async function runTask(
   }
   if (sliceStep && nativeEngine.buildSlice) {
     try {
-      const built = await nativeEngine.buildSlice(sliceStep, pathBroker);
+      const built = await nativeEngine.buildSlice(sliceStep, pathBroker, true, signal);
+      signal?.throwIfAborted();
       const frames = built.frames.map((file) => ({
         file,
         hash: services.engine.artifacts.put(readFileSync(pathBroker.resolveRelative(file))).sha256,
@@ -559,7 +572,8 @@ async function runTask(
   if (task.capability === "engine.compile_check") {
     let check: Awaited<ReturnType<EnginePort["compileAndCheck"]>>;
     try {
-      check = await nativeEngine.compileAndCheck(pathBroker.canonicalRoot);
+      check = await nativeEngine.compileAndCheck(pathBroker.canonicalRoot, signal);
+      signal?.throwIfAborted();
     } catch (err) {
       return failFrom(services, task, workerId, err);
     }
@@ -616,7 +630,8 @@ async function runTask(
         const title = services.planner.getLatestGdd(project.project_id)?.title ?? project.name;
         let archives: string[];
         try {
-          archives = await nativeEngine.exportRelease(pathBroker, { title, notices: `Assets\n${notices.join("\n")}` });
+          archives = await nativeEngine.exportRelease(pathBroker, { title, notices: `Assets\n${notices.join("\n")}` }, signal);
+          signal?.throwIfAborted();
         } catch (err) {
           return failFrom(services, task, workerId, err);
         }

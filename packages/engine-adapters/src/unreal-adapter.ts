@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +20,39 @@ export type CommandRunner = (
   args: string[],
   options: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; visible?: boolean; signal?: AbortSignal | undefined; maxBuffer?: number },
 ) => Promise<CommandExecutionResult>;
+
+/** Ends a child process and every worker it started so nothing lingers in memory. */
+export function killProcessTree(child: ChildProcess): ReturnType<typeof setTimeout> | undefined {
+  const pid = child.pid;
+  if (!pid) {
+    try {
+      child.kill();
+    } catch {}
+    return undefined;
+  }
+  if (process.platform === "win32") {
+    execFile("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true }, () => undefined);
+    return undefined;
+  }
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    try {
+      child.kill("SIGTERM");
+    } catch {}
+  }
+  const timer = setTimeout(() => {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      try {
+        child.kill("SIGKILL");
+      } catch {}
+    }
+  }, 1_000);
+  timer.unref();
+  return timer;
+}
 
 export const defaultCommandRunner: CommandRunner = (executable, args, options) =>
   new Promise((resolve) => {
@@ -51,29 +84,7 @@ export const defaultCommandRunner: CommandRunner = (executable, args, options) =
     const end = () => {
       if (ended) return;
       ended = true;
-      const pid = child.pid;
-      if (!pid) return;
-      if (process.platform === "win32") {
-        execFile("taskkill", ["/pid", String(pid), "/t", "/f"], { windowsHide: true }, () => undefined);
-      } else {
-        try {
-          process.kill(-pid, "SIGTERM");
-        } catch {
-          try {
-            child.kill("SIGTERM");
-          } catch {}
-        }
-        killTimer = setTimeout(() => {
-          try {
-            process.kill(-pid, "SIGKILL");
-          } catch {
-            try {
-              child.kill("SIGKILL");
-            } catch {}
-          }
-        }, 1_000);
-        killTimer.unref();
-      }
+      killTimer = killProcessTree(child);
     };
     const finish = (exitCode: number, errMsg = "") => {
       if (settled) return;
@@ -488,7 +499,7 @@ export class RealUnrealEngineAdapter implements EnginePort {
   /**
    * Compiles all Blueprints headlessly via `UnrealEditor-Cmd -run=CompileAllBlueprints`.
    */
-  async compileAndCheck(projectRoot: string): Promise<{
+  async compileAndCheck(projectRoot: string, signal?: AbortSignal): Promise<{
     mode: "real";
     passed: boolean;
     errors: string[];
@@ -506,7 +517,7 @@ export class RealUnrealEngineAdapter implements EnginePort {
         "-stdout",
         "-FullStdOutLogOutput",
       ],
-      { cwd: projectRoot, timeoutMs: 1_800_000 },
+      { cwd: projectRoot, timeoutMs: 1_800_000, ...(signal ? { signal } : {}) },
     );
     const combined = `${res.stdout}\n${res.stderr}`;
     const parsed = parseUnrealBlueprintErrors(combined);

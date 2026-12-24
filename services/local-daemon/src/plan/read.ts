@@ -16,7 +16,7 @@ export async function readBrief(
   const first = readGame(brief);
   if (!mind) {
     const title = titleOf(brief) ?? "New game";
-    return { title, reading: first, folder: freeFolder(title) };
+    return { title, reading: first, folder: freeFolder(title, undefined, services.engine.listProjectRoots()) };
   }
   const { title, ...reading } = await askJson(services, mind, {
     schema: AnswerSchema,
@@ -33,5 +33,5 @@ A simple keyword reader found: ${JSON.stringify(first)}
 Brief:
 ${brief}`,
   });
-  return { title, reading, folder: freeFolder(title) };
+  return { title, reading, folder: freeFolder(title, undefined, services.engine.listProjectRoots()) };
 }

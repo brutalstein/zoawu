@@ -5,6 +5,7 @@ import { rename, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { OrchestratorError, SafePathBroker, writeFileAtomicSync } from "@zoawu/core";
 
 interface KitFile {
@@ -78,6 +79,7 @@ export const KITS: Kit[] = [
 
 /** The computer keeps this much free, whatever is fetched. */
 const SPARE = 8e9;
+const STOP_MS = 5_000;
 const total = (kit: Kit) => kit.files.reduce((sum, f) => sum + f.bytes, 0);
 
 const unzip = async (zip: string, to: string, signal: AbortSignal) => {
@@ -156,6 +158,12 @@ export class Kits {
     if (!job || job.problem) return;
     job.stop.abort();
     if (!job.started) job.problem = "Download stopped.";
+  }
+
+  /** Stops every kit download and unpack in flight and waits briefly for cleanup. */
+  async stopAll(): Promise<void> {
+    for (const id of [...this.going.keys()]) this.stop(id);
+    await Promise.race([this.turn, sleep(STOP_MS, undefined, { ref: false })]);
   }
 
   private async bring(kit: Kit, job: Job): Promise<void> {

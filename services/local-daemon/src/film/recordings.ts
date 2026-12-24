@@ -73,9 +73,13 @@ export class Recordings {
     return work;
   }
 
-  /** Stops every running recording and waits briefly for cleanup. */
-  async stopAll(): Promise<void> {
-    const active = [...this.now.values()].filter((r) => r.running);
+  /** Stops running recordings, for one project folder or for all of them, and waits briefly for cleanup. */
+  async stopAll(rootDir?: string): Promise<void> {
+    const key = (dir: string) => (process.platform === "win32" ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+    const prefix = rootDir ? (key(rootDir).endsWith(path.sep) ? key(rootDir) : `${key(rootDir)}${path.sep}`) : undefined;
+    const active = [...this.now]
+      .filter(([file, r]) => r.running && (!prefix || key(file).startsWith(prefix)))
+      .map(([, r]) => r);
     for (const recording of active) recording.end?.abort(new Error("Stopped."));
     await Promise.race([Promise.all(active.map((r) => r.over)), sleep(STOP_MS, undefined, { ref: false })]);
   }

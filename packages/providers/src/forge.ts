@@ -141,6 +141,7 @@ export class ForgeProvider implements ProviderAdapter {
         script: path.join(DCC_WORKER_DIR, "forge.py"),
         args: ["--spec", specFile, "--output", output],
         cwd: work,
+        ...(req.signal ? { signal: req.signal } : {}),
       });
       if (res.exitCode !== 0) {
         throw new ProviderAdapterError(

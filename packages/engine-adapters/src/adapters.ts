@@ -47,18 +47,18 @@ export interface EnginePort {
     assetId: string;
     budgetRules?: GlbBudgetRules;
   }): Promise<EngineImportResult>;
-  compileAndCheck(projectRoot: string): Promise<{
+  compileAndCheck(projectRoot: string, signal?: AbortSignal): Promise<{
     mode: "real";
     passed: boolean;
     errors: string[];
   }>;
   /** Only engines that can build a planned room natively have this. Reads `Assets/Zoawu/game-plan.json`. */
-  buildSlice?(step: SliceStep, pathBroker: SafePathBroker): Promise<SliceStepResult>;
+  buildSlice?(step: SliceStep, pathBroker: SafePathBroker, inFull?: boolean, signal?: AbortSignal): Promise<SliceStepResult>;
   /**
    * Packs the native project, rebuilds the game from that package alone, and packs that build.
    * Returns the project-relative archives.
    */
-  exportRelease?(pathBroker: SafePathBroker, release: { title: string; notices: string }): Promise<string[]>;
+  exportRelease?(pathBroker: SafePathBroker, release: { title: string; notices: string }, signal?: AbortSignal): Promise<string[]>;
 }
 
 export interface DccPort {
@@ -66,6 +66,7 @@ export interface DccPort {
   normalizeAndValidateGlb(
     sourceBuffer: Buffer,
     budgetRules?: GlbBudgetRules,
+    signal?: AbortSignal,
   ): Promise<{
     mode: "real";
     outputBuffer: Buffer;

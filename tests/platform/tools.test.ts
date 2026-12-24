@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -149,6 +149,49 @@ describe("connected tools", () => {
     cleanups.push(() => rmSync(home, { recursive: true, force: true }));
     expect(freeFolder('Cold: "Water"?', home)).toBe(path.join(home, "Zoawu Games", "Cold Water"));
     expect(freeFolder("..", home)).toBe(path.join(home, "Zoawu Games", "New game"));
+  });
+
+  it("never reuses an empty or registered game folder, while still opening existing shared folders", async () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), "zoawu-folders-dup-"));
+    cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+    const first = path.join(home, "Zoawu Games", "Arcade");
+    mkdirSync(first, { recursive: true });
+    expect(freeFolder("Arcade", home)).toBe(path.join(home, "Zoawu Games", "Arcade 2"));
+    expect(freeFolder("Arcade", home, [path.join(home, "Zoawu Games", "Arcade 2")])).toBe(path.join(home, "Zoawu Games", "Arcade 3"));
+
+    const { call } = await studio("{}");
+    const sameRoot = path.join(home, "shared-root");
+    const created = await call("POST", "/projects/create", { name: "Arcade", root_path: sameRoot, engine: { id: "web", version: "1" } });
+    expect(created.status).toBe(201);
+    const clash = await call("POST", "/projects/create", { name: "Arcade Again", root_path: sameRoot, engine: { id: "web", version: "1" } });
+    expect(clash).toMatchObject({ status: 409, body: { error: { code: "PROJECT_FOLDER_TAKEN" } } });
+
+    // Existing databases that already have two projects on one folder must still open.
+    const dbPath = path.join(home, "legacy.db");
+    const artifactsDir = path.join(home, "legacy-artifacts");
+    const legacy = new ZoawuEngine({ dbPath, artifactsDir, offlineMode: true });
+    const legacyRoot = path.join(home, "legacy-game");
+    const p1 = legacy.createProject({
+      name: "Legacy 1",
+      root_path: legacyRoot,
+      engine: { id: "web", version: "1" },
+      target: { platform: "windows-x64", resolution: [1920, 1080], fps_goal: 60 },
+      privacy: "local-only",
+      budget: { currency: "USD", max_micros: 0 },
+    });
+    const now = new Date().toISOString();
+    legacy.zdb.db
+      .prepare(
+        `INSERT INTO projects (project_id, name, revision, engine_id, engine_version, target_json, root_handle, local_root_path, privacy, budget_currency, budget_max_micros, gdd_revision, style_revision, created_at, updated_at)
+         VALUES (?, ?, 1, 'web', '1', ?, ?, ?, 'local-only', 'USD', 0, 0, 0, ?, ?)`,
+      )
+      .run("proj_legacy_2", "Legacy 2", JSON.stringify(p1.target), "root_legacy_2", legacy.getProjectRootPath(p1.project_id), now, now);
+    legacy.close();
+
+    const reopened = new ZoawuEngine({ dbPath, artifactsDir, offlineMode: true });
+    cleanups.push(() => reopened.close());
+    expect(reopened.listProjects().map((p) => p.project_id).sort()).toEqual([p1.project_id, "proj_legacy_2"].sort());
+    expect(reopened.getProjectPathBroker("proj_legacy_2").canonicalRoot).toBe(reopened.getProjectPathBroker(p1.project_id).canonicalRoot);
   });
 
   it("strips cloud-billing and custom base-URL env vars, requires a subscription on Claude, and blocks askMind when not signed in", async () => {

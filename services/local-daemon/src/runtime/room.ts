@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { CastIdSchema } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
-import { discoverUnrealInstallations } from "@zoawu/engine-adapters";
+import { discoverUnrealInstallations, killProcessTree } from "@zoawu/engine-adapters";
 import type { z } from "zod";
 import type { Removed, Thing, Trash } from "./trash.js";
 
@@ -61,7 +61,7 @@ export const openUnreal: OpenEditor = ({ projectFile, log, roomFile, live }) =>
       "-PixelStreamingEditorSource=LevelEditorViewport",
       `-EditorPixelStreamingRes=${PICTURE.width}x${PICTURE.height + TOOLBAR}`,
     ],
-    { env: { ...process.env, ZOAWU_ROOM: roomFile }, stdio: "ignore" },
+    { env: { ...process.env, ZOAWU_ROOM: roomFile }, stdio: "ignore", detached: process.platform !== "win32" },
   );
 
 const LEAVE_MS = 30_000;
@@ -72,7 +72,7 @@ const STALL_MS = 180_000;
  * and the room before is put away first. Within a project the editor just walks over.
  */
 export class Stage {
-  private editor: { process: ChildProcess; projectFile: string; leaving: boolean } | undefined;
+  private editor: { process: ChildProcess; projectFile: string; leaving: boolean; stopWatch: () => void } | undefined;
   private wanted: Room | undefined;
   private readonly leaving = new Set<string>();
   private readonly problems = new Map<string, string>();
@@ -120,13 +120,25 @@ export class Stage {
   }
 
   close(room: Room): void {
-    rmSync(room.desk, { force: true });
+    try {
+      rmSync(room.desk, { force: true });
+    } catch {
+      // An unmounted project drive cannot delete the desk file; still hurry the editor out.
+    }
     if (this.wanted?.out !== room.out) return;
     this.wanted = undefined;
     if (this.editor) {
       this.leaving.add(room.out);
       this.hurry(this.editor);
     }
+  }
+
+  /** Closes whatever room belongs to this project folder without touching disk when none is open. */
+  closeProject(rootDir: string): void {
+    const key = (dir: string) => (process.platform === "win32" ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+    const projectDir = key(rootDir);
+    if (this.wanted && key(path.dirname(this.wanted.projectFile)) === projectDir) this.close(this.wanted);
+    else if (this.editor && key(path.dirname(this.editor.projectFile)) === projectDir) this.hurry(this.editor);
   }
 
   /** Puts every room away and keeps the computer for one work, which may `open` a room of its own. */
@@ -143,7 +155,22 @@ export class Stage {
 
   async closeAll(): Promise<void> {
     if (this.wanted) this.close(this.wanted);
-    while (this.editor) await sleep(100);
+    const forceAt = Date.now() + LEAVE_MS;
+    const giveUpAt = forceAt + 5_000;
+    let forced = false;
+    while (this.editor) {
+      if (!forced && Date.now() >= forceAt) {
+        forced = true;
+        killProcessTree(this.editor.process);
+      }
+      if (Date.now() >= giveUpAt) {
+        this.editor.stopWatch();
+        this.editor = undefined;
+        this.leaving.clear();
+        break;
+      }
+      await sleep(100, undefined, { ref: false });
+    }
   }
 
   state(room: Room): "closed" | "opening" | "open" | "closing" {
@@ -187,7 +214,7 @@ export class Stage {
     const pulse = path.join(path.dirname(log), "..", "zoawu-heartbeat");
     rmSync(pulse, { force: true });
     const process = this.openEditor({ projectFile: room.projectFile, log, roomFile: this.roomFile(room), live: this.live() });
-    const editor = { process, projectFile: room.projectFile, leaving: false };
+    const editor: NonNullable<Stage["editor"]> = { process, projectFile: room.projectFile, leaving: false, stopWatch: () => undefined };
     this.editor = editor;
     let alive = Date.now();
     let stalled = false;
@@ -200,9 +227,10 @@ export class Stage {
       }
       if (Date.now() - alive > STALL_MS) {
         stalled = true;
-        process.kill();
+        killProcessTree(process);
       }
     }, 1000).unref();
+    editor.stopWatch = () => clearInterval(watch);
     const gone = (problem?: string) => {
       if (this.editor !== editor) return;
       clearInterval(watch);
@@ -236,7 +264,7 @@ export class Stage {
     if (editor.leaving) return;
     editor.leaving = true;
     setTimeout(() => {
-      if (this.editor === editor) editor.process.kill();
+      if (this.editor === editor) killProcessTree(editor.process);
     }, LEAVE_MS).unref();
   }
 }
