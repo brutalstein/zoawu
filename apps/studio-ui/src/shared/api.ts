@@ -523,13 +523,14 @@ export const playApi = {
 };
 
 /** A light game: how its making stands, and what there is of it. */
+export type ArcadeFileKind = "html" | "apk" | "aab" | "exe";
 export interface ArcadeState extends Omit<PlayState, "now" | "went" | "doing"> {
   now: ArcadeStep | "ask" | null;
   went: Array<{ step: ArcadeStep; seconds: number; said: string }>;
   design?: ArcadeDesign;
   /** Grows with every change of the game. */
   version: number;
-  files: Array<{ kind: "html" | "apk"; name: string; bytes: number }>;
+  files: Array<{ kind: ArcadeFileKind; name: string; bytes: number }>;
 }
 const arcadeRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/arcade${action}`;
 export const arcadeApi = {
@@ -537,7 +538,7 @@ export const arcadeApi = {
   /** The whole game as one page. It is shown in a closed frame, never opened under this address. */
   page: async (projectId: string) => (await fileOf(arcadeRoute(projectId, "/page"), "page")).text(),
   picture: (projectId: string, name: string) => fileOf(arcadeRoute(projectId, `/shots/${name}`), name),
-  file: (projectId: string, kind: "html" | "apk", name: string) => fileOf(arcadeRoute(projectId, `/out/${kind}`), name),
+  file: (projectId: string, kind: ArcadeFileKind, name: string) => fileOf(arcadeRoute(projectId, `/out/${kind}`), name),
   wish: (projectId: string, wish: Wish) => request<ArcadeState>(arcadeRoute(projectId, "/wish"), { method: "POST", body: JSON.stringify(wish) }),
   make: (projectId: string, how: { from?: ArcadeStep } | { answers: Array<{ ask: string; answer: string }> }) => request<ArcadeState>(arcadeRoute(projectId, "/make"), { method: "POST", body: JSON.stringify(how) }),
   /** Seen at once, and it costs nothing. */

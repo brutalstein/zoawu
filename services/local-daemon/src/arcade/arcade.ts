@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ArcadeDesignSchema, type ArcadeDesign, type Project } from "@zoawu/contracts";
 import { OrchestratorError, writeFileAtomicSync, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
-import { findAndroid, newKeyPassword, packAndroid, webGame } from "@zoawu/engine-adapters";
+import { findAndroid, findWindows, newKeyPassword, packAndroid, packWindows, webGame } from "@zoawu/engine-adapters";
 import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
 import { z } from "zod";
 import { joined, type Wish } from "../play/play.js";
@@ -18,8 +18,9 @@ const HANDS: Record<ArcadeStep, readonly [tool: string, command: string]> = {
   write: ["", "writes the game"],
   try: ["zoawu", "plays it on a phone and a computer"],
   look: ["", "looks at the pictures as a player"],
-  export: ["zoawu", "web page, Android app"],
+  export: ["zoawu", "web page, Windows game, Android app and Play Store bundle"],
 };
+const FILES = ["html", "apk", "aab", "exe"] as const;
 export interface ArcadeState {
   now: ArcadeStep | "ask" | null;
   went: Array<{ step: ArcadeStep; seconds: number; said: string }>;
@@ -33,7 +34,7 @@ export interface ArcadeView extends ArcadeState {
   /** Grows with every change of the game, so that the page knows when to load it anew. */
   version: number;
   /** What can be taken along. */
-  files: Array<{ kind: "html" | "apk"; name: string; bytes: number }>;
+  files: Array<{ kind: (typeof FILES)[number]; name: string; bytes: number }>;
 }
 /** Everything around the maker that thinks, plays or runs a program. Tests put their own in place. */
 export interface ArcadeHands {
@@ -44,6 +45,8 @@ export interface ArcadeHands {
   play(html: string, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<ArcadeTrial>;
   android?: typeof findAndroid;
   pack?: typeof packAndroid;
+  windows?: typeof findWindows;
+  packWindows?: typeof packWindows;
 }
 
 const { colors, music, title } = ArcadeDesignSchema.shape;
@@ -63,7 +66,7 @@ interface Run {
   over: Promise<void>;
 }
 
-/** The light game of a project: from words to a page that plays anywhere, and an app for phones. */
+/** The light game of a project: from words to a page that plays anywhere, and apps to take along. */
 export class Arcade {
   private readonly running = new Map<string, Run>();
   private readonly talks = new Map<string, Said[]>();
@@ -195,9 +198,10 @@ export class Arcade {
     writeFileAtomicSync(root.resolveRelative(`${HOME}/out/${id}.html`), html);
   }
   private files(root: SafePathBroker, { id }: ArcadeDesign): ArcadeView["files"] {
-    return (["html", "apk"] as const).flatMap((kind) => {
+    return FILES.flatMap((kind) => {
       const name = `${id}.${kind}`, file = root.resolveRelative(`${HOME}/out/${name}`);
-      return existsSync(file) ? [{ kind, name, bytes: readFileSync(file).byteLength }] : [];
+      const info = statSync(file, { throwIfNoEntry: false });
+      return info?.isFile() ? [{ kind, name, bytes: info.size }] : [];
     });
   }
 
@@ -332,16 +336,24 @@ export class Arcade {
         }
       },
       export: async (tell) => {
-        const { design } = game!, html = await this.html(game!), out = root.resolveRelative(`${HOME}/out`);
+        const { design } = game!, html = await this.html(game!);
+        const target = (kind: (typeof FILES)[number]) => root.resolveRelative(`${HOME}/out/${design.id}.${kind}`);
         this.keepPage(root, design, html);
+        const made = ["Web page for every phone and computer"];
+        const csc = (this.hands.windows ?? findWindows)();
+        if (typeof csc === "string") {
+          tell("Builds the unsigned Windows game");
+          await (this.hands.packWindows ?? packWindows)({ csc, design, projectId, html, out: target("exe"), signal });
+          made.push("Windows game (unsigned)");
+        } else made.push(`A Windows game needs ${csc.missing}`);
         const kit = (this.hands.android ?? findAndroid)();
-        if ("missing" in kit) return `Web page for every phone and computer. An Android app needs ${kit.missing}`;
-        tell("Builds the Android app");
+        if ("missing" in kit) return [...made, `An Android app and Play Store bundle need ${kit.missing}`].join(". ");
+        tell("Builds and signs the Android app and Play Store bundle");
         const { vault } = this.engine, name = "android.key";
         const password = vault.get(name) ?? newKeyPassword();
         vault.set(name, password);
-        await (this.hands.pack ?? packAndroid)({ kit, design, projectId, html, out: path.join(out, `${design.id}.apk`), key: { file: path.join(this.home, "keys", "android.p12"), password }, signal });
-        return "Web page for every phone and computer, and an Android app";
+        await (this.hands.pack ?? packAndroid)({ kit, design, projectId, html, out: target("apk"), bundle: target("aab"), key: { file: path.join(this.home, "keys", "android.p12"), password }, signal });
+        return [...made, "Android app and Play Store bundle (signed with your Android key)"].join(". ");
       },
     };
 

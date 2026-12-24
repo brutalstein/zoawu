@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { findAndroid, newKeyPassword, packAndroid, packageOf, run, unknownArt, webGame } from "@zoawu/engine-adapters";
+import { findAndroid, findWindows, newKeyPassword, packAndroid, packageOf, packWindows, run, unknownArt, webGame, windowsLauncher } from "@zoawu/engine-adapters";
 import { openBrowser, tryArcade } from "../../services/local-daemon/src/arcade/tester.js";
 import { DEEP, design, FLAT, TUMBLE } from "../support/arcade.js";
 
@@ -75,5 +75,60 @@ describe("the Android app", () => {
     const print = (text: string) => /SHA-256 digest: (\w+)/.exec(text)?.[1];
     expect(print(certs[0]!.out)).toBeTruthy();
     expect(print(certs[0]!.out)).toBe(print(certs[1]!.out));
+  });
+});
+
+describe("the Play Store bundle", () => {
+  const kit = findAndroid();
+  it.skipIf("missing" in kit)("has the base module, bundle config and the APK's signing key", async () => {
+    if ("missing" in kit) return;
+    const at = path.join(cache, "bundle"), look = design(), html = "<!doctype html><title>Sky Hop</title>";
+    mkdirSync(at);
+    const apk = path.join(at, "game.apk"), bundle = path.join(at, "game.aab");
+    const key = { file: path.join(at, "key.p12"), password: newKeyPassword() };
+    await packAndroid({ kit, design: look, projectId: "p", html, out: apk, bundle, key });
+    const jar = { exe: kit.java("jar"), args: [] };
+    const list = await run(jar, ["tf", bundle]);
+    expect(list.ok, list.err).toBe(true);
+    const files = list.out.trim().split(/\r?\n/);
+    expect(files.filter((name) => !name.startsWith("META-INF/")).sort()).toEqual([
+      "BundleConfig.pb", "base/assets/game.html", "base/dex/classes.dex", "base/manifest/AndroidManifest.xml",
+      "base/res/drawable/mark.xml", "base/res/mipmap-anydpi-v26/icon.xml", "base/resources.pb",
+    ]);
+    const unpack = await run(jar, ["xf", bundle, "BundleConfig.pb", "base/assets/game.html"], { cwd: at });
+    expect(unpack.ok, unpack.err).toBe(true);
+    const config = readFileSync(path.join(at, "BundleConfig.pb"));
+    expect([...config.subarray(0, 4)]).toEqual([0x0a, config.length - 2, 0x12, config.length - 4]);
+    expect(config.subarray(4).toString()).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(readFileSync(path.join(at, "base", "assets", "game.html"), "utf8")).toBe(html);
+    const apkCert = await run({ exe: kit.java("java"), args: ["-jar", path.join(kit.tools, "lib", "apksigner.jar")] }, ["verify", "--print-certs", apk]);
+    const bundleCert = await run({ exe: kit.java("keytool"), args: ["-J-Duser.language=en"] }, ["-printcert", "-jarfile", bundle]);
+    const digest = /SHA-256 digest: (\w+)/.exec(apkCert.out)?.[1];
+    expect(digest).toBeTruthy();
+    expect(/SHA256: ([\dA-F:]+)/.exec(bundleCert.out)?.[1]?.replaceAll(":", "").toLowerCase()).toBe(digest);
+  });
+});
+
+describe("the Windows game", () => {
+  const hostile = design({ title: '"Hop"\n\\ */ 雪 🐦\u2028Again' });
+  it("keeps the title in a C# string and gives the folder a safe name", () => {
+    const source = windowsLauncher(hostile, '../"other"');
+    expect(source).toContain('MessageBox.Show(error.Message, "\\u0022Hop\\u0022\\u000a\\u005c */ \\u96ea \\ud83d\\udc26\\u2028Again",');
+    expect(source).toMatch(/Path\.Combine\(local, "Zoawu-sky-hop-[a-f0-9]{16}"\)/);
+    expect(source).not.toContain('../"other"');
+    expect(source).not.toBe(windowsLauncher(hostile, "other"));
+    expect(windowsLauncher({ ...hostile, shape: "portrait" }, "p")).toContain("--window-size=480,800");
+    expect(windowsLauncher({ ...hostile, shape: "landscape" }, "p")).toContain("--window-size=1000,620");
+  });
+
+  const csc = findWindows();
+  it.skipIf(typeof csc !== "string")("compiles a graphical executable with the game inside", async () => {
+    if (typeof csc !== "string") return;
+    const html = "<!doctype html><title>Sky Hop</title>", out = path.join(cache, "sky-hop.exe");
+    await packWindows({ csc, design: hostile, projectId: "p", html, out });
+    const exe = readFileSync(out), pe = exe.readUInt32LE(0x3c);
+    expect(exe.subarray(pe, pe + 4).toString()).toBe("PE\0\0");
+    expect(exe.readUInt16LE(pe + 24 + 68)).toBe(2); // Windows GUI subsystem
+    expect(exe.includes(Buffer.from(html))).toBe(true);
   });
 });

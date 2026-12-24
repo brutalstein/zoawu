@@ -1,9 +1,9 @@
-import { AndroidLogo, ArrowClockwise, ArrowsOut, Crosshair, DownloadSimple, Wrench } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowsOut, Crosshair, DownloadSimple, Wrench } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArcadeDesign } from "@zoawu/contracts";
 import { Chat, type ChatAbout, type Mark } from "../play/Chat";
 import { time } from "../play/steps";
-import { arcadeApi, retryLoad, type ArcadeState } from "../shared/api";
+import { arcadeApi, retryLoad, type ArcadeFileKind, type ArcadeState } from "../shared/api";
 import { handOver } from "../shared/papers";
 import { Segments, Slider } from "../shared/parts";
 import { latest, usePicture } from "../shared/useRecipe";
@@ -27,6 +27,12 @@ const ABOUT: ChatAbout = {
 const DEVICES = [["phone", "Phone"], ["computer", "Computer"]] as const;
 type Device = (typeof DEVICES)[number][0];
 const size = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
+const FILES: Record<ArcadeFileKind, readonly [string, string]> = {
+  html: ["Web page", "One file for every browser, phone and computer"],
+  apk: ["Android app", "For phones and tablets (.apk)"],
+  aab: ["Play Store bundle", "For uploading to Google Play (.aab)"],
+  exe: ["Windows game", "Double-click to play (.exe, unsigned)"],
+};
 
 const COLORS = [["back", "Behind"], ["main", "Main"], ["second", "Second"], ["accent", "Accent"], ["good", "Helps"], ["bad", "Harms"], ["ink", "Words"]] as const;
 const MOODS = ["happy", "calm", "tense", "epic", "spooky"] as const;
@@ -157,7 +163,7 @@ export function Arcade(props: ArcadeProps) {
   if (!design) return <div className="page play-first">{chat}</div>;
 
   const shown = device ?? (design.shape === "portrait" ? "phone" : "computer");
-  const save = async (kind: "html" | "apk", name: string) => {
+  const save = async (kind: ArcadeFileKind, name: string) => {
     try {
       const url = URL.createObjectURL(await arcadeApi.file(projectId, kind, name));
       Object.assign(document.createElement("a"), { href: url, download: name }).click();
@@ -179,17 +185,17 @@ export function Arcade(props: ArcadeProps) {
           <button type="button" key={f.kind} className="btn arcade-file" onClick={() => void save(f.kind, f.name)}>
             <DownloadSimple aria-hidden />
             <span>
-              <strong>{f.kind === "apk" ? "Android app" : "Web page"}</strong>
-              <small>{f.kind === "apk" ? "For phones and tablets" : "One file for every browser, phone and computer"}</small>
+              <strong>{FILES[f.kind][0]}</strong>
+              <small>{FILES[f.kind][1]}</small>
             </span>
             <small>{size(f.bytes)}</small>
           </button>
         ))}
-        {!now && state.files.length === 1 && state.went.some((w) => w.step === "try") && (
+        {!now && state.files.length > 0 && state.files.length < Object.keys(FILES).length && state.went.some((w) => w.step === "try") && (
           <button type="button" className="btn arcade-file" disabled={pending} onClick={() => void act(() => arcadeApi.make(projectId, { from: "export" }))}>
-            <AndroidLogo aria-hidden />
+            <DownloadSimple aria-hidden />
             <span>
-              <strong>Make the Android app</strong>
+              <strong>Make the app files</strong>
               <small>From the game as it is now</small>
             </span>
           </button>

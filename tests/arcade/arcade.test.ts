@@ -33,6 +33,7 @@ function make(hands: Partial<ArcadeHands> = {}) {
     change: vi.fn(async (_: unknown, old: ArcadeGame) => old),
     play: vi.fn(async () => holds),
     android: () => ({ missing: "the Android SDK" }),
+    windows: () => ({ missing: "the Windows C# compiler" }),
     ...hands,
   } satisfies ArcadeHands;
   return { arcade: new Arcade(engine, home, all), hands: all };
@@ -155,13 +156,23 @@ describe("the way of a light game", () => {
     writeFileSync(path.join(root, "arcade", "state.json"), JSON.stringify({ state: { now: "write", went: [], problem: null, wish: { ask: "A jumper", mind } }, version: 0 }));
     const keys: string[] = [];
     const kit = { tools: "", platform: "", level: 36, java: () => "" };
-    const { arcade } = make({ android: () => kit, pack: vi.fn(async ({ out, key }) => (keys.push(key.password), writeFileSync(out, "apk"))) });
+    const { arcade } = make({
+      android: () => kit,
+      pack: vi.fn(async ({ out, bundle, key }) => {
+        keys.push(key.password);
+        writeFileSync(out, "apk");
+        writeFileSync(bundle!, "aab");
+      }),
+      windows: () => "csc.exe",
+      packWindows: vi.fn(async ({ out }) => writeFileSync(out, "exe")),
+    });
     expect(arcade.state("p")).toMatchObject({ now: null, problem: expect.stringContaining("stopped") });
     await arcade.again("p");
     await arcade.again("p", "export");
     expect(keys[0]!.length).toBeGreaterThan(20);
     expect(keys[1]).toBe(keys[0]);
-    expect(arcade.state("p").files.map((f) => f.kind)).toEqual(["html", "apk"]);
+    expect(arcade.state("p").files.map((f) => f.kind)).toEqual(["html", "apk", "aab", "exe"]);
+    expect(arcade.state("p").went.at(-1)?.said).toContain("Windows game (unsigned)");
     expect(JSON.stringify(arcade.state("p"))).not.toContain(keys[0]);
     expect(existsSync(path.join(root, "arcade", "out", "sky-hop.apk"))).toBe(true);
   });

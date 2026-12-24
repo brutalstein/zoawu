@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ArcadeDesign } from "@zoawu/contracts";
 import { findProgram, run } from "./tools.js";
+import { filesUnder, writeZip } from "./zip.js";
 
 const LEAST_ANDROID = 26;
 
@@ -12,7 +13,7 @@ export interface AndroidKit {
   tools: string;
   platform: string;
   level: number;
-  java: (program: "java" | "javac" | "keytool") => string;
+  java: (program: "java" | "javac" | "keytool" | "jar" | "jarsigner") => string;
 }
 
 const newest = (dir: string, number: (name: string) => number) => (existsSync(dir) ? readdirSync(dir).filter((n) => Number.isFinite(number(n))).sort((a, b) => number(b) - number(a)) : []);
@@ -104,8 +105,8 @@ const resources = (design: ArcadeDesign): Record<string, string> => ({
  * A light game as an app for Android phones, signed with the owner's own key, without Gradle: the tools of the SDK do it in
  * seconds. The key is made once and must stay, or phones take the next version for another game.
  */
-export async function packAndroid(input: { kit: AndroidKit; design: ArcadeDesign; projectId: string; html: string; out: string; key: { file: string; password: string }; signal?: AbortSignal | undefined }): Promise<void> {
-  const { kit, design, html, out, key, signal } = input;
+export async function packAndroid(input: { kit: AndroidKit; design: ArcadeDesign; projectId: string; html: string; out: string; bundle?: string; key: { file: string; password: string }; signal?: AbortSignal | undefined }): Promise<void> {
+  const { kit, design, html, out, bundle, key, signal } = input;
   const at = mkdtempSync(path.join(os.tmpdir(), "zoawu-android-"));
   const file = (name: string, text: string) => {
     mkdirSync(path.dirname(path.join(at, name)), { recursive: true });
@@ -113,9 +114,9 @@ export async function packAndroid(input: { kit: AndroidKit; design: ArcadeDesign
   };
   const tool = (name: string) => path.join(kit.tools, process.platform === "win32" ? `${name}.exe` : name);
   const env = { ...process.env, ZW_KEY: key.password };
-  const step = async (what: string, exe: string, args: string[]) => {
+  const step = async (what: string, exe: string, args: string[], cwd = at) => {
     signal?.throwIfAborted();
-    const { ok, out, err } = await run({ exe, args: [] }, args, { cwd: at, timeoutMs: 180_000, env, signal });
+    const { ok, out, err } = await run({ exe, args: [] }, args, { cwd, timeoutMs: 180_000, env, signal });
     signal?.throwIfAborted();
     if (!ok) throw new Error(`Android: ${what} failed. ${(err || out).trim().split("\n").slice(0, 6).join("\n").slice(0, 700)}`);
   };
@@ -127,7 +128,8 @@ export async function packAndroid(input: { kit: AndroidKit; design: ArcadeDesign
     mkdirSync(path.join(at, "gen"));
     mkdirSync(path.join(at, "classes"));
     await step("reading the pictures", tool("aapt2"), ["compile", "--dir", "res", "-o", "res.zip"]);
-    await step("putting it together", tool("aapt2"), ["link", "-o", "bare.apk", "-I", kit.platform, "--manifest", "AndroidManifest.xml", "-A", "assets", "--java", "gen", "--custom-package", "games.zoawu", "res.zip"]);
+    const link = ["-I", kit.platform, "--manifest", "AndroidManifest.xml", "-A", "assets", "res.zip"];
+    await step("putting it together", tool("aapt2"), ["link", "-o", "bare.apk", "--java", "gen", "--custom-package", "games.zoawu", ...link]);
     await step("compiling", kit.java("javac"), ["-nowarn", "-encoding", "UTF-8", "--release", "11", "-classpath", kit.platform, "-d", "classes", path.join("src", "games", "zoawu", "Game.java"), path.join("gen", "games", "zoawu", "R.java")]);
     const classes = readdirSync(path.join(at, "classes", "games", "zoawu")).map((n) => path.join("classes", "games", "zoawu", n));
     await step("translating", kit.java("java"), ["-cp", path.join(kit.tools, "lib", "d8.jar"), "com.android.tools.r8.D8", "--release", "--lib", kit.platform, "--min-api", String(LEAST_ANDROID), "--output", ".", ...classes]);
@@ -140,6 +142,26 @@ export async function packAndroid(input: { kit: AndroidKit; design: ArcadeDesign
     await step("signing", kit.java("java"), ["-jar", path.join(kit.tools, "lib", "apksigner.jar"), "sign", "--ks", key.file, "--ks-key-alias", "game", "--ks-pass", "env:ZW_KEY", "game.apk"]);
     await step("checking the signature", kit.java("java"), ["-jar", path.join(kit.tools, "lib", "apksigner.jar"), "verify", "game.apk"]);
     copyFileSync(path.join(at, "game.apk"), out);
+    if (bundle) {
+      await step("linking the Play Store bundle", tool("aapt2"), ["link", "--proto-format", "-o", "linked.apk", ...link]);
+      const linked = path.join(at, "linked");
+      mkdirSync(linked);
+      await step("opening the linked resources", kit.java("jar"), ["xf", path.join(at, "linked.apk")], linked);
+      // BundleConfig.bundletool (field 1) holds Bundletool.version (field 2).
+      const version = "1.18.2";
+      const config = Buffer.concat([Buffer.from([0x0a, version.length + 2, 0x12, version.length]), Buffer.from(version)]);
+      const archive = path.join(at, "game.aab");
+      await writeZip(archive, [
+        { name: "BundleConfig.pb", source: config },
+        { name: "base/manifest/AndroidManifest.xml", source: path.join(linked, "AndroidManifest.xml") },
+        { name: "base/resources.pb", source: path.join(linked, "resources.pb") },
+        { name: "base/dex/classes.dex", source: path.join(at, "classes.dex") },
+        ...[...filesUnder(linked, "res"), ...filesUnder(linked, "assets")].map((entry) => ({ ...entry, name: "base/" + entry.name })),
+      ]);
+      await step("signing the Play Store bundle", kit.java("jarsigner"), ["-keystore", key.file, "-storepass:env", "ZW_KEY", archive, "game"]);
+      await step("checking the bundle signature", kit.java("jarsigner"), ["-verify", archive]);
+      copyFileSync(archive, bundle);
+    }
   } finally {
     rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }

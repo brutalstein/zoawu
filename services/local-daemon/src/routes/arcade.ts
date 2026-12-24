@@ -11,7 +11,7 @@ import type { Route } from "./rooms.js";
 const ADDRESS = /^\/v1\/projects\/([^/]+)\/arcade(?:\/([a-z]+)(?:\/([\w.-]+))?)?$/;
 
 /**
- * `/v1/projects/<project>/arcade`: how the light game stands; `/page` (the game itself), `/shots/<picture>`, `/out/<html|apk>`,
+ * `/v1/projects/<project>/arcade`: how the light game stands; `/page` (the game itself), `/shots/<picture>`, `/out/<html|apk|aab|exe>`,
  * `/papers` (a file for the next wish), `/wish`, `/make`, `/design` (colours and music by hand) and `/stop` below it.
  */
 export const arcadeRoute = (arcade: Arcade, inBackground: (projectId: string, work: Promise<unknown>) => void): Route => async (req, res, url) => {
