@@ -46,4 +46,5 @@ private:
 	friend struct FZwFaceProxy;
 	float Open = 0, Shape = 0, Lids = 0, BlinkIn = 1, LookIn = 0;
 	FVector2f Look = FVector2f::ZeroVector, LookTo = FVector2f::ZeroVector;
+	bool bShown = false;
 };

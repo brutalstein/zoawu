@@ -285,11 +285,17 @@ void UZwAnim::Feel(float DeltaSeconds)
 		Sense.Floor[i] = bFound ? Hit.ImpactPoint.Z : Under;
 		Sense.Slope[i] = bFound ? Hit.ImpactNormal : FVector::UpVector;
 	}
-	if ((bSits || (IsActing() && Playing.Last().Clip.bSeat)) && !Body.Hips.IsZero())
+	const bool bSeatedNow = bSits || (IsActing() && Playing.Last().Clip.bSeat);
+	if (!bSeatedNow) { bSeat = false; SeatHigh = 0; }
+	else if (!Body.Hips.IsZero() && (!bSeat || FVector::DistSquared2D(Sense.Root.GetLocation(), SeatFrom) > 100.f))
 	{
+		// The seat stays put once somebody sits on it.
 		FHitResult Hit;
-		if (Below(Body.Hips, 85, 22, Hit)) Sense.Seat = Hit.ImpactPoint.Z - Under;
+		SeatHigh = Below(Body.Hips, 85, 22, Hit) ? Hit.ImpactPoint.Z - Under : 0;
+		SeatFrom = Sense.Root.GetLocation();
+		bSeat = true;
 	}
+	Sense.Seat = SeatHigh;
 
 	const FZwGait* Weapon = nullptr;
 	for (const auto& [Name, Each] : Clips->Ways) if (Each.bGrips) Weapon = &Each;

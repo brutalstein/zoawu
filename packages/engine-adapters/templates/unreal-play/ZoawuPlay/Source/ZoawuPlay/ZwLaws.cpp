@@ -28,31 +28,54 @@ void FZwLaws::Break(ELaw Law, const AZwPerson* Who, float Seconds, const FString
 
 void FZwLaws::Watch(AZwGame* Game, float DeltaSeconds)
 {
-	if ((LookIn += DeltaSeconds) < Every) return;
-	const float Took = LookIn;
-	LookIn = 0;
 	TArray<AZwPerson*> All;
 	for (AZwPerson* Who : Game->People) if (Who && Who->IsUp() && !Who->bHidden) All.Add(Who);
 	if (Game->Hero && Game->Hero->IsUp()) All.Add(Game->Hero);
-	// A body that has fallen is drawn where it weighs: not standing beside itself.
-	for (const AZwPerson* Who : Game->People)
+	if ((LookIn += DeltaSeconds) >= Every)
 	{
-		if (!Who || Who->IsUp() || Who->bHidden) continue;
-		const FBodyInstance* Hips = Who->Body()->GetBodyInstance(TEXT("pelvis"));
-		const bool bWeighs = Hips && Hips->IsInstanceSimulatingPhysics();
-		if (const double Far = bWeighs ? FVector::Dist(Hips->GetUnrealWorldTransform().GetLocation(), Who->Body()->GetSocketLocation(TEXT("pelvis"))) : 0; Far > 35) Break(Torn, Who, Took, FString::Printf(TEXT("%.0f cm, spared=%d"), Far, Who->Body()->bEnableUpdateRateOptimizations));
-		else Known.FindOrAdd(Who).For[Torn] = 0;
+		const float Took = LookIn;
+		LookIn = 0;
+		// A body that has fallen is drawn where it weighs: not standing beside itself.
+		for (const AZwPerson* Who : Game->People)
+		{
+			if (!Who || Who->IsUp() || Who->bHidden) continue;
+			const FBodyInstance* Hips = Who->Body()->GetBodyInstance(TEXT("pelvis"));
+			const bool bWeighs = Hips && Hips->IsInstanceSimulatingPhysics();
+			if (const double Far = bWeighs ? FVector::Dist(Hips->GetUnrealWorldTransform().GetLocation(), Who->Body()->GetSocketLocation(TEXT("pelvis"))) : 0; Far > 35) Break(Torn, Who, Took, FString::Printf(TEXT("%.0f cm, spared=%d"), Far, Who->Body()->bEnableUpdateRateOptimizations));
+			else Known.FindOrAdd(Who).For[Torn] = 0;
+		}
+		// A way across a whole land is long to work out: one person at each look.
+		if (All.Num())
+		{
+			Turn = (Turn + 1) % All.Num();
+			const AZwPerson* One = All[Turn];
+			FKnown& Of = Known.FindOrAdd(One);
+			if (!One->bSeated && !One->IsSettling() && One->GetCharacterMovement()->MovementMode != MOVE_Flying)
+			{
+				// Beside a table no way leads, but one begins an arm's length from it. From a roof there is none.
+				bool bFound = false;
+				One->WayNear(One->GetActorLocation() - FVector(0, 0, One->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), &bFound);
+				Of.bLost = !bFound;
+			}
+			else Of.bLost = false;
+		}
 	}
-	// A way across a whole land is long to work out: one person at each look.
-	Turn = All.Num() ? (Turn + 1) % All.Num() : 0;
-	for (const AZwPerson* Who : All)
+	if (!All.Num()) return;
+	// Spread the per-person sweeps across frames so every person is still checked about four times a second.
+	const double Time = Game->GetWorld()->GetTimeSeconds();
+	const int32 Batch = FMath::Clamp(FMath::CeilToInt(All.Num() * DeltaSeconds / Every), 1, All.Num());
+	for (int32 Step = 0; Step < Batch; ++Step)
 	{
+		const AZwPerson* Who = All[Cursor % All.Num()];
+		Cursor = (Cursor + 1) % All.Num();
 		FKnown& Of = Known.FindOrAdd(Who);
 		const FVector Here = Who->GetActorLocation();
+		const float Took = Of.Last < 0 ? 0.f : static_cast<float>(Time - Of.Last);
+		Of.Last = Time;
+		if (Took <= 0 || Took > FMath::Max(1.f, DeltaSeconds * 2.f)) { Of.At = Here; continue; }
 		const UCharacterMovementComponent* Legs = Who->GetCharacterMovement();
 		float Radius, Half;
 		Who->GetCapsuleComponent()->GetScaledCapsuleSize(Radius, Half);
-		const FVector Feet = Here - FVector(0, 0, Half);
 		FCollisionQueryParams Without(FName(TEXT("ZwLaws")), false, Who);
 		if (Who->Skin) Without.AddIgnoredActor(Who->Skin);
 		bool Now[Count] = {};
@@ -76,8 +99,6 @@ void FZwLaws::Watch(AZwGame* Game, float DeltaSeconds)
 			const FOverlapResult* Wall = Around.FindByPredicate([](const FOverlapResult& Each) { return Each.bBlockingHit && !Cast<APawn>(Each.GetActor()); });
 			Now[Inside] = Wall != nullptr;
 			if (Wall) In = GetNameSafe(Wall->GetComponent()) + TEXT(" of ") + GetNameSafe(Wall->GetActor());
-			// Beside a table no way leads, but one begins an arm's length from it. From a roof there is none.
-			if (Who == All[Turn]) Of.bLost = !Who->HasWay(Who->WayNear(Feet));
 			Now[Lost] = Of.bLost;
 			for (const AZwPerson* Other : All) Now[Shares] |= Other != Who && !Other->bSeated && FVector::Dist(Other->GetActorLocation(), Here) < 28;
 		}

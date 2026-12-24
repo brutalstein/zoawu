@@ -78,7 +78,8 @@ private:
 	FZwLaws Laws;
 	FVector Beside = FVector::ZeroVector, Stage = FVector::ZeroVector;
 	TArray<TWeakObjectPtr<class AZwPerson>> Others;
-	bool bFaces = false, bBody = false, bWaits = false, bEnded = false, bSurveyed = false, bShut = false, bRested = false;
-	/** When it is asked again whether a locked door is on the way. */
-	float AskIn = 0;
+	bool bFaces = false, bBody = false, bWaits = false, bEnded = false, bSurveyed = false, bShut = false, bRested = false, bBarred = false, bWatched = false;
+	/** When it is asked again whether a locked door, a witness or a barred way is ahead. */
+	float AskIn = 0, PeekIn = 0, WatchIn = 0;
+	TWeakObjectPtr<class AZwPerson> WatchedFor;
 };

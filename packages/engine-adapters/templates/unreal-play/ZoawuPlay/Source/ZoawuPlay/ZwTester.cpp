@@ -420,27 +420,37 @@ bool AZwTester::Evade(float DeltaSeconds, FZwWill& Will)
 		// Whoever has had to turn back this often goes through with it. Whoever only waits has nothing to go through with.
 		const bool bIdle = Game->IsTrapSet() && Plan.Last().StartsWith(TEXT("dead:"));
 		if (!Against.Num() || (Evaded >= 8 && !bIdle)) return false;
-		double Best = MAX_dbl;
+		// Try nearest spots first so the first clear refuge ends the search.
+		TArray<TPair<double, const FZwSpot*>> Spots;
 		for (const FZwSpot& Spot : Game->Mission->Spots)
 		{
 			const FZwZone* Zone = Game->ZoneAt(Spot.At);
 			const double Far = FVector::Dist(Spot.At, Hero->GetActorLocation());
-			if (Far < 500 || Far >= Best || (Zone && Zone->Rule != TEXT("public") && !Zone->Allows.Contains(Hero->Outfit))) continue;
+			if (Far < 500 || (Zone && Zone->Rule != TEXT("public") && !Zone->Allows.Contains(Hero->Outfit))) continue;
+			Spots.Emplace(Far, &Spot);
+		}
+		Spots.Sort([](const auto& A, const auto& B) { return A.Key < B.Key; });
+		bool bFound = false;
+		for (const auto& [Far, Spot] : Spots)
+		{
 			const bool bOpen = Against.ContainsByPredicate([&](const AZwPerson* Who)
 			{
 				FCollisionQueryParams Without(FName(TEXT("ZwHide")), false, Who);
 				Without.AddIgnoredActor(Hero);
-				return FVector::Dist(Who->GetActorLocation(), Spot.At) < Far * 0.8 || !GetWorld()->LineTraceTestByChannel(Who->Eyes(), Spot.At + FVector(0, 0, 110), ECC_Visibility, Without);
+				return FVector::Dist(Who->GetActorLocation(), Spot->At) < Far * 0.8 || !GetWorld()->LineTraceTestByChannel(Who->Eyes(), Spot->At + FVector(0, 0, 110), ECC_Visibility, Without);
 			});
 			if (bOpen) continue;
-			const TArray<FVector> Path = WayTo(Spot.At);
+			const TArray<FVector> Path = WayTo(Spot->At);
 			if (!Path.Num() || IsLocked(Path)) continue;
-			Best = Far;
-			Refuge = Spot.At;
+			Refuge = Spot->At;
+			bFound = true;
+			break;
 		}
-		if (Best == MAX_dbl) return false;
+		if (!bFound) return false;
 		++Evaded;
 		Hiding = 60;
+		PeekIn = 0;
+		bBarred = false;
 		if (bIdle) Post = Refuge;
 		Wanted = bIdle ? Post : Goal;
 		Note(FString::Printf(TEXT("gets out of sight of %s: %s"), *Against[0]->Spec.Id.ToString(), *Game->Judge(Against[0]).Why.ToString()));
@@ -450,7 +460,11 @@ bool AZwTester::Evade(float DeltaSeconds, FZwWill& Will)
 	if (!Walk(Refuge, 100, Will)) { Will.bRun = true; return true; }
 	if (!bCalm && Hiding > 0 && !Against.Num()) return true;
 	// Nor does anybody walk straight back into the one they went away from.
-	if (Hiding > 0 && !Against.Num() && IsBarred(WayTo(Wanted))) return true;
+	if (Hiding > 0 && !Against.Num())
+	{
+		if ((PeekIn -= DeltaSeconds) <= 0) { PeekIn = 0.35f; bBarred = IsBarred(WayTo(Wanted)); }
+		if (bBarred) return true;
+	}
 	Hiding = 0;
 	// Nobody goes back in clothes that everybody looks for.
 	const FName Own = Game->Mission->Hero.Outfit;
@@ -499,11 +513,20 @@ void AZwTester::BringDown(AZwPerson* Who, FZwWill& Will)
 		return;
 	}
 	// Not before the eyes of others: a careful person goes after them, and waits for a moment alone.
-	if (!Game->bGhost && Waited < 300 && (IsWatched(2500, Who) || (Waited < 240 && !IsAlone(1500, Who))))
+	if (!Game->bGhost && Waited < 300)
 	{
-		Waited += GetWorld()->GetDeltaSeconds();
-		Walk(There, 600, Will);
-		return;
+		if (WatchedFor.Get() != Who || Hero->Beside == Who || (WatchIn -= GetWorld()->GetDeltaSeconds()) <= 0)
+		{
+			WatchedFor = Who;
+			WatchIn = 0.25f;
+			bWatched = IsWatched(2500, Who) || (Waited < 240 && !IsAlone(1500, Who));
+		}
+		if (bWatched)
+		{
+			Waited += GetWorld()->GetDeltaSeconds();
+			Walk(There, 600, Will);
+			return;
+		}
 	}
 	if (!Who->IsUp())
 	{

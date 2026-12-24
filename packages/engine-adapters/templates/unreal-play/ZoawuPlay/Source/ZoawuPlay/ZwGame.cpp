@@ -123,7 +123,27 @@ void AZwGame::StartPlay()
 		for (const FName Item : Spec.Carries) if (AZwThing* Kept = Thing(Item)) { Kept->bUsed = true; Kept->SetActorHiddenInGame(true); }
 		const FZwSpot* First = Spec.Route.Num() ? Spot(Spec.Route[0].Spot) : nullptr;
 		FVector At = First ? First->At : Mission->Start;
-		if (!Spec.Guards.IsNone()) if (const AZwPerson* Charge = Person(Spec.Guards)) At = Charge->GetActorLocation() - FVector(150, FMath::FRandRange(-120.f, 120.f), 90);
+		if (!Spec.Guards.IsNone()) if (const AZwPerson* Charge = Person(Spec.Guards))
+		{
+			const FVector Feet = Charge->GetActorLocation() - FVector(0, 0, Charge->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+			At = Feet - FVector(150, FMath::FRandRange(-120.f, 120.f), 0);
+			// Put bodyguards on walkable ground beside their charge, never off a ledge or on a steep slope.
+			const UNavigationSystemV1* Ground = UNavigationSystemV1::GetCurrent(GetWorld());
+			FNavLocation Start, Floor;
+			if (Ground && Ground->ProjectPointToNavigation(Feet, Start, FVector(150, 150, 120)))
+			{
+				FVector Hit;
+				if (UNavigationSystemV1::NavigationRaycast(GetWorld(), Start.Location, At, Hit)) At = Hit;
+				At = Ground->ProjectPointToNavigation(At, Floor, FVector(100, 100, 120)) ? Floor.Location : Start.Location;
+			}
+			else if (Ground && Ground->ProjectPointToNavigation(At, Floor, FVector(150, 150, 120))) At = Floor.Location;
+			else
+			{
+				FHitResult Hit;
+				if (GetWorld()->LineTraceSingleByChannel(Hit, At + FVector(0, 0, 120), At - FVector(0, 0, 120), ECC_Pawn, FCollisionQueryParams(FName(TEXT("ZwGuard")), false, Charge)) && !Hit.bStartPenetrating && Hit.ImpactNormal.Z > 0.75f) At = Hit.ImpactPoint;
+				else At = Feet;
+			}
+		}
 		AZwPerson* Who = GetWorld()->SpawnActor<AZwPerson>(AZwPerson::StaticClass(), At + FVector(0, 0, 95), FRotator(0, First ? First->Yaw : 0, 0), How);
 		if (!Who) continue;
 		Who->Become(this, Spec);
@@ -201,6 +221,18 @@ AZwPerson* AZwGame::NearestUp(const FVector& At, float Within) const
 bool AZwGame::AnybodyNear(const FVector& At, float Within) const
 {
 	return NearestUp(At, Within) || (IsValid(Hero) && FVector::Dist2D(Hero->GetActorLocation(), At) < Within);
+}
+
+bool AZwGame::WayStart(FVector& Out) const
+{
+	if (bHasStart) { Out = StartWay; return true; }
+	const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
+	FNavLocation Start;
+	if (!Mission || !Ways || !Ways->ProjectPointToNavigation(Mission->Start, Start, FVector(200, 200, 300))) return false;
+	Out = Start.Location;
+	// Wait until the ways finish building before keeping the projection for good.
+	if (!UNavigationSystemV1::IsNavigationBeingBuilt(GetWorld())) { StartWay = Out; bHasStart = true; }
+	return true;
 }
 
 // ---------------------------------------------------------------- what is allowed

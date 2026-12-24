@@ -40,7 +40,7 @@ private:
 	USoundBase* Load(const FString& Path);
 	/** Sound that comes from somewhere, is dull behind a wall, and is gone at this distance. */
 	USoundAttenuation* Reach(float Far);
-	void Score(float Seconds, const FVector& Eye);
+	void Score(float Seconds, const FVector& Eye, bool bLook);
 	void ChangeMusic(int32 To, TArray<uint8>&& PCM);
 
 	TSharedPtr<FZwMission> Mission;

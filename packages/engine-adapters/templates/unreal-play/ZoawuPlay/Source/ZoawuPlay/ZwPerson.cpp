@@ -169,6 +169,8 @@ void AZwPerson::Wear(const FString& Path, const FZwDress& Dress, FLinearColor Ti
 			Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			USkeletalMeshComponent* Face = Part->GetFName() == TEXT("Face") ? Cast<USkeletalMeshComponent>(Part) : nullptr;
 			if (!Face) continue;
+			// A face nobody sees needs no expressions worked out.
+			Face->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 			Face->SetAnimInstanceClass(UZwFace::StaticClass());
 			if (UZwFace* Moves = Cast<UZwFace>(Face->GetAnimInstance())) Moves->Of = this;
 		}
@@ -276,7 +278,33 @@ void AZwPerson::Tick(float DeltaSeconds)
 	}
 	if (ShowIn >= 0 && (ShowIn -= DeltaSeconds) < 0) Held->SetHiddenInGame(!bDrawn);
 	Attend(DeltaSeconds);
-	if (IsUp()) { Climb(DeltaSeconds); Steps(DeltaSeconds); }
+	if (IsUp())
+	{
+		Climb(DeltaSeconds);
+		Steps(DeltaSeconds);
+		// Caught on a kerb or rail without falling down: put back on the nearest way, never during a real fall.
+		if (Game && !bHidden && !bSeated && !IsSettling() && Climbing < 0 && GetCharacterMovement()->IsFalling())
+		{
+			const float NowZ = GetActorLocation().Z;
+			if (Perched < 0 || NowZ < FallZ - 15.f) { FallZ = NowZ; Perched = 0; }
+			else if ((Perched += DeltaSeconds) > 1.f)
+			{
+				Perched = 0;
+				float Radius, Half;
+				GetCapsuleComponent()->GetScaledCapsuleSize(Radius, Half);
+				bool bOk = false;
+				const FVector Free = WayNear(GetActorLocation() - FVector(0, 0, Half), &bOk);
+				if (bOk)
+				{
+					GetCharacterMovement()->StopMovementImmediately();
+					GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+					SetActorLocation(Free + FVector(0, 0, Half + 2), false, nullptr, ETeleportType::TeleportPhysics);
+				}
+			}
+		}
+		else Perched = -1;
+	}
+	else Perched = -1;
 	// Who walks turns in a bend, who runs has to turn at once.
 	GetCharacterMovement()->RotationRate.Yaw = FMath::GetMappedRangeValueClamped(FVector2f(100, 450), FVector2f(TurnsSlow, TurnsFast), static_cast<float>(GetVelocity().Size2D()));
 	if (LimpIn >= 0 && (LimpIn -= DeltaSeconds) < 0) Limp();
@@ -620,23 +648,29 @@ bool AZwPerson::HasWay(const FVector& Floor) const
 {
 	const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
 	const ANavigationData* Ground = Ways ? Ways->GetDefaultNavDataInstance() : nullptr;
-	FNavLocation Start;
-	return Ground && Ways->ProjectPointToNavigation(Game->Mission->Start, Start, FVector(200, 200, 300)) && Ways->TestPathSync(FPathFindingQuery(this, *Ground, Floor, Start.Location));
+	FVector Start;
+	return Ground && Game && Game->WayStart(Start) && Ways->TestPathSync(FPathFindingQuery(this, *Ground, Floor, Start));
 }
 
-FVector AZwPerson::WayNear(const FVector& Floor) const
+FVector AZwPerson::WayNear(const FVector& Floor, bool* bOk) const
 {
+	if (bOk) *bOk = false;
 	const UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
 	const ANavigationData* Ground = Ways ? Ways->GetDefaultNavDataInstance() : nullptr;
-	FNavLocation Start, There;
-	if (!Ground || !Ways->ProjectPointToNavigation(Game->Mission->Start, Start, FVector(200, 200, 300))) return Floor;
-	for (const float Far : { 0.f, 45.f, 80.f, 120.f, 170.f, 230.f, 300.f })
+	FVector Start;
+	FNavLocation There;
+	if (!Ground || !Game || !Game->WayStart(Start)) return Floor;
+	TArray<NavNodeRef, TInlineAllocator<16>> Tried;
+	for (const float Far : { 0.f, 45.f, 95.f, 160.f, 230.f, 300.f })
 	{
-		for (int32 i = 0; i < (Far > 0 ? 12 : 1); ++i)
+		for (int32 i = 0; i < (Far > 0 ? 8 : 1); ++i)
 		{
-			const FVector At = Floor + FRotator(0, 30 * i, 0).RotateVector(FVector(Far, 0, 0));
+			const FVector At = Floor + FRotator(0, 45 * i, 0).RotateVector(FVector(Far, 0, 0));
 			if (!Ways->ProjectPointToNavigation(At, There, FVector(18, 18, 45))) continue;
-			if (Ways->TestPathSync(FPathFindingQuery(this, *Ground, There.Location, Start.Location))) return There.Location;
+			// Every point on the same poly either reaches the start or does not.
+			if (There.NodeRef != INVALID_NAVNODEREF && Tried.Contains(There.NodeRef)) continue;
+			if (Ways->TestPathSync(FPathFindingQuery(this, *Ground, There.Location, Start))) { if (bOk) *bOk = true; return There.Location; }
+			if (There.NodeRef != INVALID_NAVNODEREF) Tried.Add(There.NodeRef);
 		}
 	}
 	return Floor;

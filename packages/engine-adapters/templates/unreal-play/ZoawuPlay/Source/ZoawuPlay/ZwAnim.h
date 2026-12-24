@@ -147,6 +147,9 @@ private:
 	FZwSense Sense;
 	FZwGauge Sum;
 	float Lowered = 0, Gripping = 0, Out = 0;
+	FVector SeatFrom = FVector::ZeroVector;
+	float SeatHigh = 0;
+	bool bSeat = false;
 
 	TArray<FPlaying> Playing;
 	TArray<FZwLayer, TInlineAllocator<8>> Steps;

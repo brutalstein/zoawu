@@ -20,8 +20,8 @@ private:
 	void Break(ELaw Law, const class AZwPerson* Who, float Seconds, const FString& How = FString());
 	float Broken[Count] = {};
 	/** Where everybody was, and for how long a law has been broken by them without a break. */
-	struct FKnown { FVector At = FVector::ZeroVector; float For[Count] = {}; bool bTold[Count] = {}, bLost = false; };
+	struct FKnown { FVector At = FVector::ZeroVector; float For[Count] = {}; bool bTold[Count] = {}, bLost = false; double Last = -1; };
 	TMap<TWeakObjectPtr<const class AZwPerson>, FKnown> Known;
 	float LookIn = 0;
-	int32 Turn = 0;
+	int32 Turn = 0, Cursor = 0;
 };

@@ -53,9 +53,12 @@ private:
 
 	UPROPERTY() TObjectPtr<AZwGame> Game;
 	UPROPERTY() TObjectPtr<AZwPerson> Me;
+	TWeakObjectPtr<AZwPerson> Charge;
+	const struct FZwSpot* StopSpot = nullptr;
+	FName StopName, WarnWhy;
 	int32 Stop = 0;
-	bool bThere = false, bSent = false;
-	float LookIn = 0, Left = 0, Since = 0, Lost = 0, Patience = 0;
+	bool bThere = false, bSent = false, bFailed = false, bCharged = false, bClear = true;
+	float LookIn = 0, LookStep = 0.15f, Left = 0, Since = 0, Lost = 0, Patience = 0, WarnRate = 0;
 	FVector Interest = FVector::ZeroVector, LastSeen = FVector::ZeroVector, Goal = FVector::ZeroVector;
 	/** Where it last got on, and since when: whoever stands in the way must not hold a whole house up. */
 	FVector Mark = FVector::ZeroVector;

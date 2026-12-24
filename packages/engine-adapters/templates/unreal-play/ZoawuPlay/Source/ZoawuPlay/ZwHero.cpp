@@ -190,18 +190,31 @@ void AZwHero::CalcCamera(float DeltaSeconds, FMinimalViewInfo& View)
 	const FVector Ahead = Turned.GetScaledAxis(EAxis::X), Right = Turned.GetScaledAxis(EAxis::Y), Up = Turned.GetScaledAxis(EAxis::Z);
 	const float Far = FVector::DotProduct(GetActorLocation() - View.Location, Ahead) - 75;
 	float Free = FMath::Max(10.f, Far);
-	if (Free > 10)
+	const bool bStill = View.Location.Equals(LensAt, 2) && View.Rotation.Equals(LensTurn, 0.5f) && FMath::Abs(Far - LensFar) < 2;
+	if (Free > 10 && bStill && (LensIn -= DeltaSeconds) > 0) Free = LensFree;
+	else if (Free > 10)
 	{
-		const float Wide = FMath::Tan(FMath::DegreesToRadians(View.FOV / 2)), High = Wide / FMath::Max(1.f, View.AspectRatio);
+		const float Reach = Far + 20, Wide = FMath::Tan(FMath::DegreesToRadians(View.FOV / 2)), High = Wide / FMath::Max(1.f, View.AspectRatio);
 		FCollisionQueryParams Without(FName(TEXT("ZwLens")), false, this);
 		if (Skin) Without.AddIgnoredActor(Skin);
-		for (int32 i = 0; i < 15; ++i)
+		// One box holding all fifteen sweeps: if nothing solid is inside it, none of them can hit.
+		const FCollisionShape Box = FCollisionShape::MakeBox(FVector(Reach * 0.5f + 9.f, Wide * Reach + 9.f, High * Reach + 9.f));
+		if (GetWorld()->OverlapBlockingTestByChannel(View.Location + Ahead * (Reach * 0.5f), View.Rotation.Quaternion(), ECC_Camera, Box, Without))
 		{
-			const FVector To = View.Location + (Ahead + Right * Wide * (i % 5 - 2) / 2 + Up * High * (i / 5 - 1)) * (Far + 20);
-			FHitResult Hit;
-			if (GetWorld()->SweepSingleByChannel(Hit, View.Location, To, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(9), Without)) Free = FMath::Min(Free, Hit.Time * (Far + 20) - 25);
+			for (int32 i = 0; i < 15; ++i)
+			{
+				const FVector To = View.Location + (Ahead + Right * Wide * (i % 5 - 2) / 2 + Up * High * (i / 5 - 1)) * Reach;
+				FHitResult Hit;
+				if (GetWorld()->SweepSingleByChannel(Hit, View.Location, To, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(9), Without)) Free = FMath::Min(Free, Hit.Time * Reach - 25);
+			}
 		}
+		LensAt = View.Location;
+		LensTurn = View.Rotation;
+		LensFar = Far;
+		LensFree = Free;
+		LensIn = 0.15f;
 	}
+	else { LensFar = Far; LensFree = Free; LensIn = 0; }
 	// At once where something comes near, and slowly out again.
 	Begins = FMath::Max(10.f, FMath::Min(Free, FMath::FInterpTo(Begins, Free, DeltaSeconds, 4)));
 	View.PerspectiveNearClipPlane = Begins;
@@ -212,10 +225,11 @@ void AZwHero::ComeBack()
 	UNavigationSystemV1* Ways = UNavigationSystemV1::GetCurrent(GetWorld());
 	const ANavigationData* Ground = Ways ? Ways->GetDefaultNavDataInstance() : nullptr;
 	if (!Ground || !IsUp() || HiddenIn || bSeated || IsSettling() || UNavigationSystemV1::IsNavigationBeingBuilt(GetWorld())) return;
-	FNavLocation Here, Start;
+	FNavLocation Here;
+	FVector Start;
 	const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
-	if (!Ways->ProjectPointToNavigation(Game->Mission->Start, Start, FVector(200, 200, 300))) return;
-	if (Ways->ProjectPointToNavigation(Feet, Here, FVector(90, 90, 120)) && Ways->TestPathSync(FPathFindingQuery(this, *Ground, Here.Location, Start.Location)))
+	if (!Game->WayStart(Start)) return;
+	if (Ways->ProjectPointToNavigation(Feet, Here, FVector(90, 90, 120)) && Ways->TestPathSync(FPathFindingQuery(this, *Ground, Here.Location, Start)))
 	{
 		Astray = 0;
 		if (GetCharacterMovement()->IsMovingOnGround()) Footing = GetActorLocation();

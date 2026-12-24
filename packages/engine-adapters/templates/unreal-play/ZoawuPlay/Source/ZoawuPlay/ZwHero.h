@@ -71,6 +71,9 @@ private:
 
 	/** How far before the lens the picture begins. */
 	float Begins = 10;
+	FVector LensAt = FVector::ZeroVector;
+	FRotator LensTurn = FRotator::ZeroRotator;
+	float LensFar = -1, LensFree = 10, LensIn = 0;
 	float FindIn = 0, StepIn = 0, Kick = 0, Blocked = 0;
 	double Busy = -1;
 	/** When the new magazine is in. */
