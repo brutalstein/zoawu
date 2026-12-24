@@ -89,10 +89,14 @@ function follow(file: string, tell: (said: string) => void): () => void {
     let log: number | undefined;
     try {
       log = openSync(file, "r");
-      const size = fstatSync(log).size, from = Math.max(at, size - 65_536), added = Buffer.alloc(size - from);
-      readSync(log, added, 0, added.length, from);
-      at = from + added.lastIndexOf(10) + 1; // half a line is read again when it is whole
-      const deed = lastDeed(added.toString("utf8"));
+      const size = fstatSync(log).size;
+      if (size < at) at = 0;
+      if (size === at) return;
+      const from = Math.max(at, size - 65_536), added = Buffer.alloc(size - from);
+      const read = readSync(log, added, 0, added.length, from);
+      const chunk = added.subarray(0, read);
+      at = from + chunk.lastIndexOf(10) + 1; // half a line is read again when it is whole
+      const deed = lastDeed(chunk.toString("utf8"));
       if (deed) tell(deed);
     } catch {
       // It is not there yet, or held for a moment. What counts is read when the game is over.
@@ -157,7 +161,7 @@ export function readTrial(log: string, seconds: number): Trial {
 
 /** The missions of a game: each is played in the place of the same name. */
 export class Plays {
-  private readonly running = new Map<string, { end: AbortController; over: Promise<void> }>();
+  private readonly running = new Map<string, { readonly end: AbortController; over: Promise<void> }>();
   /** Taken out, while an open game may still hold files of them. */
   private readonly removing = new Set<string>();
   private readonly doing = new Map<string, string>();
@@ -183,10 +187,17 @@ export class Plays {
   ) {}
 
   list(projectId: string) {
-    const root = this.root(projectId), folder = root.resolveRelative("play");
-    return (existsSync(folder) ? readdirSync(folder) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort().map((id) => {
-      const { plan } = this.read(projectId, id);
-      return { id, title: plan.title, people: plan.people.length, stories: plan.stories.length, picture: this.pictures(projectId, id).at(-1), ...this.state(projectId, id) };
+    const root = this.root(projectId);
+    const idsOf = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).filter((id) => CastIdSchema.safeParse(id).success);
+    const ids = [...new Set([...idsOf(root.resolveRelative("play")), ...idsOf(root.resolveRelative("Saved/Play"))])].filter((id) => !this.removing.has(this.key(projectId, id))).sort();
+    return ids.map((id) => {
+      const state = this.state(projectId, id);
+      if (existsSync(this.fileOf(root, id))) {
+        const { plan } = this.read(projectId, id);
+        return { id, title: plan.title, people: plan.people.length, stories: plan.stories.length, picture: this.pictures(projectId, id).at(-1), ...state };
+      }
+      const title = state.wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission";
+      return { id, title, people: 0, stories: 0, picture: undefined, ...state };
     });
   }
 
@@ -261,8 +272,9 @@ export class Plays {
 
   /** Lets go of what is being made, in one game or in all of them, and waits briefly for cleanup. */
   async stopAll(projectId?: string): Promise<void> {
-    const all = [...this.running].filter(([key]) => projectId === undefined || key.startsWith(`${projectId}/`)).map(([, work]) => work);
-    this.next.clear();
+    const match = (key: string) => projectId === undefined || key.startsWith(`${projectId}/`);
+    const all = [...this.running].filter(([key]) => match(key)).map(([, work]) => work);
+    for (const key of [...this.next.keys()]) if (match(key)) this.next.delete(key);
     for (const { end } of all) end.abort();
     await Promise.race([Promise.all(all.map(({ over }) => over)), sleep(STOP_MS, undefined, { ref: false })]);
   }
@@ -273,58 +285,99 @@ export class Plays {
   remove(projectId: string, id: string, trash: Trash): Removed {
     const root = this.root(projectId), key = this.key(projectId, id);
     if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is still being made. Stop it first.`);
-    const { plan, mission } = this.read(projectId, id);
-    const seen = ["plain", ...mission.stories.map((s) => s.id)].map((way) => `Saved/Play/${id}-${way}`);
-    const removed = trash.put(root, { what: "mission", of: id, name: plan.title }, [`play/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, ...seen]);
+    const hasPlan = existsSync(this.fileOf(root, id));
+    if (!hasPlan && !existsSync(this.stateFile(root, id))) throw new OrchestratorError("PLAY_NOT_FOUND", `There is no mission called ${id}.`);
+    const { name, files } = hasPlan
+      ? (() => {
+          const { plan, mission } = this.read(projectId, id);
+          const seen = ["plain", ...mission.stories.map((s) => s.id)].map((way) => `Saved/Play/${id}-${way}`);
+          return { name: plan.title, files: [`play/${id}.json`, `Saved/Play/${id}.json`, `Content/Zoawu/Play/${id}.json`, `Content/Zoawu/Play/${id}`, ...seen] };
+        })()
+      : { name: this.state(projectId, id).wish?.ask.trim().split(/\r?\n/)[0]?.slice(0, 48) || "New mission", files: [`Saved/Play/${id}.json`] };
+    const removed = trash.put(root, { what: "mission", of: id, name }, files);
     this.talks.delete(key);
+    this.next.delete(key);
     this.removing.add(key);
     const left = () => this.removing.delete(key);
     void trash.settled(removed.id).then(left, left);
     return removed;
   }
 
+  private beginRun(key: string) {
+    let over!: () => void;
+    const run = { end: new AbortController(), over: () => over() };
+    this.running.set(key, { get end() { return run.end; }, over: new Promise<void>((resolve) => (over = resolve)) });
+    return run;
+  }
+
   /** Finds out what a wish leaves open, and waits for the answers. When nothing is open, it begins. */
   async ask(projectId: string, id: string, wish: Wish): Promise<PlayState> {
     const key = this.key(projectId, id);
     if (this.running.has(key)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
-    const root = this.root(projectId), end = new AbortController(), talk = this.talkOf(projectId, id);
-    let over!: () => void;
-    this.running.set(key, { end, over: new Promise((resolve) => (over = resolve)) });
-    const state: PlayState = { ...this.state(projectId, id), now: "ask", problem: null, wish, asks: undefined, talk };
+    const root = this.root(projectId);
+    this.notLeaving(projectId, id);
+    const before = this.state(projectId, id);
+    const talk = this.talkOf(projectId, id);
+    const run = this.beginRun(key);
+    const state: PlayState = { ...before, now: "ask", problem: null, wish, asks: undefined, talk };
     const card = this.begin(talk, "ask", wish.mind.tool, "asks what is open");
     let asks: Question[] = [];
     try {
+      try {
+        this.keep(root, id, state);
+        asks = await this.asker(projectId, wish, run.end.signal);
+        run.end.signal.throwIfAborted();
+        this.finish(card, true, asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "Everything is said");
+      } catch (error) {
+        const stopped = run.end.signal.aborted;
+        this.finish(card, false, stopped ? "Stopped." : error instanceof Error ? error.message : String(error));
+        // The person can still be asked: the questions that always fit cost nothing.
+        if (stopped) state.problem = "Stopped.";
+        else asks = PLAIN_QUESTIONS;
+      }
+      const queued = this.next.get(key);
+      this.next.delete(key);
+      if (queued && !run.end.signal.aborted) {
+        wish = { ...queued, ask: `${wish.ask}\n${queued.ask}` };
+        state.wish = wish;
+      }
+      state.asks = asks.length ? asks : undefined;
+      if (!state.asks && !state.problem) {
+        this.keep(root, id, state);
+        return await this.makeLoop(projectId, id, "plan", wish, run, state);
+      }
+      state.now = null;
       this.keep(root, id, state);
-      asks = await this.asker(projectId, wish, end.signal);
-      end.signal.throwIfAborted();
-      this.finish(card, true, asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "Everything is said");
-    } catch (error) {
-      const stopped = end.signal.aborted;
-      this.finish(card, false, stopped ? "Stopped." : error instanceof Error ? error.message : String(error));
-      // The person can still be asked: the questions that always fit cost nothing.
-      if (stopped) state.problem = "Stopped.";
-      else asks = PLAIN_QUESTIONS;
+      if (queued && run.end.signal.aborted) {
+        // Sent after stop while asking was still winding down.
+        run.end = new AbortController();
+        return await this.makeLoop(projectId, id, "plan", queued, run, state);
+      }
+      return state;
     } finally {
       this.running.delete(key);
-      state.now = null;
-      state.asks = asks.length ? asks : undefined;
-      this.keep(root, id, state);
-      over();
+      this.doing.delete(key);
+      this.next.delete(key);
+      run.over();
     }
-    return state.asks || state.problem ? state : this.make(projectId, id, "plan", wish);
   }
 
   /** The wish that was asked about, with the answers. Those that were left out are up to the writer. */
   answered(projectId: string, id: string, answers: readonly Answer[]): Wish {
-    const { wish, asks } = this.state(projectId, id);
-    if (!wish || !asks) throw new OrchestratorError("PLAY_NO_QUESTION", "Nothing is asked at the moment.");
+    if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
+    this.notLeaving(projectId, id);
+    const before = this.state(projectId, id);
+    if (!before.wish || !before.asks) throw new OrchestratorError("PLAY_NO_QUESTION", "Nothing is asked at the moment.");
     const talk = this.talkOf(projectId, id);
     for (const { ask, answer } of answers) {
       say(talk, { at: Date.now(), who: "zoawu", text: ask });
       say(talk, { at: Date.now(), who: "you", text: answer });
     }
-    if (answers.length < asks.length) say(talk, { at: Date.now(), who: "you", text: answers.length ? "The rest is up to you." : "Decide for me." });
-    return { ...wish, ask: settled(wish.ask, answers) };
+    if (answers.length < before.asks.length) say(talk, { at: Date.now(), who: "you", text: answers.length ? "The rest is up to you." : "Decide for me." });
+    const next = { ...before.wish, ask: settled(before.wish.ask, answers) };
+    // Clear asks on disk right away so a duplicate submit cannot replay them or lose answers across a restart.
+    this.keep(this.root(projectId), id, { ...before, wish: next, asks: undefined, talk });
+    return next;
   }
 
   /** Words of the person, as they stand in the chat. */
@@ -341,24 +394,38 @@ export class Plays {
   /** Goes the whole way from the plan to a mission that was played to its end, or from the step that is asked for, and then does what was asked for meanwhile. */
   async make(projectId: string, id: string, from: PlayStep = "place", wish?: Wish): Promise<PlayState> {
     const key = this.key(projectId, id);
-    let state = await this.makeOnce(projectId, id, from, wish);
+    if (this.running.has(key)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
+    this.notLeaving(projectId, id);
+    if (from !== "plan") this.read(projectId, id);
+    const before = this.state(projectId, id);
+    const run = this.beginRun(key);
+    try {
+      return await this.makeLoop(projectId, id, from, wish, run, before);
+    } finally {
+      this.running.delete(key);
+      this.doing.delete(key);
+      this.next.delete(key);
+      run.over();
+    }
+  }
+
+  private async makeLoop(projectId: string, id: string, from: PlayStep, wish: Wish | undefined, run: { end: AbortController }, before: PlayState): Promise<PlayState> {
+    const key = this.key(projectId, id);
+    let state = await this.makeOnce(projectId, id, from, wish, run.end, before);
     for (let next = this.next.get(key); next; next = this.next.get(key)) {
       this.next.delete(key);
-      state = await this.makeOnce(projectId, id, "plan", next);
+      if (run.end.signal.aborted) run.end = new AbortController();
+      state = await this.makeOnce(projectId, id, "plan", next, run.end, state);
+    }
+    if (state.now !== null) {
+      state.now = null;
+      this.keep(this.root(projectId), id, state);
     }
     return state;
   }
 
-  private async makeOnce(projectId: string, id: string, from: PlayStep, wish?: Wish): Promise<PlayState> {
-    const key = this.key(projectId, id);
-    if (this.running.has(key)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
-    const root = this.root(projectId);
-    this.notLeaving(projectId, id);
-    if (from !== "plan") this.read(projectId, id);
-    const before = this.state(projectId, id);
-    const end = new AbortController();
-    let over!: () => void;
-    this.running.set(key, { end, over: new Promise((resolve) => (over = resolve)) });
+  private async makeOnce(projectId: string, id: string, from: PlayStep, wish: Wish | undefined, end: AbortController, before: PlayState): Promise<PlayState> {
+    const key = this.key(projectId, id), root = this.root(projectId);
     const first = PLAY_STEPS.indexOf(from);
     const state: PlayState = { now: null, went: before.went.filter((w) => PLAY_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, built: before.built, talk: this.talkOf(projectId, id) };
     const keep = () => this.keep(root, id, state);
@@ -384,14 +451,9 @@ export class Plays {
       state.problem = end.signal.aborted ? "Stopped." : error instanceof Error ? error.message : String(error);
       if (card) this.finish(card, false, state.problem);
     } finally {
-      this.running.delete(key);
       this.doing.delete(key);
-      state.now = null;
-      try {
-        keep();
-      } finally {
-        over();
-      }
+      state.now = this.next.has(key) ? "plan" : null;
+      keep();
     }
     return state;
   }
@@ -418,7 +480,7 @@ export class Plays {
   private finish(card: ToolLine, ok: boolean, line: string): void {
     report(card, line);
     card.ok = ok;
-    card.seconds = Math.round((Date.now() - card.at) / 1000);
+    card.seconds = Math.max(0, Math.round((Date.now() - card.at) / 1000));
   }
 
   /** Nothing is run for this step after all. */
@@ -429,26 +491,33 @@ export class Plays {
 
   /** How far a step is, for whoever looks. */
   private tell(key: string, line: string): void {
+    if (!this.running.has(key)) return;
     this.doing.set(key, line);
     const card = this.talks.get(key)?.findLast((s) => s.who === "tool");
-    if (card?.who === "tool") report(card, line);
+    if (card?.who === "tool" && card.ok === undefined) report(card, line);
   }
 
   /** Two missions may be made at once, but only one of them does something heavy. */
   private async alone(projectId: string, id: string, step: PlayStep, signal: AbortSignal): Promise<string> {
+    signal.throwIfAborted();
     const key = this.key(projectId, id);
     let done!: () => void;
     const before = this.line, mine = new Promise<void>((resolve) => (done = resolve));
     this.line = before.then(() => mine);
     if (this.inLine++) this.tell(key, "Waits until another mission is done with the computer");
+    let onAbort: (() => void) | undefined;
     try {
-      await Promise.race([before, new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }))]);
+      await Promise.race([before, new Promise<void>((resolve) => {
+        onAbort = resolve;
+        signal.addEventListener("abort", resolve, { once: true });
+      })]);
       signal.throwIfAborted();
       this.doing.delete(key);
       const why = `${this.read(projectId, id).plan.title} is being made, and that takes the whole computer. Wait until it is done, or stop it in Play.`;
       await this.world.reserve(why, step === "world" ? () => this.world.open(projectId, id) : undefined);
       return await this.steps[step](projectId, id, signal);
     } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
       if (this.inLine === 1) this.world.release();
       this.inLine--;
       done();

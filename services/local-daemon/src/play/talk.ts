@@ -1,7 +1,7 @@
 import type { Project } from "@zoawu/contracts";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
-import { askJson, type MindChoice } from "../runtime/minds.js";
+import { askJson, unusable, type MindChoice } from "../runtime/minds.js";
 import type { PlayStep } from "./play.js";
 
 /** What the Studio wants to know before it begins. The person takes an option, or says it in other words. */
@@ -65,14 +65,38 @@ export const PLAIN_QUESTIONS: Question[] = [
   { ask: "What should it feel like?", options: ["Calm and clever", "Tense", "Darkly funny"] },
 ];
 
+/** Cleans a mind's raw questions so one overlong option does not waste a retry or throw away the whole answer. */
+export function parseQuestions(raw: unknown): Question[] | undefined {
+  if (!raw || typeof raw !== "object" || !Array.isArray((raw as { questions?: unknown }).questions)) return undefined;
+  const list = (raw as { questions: unknown[] }).questions;
+  const seen = new Set<string>();
+  const kept: Question[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const { ask, options } = item as { ask?: unknown; options?: unknown };
+    const text = typeof ask === "string" ? ask.trim().slice(0, 160) : "";
+    if (text.length < 3 || seen.has(text) || !Array.isArray(options)) continue;
+    const choices = [...new Set(options.filter((o): o is string => typeof o === "string").map((o) => o.trim().slice(0, 60)).filter(Boolean))].slice(0, 4);
+    if (choices.length < 2) continue;
+    seen.add(text);
+    kept.push({ ask: text, options: choices });
+    if (kept.length === 4) break;
+  }
+  if (list.length > 0 && kept.length === 0) return undefined;
+  return kept;
+}
+
 /** One short question to the mind, once for each new mission. The whole of what this chat costs: all else in it is told by the tools themselves. */
 export async function openQuestions(services: LocalRuntimeServices, mind: MindChoice, input: { project: Project; ask: string; signal: AbortSignal }): Promise<Question[]> {
-  const { questions } = await askJson(services, mind, {
+  const raw = await askJson(services, mind, {
     project: input.project,
     schema: z.object({ questions: z.array(QuestionSchema).max(4) }),
     signal: input.signal,
     quick: true,
+    raw: true,
     prompt: `Somebody wants this mission of a stealth game:\n${input.ask}\n\nAsk up to 4 questions whose answers would change the game most and that the wish leaves open: place, time, target, guards, mood, a way they want to see. None if all is said. One short sentence each, 2 to 4 options of at most 5 words, in the language of the wish.`,
   });
+  const questions = parseQuestions(raw);
+  if (!questions) throw unusable(mind, "wrong shape");
   return questions;
 }

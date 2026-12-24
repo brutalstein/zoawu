@@ -115,6 +115,13 @@ describe("the clips of a game", () => {
     expect(all.acts.drink!.hold!.mesh).toBe(book.acts.drink!.hold!.mesh);
     // Nobody holds a glass that is not there.
     expect(without("SM_GlassWine").acts.drink!.hold).toBeUndefined();
+    // An empty or blank walk list cannot stand in for a full gait, and an act falls back to its alternatives.
+    const emptyWalk = chooseMoves({
+      ways: { broken: { idle: ["/Game/A"], walk: [], jog: [] }, blank: { idle: [""], walk: [""], jog: [] } },
+      acts: { sit: { clips: ["/Game/Missing"], or: ["/Game/Sit1", "/Game/Sit2"], loop: true, seat: true } },
+    }, (asset) => asset !== "/Game/Missing");
+    expect(emptyWalk.ways).toEqual({});
+    expect(emptyWalk.acts.sit).toEqual({ clip: "/Game/Sit1", or: ["/Game/Sit2"], loop: true, seat: true });
   });
   it("cover every act that the plugin asks for", () => {
     const dir = "packages/engine-adapters/templates/unreal-play/ZoawuPlay/Source/ZoawuPlay";

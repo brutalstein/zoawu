@@ -37,21 +37,43 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
   const { now, asks, problem, talk = [] } = state;
   const list = useRef<HTMLDivElement>(null);
   const low = useRef(true);
+  const wasTop = useRef(0);
   const last = talk.at(-1);
   const grown = `${talk.length} ${last?.who === "tool" ? last.lines.join() : ""} ${asks?.length ?? 0} ${now} ${problem}`;
+  const toBottom = () => {
+    const at = list.current;
+    if (!at) return;
+    at.scrollTop = at.scrollHeight;
+    wasTop.current = at.scrollTop;
+  };
   // It follows what comes, unless the person has gone back up to read.
   useLayoutEffect(() => {
-    if (low.current) list.current?.scrollTo({ top: list.current.scrollHeight });
+    if (low.current) toBottom();
   }, [grown]);
   useEffect(() => {
     const at = list.current!;
-    const sized = new ResizeObserver(() => low.current && at.scrollTo({ top: at.scrollHeight }));
+    const sized = new ResizeObserver(() => low.current && toBottom());
     sized.observe(at);
     return () => sized.disconnect();
   }, []);
+  const asking = Boolean(asks && !now);
+  const wasAsking = useRef(asking);
+  useEffect(() => {
+    if (wasAsking.current && !asking && (!document.activeElement || document.activeElement === document.body)) {
+      list.current?.focus({ preventScroll: true });
+    }
+    wasAsking.current = asking;
+  }, [asking]);
   const fresh = !talk.length && !now;
   const mode = now ? "works" : asks ? "asks" : problem ? "bad" : ready ? "ready" : "rests";
   const status = { works: now && (now === "ask" ? "Thinks of questions" : `${labelOf(now)} on its way`), asks: "Waits for your answer", bad: "Needs you", ready: "Ready to play", rests: "Tell me what you want" }[mode];
+  const seen = new Map<string, number>();
+  const keyOf = (said: Said) => {
+    const base = `${said.at}-${said.who}-${said.who === "tool" ? said.step : said.text}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return `${base}-${n}`;
+  };
 
   return (
     <div className="chat" data-fresh={fresh || undefined}>
@@ -70,7 +92,11 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
         role="log"
         aria-label="Chat"
         tabIndex={0}
-        onScroll={({ currentTarget: at }) => (low.current = at.scrollHeight - at.scrollTop - at.clientHeight < 60)}
+        onScroll={({ currentTarget: at }) => {
+          const gap = at.scrollHeight - at.scrollTop - at.clientHeight;
+          low.current = at.scrollTop < wasTop.current ? false : gap < 24;
+          wasTop.current = at.scrollTop;
+        }}
       >
         {fresh && (
           <div className="chat-hello">
@@ -89,9 +115,10 @@ export function Chat({ state, words, brief, pending, ready, answer, start, stop,
         )}
         {talk.map((said, i) =>
           said.who === "tool" ? (
-            <Work key={`${said.at}-${i}`} card={said} live={Boolean(now) && i === talk.findLastIndex((s) => s.who === "tool")} />
+            <Work key={keyOf(said)} card={said} live={Boolean(now) && i === talk.findLastIndex((s) => s.who === "tool")} />
           ) : (
-            <p key={`${said.at}-${i}`} className="chat-said" data-who={said.who}>
+            <p key={keyOf(said)} className="chat-said" data-who={said.who}>
+              <span className="only-heard">{said.who === "you" ? "You: " : "Zoawu: "}</span>
               {said.text}
             </p>
           ),
@@ -130,6 +157,12 @@ function Work({ card, live }: { card: ToolLine; live: boolean }) {
   const is = live ? "works" : card.ok ? "done" : "bad";
   const seconds = card.seconds ?? (live ? Math.max(0, Math.round((now - card.at) / 1000)) : undefined);
   const said = card.lines.at(-1) ?? (live ? "Begins" : "Did not finish");
+  const seen = new Map<string, number>();
+  const lineKey = (line: string) => {
+    const n = seen.get(line) ?? 0;
+    seen.set(line, n + 1);
+    return `${line}-${n}`;
+  };
   return (
     <details className="chat-work" data-is={is}>
       <summary>
@@ -138,14 +171,14 @@ function Work({ card, live }: { card: ToolLine; live: boolean }) {
           <strong>{labelOf(card.step)}</strong>
           {card.command && <code>{card.command}</code>}
         </span>
-        {seconds !== undefined && <time>{time(seconds)}</time>}
-        {live ? <CircleNotch className="spin" aria-label="Works" /> : card.ok ? <Check weight="bold" aria-label="Done" /> : <Warning weight="fill" aria-label="Failed" />}
-        <em key={said}>{said}</em>
+        {seconds !== undefined && <time aria-live="off">{time(seconds)}</time>}
+        {live ? <CircleNotch className="spin" role="img" aria-label="Working" /> : card.ok ? <Check weight="bold" role="img" aria-label="Done" /> : <Warning weight="fill" role="img" aria-label="Failed" />}
+        <em>{said}</em>
       </summary>
       {card.lines.length > 1 && (
         <ol>
-          {card.lines.slice(0, -1).map((line, i) => (
-            <li key={`${i}-${line}`}>{line}</li>
+          {card.lines.slice(0, -1).map((line) => (
+            <li key={lineKey(line)}>{line}</li>
           ))}
         </ol>
       )}
@@ -157,14 +190,32 @@ function Work({ card, live }: { card: ToolLine; live: boolean }) {
 function Questions({ asks, pending, answer }: { asks: NonNullable<PlayState["asks"]>; pending: boolean; answer: (answers: Answer[]) => void }) {
   const [given, setGiven] = useState<Array<Answer | undefined>>([]);
   const [own, setOwn] = useState("");
+  const sent = useRef(false);
+  const askRef = useRef<HTMLElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const at = given.length;
+  const prevAt = useRef(at);
   const question = asks[at];
+  useEffect(() => {
+    if (!pending) sent.current = false;
+  }, [pending]);
+  useEffect(() => {
+    if (prevAt.current === at) return;
+    prevAt.current = at;
+    (question ? askRef.current : retryRef.current)?.focus({ preventScroll: true });
+  }, [at, question]);
   const sure = (all: typeof given) => all.filter((a): a is Answer => Boolean(a));
+  const send = (all: Answer[]) => {
+    if (pending || sent.current) return;
+    sent.current = true;
+    answer(all);
+  };
   const give = (text: string | undefined) => {
-    const next = [...given, text && question ? { ask: question.ask, answer: text } : undefined];
+    if (pending || sent.current || !question) return;
+    const next = [...given, text ? { ask: question.ask, answer: text } : undefined];
     setOwn("");
     setGiven(next);
-    if (next.length === asks.length) answer(sure(next));
+    if (next.length === asks.length) send(sure(next));
   };
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -174,12 +225,18 @@ function Questions({ asks, pending, answer }: { asks: NonNullable<PlayState["ask
     <>
       {sure(given).map((a) => (
         <div key={a.ask} className="chat-pair">
-          <p className="chat-said" data-who="zoawu">{a.ask}</p>
-          <p className="chat-said" data-who="you">{a.answer}</p>
+          <p className="chat-said" data-who="zoawu">
+            <span className="only-heard">Zoawu: </span>
+            {a.ask}
+          </p>
+          <p className="chat-said" data-who="you">
+            <span className="only-heard">You: </span>
+            {a.answer}
+          </p>
         </div>
       ))}
       {question ? (
-        <section className="chat-ask" aria-label={`Question ${at + 1} of ${asks.length}`} key={at}>
+        <section ref={askRef} tabIndex={-1} className="chat-ask" aria-label={`Question ${at + 1} of ${asks.length}: ${question.ask}`}>
           <small>
             Question {at + 1} of {asks.length}
           </small>
@@ -192,23 +249,23 @@ function Questions({ asks, pending, answer }: { asks: NonNullable<PlayState["ask
             ))}
           </div>
           <form onSubmit={submit}>
-            <input name="own" aria-label="Your own answer" placeholder="Or say it in your words" autoComplete="off" maxLength={400} value={own} onChange={(e) => setOwn(e.target.value)} />
+            <input name="own" aria-label="Your own answer" placeholder="Or say it in your words" autoComplete="off" maxLength={400} disabled={pending} value={own} onChange={(e) => setOwn(e.target.value)} />
             {own.trim() && (
-              <button type="submit" className="btn icon" aria-label="Answer" title="Answer">
+              <button type="submit" className="btn icon" aria-label="Answer" title="Answer" disabled={pending}>
                 <ArrowUp aria-hidden weight="bold" />
               </button>
             )}
           </form>
           <footer>
             {at > 0 && (
-              <button type="button" className="btn" onClick={() => setGiven(given.slice(0, -1))}>
+              <button type="button" className="btn" disabled={pending} onClick={() => setGiven(given.slice(0, -1))}>
                 Back
               </button>
             )}
             <button type="button" className="btn" disabled={pending} onClick={() => give(undefined)}>
               You decide
             </button>
-            <button type="button" className="btn" disabled={pending} onClick={() => answer(sure(given))}>
+            <button type="button" className="btn" disabled={pending} onClick={() => send(sure(given))}>
               Begin now
             </button>
           </footer>
@@ -216,7 +273,7 @@ function Questions({ asks, pending, answer }: { asks: NonNullable<PlayState["ask
       ) : (
         !pending && (
           <div className="chat-end">
-            <button type="button" className="btn primary" onClick={() => answer(sure(given))}>
+            <button ref={retryRef} type="button" className="btn primary" disabled={pending} onClick={() => send(sure(given))}>
               Make the game
             </button>
           </div>
