@@ -2,7 +2,6 @@
 
 This is the state of the Unity path, which was built first. For the Unreal departments see [ADR-0006](adr/ADR-0006-film-department.md) and the [inventory](../roadmap/cinematic-research/06-inventory.md).
 
-
 - **Phase -1 (Foundation Selection — R01–R07)**: **COMPLETED** — see [ADR-0001](adr/ADR-0001-foundation-and-architecture.md) and [Phase -1 Reports](evidence/phase-minus-1/R01-doctor-report.md).
 - **Phase 0 (Core No-Key Infrastructure — C01–C07)**: **COMPLETED & VERIFIED** — contracts, SQLite WAL durable DAG + crash recovery, safe path broker, Windows DPAPI vault, integer-micros budget ledger, mock adapters, authenticated loopback daemon, and `zoawu` CLI.
 - **Phase 1 (vertical proof on Unity 6, per [ADR-0002](adr/ADR-0002-primary-live-engine-unity6-and-blender5.md))**: working end to end, with gaps listed below.
@@ -13,7 +12,7 @@ This is the state of the Unity path, which was built first. For the Unreal depar
   - **Camera**: each line can say what the camera shows, how close, with which move, lens and focus. Zoawu computes one unbroken path through the room and plays it in Studio before anything is built. In the game one camera goes from the scene into the player's eyes without a cut. The packaged game measures that camera in every frame and checks that watching, reloading and skipping the opening leave the same world.
   - **Sound**: background sound, footsteps, props, door, timer and ending are synthesized by Zoawu from formulas (`packages/core/src/sound/sound.ts`), so they need no samples or model and are CC0. The plan picks the background sound from the brief, and you can listen and change it.
   - **Release**: after your approval you get `Release/<Game>-Source.zip`, a normal Unity project with its notices, and `Release/<Game>-Win64.zip`. The source is unpacked in an empty folder, built there and played to its ending; the game you ship is that build. If it fails, no archive is left.
-  - **Studio**: Game (brief, floor plan, plan editor), Create (describe or configure a prop, generate, inspect in 3D), Library, Pipeline, Providers, System.
+  - **Studio**: Game (brief, floor plan, plan editor), Create (describe or configure a prop, generate, inspect in 3D), Library, Pipeline and Tools.
   - **Live T2 proof** (`pnpm t2:signal-below`, evidence in [phase-1-t2-evidence.json](evidence/phase-1-t2-evidence.json)): the same pipeline on the sample project with Blender 5.3.1 and Unity `6000.4.8f1`. The packaged `Game.exe` plays itself from intro to ending. The run fails if any step leaves no real output, the ending is not reached, a captured frame is blank, or the game made no sound.
 
 ![Studio Game view: brief, floor plan and plan editor](images/game-plan.webp)

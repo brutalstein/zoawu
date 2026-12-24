@@ -14,7 +14,7 @@ A layer uses only the layers above it in this table.
 | Adapters | `packages/providers`, `packages/engine-adapters` | Model services and libraries; engines, their templates and local programs |
 | Daemon | `services/local-daemon` | Runs the work and serves the Studio on 127.0.0.1 |
 | Apps | `apps/studio-ui`, `apps/cli` | What a person uses. The Studio talks to the daemon only over HTTP |
-| Workers | `workers/unreal`, `workers/dcc`, `workers/voice`, `workers/music` | Python for Unreal, Blender, voice and music. The workers read recipes and share no code with TypeScript |
+| Workers | `workers/unreal`, `workers/dcc`, `workers/voice`, `workers/music` | Python for Unreal, Blender, voice and music. `audio_worker.py` runs the voice and music programs and ends them with the daemon. The workers read recipes and share no code with TypeScript |
 
 ## Departments
 
