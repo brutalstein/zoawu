@@ -19,6 +19,8 @@ export function morph(change: () => void, selector: string) {
   const going = document.startViewTransition(async () => {
     flushSync(change);
     await until(selector);
+    // The room arrives by this movement, so what it would do by itself on arriving is over already.
+    for (const own of document.getAnimations()) if (own.effect?.getComputedTiming().endTime !== Infinity) own.finish();
   });
   const over = () => void delete root.dataset.morph;
   going.ready.catch(() => undefined); // a hidden window skips the movement, never the change

@@ -109,9 +109,6 @@
 html[data-morph] :is(.start .ask, .chat-log > .chat-said[data-who="you"]:first-child) {
   view-transition-name: wish;
 }
-html[data-morph] :is(main, .chat-log > *) {
-  animation: none;
-}
 ::view-transition-group(wish) {
   animation-duration: 0.6s;
   animation-timing-function: var(--spring);
