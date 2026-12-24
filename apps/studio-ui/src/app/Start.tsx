@@ -1,5 +1,5 @@
 import type { ForgeKit, GameReading, Toolset } from "@zoawu/contracts";
-import { asksForRoom, chooseTools, readGame } from "@zoawu/core/studio";
+import { asksForRoom, chooseTools, lacking, readFeatures, readGame, tellLacking } from "@zoawu/core/studio";
 import { ArrowLeft, ArrowUp, CircleNotch, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { arcadeApi, playApi, storyApi, studioApi, type LocalModel, type ProjectSummary } from "../shared/api";
@@ -47,7 +47,9 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
   // While the person writes, the built-in reader follows along.
   const now = useMemo(() => readGame(brief), [brief]);
   const reading = read?.reading ?? now;
-  const chosen = chooseTools(reading, tools, picks);
+  const asked = useMemo(() => readFeatures(brief, reading), [brief, reading]);
+  const chosen = chooseTools(reading, tools, picks, asked);
+  const gaps = tellLacking(lacking(asked, chosen.find((p) => p.craft === "engine")?.tool ?? ""));
   const mind = chosen.find((p) => p.craft === "writing");
   const model = props.models.find((m) => m.license !== "unknown")?.name;
   const reader = mind?.state === "ready" && (mind.tool !== "ollama" || model) ? mind.tool : undefined;
@@ -77,7 +79,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
         root_path: title === "New game" ? undefined : folder,
         engine: wanted.engine,
         brief,
-        toolset: { reading, picks: Object.fromEntries(chooseTools(reading, tools, wanted).map((p) => [p.craft, p.tool])) },
+        toolset: { reading, picks: Object.fromEntries(chooseTools(reading, tools, wanted, readFeatures(brief, reading)).map((p) => [p.craft, p.tool])) },
       });
       await hand(project);
     } catch (err) {
@@ -207,6 +209,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
           </div>
         </div>
         {error && <p className="hint bad" role="alert">{error}</p>}
+        {gaps && <p className="hint warn" role="status">{gaps}</p>}
         <Gone back={async (id) => void (await studioApi.restoreProject(id), await props.onRestored())} />
         {brief.trim().length > 2 && (
           <p className="hint" aria-live="polite">
@@ -231,6 +234,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
         <input name="title" required maxLength={60} autoComplete="off" value={read.title} onChange={(e) => setRead({ ...read, title: e.target.value })} />
       </label>
       <p className="lede">{read.reading.kind}. This is how the Studio understood it, and what it will work with. Change whatever is off.</p>
+      {gaps && <p className="hint warn" role="status">{gaps}</p>}
       {error && (
         <p className="hint warn" role="alert">
           {error} The built-in reader took over.
@@ -243,7 +247,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
         </section>
         <section>
           <h2>The tools for it</h2>
-          <ToolsetPicker reading={read.reading} picks={picks} desk={desk} onPick={setPicks} />
+          <ToolsetPicker reading={read.reading} asked={asked} picks={picks} desk={desk} onPick={setPicks} />
         </section>
       </div>
       <div className="start-row end">

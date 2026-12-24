@@ -61,7 +61,8 @@ Bütün görevleri tek bir Unreal eklentisi oynatır: **ZoawuPlay** (C++). Göre
 
 | Bölüm | Davranış |
 |---|---|
-| İnsan aklı (`ZwMind`) | Rutin, merak, arama, uyarı, çatışma, kaçış. Görür, duyar, şüphelenir |
+| İnsan aklı (`ZwMind`) | Rutin, merak, arama, uyarı, çatışma, kaçış. Görür, duyar, şüphelenir. Eğilen kişi daha geç fark edilir; küçük sesi duvar keser |
+| Korumalar | Özel yerdekini önce dışarı kadar götürür, sonra bırakır. Baygın birini uyandırır, ölünün başında bekler |
 | Kıyafet | Herkesten alınabilir. Doğru kıyafet yasak bölgede dolaşmayı sağlar |
 | Bölgeler | Açık, özel, düşman. Yanlış yerdeysen önce uyarılırsın |
 | Hikâyeler | Zehir, elektrik, düşen eşya, gaz gibi farklı yollar |
@@ -107,3 +108,5 @@ Ayrıca ayak kayması, elin eşyadan kopması, nişan sapması ve ani beden hare
 ## Sonradan değiştirmek
 
 Sohbete "havuz başına bir hikâye ekle, gece olsun" yazarsın. Model yalnızca farkı yazar. Değişmeyen ses kayıtları ve değişmeyen dünya yeniden yapılmaz. İş sürerken yazarsan istek sıraya girer.
+
+Yeri *World* odasında elle değiştirdiysen o değişiklik kalır. Yeni bir plan yerin tamamını değiştirirse senin halin silinmez; World'de `<görev>-kept` adıyla yanında durur.

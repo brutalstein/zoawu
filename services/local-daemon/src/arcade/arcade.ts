@@ -9,7 +9,7 @@ import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
 import { z } from "zod";
 import type { Wish } from "../play/play.js";
 import { joined, Waiting } from "../play/waiting.js";
-import { report, say, settled, type Answer, type Question, type Said, type ToolLine } from "../play/talk.js";
+import { report, say, sayLacking, settled, type Answer, type Question, type Said, type ToolLine } from "../play/talk.js";
 import { hidePaths } from "../play/takes.js";
 import type { Foley } from "../play/things.js";
 import type { Line } from "../runtime/line.js";
@@ -359,6 +359,7 @@ export class Arcade {
 
   private async ask(projectId: string, wish: Wish, signal: AbortSignal): Promise<void> {
     const root = this.root(projectId), state: ArcadeState = { now: "ask", went: [], problem: null, wish, talk: this.talk(projectId) };
+    sayLacking(state.talk!, wish.ask, "web");
     this.keep(root, state);
     try {
       await this.readPapers(projectId, state, signal);

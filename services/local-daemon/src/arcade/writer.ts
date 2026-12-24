@@ -1,5 +1,6 @@
 import { ARCADE_READY_SOUNDS, ArcadeDesignSchema, type ArcadeDesign, type Project } from "@zoawu/contracts";
 import { misspelt, unknownArt } from "@zoawu/engine-adapters";
+import { leaveOut } from "@zoawu/core";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, type MindChoice } from "../runtime/minds.js";
@@ -110,7 +111,7 @@ const shown = ({ design, code }: ArcadeGame) => `The design:\n${JSON.stringify(d
 export async function writeArcade(services: LocalRuntimeServices, mind: MindChoice, wish: string, input: ArcadeAsk): Promise<ArcadeGame> {
   const ask = asker(services, mind, input);
   const known = recipesFor(wish);
-  const game = await ask(z.object({ design: ArcadeDesignSchema, code: z.string().min(200) }), `${DESIGN}\n\nThe wish:\n${wish}${known.length ? `\n\nWhat is known to work in such games. Take what fits the wish, and add one idea of your own that nobody has seen:\n${known.map((r) => `- ${r.kind}: ${r.how}`).join("\n")}` : ""}\n\nThink first about what makes exactly this game a pleasure, then write the design and the whole script.`, "Writes the game");
+  const game = await ask(z.object({ design: ArcadeDesignSchema, code: z.string().min(200) }), `${DESIGN}\n\nThe wish:\n${wish}${leaveOut(wish, "web")}${known.length ? `\n\nWhat is known to work in such games. Take what fits the wish, and add one idea of your own that nobody has seen:\n${known.map((r) => `- ${r.kind}: ${r.how}`).join("\n")}` : ""}\n\nThink first about what makes exactly this game a pleasure, then write the design and the whole script.`, "Writes the game");
   return sound(ask, game, input);
 }
 

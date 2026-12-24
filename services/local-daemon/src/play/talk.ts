@@ -1,4 +1,5 @@
 import { SitePlanSchema, type Project } from "@zoawu/contracts";
+import { lacking, readFeatures, tellLacking } from "@zoawu/core";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, unusable, type MindChoice } from "../runtime/minds.js";
@@ -39,6 +40,12 @@ export const HANDS: Record<PlayStep, readonly [tool: string, command: string]> =
 export function say(talk: Said[], said: Said): void {
   talk.push(said);
   if (talk.length > MOST_SAID) talk.splice(0, talk.length - MOST_SAID);
+}
+
+/** Says at once, without a mind, what a wish asks for that this kind of game does not have. Nobody is left to find out at the end. */
+export function sayLacking(talk: Said[], wish: string, engine: string): void {
+  const text = tellLacking(lacking(readFeatures(wish), engine));
+  if (text && !talk.some((s) => s.who === "zoawu" && s.text === text)) say(talk, { at: Date.now(), who: "zoawu", text });
 }
 
 /** A tool tells how far it is. Counting on, as in "3 of 40 lines", goes over the line before. */
