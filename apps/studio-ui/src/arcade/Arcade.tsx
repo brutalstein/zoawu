@@ -281,6 +281,7 @@ export function Arcade(props: ArcadeProps) {
               </li>
             ))}
           </ul>
+          {Boolean(state.skills?.length) && <p className="hint">With these skills: {state.skills!.join(", ")}. Turn them on and off under Tools.</p>}
         </section>
       )}
     </div>

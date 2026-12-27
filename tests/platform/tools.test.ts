@@ -7,7 +7,9 @@ import { MINDS, withoutPaidKeys, type Mind, type TokenUse, type Tool } from "@zo
 import { freeFolder, startLocalDaemon } from "@zoawu/local-daemon";
 import { allAsked, askMind, loadForgeKits, LocalLlmProvider, MindProvider, onlyGiven } from "@zoawu/providers";
 import { SitePlanSchema } from "@zoawu/contracts";
+import { SKILLS, skillTools } from "../../services/local-daemon/src/arcade/skills.js";
 import { askJson } from "../../services/local-daemon/src/runtime/minds.js";
+import { Tools } from "../../services/local-daemon/src/runtime/tools.js";
 import { testServices } from "../support/doubles.js";
 
 const ready = (...ids: string[]) => ids.map((id) => ({ id, state: "ready" as const }));
@@ -79,6 +81,29 @@ describe("tool set", () => {
     expect(claude!.args({ ...ask, pictures: ["p.jpg"] })).toContain("--input-format");
     expect(JSON.parse(claude!.input!("What is it?", [Buffer.from("x")])).message.content).toMatchObject([{ type: "image", source: { data: "eA==" } }, { text: "What is it?" }]);
     expect(codex!.args({ ...ask, pictures: ["p.jpg"] })).toContain("--image=p.jpg");
+  });
+});
+
+describe("skills for light games", () => {
+  it("are on until their owner turns one off, and leave what was allowed as it is", async () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), "zoawu-skills-"));
+    cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+    const online: Tool = { id: "claude", name: "Claude", group: "mind", does: "Reads.", get: "https://claude.com", sends: "The brief", probe: async () => ({ state: "ready" }) };
+    const fresh = () => new Tools(home, [online, ...skillTools()]);
+    const stateOf = async (id: string) => (await fresh().list()).find((t) => t.id === id)?.state;
+    expect(fresh().skills()).toEqual(SKILLS);
+    expect([await stateOf("claude"), await stateOf("skill-camera")]).toEqual(["off", "ready"]);
+
+    await fresh().allow("claude", true);
+    const after = await fresh().allow("skill-camera", false);
+    expect(after.find((t) => t.id === "skill-camera")).toMatchObject({ group: "skill", state: "off", note: expect.stringContaining("Apache-2.0") });
+    expect(fresh().skills().map(({ id }) => id)).toEqual(SKILLS.map(({ id }) => id).filter((id) => id !== "skill-camera"));
+    expect([...fresh().allowed()]).toEqual(["claude"]); // a skill is no consent
+
+    await fresh().allow("claude", false);
+    expect([await stateOf("claude"), await stateOf("skill-camera")]).toEqual(["off", "off"]);
+    await fresh().allow("skill-camera", true);
+    expect(fresh().skills()).toEqual(SKILLS);
   });
 });
 

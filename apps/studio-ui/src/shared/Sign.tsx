@@ -1,4 +1,4 @@
-import { AndroidLogo, Browser, Cube, Ear, Image, MusicNotes, Sparkle, SpeakerHigh, Waveform, type Icon } from "@phosphor-icons/react";
+import { AndroidLogo, Atom, Browser, Cube, DiceFive, Ear, Ghost, HandFist, Image, MusicNotes, Path, Scales, Sparkle, SpeakerHigh, Sphere, Sun, TextAa, VideoCamera, Waveform, type Icon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { signOf } from "./signs";
 
@@ -13,6 +13,17 @@ const PLAIN: Record<string, [icon: Icon, tile: string]> = {
   ear: [Ear, "linear-gradient(#a48dff, #6446dc)"],
   android: [AndroidLogo, "linear-gradient(#4fd68c, #1c9a5b)"],
   browser: [Browser, "linear-gradient(#5aa9ff, #2467e0)"],
+  "skill-game-feel": [HandFist, "linear-gradient(#ff9d6b, #d2553a)"],
+  "skill-camera": [VideoCamera, "linear-gradient(#5aa9ff, #2467e0)"],
+  "skill-level-design": [Path, "linear-gradient(#6dbaa8, #3f786c)"],
+  "skill-visuals": [Sun, "linear-gradient(#ffcf66, #c98a1b)"],
+  "skill-3d-materials": [Sphere, "linear-gradient(#c394e8, #8152ae)"],
+  "skill-physics": [Atom, "linear-gradient(#71c5d1, #387884)"],
+  "skill-game-ai": [Ghost, "linear-gradient(#a48dff, #6446dc)"],
+  "skill-procedural": [DiceFive, "linear-gradient(#ff8fa8, #d2466e)"],
+  "skill-audio": [MusicNotes, "linear-gradient(#7fb4ff, #3d6fd6)"],
+  "skill-readability": [TextAa, "linear-gradient(#8d97ab, #525c70)"],
+  "skill-economy": [Scales, "linear-gradient(#4fd68c, #1c9a5b)"],
   unknown: [Cube, "linear-gradient(#626977, #3b404b)"],
 };
 

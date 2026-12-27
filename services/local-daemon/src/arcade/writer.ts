@@ -6,6 +6,7 @@ import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, type MindChoice } from "../runtime/minds.js";
 import type { Openness } from "../play/talk.js";
 import { recipesFor } from "./recipes.js";
+import { skillText, type Skill } from "./skills.js";
 
 export interface ArcadeGame {
   design: ArcadeDesign;
@@ -108,10 +109,12 @@ export interface ArcadeAsk {
   project: Project;
   signal: AbortSignal;
   tell: (said: string) => void;
+  /** The crafts that go along with this question. */
+  skills?: readonly Skill[];
 }
 type Ask = <S extends z.ZodType>(schema: S, prompt: string, told: string, pictures?: readonly Buffer[]) => Promise<z.infer<S>>;
-const asker = (services: LocalRuntimeServices, mind: MindChoice, { project, signal, tell }: ArcadeAsk): Ask => (schema, prompt, told, pictures) =>
-  askJson(services, mind, { project, schema, signal, prompt: `${RULES}\n\n${prompt}`, ...(pictures?.length && { pictures }), heard: (part) => {
+const asker = (services: LocalRuntimeServices, mind: MindChoice, { project, signal, tell, skills = [] }: ArcadeAsk): Ask => (schema, prompt, told, pictures) =>
+  askJson(services, mind, { project, schema, signal, prompt: `${RULES}${skillText(skills)}\n\n${prompt}`, ...(pictures?.length && { pictures }), heard: (part) => {
     const code = (part as { code?: unknown } | undefined)?.code;
     tell(typeof code === "string" ? `${told}: ${code.split("\n").length} lines` : told);
   } });

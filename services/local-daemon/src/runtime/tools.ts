@@ -3,6 +3,7 @@ import path from "node:path";
 import type { ToolStatus } from "@zoawu/contracts";
 import { OrchestratorError, PolicyBroker, PolicyViolationError, recordingLicense, writeFileAtomicSync } from "@zoawu/core";
 import { askTools, localTools, terminal, type Tool } from "@zoawu/engine-adapters";
+import { SKILLS, skillTools, type Skill } from "../arcade/skills.js";
 import { Kits } from "./kits.js";
 
 /** A program that somebody has just installed or signed in to shows up after this long at the latest. */
@@ -71,7 +72,7 @@ export class Tools {
 
   constructor(
     private readonly homeDir: string,
-    private readonly tools: Tool[] = localTools((id) => (id === "music" ? musicProgram(homeDir) : program(homeDir, id))?.name),
+    private readonly tools: Tool[] = [...localTools((id) => (id === "music" ? musicProgram(homeDir) : program(homeDir, id))?.name), ...skillTools()],
     private readonly window: (command: string) => void = terminal,
     private readonly kits = new Kits(homeDir),
   ) {}
@@ -80,21 +81,30 @@ export class Tools {
     return path.join(this.homeDir, "tools.json");
   }
 
-  allowed(): ReadonlySet<string> {
-    if (!existsSync(this.file)) return new Set();
+  private get choices(): { allowed?: string[]; off?: string[] } {
+    if (!existsSync(this.file)) return {};
     try {
-      const { allowed } = JSON.parse(readFileSync(this.file, "utf8")) as { allowed?: string[] };
-      return new Set(allowed ?? []);
+      return JSON.parse(readFileSync(this.file, "utf8")) as { allowed?: string[]; off?: string[] };
     } catch {
-      return new Set(); // a consent that nobody can read is none
+      return {}; // a consent that nobody can read is none
     }
+  }
+
+  allowed = (): ReadonlySet<string> => new Set(this.choices.allowed ?? []);
+
+  /** What whoever writes a light game is told of. Nothing leaves this computer by it that would not anyway, so all are on until somebody turns one off. */
+  skills(): Skill[] {
+    const off = new Set(this.choices.off ?? []);
+    return SKILLS.filter(({ id }) => !off.has(id));
   }
 
   async list(again = false): Promise<ToolStatus[]> {
     if (again || !this.seen || Date.now() - this.seen.at > FRESH_MS) {
       this.seen = { at: Date.now(), answer: askTools(this.tools, this.allowed()) };
     }
+    const off = new Set(this.choices.off ?? []);
     return (await this.seen.answer).map((tool) => {
+      if (tool.group === "skill") return { ...tool, state: off.has(tool.id) ? "off" : "ready" };
       const bytes = this.kits.bytes(tool.id);
       if (bytes === undefined) return tool;
       const found = program(this.homeDir, tool.id);
@@ -111,13 +121,14 @@ export class Tools {
     });
   }
 
-  /** Turns an online tool on or off. This is the owner's consent, so only a person's click calls it. */
+  /** Turns an online tool or a skill on or off. For a tool this is the owner's consent, so only a person's click calls it. */
   allow(id: string, on: boolean): Promise<ToolStatus[]> {
-    if (!this.find(id).sends) throw new OrchestratorError("TOOL_LOCAL", `${id} works on this computer and needs no permission.`);
-    const allowed = new Set(this.allowed());
-    if (on) allowed.add(id);
-    else allowed.delete(id);
-    writeFileAtomicSync(this.file, `${JSON.stringify({ allowed: [...allowed].sort() })}\n`);
+    const { group, sends } = this.find(id), skill = group === "skill";
+    if (!skill && !sends) throw new OrchestratorError("TOOL_LOCAL", `${id} works on this computer and needs no permission.`);
+    const allowed = new Set(this.allowed()), off = new Set(this.choices.off ?? []);
+    if (skill) off[on ? "delete" : "add"](id);
+    else allowed[on ? "add" : "delete"](id);
+    writeFileAtomicSync(this.file, `${JSON.stringify({ allowed: [...allowed].sort(), ...(off.size && { off: [...off].sort() }) })}\n`);
     return this.list(true);
   }
 

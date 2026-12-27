@@ -12,6 +12,7 @@ What each department uses, checked on 2026-12-23. Everything here costs nothing;
 | Movement | Epic's samples, free motion packs from Fab (standing: Kalungis Arcana, Gamma Studio) | Epic's terms, per listing | Yes for standing, walking, sitting, fighting. Few gestures for talk. Mixamo is left out: no public API, and its files may not be handed on with a tool |
 | Sounds | CC0 packs, Epic's samples | CC0, Epic's terms | Yes |
 | Sounds of traps and switches | MOSS-SoundEffect 2 on the computer (kit *Sound effects*) | Apache-2.0 | Written, not yet tried with the true program |
+| Skills for light games | Eleven texts of our own, drawn from Awesome GameDev Agent Skills and Claude Code Game Studios. Each can be turned off under Tools; those that are on go to whoever writes the game, and the page of a game names those that went into it | Apache-2.0, MIT | They advise. What a game must hold to is what the trial checks |
 | Voices | VoxCPM2 on the computer (kit *Voices*) | Apache-2.0 | Written, not yet tried with the true program |
 | Voices | An older voice program on the computer | **Non-commercial** | For trials only: the release check refuses it |
 | Music | ACE-Step 1.5 on the computer | **MIT** (code and turbo model) | Instrumental mission cues. For setup and release rights, see [ADR-0010](adr/ADR-0010-mission-music.md) |
@@ -33,6 +34,10 @@ A subscription can draw as well: with *ChatGPT* (Codex) or *Antigravity* picked 
 | Freesound | The interface for programs is free for non-commercial use only |
 | Jolt Physics (MIT) | Unreal moves bodies, cloth and falling things with its own Chaos. A second world of physics beside it would have to be kept in step with the first, for nothing that a mission lacks. Looked at on 2026-12-24 |
 | Recast Navigation as a library of our own (zlib) | It is in Unreal already, and everybody in a mission walks by it. As a check of a plan before the engine starts, it was tried on 1,500 rooms with furniture at random (2026-12-24): it refused none that our own check lets through, and took twelve times as long |
+| Jolt Physics and Recast Navigation for light games | Both would come as WebAssembly, which the closed frame does not allow. cannon-es, and a search over a grid written with the game, are enough for quick rounds. Looked at on 2026-12-27 |
+| Effekseer (MIT) | Its effects need an editor and files of their own, and its web version is WebAssembly as well. Light games draw their sparks by code, and Unreal has Niagara |
+| UniRig (MIT) | Gives a skeleton to a model from *Create*, which nothing here does yet. About 6 GB of weights and 5 to 10 GB of programs, 8 GB of graphics memory, and a setup that is said to be fragile on Windows. Read on 2026-12-27, not tried |
+| MapAnything | Makes rooms from photographs. About 4.9 GB of weights and 12 GB of graphics memory, more than the computer that this is made for has. Read on 2026-12-27, not tried |
 
 ## Adding a library of scans
 

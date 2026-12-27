@@ -30,7 +30,13 @@ The following open-source projects were audited during Phase -1 (see docs/eviden
 5. Awesome GameDev Agent Skills (https://github.com/gamedev-skills/awesome-gamedev-agent-skills)
    - Pinned audit revision: 2edd54a2af7234030770e862b155057df79988be
    - License: Apache-2.0
-   - Referenced patterns: fixed physics steps, and a reachability check that keeps count of the keys held. No code or text is included.
+   - Referenced patterns: fixed physics steps, and a reachability check that keeps count of the keys held. No code is included.
+   - Read again at 07bce98d05ba2a91b191a1e5fc543d9ea53dc6d1 for the skills of light games (`services/local-daemon/src/arcade/skills.ts`): game-feel, camera-systems, level-design, game-visuals, threejs-materials-lighting, physics-tuning, game-ai, procedural-gen, audio-design and game-ui-ux were condensed and rewritten for the shell of light games. Modified by the Zoawu contributors.
+
+6. Claude Code Game Studios (https://github.com/Donchitos/Claude-Code-Game-Studios)
+   - Pinned audit revision: abc0de79d6ceb0b5d7aa693945849b3937afbe6a
+   - License: MIT
+   - Referenced patterns: what its economy and systems designers look after, for the skill "Balance and rewards". No code or text is included.
 
 Bundled or Referenced Dependencies
 ==================================
