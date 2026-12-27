@@ -4,7 +4,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 /** What the shell of a light game tells about itself. */
 interface Look { phase: "title" | "play" | "paused" | "over"; round: number; won?: boolean; score: number; level: number; peakScore?: number; peakLevel?: number; lives: number | null; things: number; calls: number; W: number; H: number }
 declare const window: {
-  __zw: { ready: boolean; faults: string[]; begin(): void; bot(on: boolean): void; seed(n: number): void; over(): void; drawn?: () => Promise<boolean>; look(): Look; frames(): number[] };
+  __zw: { ready: boolean; faults: string[]; begin(level?: number): void; bot(on: boolean): void; seed(n: number): void; over(): void; drawn?: () => Promise<boolean>; look(): Look; frames(): number[] };
 };
 
 export interface ArcadeTrial {
@@ -21,6 +21,9 @@ const DESK = { name: "computer", viewport: { width: 1280, height: 800 }, deviceS
 /** So long the game plays itself. What works shows itself in this time, and nobody waits minutes for it. */
 const PLAYS_MS = 28_000;
 const IDLES_MS = 12_000;
+/** A level is won in 30 to 90 seconds, and a busy computer gets a little more. So many are tried, spread from the first to the last, three at a time. */
+const LEVEL_MS = 110_000;
+const MOST_LEVELS = 12;
 /** A phone of the middle class next to a computer. */
 const PHONE_SLOWNESS = 4;
 const MOST_THINGS = 2_500;
@@ -45,7 +48,7 @@ export async function tryArcade(
   design: ArcadeDesign,
   signal: AbortSignal,
   tell: (said: string) => void,
-  spans: { plays: number; idles: number; limit?: number } = { plays: PLAYS_MS, idles: IDLES_MS },
+  spans: { plays: number; idles: number; limit?: number; level?: number } = { plays: PLAYS_MS, idles: IDLES_MS },
   open: () => Promise<Browser> = openBrowser,
 ): Promise<ArcadeTrial> {
   signal.throwIfAborted();
@@ -57,7 +60,7 @@ export async function tryArcade(
   const limit = spans.limit ?? spans.plays * 3 + 30_000;
   const hangMs = Math.min(10_000, limit);
   const deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(new Error("The game froze.")), limit).unref();
+  let timer = setTimeout(() => deadline.abort(new Error("The game froze.")), limit).unref();
   const stop = () => void browser.close().catch(() => undefined);
   signal.addEventListener("abort", stop, { once: true });
   deadline.signal.addEventListener("abort", stop, { once: true });
@@ -161,6 +164,37 @@ export async function tryArcade(
     await page.context().close();
     return { score };
   };
+  /** The first minute shows the first level only. What cannot be won further on would be found by the person. */
+  const levelled = async (levels: number) => {
+    const count = Math.min(levels, MOST_LEVELS), left = Array.from({ length: count }, (_, i) => 1 + Math.round((i * (levels - 1)) / (count - 1)));
+    const most = spans.level ?? LEVEL_MS;
+    clearTimeout(timer);
+    timer = setTimeout(() => deadline.abort(new Error("The game froze.")), Math.ceil(count / 3) * (most + 20_000)).unref();
+    const play = async (level: number) => {
+      const { page, ready } = await openPage(DESK, 7);
+      if (!ready) return;
+      const begin = () => watch(page.evaluate((n) => (window.__zw.bot(true), window.__zw.begin(n)), level));
+      await begin();
+      const until = Date.now() + most;
+      let won = false, lost = 0, score = 0, broken = false, shown = level < levels;
+      while (!won && !broken && lost < 3 && Date.now() < until) {
+        await page.waitForTimeout(400);
+        const now = await look(page);
+        score = Math.max(score, now.peakScore ?? now.score);
+        broken = (await watch(page.evaluate(() => window.__zw.faults.length))) > 0;
+        if (!shown && now.phase === "play" && until - Date.now() < most * 0.9) shown = (await picture(page, `computer-6-play-level-${level}`), true);
+        if (now.phase !== "over") continue;
+        won = Boolean(now.won);
+        if (!won && ++lost < 3) await begin();
+      }
+      for (const text of await watch(page.evaluate(() => window.__zw.faults))) faults.push(`In level ${level}: ${text}`);
+      if (!won && !broken) faults.push(`Level ${level}: the game's own player lost ${lost} times and never won it in ${Math.round(most / 1000)} seconds, with ${score} points at best. Either the level cannot be won in 30 to 90 seconds, or bot(Z) gets stuck in what is new there.`);
+      tell(`level ${level}: ${won ? "won" : "not won"}`);
+      await page.context().close();
+    };
+    await Promise.all([0, 1, 2].map(async () => { for (let next = left.shift(); next; next = left.shift()) await play(next); }));
+    return count;
+  };
 
   let cancelAbort = () => {};
   const aborted = new Promise<never>((_, reject) => {
@@ -196,7 +230,8 @@ export async function tryArcade(
     const playedAtIdle = desk?.atIdle;
     if (design.scored && idle && playedAtIdle !== undefined && idle.score > 0 && idle.score >= playedAtIdle) faults.push(`Whoever does nothing gets ${idle.score} points, as many as the game's own player. Points must come from what the person does.`);
     const usual = phone?.frames.length ? Math.round(1000 / Math.max(1, at(phone.frames, 0.5))) : 0;
-    const told = `${design.scored ? `Best score ${Math.max(phone?.bestScore ?? 0, desk?.bestScore ?? 0)}` : `Level ${Math.max(phone?.bestLevel ?? 0, desk?.bestLevel ?? 0)}`} in ${(phone?.rounds ?? 0) + (desk?.rounds ?? 0) + 2} rounds, ${usual} pictures a second on a slowed phone`;
+    const levels = !faults.length && (design.levels ?? 0) > 1 ? await Promise.race([levelled(design.levels!), aborted]) : 0;
+    const told = `${design.scored ? `Best score ${Math.max(phone?.bestScore ?? 0, desk?.bestScore ?? 0)}` : `Level ${Math.max(phone?.bestLevel ?? 0, desk?.bestLevel ?? 0)}`} in ${(phone?.rounds ?? 0) + (desk?.rounds ?? 0) + 2} rounds, ${usual} pictures a second on a slowed phone${levels && !faults.length ? `, ${levels === design.levels ? "all " : ""}${levels} levels won` : ""}`;
     return { faults: [...new Set(faults)].slice(0, 10), told, pictures: pictures.sort((a, b) => a.name.localeCompare(b.name)) };
   } catch (error) {
     signal.throwIfAborted();

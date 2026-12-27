@@ -1,3 +1,5 @@
+import { hidePaths } from "../play/takes.js";
+
 /** What somebody draws from words while the person does something else: places and people, two at a time. */
 export interface Sketch {
   /** Who draws it. */
@@ -31,7 +33,7 @@ export class Easel {
       try {
         sketch.said = (await work(end.signal, (go, of) => void (sketch.go = [go, of]))) ?? "";
       } catch (error) {
-        sketch.problem = error instanceof Error ? error.message : String(error);
+        sketch.problem = hidePaths(error instanceof Error ? error.message : String(error));
       } finally {
         this.ends.delete(sketch);
       }

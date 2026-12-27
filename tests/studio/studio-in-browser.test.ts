@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
@@ -57,9 +57,15 @@ const LIGHT: Partial<ArcadeHands> = {
 let drawn!: () => void;
 const held = new Promise<void>((resolve) => (drawn = resolve));
 /** The programs of the kits: a picture that waits for the test, and a cube. */
-const make: RunProgram = async (exe, args) => {
+const masks: Buffer[] = [];
+let shape = cubeGlb();
+let shaped: Promise<void> | undefined;
+const make: RunProgram = async (exe, args, _signal, hear) => {
+  if (args.includes("--mask")) masks.push(readFileSync(args[args.indexOf("--mask") + 1]!));
   if (exe.includes("pictures")) return held.then(() => writeFileSync(args.at(-1)!, picture));
-  writeFileSync(args[1]!, cubeGlb());
+  for (const line of ["[3/6] sparse-structure flow + decode", "[4/7] shape SLAT flow", "quantized @res1024 -> quantized", "      [flow] [##########..........]  6/12   40.1s  ~40s left"]) hear?.(line);
+  await shaped;
+  writeFileSync(args[1]!, shape);
 };
 
 describe.skipIf(!browser)("the Studio in a browser", () => {
@@ -69,7 +75,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
   let page: Page;
   const faults: string[] = [], prompts: string[] = [], seen: number[] = [];
   const room = async (name: string) => {
-    await page.goto(`${daemon.url}/#/${name}`);
+    await page.goto(`${daemon.studio}#/${name}`);
     await page.locator("main .loading").waitFor({ state: "detached" });
   };
 
@@ -83,7 +89,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT, make } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
-    page.setDefaultTimeout(10_000);
+    page.setDefaultTimeout(20_000);
     page.on("pageerror", (error) => faults.push(`page: ${error.message}`));
     page.on("console", (said) => said.type() === "error" && !SOCKET.test(said.text()) && faults.push(`console: ${said.text()}`));
     page.on("response", (answer) => answer.status() >= 400 && faults.push(`${answer.status()} ${answer.request().method()} ${new URL(answer.url()).pathname}`));
@@ -161,6 +167,24 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     expect(existsSync(pack)).toBe(false);
   }, SLOW);
 
+  it("measures the room also when the tools and the first answer come at the same moment", async () => {
+    const slow = await page.context().newCDPSession(page);
+    for (let i = 0; i < 6; i++) {
+      let measured!: () => void;
+      const both = new Promise<void>((done) => (measured = done));
+      await page.route(/\/v1\/tools$/, async (route) => { const response = await route.fetch(); await both; await route.fulfill({ response }); });
+      await page.route(/\/v1\/stock$/, async (route) => { const response = await route.fetch(); measured(); await new Promise((done) => setTimeout(done, i * 4)); await route.fulfill({ response }); });
+      await slow.send("Emulation.setCPUThrottlingRate", { rate: 12 });
+      await page.goto("about:blank");
+      await room("tools");
+      await page.waitForTimeout(400);
+      await slow.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      await page.getByText(/^All of it/).waitFor({ timeout: 10_000 });
+      await page.unrouteAll({ behavior: "wait" });
+    }
+    await slow.detach();
+  }, SLOW * 2);
+
   it("shows a kit's size before installing and follows it until it is ready", async () => {
     let starts = 0, polls = 0, ready = false;
     const bytes = 4.1e9;
@@ -180,7 +204,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const kitPage = await browser!.newPage();
     await kitPage.route(url, show);
     try {
-      await kitPage.goto(`${daemon.url}/#/tools`);
+      await kitPage.goto(`${daemon.studio}#/tools`);
       const row = kitPage.getByRole("listitem").filter({ hasText: "Sound effects" });
       await row.getByText("4.1 GB download").waitFor();
       expect(starts).toBe(0);
@@ -257,6 +281,77 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/made.png` });
   }, SLOW);
 
+  it("designs a thing in Create: draws it, changes what is painted, makes the model and puts it into the place", async () => {
+    writeFileSync(path.join(home, "tools", "pictures", "changes.gguf"), "x");
+    shape = readFileSync("apps/studio-ui/public/kits/fuel_barrel.glb");
+    await room("create");
+    const shot = async (name: string) => void (process.env.ZOAWU_SHOTS && (await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/${name}.png` })));
+    await page.getByLabel("What it is").fill("An old brass diving helmet, dented");
+    await page.getByLabel("Longest side").fill("45");
+    await shot("design-new");
+    expect(await page.getByRole("button", { name: "Make the model" }).isEnabled()).toBe(true);
+    await page.getByRole("button", { name: "Draw it" }).click();
+    const pictures = page.getByRole("list", { name: "Pictures" }).getByRole("listitem");
+    await pictures.first().waitFor();
+
+    await page.getByRole("button", { name: "Paint the part" }).click();
+    const sheet = page.locator(".design-picture canvas");
+    const box = (await sheet.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 6 });
+    await page.mouse.up();
+    await page.getByText("Only what is painted changes.").waitFor();
+    await page.getByLabel("What should change").fill("A round window with a copper rim");
+    if (process.env.ZOAWU_SHOTS) await page.waitForTimeout(600);
+    await shot("design-paint");
+    await page.getByRole("button", { name: "Change it", exact: true }).click();
+    await pictures.nth(1).waitFor();
+    // What was painted went along as black and white, as large as the picture.
+    expect(masks).toHaveLength(1);
+    expect([masks[0]!.readUInt32BE(16), masks[0]!.readUInt32BE(20)]).toEqual([1024, 1024]);
+
+    // While it is made, the stage says what is done and how far it is, and the picture stays a click away.
+    let ready!: () => void;
+    shaped = new Promise((resolve) => (ready = resolve));
+    await page.getByRole("button", { name: "Make the model" }).click();
+    await page.getByText("Works out the fine shape").waitFor();
+    const bar = page.getByRole("progressbar", { name: "How far it is" });
+    const percent = Number(await bar.getAttribute("aria-valuenow"));
+    expect(percent).toBeGreaterThan(10);
+    expect(percent).toBeLessThan(40);
+    if (process.env.ZOAWU_SHOTS) await page.waitForTimeout(2500);
+    await shot("design-making");
+    await page.getByRole("radio", { name: "Picture", exact: true }).check({ force: true });
+    await bar.waitFor({ state: "detached" });
+    ready();
+    await page.getByRole("region", { name: "3D view" }).waitFor();
+    await page.getByText(/^\d+ × \d+ × 45 cm$/).waitFor();
+    await page.getByLabel("Keep its proportions").uncheck();
+    await page.getByLabel("Height").fill("60");
+    await page.getByRole("button", { name: "Take this size" }).click();
+    await page.getByText(/^\d+ × \d+ × 60 cm$/).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.waitForTimeout(1500);
+    await shot("design-model");
+    await page.getByRole("button", { name: "Put it there" }).click();
+    await page.waitForURL(/#\/world$/);
+    const placed = () => readdirSync(path.join(home, "low-tide", "world")).map((file) => readFileSync(path.join(home, "low-tide", "world", file), "utf8")).join();
+    await expect.poll(placed).toContain("own_an-old-brass-diving-helmet-2");
+
+    // One model goes and comes back, then the whole design goes.
+    await room("create");
+    await page.getByRole("button", { name: "Remove this model" }).click();
+    await page.getByText(/is removed\. It stood once in/).waitFor();
+    await page.getByText(/^\d+ × \d+ × 45 cm$/).waitFor();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByText(/^\d+ × \d+ × 60 cm$/).waitFor();
+    await shot("design-remove");
+    await page.getByRole("button", { name: "Remove this design" }).click();
+    await page.getByRole("button", { name: "Draw it" }).waitFor();
+    expect(existsSync(path.join(home, "low-tide", "designs", "an-old-brass-diving-helmet"))).toBe(false);
+    expect(existsSync(path.join(home, "low-tide", "Scans", "own_an-old-brass-diving-helmet-2"))).toBe(true);
+  }, SLOW);
+
   it("adds a person, and films a scene with them in the place of the mission", async () => {
     await room("cast");
     await page.getByRole("button", { name: "New person" }).first().click();
@@ -276,6 +371,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
 
   it("makes a prop, keeps it in the library, takes it out and brings it back", async () => {
     await room("create");
+    await page.getByRole("radio", { name: "A kit" }).check({ force: true });
     await page.getByRole("button", { name: "Generate", exact: true }).click();
     await page.getByRole("navigation", { name: "Project props" }).getByRole("button").first().waitFor({ timeout: 20_000 });
     await room("library");
@@ -284,7 +380,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await props.first().getByRole("button", { name: /^More for/ }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
     await props.first().waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "Bring back" }).first().click();
+    await page.locator(".removed li", { hasText: "Prop, removed" }).getByRole("button", { name: "Bring back" }).click();
     await props.first().waitFor();
   }, SLOW);
 
@@ -294,7 +390,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await missions.getByRole("button", { name: /^More for/ }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
     await missions.waitFor({ state: "detached" });
-    await page.locator("section", { has: page.getByRole("heading", { name: "Removed" }) }).getByRole("button", { name: "Bring back" }).first().click();
+    await page.locator(".removed li", { hasText: atoll().title }).getByRole("button", { name: "Bring back" }).click();
     await missions.waitFor();
     await room("play");
     await page.getByRole("button", { name: `More for ${atoll().title}` }).waitFor();
@@ -372,7 +468,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const mission = atoll();
     const played = { now: null, went: [{ step: "place", seconds: 0 }, { step: "test", seconds: 0 }], problem: null, pictures: [] };
     const fail = (route: Route, message: string) => route.fulfill({ status: 503, json: { error: { message } } });
-    const go = (name: string) => tab.goto(`${daemon.url}/#/${name}`);
+    const go = (name: string) => tab.goto(`${daemon.studio}#/${name}`);
     const call = async (route: string, method: string, body?: unknown) => {
       const response = await fetch(daemon.url + route, {
         method,
@@ -481,6 +577,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
       });
       try {
         await go("create");
+        await tab.getByRole("radio", { name: "A kit" }).check({ force: true });
         const generate = tab.getByRole("button", { name: "Generate", exact: true });
         await generate.waitFor();
         await tab.locator("form#forge").evaluate((form) => {
@@ -553,6 +650,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
 
     it("shows the error when a GLB cannot be downloaded", async () => {
       await go("create");
+      await tab.getByRole("radio", { name: "A kit" }).check({ force: true });
       await tab.getByRole("button", { name: "Generate", exact: true }).click();
       const download = tab.getByRole("button", { name: "Download GLB" });
       await download.waitFor({ timeout: 20_000 });

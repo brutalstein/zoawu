@@ -64,18 +64,28 @@ Depodaki paketler oyuna kopyalanmaz, **bağlanır**. Aynı dosya hem depoda hem 
 
 - Bir görevin adımları sırayla yürür. Her adımın süresi ve sonucu saklanır.
 - Bir adım bozulursa zincir orada durur. Düzeltip **aynı adımdan** devam edilir.
-- Ses kaydı, dünya kurma, deneme gibi ekran kartını isteyen işlerden aynı anda yalnızca biri çalışır. Bu sıra bütün odalar için ortaktır: Unreal görevleri, hafif oyunun denemesi ve sesleri, model yapımı, Cast ve Film kayıtları. Sırası gelmeyen iş bekler ve bunu söyler.
+- Durdurulan ya da bozulan bir deneme, kazanılmış yolları baştan oynamaz. Bunun şartı hiçbir şeyin değişmemiş olmasıdır: görev, yer, oyun kuralları ve motor sürümü bir kayıtta (`Saved/Play/<görev>.record.json`) özetleriyle durur, biri bile değiştiyse bütün yollar yeniden oynanır.
+- Ses kaydı, dünya kurma, deneme gibi ekran kartını isteyen işlerden aynı anda yalnızca biri çalışır. Bu sıra bütün odalar için ortaktır: Unreal görevleri, hafif oyunun denemesi ve sesleri, model yapımı, Cast ve Film kayıtları, Blender ve Unity işleri. Sırası gelmeyen iş bekler. Bekleyen ya da süren kayıt durdurulabilir.
+- İş sürerken yazdığın istek dosyada durur. Zoawu o sırada kapanırsa istek kaybolmaz: *Go on* dediğinde yapılır, kendiliğinden başlamaz.
 - Bilgisayarın tek bir Unreal düzenleyicisi vardır. World, Cast ve Film odaları onu paylaşır.
-- Unity yolunda işler veritabanında tutulur. Program çökerse kaldığı yerden sürer.
+- Yapılan her adım aynı veritabanına yazılır: Unity işleri, Unreal görevleri ve hafif oyunlar. Kaçıncı deneme olduğu, sonucu ve kanıtı orada durur. Önceki bir adım yeniden yapılırsa ona dayananlar "eskidi" diye işaretlenir.
+- Program çökerse Unity işi kaldığı yerden sürer. Görev ve hafif oyun kendiliğinden başlamaz: yarım kalan adım "kesildi" diye kapanır, *Go on* dediğinde oradan sürer.
+- Görevin dosyası projeyle birlikte taşınır. Veritabanı ise bu bilgisayarın geçmişidir.
+- Görevin kaydında planı kimin yazdığı, sesleri hangi modellerin ürettiği ve hangi paketin hangi sürümünün kullanıldığı da yazar. Bunlar yalnızca bilgidir, değişmeleri yeni deneme istemez.
+- Bir proje silinirse onun için süren indirmeler de biter.
+- Ücretsiz bir indirme sırasında bağlantı koparsa Zoawu üç kez dener. Yine olmazsa bunu yazar, yeri yeniden açtığında indirme tekrar başlar. Ücretli bir istek kendiliğinden ikinci kez gönderilmez.
+- Ekran kartının ya da bilgisayarın belleği dolarsa bunu açıkça söyler. Başka programları kapatıp aynı adımdan devam edersin, biten kayıtlar yeniden yapılmaz.
+- Yapay zekâya sorulan her sorunun kaç token tuttuğu projeye yazılır. Toplam, sohbet kutusunun altında ve denetim raporunda görünür. Sayıyı yazıyı üreten programın kendisi verir; vermezse "bildirmedi" diye sayılır.
 
 ## Güvenlik kuralları
 
 | Kural | Nasıl sağlanır |
 |---|---|
 | Dışarıdan erişim yok | Daemon yalnızca `127.0.0.1` dinler ve gizli anahtar ister |
+| Başka program Studio'yu açamaz | Sayfa, içindeki anahtarla birlikte yalnızca senin izin verdiğin tarayıcıya gider. Zoawu açılırken bir bağlantı yazar; onu bir kez açman yeter. `pnpm zoawu studio` bağlantıyı yeniden gösterir |
 | Proje dışına yazma yok | Her dosya yolu denetlenir; `..` ve dışarı çıkan bağlantılar reddedilir |
 | Anahtarlar açıkta durmaz | Windows'un kendi şifrelemesiyle (DPAPI) saklanır |
 | Sürpriz fatura yok | Yerel ya da abonelikli bir araçtan ücretliye kendiliğinden geçilmez. Claude ve Codex çağrılırken ücretli API anahtarları ortamdan çıkarılır |
 | Bilgin izinsiz gitmez | İnternete bir şey gönderen her araç kapalı gelir, sen açarsın. Bir projeyi "bilgisayarımda kalsın" yaparsan açık araçlar da onu göremez |
-| Hakkı belirsiz içerik yayınlanmaz | Unity yolundaki yayın paketi, lisansı bilinmeyen ya da ticari olmayan içerik varsa hazırlanmaz. Unreal görevinin *Windows build* adımı oyunu yine paketler, ama satışa uygun olmayan şey sayısını yanına yazar |
+| Hakkı belirsiz içerik yayınlanmaz | Unity yolundaki yayın paketi, lisansı bilinmeyen ya da ticari olmayan içerik varsa hazırlanmaz. Unreal görevinde böyle bir şey varsa *Windows build* dağıtılacak sürümü hiç üretmez; yalnızca kendi denemen için kayıt tutan sürümü çıkarır ve yanına eksikleri sayan bir `PRIVATE TEST ONLY.txt` koyar |
 | Hafif oyun dışarı bağlanamaz | Sayfa ağ bağlantısına kapalıdır; Android uygulaması internet izni istemez |

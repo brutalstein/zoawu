@@ -1,5 +1,5 @@
 import { SitePlanSchema, type Project, type SitePlan } from "@zoawu/contracts";
-import { buildSite, checkMission, checkSite, type Goods, type SiteLook } from "@zoawu/core";
+import { buildSite, checkMission, checkSite, leaveOut, type Goods, type SiteLook } from "@zoawu/core";
 import { playBook } from "@zoawu/engine-adapters";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, type MindChoice } from "../runtime/minds.js";
@@ -117,7 +117,7 @@ export async function writePlan(
   mind: MindChoice,
   input: { project: Project; ask: string; plan?: SitePlan | undefined; signal?: AbortSignal | undefined; tell?: ((said: string) => void) | undefined },
 ): Promise<SitePlan> {
-  const question = `${RULES}\n\nThe brief: ${input.ask}`;
+  const question = `${RULES}\n\nThe brief: ${input.ask}${leaveOut(input.ask, "unreal")}`;
   const ask = (schema: z.ZodType, more: string, told = "") => askJson(services, mind, { project: input.project, schema, raw: true, signal: input.signal, heard: input.tell && ((part) => { const text = soFar(part); if (text) input.tell!(told + text); }), prompt: `${question}\n\n${more}` });
   let plan: unknown = input.plan
     ? changePlan(input.plan, await ask(PlanChangeSchema, `The mission as it is now:\n${JSON.stringify(input.plan)}\n\nChange what the brief asks for, and what follows from that. ${CHANGE}`, "Changes "))

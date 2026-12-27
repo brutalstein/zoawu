@@ -5,6 +5,7 @@ import {
   type ProviderManifest,
   type Quote,
 } from "@zoawu/contracts";
+import { memoryFull } from "@zoawu/engine-adapters";
 import {
   ProviderAdapterError,
   type ProviderAdapter,
@@ -234,30 +235,54 @@ export class LocalLlmProvider implements ProviderAdapter {
       );
     }
     if (req.pictures?.length && !(await this.sees(model))) throw new ProviderAdapterError("unsupported_input", `The local model '${model}' cannot see pictures. Take them out, or pick another reader.`);
-    const res = await this.fetchFn(`${this.baseUrl}/api/generate`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model,
-        prompt,
-        ...(req.pictures?.length && { images: req.pictures.map((p) => p.toString("base64")) }),
-        stream: false,
-        think: false,
-        keep_alive: 0, // give the GPU memory back, Blender bakes with it next
-        format: req.params.schema ?? "json",
-      }),
-    });
-
-    if (!res.ok) {
-      throw new ProviderAdapterError("transient", `Local Ollama generate failed (HTTP ${res.status}).`, true);
+    let response = "", last: { done?: unknown; prompt_eval_count?: unknown; eval_count?: unknown } = {};
+    try {
+      const res = await this.fetchFn(`${this.baseUrl}/api/generate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: req.signal ?? null,
+        body: JSON.stringify({
+          model,
+          prompt,
+          ...(req.pictures?.length && { images: req.pictures.map((p) => p.toString("base64")) }),
+          stream: true, // a long answer in one piece would be cut off after five silent minutes
+          think: false,
+          keep_alive: 0, // give the GPU memory back, Blender bakes with it next
+          format: req.params.schema ?? "json",
+        }),
+      });
+      if (!res.ok) {
+        throw new ProviderAdapterError("transient", memoryFull(await res.text()) ?? `Local Ollama generate failed (HTTP ${res.status}).`, true);
+      }
+      const read = (line: string) => {
+        if (!line.trim()) return;
+        const part = JSON.parse(line) as typeof last & { response?: unknown; error?: unknown };
+        if (part.error) throw new ProviderAdapterError("transient", memoryFull(String(part.error)) ?? "Local Ollama stopped in the middle of its answer.", true);
+        last = part;
+        if (typeof part.response !== "string" || !part.response) return;
+        response += part.response;
+        req.heard?.(response);
+      };
+      const decoder = new TextDecoder();
+      let rest = "";
+      for await (const chunk of res.body ?? []) {
+        const lines = (rest + decoder.decode(chunk as Uint8Array, { stream: true })).split("\n");
+        rest = lines.pop()!;
+        lines.forEach(read);
+      }
+      read(rest + decoder.decode());
+    } catch (error) {
+      req.signal?.throwIfAborted();
+      if (error instanceof ProviderAdapterError) throw error;
+      throw new ProviderAdapterError("transient", "Ollama does not answer. See in Tools whether it runs, then try again.", true);
     }
-
-    const body = (await res.json()) as { response?: unknown; done?: unknown };
-    if (body.done !== true || typeof body.response !== "string" || body.response.length === 0) {
+    const [input, output] = [last.prompt_eval_count, last.eval_count];
+    if (typeof input === "number" || typeof output === "number") req.used?.({ input: Number(input ?? 0), cached: 0, output: Number(output ?? 0) });
+    if (last.done !== true || !response) {
       throw new ProviderAdapterError("transient", `Local Ollama returned an incomplete response for '${model}'.`, true);
     }
     const payload = Buffer.from(
-      JSON.stringify({ model, response: body.response }, null, 2),
+      JSON.stringify({ model, response }, null, 2),
       "utf8",
     );
     const jobId = `ollama_${randomUUID().replace(/-/g, "").slice(0, 12)}`;

@@ -29,6 +29,10 @@
 
 Önce cümleni okur ve oyunu birkaç ölçüye çevirir: insan, gerçekçilik, film, konuşma, çatışma, hafiflik (her biri 0 ile 3 arası), bakış açısı ve mekân. Türkçe ve İngilizce kelimeleri tanır. Sonra her iş için adayları puanlar.
 
+**Puandan önce eleme gelir.** Telefon, tarayıcı ve gerçekçi insan "olmazsa olmaz" sayılır: bunu yapamayan motor, puanı ne olursa olsun aday olmaz. "Çok oyunculu olmasın" gibi istemediğin şeyler istek sayılmaz.
+
+Hiçbir motorun yapamadığı bir şey istersen (birlikte oynama, konsol, iPhone uygulaması, sanal gerçeklik, satın alma) Zoawu bunu başlangıç ekranında ve sohbette adıyla söyler, en yakın seçeneği yazar. Planı yazan modele de bunu dışarıda bırakması söylenir. Liste tek yerdedir: `packages/core/src/orchestration/features.ts`.
+
 Motor puanının gerçek formülü:
 
 | Motor | Taban | Eklenen |
@@ -43,7 +47,8 @@ Motor puanının gerçek formülü:
 
 ```mermaid
 flowchart TD
-  A[İş için adayları puanla] --> B{Sen bir araç seçtin mi?}
+  Z[Olmazsa olmazı yapamayan motoru ele] --> A[Kalanları puanla]
+  A --> B{Sen bir araç seçtin mi?}
   B -->|Evet| C[Seninki kullanılır]
   B -->|Hayır| D{En iyisi hazır mı?}
   D -->|Evet| E[En iyisi kullanılır]

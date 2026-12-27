@@ -1,0 +1,28 @@
+name: Something does not work
+description: A fault in Zoawu or in a game that it made
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps that show it
+      description: With the description of the game, if it is about one.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Your computer
+      description: The output of `pnpm zoawu doctor`. Remove your user name, keys and private paths first.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `git rev-parse --short HEAD`

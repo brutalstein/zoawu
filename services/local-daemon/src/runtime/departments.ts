@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import os from "node:os";
 import { setImmediate, setTimeout as sleep } from "node:timers/promises";
-import type { Task } from "@zoawu/contracts";
+import { isRun, type Task } from "@zoawu/contracts";
 import type { Line } from "./line.js";
 import { executeLeasedTask, type LocalRuntimeServices } from "./executor.js";
 
@@ -137,7 +137,7 @@ export class Departments {
           started < max &&
           (refused ||
             // Another run, or another process, may be about to make the next step ready.
-            engine.listTasks(projectId).some((t) => t.state === "RUNNING" && (!taskId || t.task_id === taskId)));
+            engine.listTasks(projectId).some((t) => t.state === "RUNNING" && !isRun(t) && (!taskId || t.task_id === taskId)));
         if (!mine && !more) return executed;
         await this.change();
       }
@@ -150,7 +150,7 @@ export class Departments {
   /** Goes on where a crashed process stopped. Its leases run out within 30 seconds. */
   async resume(projectId: string): Promise<void> {
     if (this.end.signal.aborted) return;
-    const cut = this.services.engine.listTasks(projectId).filter((t) => t.state === "RUNNING");
+    const cut = this.services.engine.listTasks(projectId).filter((t) => t.state === "RUNNING" && !isRun(t));
     // A prop made in Create does not start the plan next to it.
     if (cut.some((t) => t.payload.gdd_revision)) await this.run(projectId);
     else await Promise.all(cut.map((t) => this.run(projectId, { taskId: t.task_id })));

@@ -1,0 +1,127 @@
+{
+  "mission": "Sunset Charter",
+  "project": "Low Tide at Paradise",
+  "computer": "RTX 5070 Laptop 8 GB, 31 GB RAM, Windows 11",
+  "engine": "Unreal Engine 5.9",
+  "note": "Played by the self-player at 1280x720 and three times the speed of the game. The run of 25 December was stopped by the owner after four of six ways, while second-plank was played. one-cover is from the run of the evening before. Times of pictures at three times the speed are not a benchmark.",
+  "not_finished": [
+    "second-plank"
+  ],
+  "ways": [
+    {
+      "way": "plain",
+      "date": "2026-12-25",
+      "won": true,
+      "rank": "A professional",
+      "game_seconds": 312,
+      "others_killed": 0,
+      "bodies_found": 1,
+      "spotted": 0,
+      "pictures_per_second": 65.6,
+      "median_ms": 14.5,
+      "slowest_1_in_100_ms": 25.9,
+      "worst_ms": 56.0,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "bitter-enough",
+      "date": "2026-12-25",
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 453,
+      "others_killed": 0,
+      "bodies_found": 0,
+      "spotted": 0,
+      "pictures_per_second": 74.2,
+      "median_ms": 13.1,
+      "slowest_1_in_100_ms": 22.6,
+      "worst_ms": 67.5,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "earth-strap",
+      "date": "2026-12-25",
+      "won": true,
+      "rank": "A specialist",
+      "game_seconds": 473,
+      "others_killed": 0,
+      "bodies_found": 0,
+      "spotted": 1,
+      "pictures_per_second": 68.7,
+      "median_ms": 13.7,
+      "slowest_1_in_100_ms": 29.8,
+      "worst_ms": 180.9,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "two-bolts",
+      "date": "2026-12-25",
+      "won": true,
+      "rank": "A professional",
+      "game_seconds": 520,
+      "others_killed": 0,
+      "bodies_found": 1,
+      "spotted": 0,
+      "pictures_per_second": 62.9,
+      "median_ms": 15.0,
+      "slowest_1_in_100_ms": 31.0,
+      "worst_ms": 71.1,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 1.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    },
+    {
+      "way": "one-cover",
+      "date": "2026-12-24",
+      "won": true,
+      "rank": "A ghost",
+      "game_seconds": 229,
+      "others_killed": 0,
+      "bodies_found": 0,
+      "spotted": 0,
+      "pictures_per_second": 69.7,
+      "median_ms": 14.0,
+      "slowest_1_in_100_ms": 24.5,
+      "worst_ms": 57.2,
+      "laws_broken_seconds": {
+        "floats": 0.0,
+        "lost": 0.0,
+        "inside": 0.0,
+        "shares": 0.0,
+        "leaps": 0.0,
+        "falls": 0.0,
+        "torn": 0.0
+      }
+    }
+  ]
+}

@@ -32,6 +32,10 @@ export const TaskInputRefSchema = z.object({
 export const GATE_CAPABILITY = "sync.check";
 export const isGate = (task: { capability: string }) => task.capability === GATE_CAPABILITY;
 
+/** A step that whoever began it also carries out, such as one of a mission. No worker may lease it, and it is not requeued from outside. */
+export const RUN_CONTRACT = "run.v1";
+export const isRun = (task: { output_contract: string }) => task.output_contract === RUN_CONTRACT;
+
 export const TaskPolicySchema = z.object({
   cloud_allowed: z.boolean().default(false),
   max_cost_micros: NonNegativeMicrosSchema.default(0),

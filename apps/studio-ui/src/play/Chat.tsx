@@ -1,6 +1,6 @@
 import { ArrowUp, Check, CircleNotch, Play as PlayIcon, Stop, Warning } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import type { ArcadeState, PlayState, Said } from "../shared/api";
+import type { ArcadeState, PlayState, Said, TokenSum } from "../shared/api";
 import { AttachButton, PaperNames, PaperShelf, usePapers } from "../shared/papers";
 import { Sign, SignPicker } from "../shared/Sign";
 import type { Words } from "../shared/words";
@@ -27,11 +27,14 @@ export interface Mark {
   where: string;
 }
 
+const COMPACT = new Intl.NumberFormat("en", { notation: "compact" });
+
 interface ChatProps {
   mark?: Mark | undefined;
   about: ChatAbout;
   state: PlayState | ArcadeState;
   words: Words;
+  tokens: TokenSum;
   /** Before anything was asked for: words to begin with. */
   brief: string | null;
   pending: boolean;
@@ -47,7 +50,7 @@ interface ChatProps {
  * The talk about a game: what the person wants, what is still open, and every tool at its work while it works.
  * What the tools tell comes from the tools, not from a mind. Only the questions and the plan cost one something.
  */
-export function Chat({ about, mark, state, words, brief, pending, ready, answer, start, stop, again }: ChatProps) {
+export function Chat({ about, mark, state, words, tokens, brief, pending, ready, answer, start, stop, again }: ChatProps) {
   const { now, asks, problem, talk = [] } = state;
   const labelOf = (step: ToolLine["step"]) => (step === "ask" ? "Questions" : step === "papers" ? "Your files" : (about.labels[step] ?? step));
   const list = useRef<HTMLDivElement>(null);
@@ -159,7 +162,7 @@ export function Chat({ about, mark, state, words, brief, pending, ready, answer,
           </div>
         )}
       </div>
-      <Composer words={words} first={fresh ? (brief ?? "") : ""} hint={fresh ? about.begin : now ? "Goes in as soon as this is done" : about.change} asked={Boolean(asks)} mark={mark} />
+      <Composer words={words} tokens={tokens} first={fresh ? (brief ?? "") : ""} hint={fresh ? about.begin : now ? "Goes in as soon as this is done" : about.change} asked={Boolean(asks)} mark={mark} />
     </div>
   );
 }
@@ -301,7 +304,7 @@ function Questions({ asks, pending, answer }: { asks: NonNullable<PlayState["ask
   );
 }
 
-function Composer({ words, first, hint, asked, mark }: { words: Words; first: string; hint: string; asked: boolean; mark: Mark | undefined }) {
+function Composer({ words, tokens, first, hint, asked, mark }: { words: Words; tokens: TokenSum; first: string; hint: string; asked: boolean; mark: Mark | undefined }) {
   const [text, setText] = useState(first);
   const papers = usePapers();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -358,7 +361,9 @@ function Composer({ words, first, hint, asked, mark }: { words: Words; first: st
       <div>
         <AttachButton from={papers} disabled={asked} />
         {words.minds.length > 1 && <SignPicker bare label="Who writes" options={words.minds.map(([id, name]) => ({ id, name }))} value={words.mind[0]} onChange={words.setMind} />}
-        <small>Live lines cost no tokens</small>
+        <small title={tokens.asked ? `${tokens.asked} questions to a writer: ${tokens.input.toLocaleString("en")} tokens read, ${tokens.cached.toLocaleString("en")} of them from its cache, and ${tokens.output.toLocaleString("en")} written.${tokens.untold ? ` ${tokens.untold} did not say how much they took.` : ""} Live lines cost none.` : undefined}>
+          {tokens.input + tokens.output > 0 ? `${COMPACT.format(tokens.input + tokens.output)} tokens for this game` : "Live lines cost no tokens"}
+        </small>
         <button type="submit" className="chat-send" aria-label="Send" title="Send" disabled={asked || words.busy || papers.reading || text.trim().length < 3}>
           <ArrowUp aria-hidden weight="bold" />
         </button>

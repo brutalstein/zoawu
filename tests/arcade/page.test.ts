@@ -46,6 +46,79 @@ describe.skipIf(!browser || Boolean(process.env.CI))("the trial of a light game"
     expect(still.faults.join()).toContain("got nowhere");
     expect(out.faults.join()).toMatch(/Content Security Policy|Failed to fetch/i);
   });
+  it("plays every level, and names the one that cannot be won", async () => {
+    const code = (stuck: number) => `let hits; Zoawu.game({ create(scene, Z) { hits = 0; Z.backdrop("hills"); Z.image(Z.W / 2, Z.H / 2, "fox"); Z.on("tap", () => { Z.add(1); if (++hits > 9 && Z.stage !== ${stuck}) Z.win(3); }); }, update() {}, bot(Z) { return { tap: [Z.W / 2, Z.H / 2] }; } });`;
+    const kind = design({ levels: 4, art: ["fox"] }), play = async (stuck: number) => tryArcade(await webGame(kind, code(stuck), cache), kind, signal, () => {}, { plays: 4000, idles: 2000, level: 9000 });
+    const [good, bad] = await Promise.all([play(0), play(4)]);
+    expect(good.faults).toEqual([]);
+    expect(good.told).toContain("all 4 levels won");
+    expect(bad.pictures.map((p) => p.name)).toContain("computer-6-play-level-4");
+    expect(bad.faults).toEqual([expect.stringMatching(/^Level 4: .* never won it/)]);
+  });
+  it("has a menu, settings and levels that a finger and the keys can reach on a phone and on a computer", async () => {
+    const code = 'Zoawu.game({ create(scene, Z) { Z.backdrop("hills"); Z.image(Z.W / 2, Z.H / 2, "fox"); Z.after(0.4, () => Z.win(Z.stage)); }, update() {}, bot() { return {}; } });';
+    const chrome = await openBrowser();
+    try {
+      for (const [name, view, kind] of [["phone", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, "2d"], ["flat-phone", { viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true }, "2d"], ["computer", { viewport: { width: 1366, height: 768 } }, "2d"]] as const) {
+        const page = await (await chrome.newContext(view)).newPage(), wrong: string[] = [];
+        page.setDefaultTimeout(8000);
+        page.on("pageerror", (e) => wrong.push(e.message));
+        const shot = async (what: string) => void (process.env.ZOAWU_SHOTS && (await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/${name}-${what}.png` })));
+        await page.setContent(await webGame(design({ levels: 12, art: ["fox", "gem-stone", "rocket"], goals: ["one", "two", "three"].map((stat) => ({ say: `Collect ten of ${stat}`, stat, count: 10 })), controls: "Thumb buttons on a phone. Arrows or A and D to run, Space or Up to jump. A gamepad works too.", depth: kind, shape: name === "phone" ? "portrait" : "landscape" }), code, cache));
+        await page.waitForFunction(() => window.__zw?.ready);
+        await shot("title");
+        // Whoever opens the game sees the way in without having to scroll.
+        for (const id of ["#go", "#menu"]) expect(await page.locator(id).evaluate((b) => b.getBoundingClientRect().bottom <= innerHeight && b.getBoundingClientRect().top >= 0), `${name} ${id}`).toBe(true);
+        await page.getByRole("button", { name: "Settings" }).click();
+        await page.getByRole("slider", { name: "Music" }).fill("20");
+        await page.getByRole("checkbox", { name: "Less shaking" }).check();
+        await shot("settings");
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Levels" }).click();
+        expect(await page.locator(".levels button:enabled").count()).toBe(1);
+        await page.getByRole("button", { name: /^Level 1,/ }).click();
+        await page.getByRole("button", { name: "Next level" }).waitFor();
+        await page.getByRole("img", { name: "1/3" }).waitFor();
+        await page.waitForTimeout(400); // it fades in
+        await shot("won");
+        await page.getByRole("button", { name: "Levels" }).click();
+        expect(await page.locator(".levels button:enabled").count()).toBe(2);
+        await shot("levels");
+        await page.getByRole("button", { name: "Back" }).click();
+        await page.getByRole("button", { name: "Next level" }).click();
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Start over" }).waitFor();
+        await shot("paused");
+        await page.getByRole("button", { name: "Menu" }).click();
+        expect(await page.evaluate(() => window.__zw.look().phase)).toBe("title");
+        // Nothing that is pressed lies outside the picture.
+        const out = await page.locator("#card button").evaluateAll((all) => all.filter((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.height < 40; }).length);
+        expect(out).toBe(0);
+        expect(wrong).toEqual([]);
+        await page.context().close();
+      }
+    } finally {
+      await chrome.close();
+    }
+  });
+  it("keeps a camera steady that stands in the scene and carries something", async () => {
+    const code = 'Zoawu.game({ create(world, Z) { world.camera.position.set(0, 6, 8); world.camera.lookAt(0, 0, -5); world.scene.add(world.camera, Z.toy("coin", "accent")); window.cam = world.camera; }, update(world, Z) { world.camera.position.z = 8 - Z.time * 4; }, bot() { return {}; } });';
+    const chrome = await openBrowser();
+    try {
+      const page = await chrome.newPage();
+      await page.setContent(await webGame(design({ depth: "3d" }), code, cache));
+      await page.waitForFunction(() => window.__zw?.ready);
+      const turns = await page.evaluate(() => new Promise<number[]>((done) => {
+        const seen: number[] = [], cam = (window as unknown as { cam: { rotation: { x: number } } }).cam;
+        window.__zw.begin();
+        const look = () => (seen.push(cam.rotation.x), seen.length < 90 ? requestAnimationFrame(look) : done(seen));
+        requestAnimationFrame(look);
+      }));
+      expect(Math.max(...turns) - Math.min(...turns)).toBeLessThan(0.001);
+    } finally {
+      await chrome.close();
+    }
+  });
   it("gives true bodies, ready things and pictures in depth", async () => {
     const { faults } = await trial(design({ depth: "3d", physics: "solid", art: ["fox"] }), TUMBLE, 6000);
     expect(faults.filter((f) => !/one picture in twenty|pictures a second/.test(f))).toEqual([]);

@@ -12,3 +12,5 @@ export * from "./zip.js";
 export * from "./subtitle-proof.js";
 export * from "./camera-proof.js";
 export * from "./tools.js";
+export * from "./artists.js";
+export * from "./memory.js";

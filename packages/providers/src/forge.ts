@@ -110,6 +110,7 @@ export class ForgeProvider implements ProviderAdapter {
     accessMode: AccessMode;
     params: Record<string, unknown>;
   }): Promise<Quote> {
+    if (!this.manifest.capabilities.includes(req.capability)) throw new ProviderAdapterError("unsupported_input", `Unsupported capability: ${req.capability}`);
     parseForgeSpec(req.params.forge);
     const now = Date.now();
     return {
@@ -117,7 +118,7 @@ export class ForgeProvider implements ProviderAdapter {
       quote_id: `quote_forge_${now}`,
       project_id: req.projectId,
       provider_id: this.manifest.id,
-      access_mode: req.accessMode,
+      access_mode: "LOCAL",
       capability: req.capability,
       currency: "USD",
       estimated_micros: 0,

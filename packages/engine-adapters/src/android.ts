@@ -48,7 +48,7 @@ const manifest = (pack: string, design: ArcadeDesign, level: number, code: numbe
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${pack}" android:versionCode="${code}" android:versionName="1.0.${code}">
   <uses-sdk android:minSdkVersion="${LEAST_ANDROID}" android:targetSdkVersion="${level}"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
-  <application android:label="@string/name" android:icon="@mipmap/icon" android:appCategory="game" android:allowBackup="true" android:hardwareAccelerated="true" android:theme="@style/Game">
+  <application android:label="@string/name" android:icon="@mipmap/icon" android:appCategory="game" android:allowBackup="true" android:enableOnBackInvokedCallback="false" android:hardwareAccelerated="true" android:theme="@style/Game">
     <activity android:name="games.zoawu.Game" android:exported="true" android:screenOrientation="${design.shape === "portrait" ? "sensorPortrait" : "sensorLandscape"}" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
@@ -92,6 +92,9 @@ public class Game extends Activity {
   @Override public void onWindowFocusChanged(boolean has) {
     super.onWindowFocusChanged(has);
     if (has) page.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+  }
+  @Override public void onBackPressed() {
+    page.evaluateJavascript("Boolean(window.__zw && __zw.back())", went -> { if (!"true".equals(went)) finish(); });
   }
   @Override protected void onPause() { page.onPause(); super.onPause(); }
   @Override protected void onResume() { super.onResume(); page.onResume(); }

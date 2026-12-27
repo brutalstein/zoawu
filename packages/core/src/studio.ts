@@ -10,4 +10,5 @@ export * from "./plan/production.js";
 export * from "./script/subtitles.js";
 export * from "./script/script.js";
 export * from "./plan/words.js";
+export * from "./orchestration/features.js";
 export * from "./orchestration/toolset.js";

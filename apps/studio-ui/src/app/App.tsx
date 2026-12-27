@@ -12,6 +12,7 @@ import {
   type LocalModel,
   type ProjectSummary,
   type TaskItem,
+  type TokenSum,
   UNREACHABLE,
 } from "../shared/api";
 import { Cast } from "../cast/Cast";
@@ -28,7 +29,7 @@ import { latestRevisions, useThumb } from "../shared/parts";
 import { SeasonPicker, useSeason, Weather } from "../season/Season";
 import { Start } from "./Start";
 import { Story } from "../game/Story";
-import { mindsOf, ToolsRoom, useTools } from "./Tools";
+import { artistsOf, mindsOf, ToolsRoom, useTools } from "./Tools";
 import { World } from "../world/World";
 import { Sign } from "../shared/Sign";
 
@@ -62,6 +63,7 @@ interface ProjectData {
   id: string;
   project: ProjectSummary;
   budget: BudgetSummary;
+  tokens: TokenSum;
   brief: string | null;
   toolset: Toolset | null;
   gdd: GddItem | null;
@@ -114,8 +116,11 @@ export function App() {
   }, [ollama]);
 
   const heard = useRef<{ id: string; events: JobEventItem[] }>({ id: "", events: [] });
+  const asked = useRef({ id: "", last: 0, shown: 0 });
   const refresh = useCallback(async () => {
     if (!projectId) return;
+    asked.current.id = projectId;
+    const mine = ++asked.current.last;
     // The history only grows, so only what is new is asked for.
     const before = heard.current.id === projectId ? heard.current.events : [];
     try {
@@ -126,12 +131,16 @@ export function App() {
         studioApi.listEvents(before.at(-1)?.cursor ?? 0, projectId),
         studioApi.listBible(projectId),
       ]);
+      // A slow answer must not take the place of a newer one, or of the game that was opened since.
+      if (asked.current.id !== projectId || mine < asked.current.shown) return;
+      asked.current.shown = mine;
       const all = [...before, ...events.events];
       heard.current = { id: projectId, events: all };
       setData({
         id: projectId,
         project: project.project,
         budget: project.budget,
+        tokens: project.tokens,
         brief: project.brief,
         toolset: project.toolset,
         gdd: project.gdd,
@@ -284,7 +293,7 @@ export function App() {
               }}
             />
           ) : ready && light ? (
-            <Arcade key={ready.id} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
+            <Arcade key={ready.id} tokens={ready.tokens} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : !ready || kits.length === 0 ? (
             <div className="loading" role="status" aria-label="Loading" />
           ) : view === "game" && ready.project.engine.id === "unreal" && !ready.gdd ? (
@@ -311,7 +320,7 @@ export function App() {
           ) : view === "film" ? (
             <Film key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : view === "play" ? (
-            <Play key={ready.id} open={route.assetId} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
+            <Play key={ready.id} tokens={ready.tokens} open={route.assetId} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : view === "create" ? (
             <Create
               key={ready.id}
@@ -323,6 +332,10 @@ export function App() {
               onSelect={(id) => go("create", id)}
               refresh={refresh}
               notify={setNotice}
+              minds={minds}
+              artists={artistsOf(desk.tools, ready.project.privacy)}
+              picked={ready.toolset?.picks.writing}
+              open={openIn}
             />
           ) : view === "library" ? (
             <Library key={ready.id} projectId={ready.id} assets={ready.assets} open={openIn} refresh={refresh} />

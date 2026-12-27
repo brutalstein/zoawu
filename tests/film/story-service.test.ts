@@ -27,6 +27,13 @@ describe("what is drawn from words", () => {
     expect(easel.of("c")).toMatchObject({ waits: false });
   });
 
+  it("says what went wrong without the folders of this computer", async () => {
+    const easel = new Easel();
+    easel.begin("a", "claude", () => Promise.reject(new Error("Cannot read C:/Users/somebody/game/story.json")));
+    await soon();
+    expect(easel.of("a")?.problem).toBe("Cannot read story.json");
+  });
+
   it("stops when nobody wants it any more, also before its turn", async () => {
     const easel = new Easel();
     let stopped = false;

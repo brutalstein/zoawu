@@ -60,6 +60,7 @@ sequenceDiagram
 
 - Örnek mesaj: `st-uplink: music state=lost`. Kendi kendine oynayan oyuncu o hikâyeyi iki denemede de bitirememiştir.
 - Görev "yapıldı" sayılmaz. Diğer yollar yine oynanabilir.
+- *Play test* yeniden başlarsa kazanılmış yollar atlanır, yalnızca kaybedilen oynanır.
 - Sohbete neyin değişeceğini yazarsın (örneğin "teknik odadaki muhafızı azalt") ya da *Play test* adımını yeniden başlatırsın.
 
 ## H. "Diskim doldu"
@@ -70,4 +71,12 @@ sequenceDiagram
 
 ## I. "Açık dünya, araba kullanmalı, çok oyunculu bir oyun"
 
-Bugün **yapılamaz**. Unreal yolu üçüncü şahıs gizlilik görevi üretir. Açık mekân olduğu için Unreal seçilir, ama plan yine bir gizlilik görevine dönüşür; araç sürme ve ağ üzerinden oyun yoktur. Ayrıntı [7. bölümde](7-yeterlilik.md).
+Bugün **tamamı yapılamaz** ve Zoawu bunu Enter'a basmadan önce söyler:
+
+> Not possible yet: playing together; vehicles to drive or fly. It is made for one player. A light game can be about racing. …
+
+- Devam edersen tek kişilik bir görev yazılır. Modele birlikte oynamayı ve araç sürmeyi anmaması söylenir.
+- Araba asıl istediğin şeyse *Light games* seçip basit bir yarış oyunu yaptırabilirsin.
+- Birden çok kişiyle oynanan çevrim içi oyun kapsam dışıdır.
+
+ Ayrıntı [7. bölümde](7-yeterlilik.md).

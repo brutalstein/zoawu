@@ -26,6 +26,14 @@ export interface BudgetSummary {
   available_micros: number;
 }
 
+export interface TokenSum {
+  asked: number;
+  untold: number;
+  input: number;
+  cached: number;
+  output: number;
+}
+
 export type GddItem = GddRevision;
 
 export interface LocalModel {
@@ -365,7 +373,7 @@ export const studioApi = {
   doctor: () => request<DoctorData>("/v1/doctor"),
   listProjects: () => request<{ projects: ProjectSummary[] }>("/v1/projects"),
   getProject: (id: string) =>
-    request<{ project: ProjectSummary; budget: BudgetSummary; gdd: GddItem | null; brief: string | null; toolset: Toolset | null }>(
+    request<{ project: ProjectSummary; budget: BudgetSummary; tokens: TokenSum; gdd: GddItem | null; brief: string | null; toolset: Toolset | null }>(
       `/v1/projects/${encodeURIComponent(id)}`,
     ),
   removedProjects: () => request<{ projects: Array<ProjectSummary & { folder: string }> }>("/v1/projects?removed=1"),
@@ -556,7 +564,7 @@ export const arcadeApi = {
 };
 
 export interface Thing {
-  what: "mission" | "place" | "person" | "scene" | "model" | "prop";
+  what: "mission" | "place" | "person" | "scene" | "model" | "design" | "prop";
   of: string;
 }
 export interface Removed extends Thing {
@@ -637,6 +645,63 @@ export interface Makings {
   making: Making[];
 }
 
+/** A thing on its way from words to a model, with every picture of it. */
+export interface DesignStep {
+  n: number;
+  /** The picture it was changed from. */
+  from?: number;
+  words: string;
+  /** What was made of it, the newest last. */
+  models: string[];
+  /** It goes back to a picture of the person's own. */
+  own: boolean;
+  /** A model of it may be released. */
+  free: boolean;
+  /** Every program that had a part in it. */
+  by: string[];
+}
+export interface Design {
+  id: string;
+  name: string;
+  words: string;
+  /** The longest side in cm. */
+  size: number;
+  steps: DesignStep[];
+  work?: DesignWork;
+}
+export interface DesignWork {
+  now: "waits" | "words" | "picture" | "shape";
+  problem?: string;
+  /** What the program does, how far it is from 0 to 1, and the seconds that are left. */
+  part?: "loads" | "draws" | "saves" | "cuts" | "rough" | "fine" | "solid" | "paints" | "joins";
+  done?: number;
+  left?: number;
+  /** Which of how many things that are made one after another. */
+  turn?: [number, number];
+}
+export type Detail = "high" | "best";
+export interface Designs {
+  can: { draw: boolean; change: boolean; shape: boolean };
+  designs: Design[];
+}
+/** Who puts the words so that the program that draws understands them best. Nobody has to. */
+type Helper = { tool?: string; model?: string | undefined };
+/** The subscription that draws. Without one, this computer does. */
+type Artist = { artist?: string | undefined };
+const designRoute = (projectId: string, at = "") => `/v1/projects/${projectId}/designs${at}`;
+const designAsk = <T = Designs>(projectId: string, at: string, body: object) => request<T>(designRoute(projectId, at), { method: "POST", body: JSON.stringify(body) });
+export const designApi = {
+  list: (projectId: string) => request<Designs>(designRoute(projectId)),
+  create: (projectId: string, wish: Helper & Artist & { words: string; size: number; picture?: string; /** The model follows right after the picture. */ make: boolean; detail: Detail }) => designAsk<Designs & { id: string }>(projectId, "", wish),
+  draw: (projectId: string, id: string, by: Helper & Artist) => designAsk(projectId, `/${id}/draw`, by),
+  /** `mask`: a PNG in base64, white where it may change. */
+  change: (projectId: string, id: string, ask: Helper & { from: number; words: string; mask?: string }) => designAsk(projectId, `/${id}/change`, ask),
+  shape: (projectId: string, id: string, ask: { from: number; size: number; detail: Detail; clear: boolean }) => designAsk(projectId, `/${id}/shape`, ask),
+  resize: (projectId: string, id: string, ask: { model: string; size: number[] }) => designAsk<Designs & { model: string }>(projectId, `/${id}/size`, ask),
+  stop: (projectId: string, id: string) => designAsk(projectId, `/${id}/stop`, {}),
+  picture: (projectId: string, id: string, n: number) => fileOf(designRoute(projectId, `/${id}/pictures/${n}`), id),
+};
+
 const worldRoute = roomRoute("world");
 
 export const worldApi = {
@@ -664,6 +729,7 @@ export const worldApi = {
     request<{ making: Making }>(`/v1/projects/${projectId}/models/make`, { method: "POST", body: JSON.stringify(wish) }),
   dropMaking: (projectId: string, id: string) => request<Makings>(`/v1/projects/${projectId}/models/make/${id}`, { method: "DELETE" }),
   modelPicture: (projectId: string, id: string) => fileOf(`/v1/projects/${projectId}/models/${id}/picture`, id),
+  modelFile: async (projectId: string, id: string) => (await fileOf(`/v1/projects/${projectId}/models/${id}/glb`, id)).arrayBuffer(),
   keepModelPicture: (projectId: string, id: string, picture: Blob) =>
     request<unknown>(`/v1/projects/${projectId}/models/${id}/picture`, { method: "PUT", body: picture, headers: { "content-type": "image/webp" } }),
   library: (kind: "things" | "surfaces") => request<{ cards: LibraryCard[] }>(`/v1/library?kind=${kind}`),

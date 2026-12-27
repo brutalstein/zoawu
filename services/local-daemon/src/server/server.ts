@@ -14,13 +14,13 @@ import {
   writeFileAtomicSync,
   type ZoawuEngine,
 } from "@zoawu/core";
-import { runSystemDoctor } from "@zoawu/engine-adapters";
+import { runSystemDoctor, type drawnBy } from "@zoawu/engine-adapters";
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
 import { ZodError } from "zod";
 import { drawPerson } from "../cast/person.js";
 import { Easel } from "../runtime/easel.js";
 import { Trash } from "../runtime/trash.js";
-import { personAsk, placeAsk, readStory, saveStory, tellStory } from "../film/story.js";
+import { readStory } from "../film/story.js";
 import { Cast } from "../cast/cast.js";
 import { Crowds } from "../cast/crowd.js";
 import { Departments } from "../runtime/departments.js";
@@ -37,13 +37,15 @@ import { openQuestions } from "../play/talk.js";
 import { writePlan } from "../play/writer.js";
 import { Line } from "../runtime/line.js";
 import { freeFolder, pickFolder } from "../runtime/folders.js";
-import { BodyTooLarge, briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "./http.js";
+import { BodyTooLarge, briefOf, mindOf, readJsonBody, sendJson } from "./http.js";
 import { Library } from "../library/library.js";
 import { Live } from "./live.js";
 import type { MindChoice } from "../runtime/minds.js";
 import { readBrief } from "../plan/read.js";
-import { Maker, MakeSchema, type RunProgram } from "../library/maker.js";
-import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, Models } from "../library/models.js";
+import { Maker, type RunProgram } from "../library/maker.js";
+import { Designs } from "../library/designs.js";
+import { artistBy, phraseBy } from "../library/phrase.js";
+import { Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
 import { hidePaths } from "../play/takes.js";
@@ -57,6 +59,11 @@ import { changeArcade, LIGHT, writeArcade } from "../arcade/writer.js";
 import { crowdRoute } from "../routes/crowd.js";
 import { filmRoute } from "../routes/film.js";
 import { playRoute } from "../routes/play.js";
+import { designRoute } from "../routes/designs.js";
+import { modelsRoute } from "../routes/models.js";
+import { storyRoute } from "../routes/story.js";
+import { tasksRoute } from "../routes/tasks.js";
+import { toolsRoute } from "../routes/tools.js";
 import { drawingKey } from "../routes/rooms.js";
 import { worldRoute } from "../routes/world.js";
 import { writeScene } from "../film/scene.js";
@@ -70,11 +77,13 @@ export interface DaemonOptions {
   port?: number;
   bearerToken?: string;
   /** The programs of this computer that rooms run. Tests put their own in place. */
-  programs?: { openEditor?: OpenEditor; record?: Recorder; library?: Library; bringPlayer?: () => void; arcade?: Partial<ArcadeHands>; make?: RunProgram };
+  programs?: { openEditor?: OpenEditor; record?: Recorder; library?: Library; bringPlayer?: () => void; arcade?: Partial<ArcadeHands>; make?: RunProgram; artist?: typeof drawnBy };
 }
 
 export interface StartedDaemon {
   url: string;
+  /** Opens the Studio in a browser and lets that browser in from then on. */
+  studio: string;
   port: number;
   token: string;
   endpointFile: string;
@@ -106,7 +115,8 @@ function tryServeUiAsset(
   res: ServerResponse,
   uiDistDir: string | undefined,
   pathname: string,
-  token: string,
+  /** The page carries the token of the service, so it goes only to a browser that its owner let in. */
+  token: string | undefined,
 ): boolean {
   if (!uiDistDir || !existsSync(uiDistDir)) return false;
 
@@ -124,6 +134,10 @@ function tryServeUiAsset(
   const mime = MIME_BY_EXT[ext];
   if (!mime) return false;
 
+  if (ext === ".html" && token === undefined) {
+    res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY" }).end(CLOSED_DOOR);
+    return true;
+  }
   if (ext === ".html") {
     let html = readFileSync(targetFile, "utf8");
     // Loopback-only session bootstrap script (no CORS wildcard exposed)
@@ -144,12 +158,31 @@ function tryServeUiAsset(
   res.writeHead(200, {
     "content-type": mime,
     "content-length": bytes.byteLength,
-    "cache-control": "public, max-age=300",
+    // The name of a built file changes with what is in it.
+    "cache-control": pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=300",
     "x-content-type-options": "nosniff",
   });
   res.end(bytes);
   return true;
 }
+
+/** What went wrong here or on this computer, and not in what was asked. A `TypeError` with a cause is a line to the internet that broke. */
+const isOwnFault = (err: unknown): boolean =>
+  err instanceof ReferenceError || (err instanceof TypeError && !err.cause) || ["ERR_SQLITE_ERROR", "ENOSPC", "EACCES", "EPERM", "EBUSY", "EIO", "EMFILE"].includes((err as { code?: string } | null)?.code ?? "");
+
+const DOOR = "zoawu_studio";
+/** Who may open the Studio in a browser. It stays the same over restarts, so that a browser is let in once; only the owner of this home can read it. */
+function doorKey(home: SafePathBroker): string {
+  const file = home.resolveRelative("run/studio.key");
+  const kept = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  if (/^[0-9a-f]{64}$/.test(kept)) return kept;
+  const key = randomBytes(32).toString("hex");
+  writeFileAtomicSync(file, key, { ownerOnly: true });
+  return key;
+}
+const cookieOf = (header: string | undefined): string =>
+  (header ?? "").split(";").map((each) => each.trim()).find((each) => each.startsWith(`${DOOR}=`))?.slice(DOOR.length + 1) ?? "";
+const CLOSED_DOOR = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Zoawu</title><style>body{font:16px/1.6 system-ui;max-width:34rem;margin:18vh auto;padding:0 1.5rem;background:#0b1118;color:#e8edf2}code{background:#1b2530;padding:.15em .4em;border-radius:.3em}</style><h1>This browser does not know the Studio yet</h1><p>Open the link once that Zoawu wrote when it started, or have it shown again:</p><p><code>pnpm zoawu studio</code></p><p>After that this address works too.</p></html>`;
 
 const lives = (pid: number): boolean => {
   try {
@@ -159,9 +192,6 @@ const lives = (pid: number): boolean => {
   }
 };
 
-/**
- * Starts the authenticated 127.0.0.1 loopback daemon (zero public binding).
- */
 /** The address of a Studio of another process that works in this home already. Two would take the editor and the files from each other. */
 async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
   let url: string, pid: number;
@@ -180,11 +210,13 @@ async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
 /** How a removed prop is called in the list: its files stay in the store, so it is only hidden. */
 const PROP = "prop-";
 
+/** Starts the authenticated 127.0.0.1 loopback daemon (zero public binding). */
 export async function startLocalDaemon(options: DaemonOptions): Promise<StartedDaemon> {
-  const endpointFile = new SafePathBroker(options.homeDir).resolveRelative("run/endpoint.json");
+  const home = new SafePathBroker(options.homeDir), endpointFile = home.resolveRelative("run/endpoint.json");
   const open = await alreadyOpen(endpointFile);
   if (open) throw new OrchestratorError("ALREADY_OPEN", `The Studio is open already: ${open}`);
   const token = options.bearerToken ?? randomBytes(32).toString("hex");
+  const key = doorKey(home);
   const { services } = options;
   const engine = options.engine;
   const moduleDir = path.dirname(fileURLToPath(import.meta.url));
@@ -245,7 +277,6 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       return withUnknown(say, unknown);
     });
   };
-  const drawing = (kind: "world" | "cast" | "film", projectId: string, id: string) => ({ drawing: easel.of(drawingKey(projectId, kind, id)) });
 
   const trash = new Trash();
   /** Takes something out of a game. Only that it can be brought back makes this a small step. */
@@ -273,11 +304,13 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const removed = models.remove(projectId, of, trash);
         return { removed, ...(pieces > 0 && { note: `It stood ${pieces === 1 ? "once" : `${pieces} times`} in ${uses.map(([place]) => place).join(", ")}, and is missing there now.` }) };
       }
+      case "design":
+        return { removed: designs.remove(projectId, of, trash) };
       case "prop":
         engine.setAssetRemoved(projectId, of, true);
         return { removed: { id: PROP + of, what, of, name: of, at: new Date().toISOString() } };
       default:
-        throw new Error("Only a mission, a place, a person, a scene, a model or a prop can be removed.");
+        throw new Error("Only a mission, a place, a person, a scene, a model, a design or a prop can be removed.");
     }
   };
 
@@ -305,7 +338,12 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
       // Serve local Studio UI static files on non-API GET routes
       if (method === "GET" && !url.pathname.startsWith("/v1/")) {
-        if (tryServeUiAsset(res, uiDistDir, url.pathname, token)) {
+        const by = /^\/open\/([0-9a-f]{64})$/.exec(url.pathname)?.[1];
+        if (by && constantTimeTokenEquals(by, key)) {
+          res.writeHead(303, { location: "/", "set-cookie": `${DOOR}=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+          return;
+        }
+        if (tryServeUiAsset(res, uiDistDir, url.pathname, constantTimeTokenEquals(cookieOf(req.headers.cookie), key) ? token : undefined)) {
           return;
         }
       }
@@ -394,11 +432,13 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         const folder = engine.getProjectRootPath(projectId);
         stage.closeProject(folder);
         easel.dropProject(projectId);
+        library.stop(projectId);
         await Promise.all([
           departments.stopAll(projectId),
           plays.stopAll(projectId),
           arcade.stop(projectId),
           maker.stopAll(projectId),
+          designs.stopAll(projectId),
           recordings.stopAll(folder),
         ]);
         engine.setProjectRemoved(projectId, true);
@@ -415,6 +455,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         sendJson(res, 200, {
           project,
           budget,
+          tokens: engine.tokensOf(project.project_id),
           gdd,
           brief: words?.kind === "brief" ? words.text : null,
           toolset: tools?.kind === "tools" ? { reading: tools.reading, picks: tools.picks } : null,
@@ -445,34 +486,6 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       if (method === "GET" && bibleMatch?.[1]) {
         engine.getProject(bibleMatch[1]);
         sendJson(res, 200, { entries: engine.bible.list(bibleMatch[1]) });
-        return;
-      }
-
-      if (method === "GET" && url.pathname === "/v1/tools") {
-        sendJson(res, 200, { tools: await services.tools.list(url.searchParams.get("again") === "1") });
-        return;
-      }
-      const toolMatch = /^\/v1\/tools\/([a-z-]+)\/(allow|start|stop|remove)$/.exec(url.pathname);
-      const toolId = toolMatch?.[1];
-      if (method === "POST" && toolId) {
-        const action = toolMatch[2];
-        const body = await readJsonBody(req);
-        if (action === "allow") await services.tools.allow(toolId, body.on === true);
-        else if (action === "stop") services.tools.stop(toolId);
-        else if (action === "remove") {
-          if (services.tools.hasKit(toolId)) await stock.remove(`program.${toolId}`);
-          else services.tools.remove(toolId);
-        } else await services.tools.start(toolId);
-        sendJson(res, 200, { tools: await services.tools.list() });
-        return;
-      }
-      if (method === "GET" && url.pathname === "/v1/stock") {
-        sendJson(res, 200, await stock.list());
-        return;
-      }
-      const stockMatch = /^\/v1\/stock\/([^/]+)$/.exec(url.pathname);
-      if (method === "DELETE" && stockMatch?.[1]) {
-        sendJson(res, 200, await stock.remove(decodeURIComponent(stockMatch[1])));
         return;
       }
 
@@ -607,192 +620,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         return;
       }
 
-      if (method === "GET" && url.pathname === "/v1/library") {
-        const kind = url.searchParams.get("kind") === "surfaces" ? "textures" : "models";
-        sendJson(res, 200, { cards: await library.catalog(kind) });
-        return;
-      }
-
-      const makeMatch = /^\/v1\/projects\/([^/]+)\/models\/make(?:\/([0-9a-f-]{36}))?$/.exec(url.pathname);
-      if (makeMatch?.[1]) {
-        const { project_id } = engine.getProject(makeMatch[1]);
-        if (!makeMatch[2] && method === "GET") {
-          sendJson(res, 200, { can: maker.can(), making: maker.list(project_id) });
-          return;
-        } else if (!makeMatch[2] && method === "POST") {
-          sendJson(res, 202, { making: maker.begin(project_id, MakeSchema.parse(await readJsonBody(req))) });
-          return;
-        } else if (makeMatch[2] && method === "DELETE") {
-          maker.drop(project_id, makeMatch[2]);
-          sendJson(res, 200, { can: maker.can(), making: maker.list(project_id) });
-          return;
-        }
-      }
-
-      const modelMatch = /^\/v1\/projects\/([^/]+)\/models(?:\/([^/]+)\/picture)?$/.exec(url.pathname);
-      if (modelMatch?.[1]) {
-        const [, projectId, id] = modelMatch;
-        if (!id && method === "GET") {
-          sendJson(res, 200, { models: models.list(projectId) });
-          return;
-        } else if (!id && method === "POST") {
-          sendJson(res, 201, { model: models.bring(projectId, url.searchParams.get("name") ?? "", await readBytes(req, MAX_MODEL_BYTES)) });
-          return;
-        } else if (id && method === "GET") {
-          sendFile(res, models.picture(projectId, id));
-          return;
-        } else if (id && method === "PUT") {
-          models.keepPicture(projectId, id, await readBytes(req, MAX_PICTURE_BYTES));
-          sendJson(res, 200, {});
-          return;
-        }
-      }
-
-      const storyMatch = /^\/v1\/projects\/([^/]+)\/story(\/tell|\/make)?$/.exec(url.pathname);
-      if (storyMatch?.[1]) {
-        const [, projectId, action] = storyMatch;
-        const root = engine.getProjectPathBroker(projectId);
-        const told = readStory(root);
-        /** What of the story is made, and what is being drawn at this moment. */
-        const answer = (now: typeof told) => {
-          const shown = <T extends { id: string }>(kind: "world" | "cast", list: T[]) =>
-            Object.fromEntries(list.map((item) => [item.id, { ...item, ...drawing(kind, projectId, item.id) }]));
-          return { ...now, telling: easel.of(`${projectId}/story`), places: shown("world", world.list(projectId).places), people: shown("cast", cast.list(projectId).people) };
-        };
-        if (method === "GET" && !action) {
-          sendJson(res, 200, answer(told));
-          return;
-        }
-        if (method === "PUT" && !action) {
-          const body = await readJsonBody(req);
-          sendJson(res, 200, answer(saveStory(root, String(body.revision ?? ""), body.story)));
-          return;
-        }
-        if (method === "POST" && action === "/tell") {
-          const body = await readJsonBody(req);
-          const [mind, ask] = [mindOf(body), body.ask ? briefOf({ brief: body.ask }) : undefined];
-          easel.begin(`${projectId}/story`, mind.tool, async (signal) => {
-            const before = readStory(root);
-            const story = await tellStory(services, mind, { project: engine.getProject(projectId), brief: briefIn(projectId) ?? "", story: before.story, ask, signal });
-            if (!easel.works(`${projectId}/story`)) return;
-            saveStory(root, before.revision, story);
-          });
-          sendJson(res, 202, answer(told));
-          return;
-        }
-        if (method === "DELETE" && action === "/tell") {
-          easel.drop(`${projectId}/story`);
-          sendJson(res, 200, answer(told));
-          return;
-        }
-        if (method === "POST" && action === "/make" && told.story) {
-          const body = await readJsonBody(req);
-          const { story } = told;
-          const wanted = new Set(Array.isArray(body.ids) ? body.ids.map(String) : []);
-          const [places, people] = [world.list(projectId).places, cast.list(projectId).people];
-          for (const { id } of story.people) {
-            if (!wanted.has(`cast/${id}`)) continue;
-            if (!people.some((p) => p.id === id)) cast.create(projectId, id);
-            sketch("cast", projectId, id, personAsk(story, id), mindOf(body));
-          }
-          for (const { id, name } of story.places) {
-            if (!wanted.has(`world/${id}`)) continue;
-            if (!places.some((p) => p.id === id)) world.create(projectId, id, { name });
-            sketch("world", projectId, id, placeAsk(story, id), mindOf(body));
-          }
-          sendJson(res, 202, answer(told));
-          return;
-        }
-      }
-
       for (const route of rooms) if (await route(req, res, url)) return;
-
-      const artifactMatch = /^\/v1\/artifacts\/([a-f0-9]{64})$/.exec(url.pathname);
-      if (method === "GET" && artifactMatch?.[1]) {
-        if (!engine.artifacts.has(artifactMatch[1])) {
-          sendJson(res, 404, { error: { code: "NOT_FOUND", message: "Artifact not found." } });
-          return;
-        }
-        const bytes = engine.artifacts.get(artifactMatch[1]);
-        res.writeHead(200, {
-          "content-type": "application/octet-stream",
-          "content-length": bytes.byteLength,
-          "cache-control": "private, max-age=31536000, immutable",
-          "x-content-type-options": "nosniff",
-        });
-        res.end(bytes);
-        return;
-      }
-
-      if (method === "POST" && url.pathname === "/v1/tasks") {
-        const body = await readJsonBody(req);
-        const task = engine.createTask(body as never);
-        sendJson(res, 201, { task });
-        return;
-      }
-
-      const taskMatch = /^\/v1\/tasks\/([^/]+)$/.exec(url.pathname);
-      if (method === "GET" && taskMatch?.[1]) {
-        sendJson(res, 200, { task: engine.getTask(taskMatch[1]) });
-        return;
-      }
-
-      const taskActionMatch = /^\/v1\/tasks\/([^/]+)\/(cancel|pause|resume|rerun)$/.exec(url.pathname);
-      if (method === "POST" && taskActionMatch?.[1] && taskActionMatch[2]) {
-        const taskId = taskActionMatch[1];
-        const action = taskActionMatch[2];
-        const task =
-          action === "cancel"
-            ? engine.cancelTask(taskId)
-            : action === "pause"
-              ? engine.pauseTask(taskId)
-              : action === "rerun"
-                ? engine.rerunTask(taskId)
-                : engine.resumeTask(taskId);
-        sendJson(res, 200, { task });
-        return;
-      }
-
-      if (method === "POST" && url.pathname === "/v1/recover") {
-        const recovered = engine.recoverExpiredLeases();
-        sendJson(res, 200, { recovered });
-        return;
-      }
-
-      if (method === "GET" && url.pathname === "/v1/events") {
-        const after = Number(url.searchParams.get("after") ?? 0);
-        const projectId = url.searchParams.get("project_id") ?? undefined;
-        const events = engine.listEvents(Number.isFinite(after) ? after : 0, projectId);
-        sendJson(res, 200, { events });
-        return;
-      }
-
-      if (method === "GET" && url.pathname === "/v1/providers/capabilities") {
-        sendJson(res, 200, { providers: services.providers.listManifests() });
-        return;
-      }
-
-      if (method === "POST" && url.pathname === "/v1/approvals") {
-        const body = await readJsonBody(req);
-        const approval = engine.recordApproval({
-          projectId: String(body.project_id ?? ""),
-          taskId: typeof body.task_id === "string" ? body.task_id : null,
-          scope: body.scope as never,
-          maxCostMicros: typeof body.max_cost_micros === "number" ? body.max_cost_micros : 0,
-          decision: body.decision as never,
-          actor: String(body.actor ?? "local-user"),
-          reason: String(body.reason ?? "User approval"),
-        });
-        sendJson(res, 201, { approval });
-        return;
-      }
-
-      const assetsMatch = /^\/v1\/assets\/([^/]+)\/revisions$/.exec(url.pathname);
-      if (method === "GET" && assetsMatch?.[1]) {
-        const assetId = url.searchParams.get("asset_id") ?? undefined;
-        sendJson(res, 200, { assets: engine.listAssetRevisions(engine.getProject(assetsMatch[1]).project_id, assetId) });
-        return;
-      }
 
       sendJson(res, 404, {
         error: { code: "NOT_FOUND", message: `Unknown route: ${method} ${url.pathname}` },
@@ -813,6 +641,11 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         sendJson(res, status, { error: { code: err.code, message: safeMessage } });
         return;
       }
+      if (isOwnFault(err)) {
+        console.error(redactSecrets(`${req.method} ${req.url?.split("?")[0]} failed: ${(err as Error).stack}`, [token, key]));
+        sendJson(res, 500, { error: { code: "INTERNAL", message: hidePaths(safeMessage) } });
+        return;
+      }
       const message = err instanceof ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(" ") : hidePaths(safeMessage);
       sendJson(res, 400, { error: { code: "BAD_REQUEST", message } });
     }
@@ -830,6 +663,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const models = new Models(engine);
   const films = new Films(engine, stage, options.homeDir, recordings, cast, world);
   const drawn = (kind: "world" | "cast" | "film") => ({ easel, draw: (projectId: string, id: string, ask: string, mind: MindChoice) => sketch(kind, projectId, id, ask, mind) });
+  engine.endCutRuns();
   const plays = new Plays(engine, world, path.join(options.homeDir, "warehouse"), (projectId, { ask, mind }, plan, signal, tell) => writePlan(services, mind, { project: engine.getProject(projectId), ask, plan, signal, tell }), {
     program: () => {
       const voice = voiceProgram(options.homeDir);
@@ -839,6 +673,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   }, { program: () => musicProgram(options.homeDir), compose: composeMusic, effects: () => program(options.homeDir, "effects"), make: makeSounds }, undefined, undefined, undefined, (projectId, { ask, mind }, signal) => openQuestions(services, mind, { project: engine.getProject(projectId), ask, signal }),
     (projectId, { ask, mind }, papers, signal) => notePapers(services, mind, { project: engine.getProject(projectId), ask, papers, signal }), line);
   const maker = new Maker(models, (kind) => program(options.homeDir, kind), line, programs.make);
+  const designs = new Designs(engine, models, (kind) => program(options.homeDir, kind), line, programs.make);
   const arcade = new Arcade(engine, options.homeDir, {
     ask: (project, { ask, mind }, signal) => openQuestions(services, mind, { project, ask, signal }, LIGHT),
     read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: LIGHT.of }),
@@ -848,7 +683,19 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     makeSounds,
     ...programs.arcade,
   }, line);
-  const rooms = [worldRoute(world, drawn("world")), castRoute(cast, drawn("cast"), inBackground), filmRoute(films, drawn("film"), inBackground), crowdRoute(new Crowds(options.homeDir, cast)), playRoute(plays, inBackground), arcadeRoute(arcade, inBackground)];
+  const rooms = [
+    toolsRoute(services.tools, stock),
+    modelsRoute(engine, library, models, maker),
+    storyRoute({ engine, services, easel, world, cast, briefIn, sketch }),
+    tasksRoute(engine, services),
+    worldRoute(world, drawn("world")),
+    castRoute(cast, drawn("cast"), inBackground),
+    filmRoute(films, drawn("film"), inBackground),
+    crowdRoute(new Crowds(options.homeDir, cast)),
+    playRoute(plays, inBackground),
+    arcadeRoute(arcade, inBackground),
+    designRoute(designs, (id) => engine.getProject(id), (mind, project) => phraseBy(services, mind, project), (tool, project) => artistBy(services, tool, project, programs.artist)),
+  ];
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -858,7 +705,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
   const addr = server.address() as AddressInfo;
   const boundUrl = `http://127.0.0.1:${addr.port}`;
-  const endpoint = JSON.stringify({ url: boundUrl, pid: process.pid, token, started_at: new Date().toISOString() }, null, 2);
+  const endpoint = JSON.stringify({ url: boundUrl, studio: `${boundUrl}/open/${key}`, pid: process.pid, token, started_at: new Date().toISOString() }, null, 2);
   try {
     writeFileAtomicSync(endpointFile, endpoint, { ownerOnly: true });
   } catch (error) {
@@ -877,6 +724,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
   return {
     url: boundUrl,
+    studio: `${boundUrl}/open/${key}`,
     port: addr.port,
     token,
     endpointFile,
@@ -885,9 +733,12 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         shutdown.abort();
         live.close();
         easel.close();
-        await Promise.all([departments.stopAll(), services.tools.stopAll(), plays.stopAll(), arcade.stop(), maker.stopAll(), recordings.stopAll()]);
+        library.stop();
+        await Promise.all([departments.stopAll(), services.tools.stopAll(), plays.stopAll(), arcade.stop(), maker.stopAll(), designs.stopAll(), recordings.stopAll()]);
         await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
-          server.close((err) => (err ? reject(err) : resolve()));
+          // Whoever began to ask and never ends would hold the whole Studio open.
+          const cut = setTimeout(() => server.closeAllConnections(), 2_000);
+          server.close((err) => (clearTimeout(cut), err ? reject(err) : resolve()));
         })]);
         await trash.settled();
       } finally {

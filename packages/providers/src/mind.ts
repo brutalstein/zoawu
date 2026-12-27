@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { CONTRACT_SCHEMA_VERSION, type AccessMode, type ProviderManifest, type Quote } from "@zoawu/contracts";
-import { launch, MINDS, run, withoutPaidKeys, type Mind } from "@zoawu/engine-adapters";
+import { launch, MINDS, run, withoutPaidKeys, type Mind, type TokenUse } from "@zoawu/engine-adapters";
 import {
   ProviderAdapterError,
   type ProviderAdapter,
@@ -12,11 +12,44 @@ import {
   type ProviderSubmitRequest,
 } from "@zoawu/provider-sdk";
 
+type Json = Record<string, unknown>;
+const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const optional = (schema: Json, key: string) => !(Array.isArray(schema.required) && schema.required.includes(key));
+
+/** The schema with no field that may be missing: what was optional is null instead. */
+export function allAsked(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(allAsked);
+  if (!isJson(schema)) return schema;
+  const { properties, ...rest } = schema;
+  const out = Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, ["enum", "const", "default", "examples", "required"].includes(key) ? value : allAsked(value)]));
+  if (!isJson(properties)) return out;
+  const fields = Object.entries(properties).map(([key, field]) => [key, optional(schema, key) ? { anyOf: [allAsked(field), { type: "null" }] } : allAsked(field)]);
+  return { ...out, properties: Object.fromEntries(fields), required: Object.keys(properties) };
+}
+
+/** An answer to `allAsked(schema)` as one to `schema`: a null where a field may be missing means that it is. */
+export function onlyGiven(answer: unknown, ...schemas: unknown[]): unknown {
+  const ways: Json[] = [];
+  const open = (schema: unknown) => {
+    if (!isJson(schema)) return;
+    ways.push(schema);
+    for (const key of ["anyOf", "oneOf", "allOf"]) if (Array.isArray(schema[key])) schema[key].forEach(open);
+  };
+  schemas.forEach(open);
+  if (Array.isArray(answer)) return answer.map((item) => onlyGiven(item, ...ways.map((way) => way.items)));
+  if (!isJson(answer)) return answer;
+  return Object.fromEntries(Object.entries(answer).flatMap(([key, value]) => {
+    const owners = ways.filter((way) => isJson(way.properties) && key in way.properties);
+    if (value === null && owners.some((way) => optional(way, key))) return [];
+    return [[key, onlyGiven(value, ...owners.map((way) => (way.properties as Json)[key]))]];
+  }));
+}
+
 /** Asks one program one question. Tests answer in its place. */
-export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
+export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; used?: ((tokens: TokenUse) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
 
 /** The program runs in an empty folder of its own, so it sees nothing of the computer but the question. */
-export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, quick, pictures = [] } = {}) => {
+export const askMind: AskMind = async (mind, prompt, schema, { heard, used, signal, quick, pictures = [] } = {}) => {
   const call = launch(mind.program, mind.script);
   if (!call) throw new ProviderAdapterError("permanent", `${mind.tool} is not installed on this computer.`);
   if (!(await mind.signedIn(call)).yes) {
@@ -24,7 +57,7 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, qu
   }
   const folder = mkdtempSync(path.join(os.tmpdir(), "zoawu-mind-"));
   try {
-    const ask = { schema: JSON.stringify(schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick, pictures: pictures.map((_, i) => path.join(folder, `picture-${i + 1}.jpg`)) };
+    const ask = { schema: JSON.stringify(mind.wantsAll ? allAsked(schema) : schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick, pictures: pictures.map((_, i) => path.join(folder, `picture-${i + 1}.jpg`)) };
     writeFileSync(ask.schemaFile, ask.schema);
     pictures.forEach((bytes, i) => writeFileSync(ask.pictures[i]!, bytes));
     let [rest, soFar] = ["", ""];
@@ -36,12 +69,19 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, signal, qu
     };
     // A whole street takes the best of them several minutes to write down.
     const { ok, out, err } = await run(call, mind.args(ask), { input: pictures.length && mind.input ? mind.input(prompt, pictures) : prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: 900_000, signal, ...(heard && mind.adds && { heard: listen }) });
+    const tokens = mind.used?.(out);
+    if (tokens) used?.(tokens);
     const answer = ok ? mind.answer(out, existsSync(ask.answerFile) ? readFileSync(ask.answerFile, "utf8") : "") : "";
     if (!ok || !answer) {
       const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no use left for now" : /\b503\b|overloaded/i.test(err + out) ? "its service is busy" : ok ? "it gave no answer" : "it stopped";
       throw new ProviderAdapterError("transient", `${mind.tool} did not answer: ${reason}.`, true);
     }
-    return answer;
+    if (!mind.wantsAll) return answer;
+    try {
+      return JSON.stringify(onlyGiven(JSON.parse(answer), schema));
+    } catch {
+      return answer; // whoever asked says what is wrong with it
+    }
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); // a program that was stopped still holds it for a moment
   }
@@ -80,6 +120,7 @@ export class MindProvider implements ProviderAdapter {
   }
 
   async quote(req: { projectId: string; capability: string; accessMode: AccessMode }): Promise<Quote> {
+    if (!this.manifest.capabilities.includes(req.capability)) throw new ProviderAdapterError("unsupported_input", `Unsupported capability: ${req.capability}`);
     const now = Date.now();
     return {
       schema_version: CONTRACT_SCHEMA_VERSION,
@@ -98,7 +139,7 @@ export class MindProvider implements ProviderAdapter {
   }
 
   async submit(req: ProviderSubmitRequest): Promise<ProviderJobHandle> {
-    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, signal: req.signal, quick: req.quick, pictures: req.pictures });
+    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, used: req.used, signal: req.signal, quick: req.quick, pictures: req.pictures });
     const providerJobId = `${this.mind.tool}_${randomUUID().slice(0, 8)}`;
     this.answers.set(providerJobId, Buffer.from(JSON.stringify({ response })));
     return { providerJobId, status: "succeeded", actualMicros: 0 };

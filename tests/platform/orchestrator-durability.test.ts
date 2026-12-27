@@ -432,3 +432,65 @@ describe("C04: Durable Task DAG, CAS Revisions, Editor Locks & Crash Restart Rec
     }
   });
 });
+
+it("lets an approval open only a step of the project that it was given for", () => {
+  const dir = makeTempDir("zoawu-approval-");
+  const engine = new ZoawuEngine({ dbPath: path.join(dir, "state.db"), artifactsDir: path.join(dir, "artifacts") });
+  try {
+    const [one, two] = ["one", "two"].map((name) => engine.createProject({ name, root_path: path.join(dir, name), engine: { id: "unity", version: "6" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id) as [string, string];
+    const { task_id, state } = engine.createTask({ project_id: two, expected_project_revision: 1, capability: "release.export_bundle", output_contract: "x.v1", idempotency_key: "release" });
+    expect(state).toBe("APPROVAL_REQUIRED");
+    const approve = (projectId: string) => engine.recordApproval({ projectId, taskId: task_id, scope: "publish", decision: "APPROVED", actor: "somebody", reason: "ok" });
+    expect(() => approve(one)).toThrow(OrchestratorError);
+    expect(engine.getTask(task_id).state).toBe("APPROVAL_REQUIRED");
+    expect(engine.exportAuditReport(one).approvals).toEqual([]);
+    approve(two);
+    expect(engine.getTask(task_id).state).toBe("READY");
+  } finally {
+    engine.close();
+  }
+});
+
+describe("steps that their maker runs", () => {
+  const open = () => {
+    const dir = makeTempDir("zoawu-runs-");
+    const engine = new ZoawuEngine({ dbPath: path.join(dir, "state.db"), artifactsDir: path.join(dir, "artifacts") });
+    const { project_id } = engine.createProject({ name: "Runs", root_path: path.join(dir, "game"), engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } });
+    return { engine, project_id, begin: (step: string, after?: string) => engine.beginRun({ project_id, key: `play:one:${step}`, capability: `play.${step}`, after: after && `play:one:${after}` }) };
+  };
+
+  it("keeps one task for a step however often it is done, and marks what was built on it", () => {
+    const { engine, project_id, begin } = open();
+    try {
+      const place = begin("place");
+      expect(() => begin("place")).toThrow(/running already/);
+      engine.endRun(place.task_id, { state: "SUCCEEDED", said: "9 people", by: "zoawu" });
+      const world = begin("world", "place");
+      engine.endRun(world.task_id, { state: "SUCCEEDED", said: "", by: "unreal 5.9" });
+      expect(begin("place")).toMatchObject({ task_id: place.task_id, attempt: 2, result: null });
+      expect(engine.getTask(world.task_id)).toMatchObject({ state: "SUCCEEDED", stale: true, depends_on: [place.task_id] });
+      expect(engine.endRun(place.task_id, { state: "CANCELED", said: "Stopped.", by: "zoawu" })).toMatchObject({ state: "CANCELED", error_message: "Stopped." });
+      expect(begin("world", "place").stale).toBe(false);
+      expect(engine.exportAuditReport(project_id).evidence.map((e) => e.summary)).toEqual(["9 people", "Done"]);
+    } finally {
+      engine.close();
+    }
+  });
+
+  it("leaves them to their maker: no worker leases one, and nobody else begins, pauses, stops or repeats it", () => {
+    const { engine, project_id, begin } = open();
+    try {
+      const { task_id } = begin("test");
+      for (const act of [() => engine.pauseTask(task_id), () => engine.cancelTask(task_id), () => engine.rerunTask(task_id), () => engine.createTask({ project_id, expected_project_revision: 1, capability: "play.test", output_contract: "run.v1", idempotency_key: "mine" })]) expect(act).toThrow(OrchestratorError);
+      engine.resumeCrashedTasks(project_id);
+      expect(engine.leaseNextReadyTask(project_id, "worker")).toBeUndefined();
+      expect(engine.getTask(task_id).state).toBe("RUNNING");
+      // The daemon ended in the middle. The next one says so, once.
+      expect(engine.endCutRuns()).toMatchObject([{ task_id, state: "FAILED", error_code: "INTERRUPTED" }]);
+      expect(engine.endCutRuns()).toEqual([]);
+      expect(begin("test")).toMatchObject({ task_id, attempt: 2, error_code: null });
+    } finally {
+      engine.close();
+    }
+  });
+});

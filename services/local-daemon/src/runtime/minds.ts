@@ -1,5 +1,6 @@
 import type { Project } from "@zoawu/contracts";
 import { OrchestratorError } from "@zoawu/core";
+import type { TokenUse } from "@zoawu/engine-adapters";
 import { mindProviderId } from "@zoawu/providers";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "./executor.js";
@@ -9,7 +10,7 @@ export interface MindChoice {
   tool: string;
   model?: string | undefined;
 }
-const NAMES: Record<string, string> = { claude: "Claude", codex: "ChatGPT" };
+const NAMES: Record<string, string> = { claude: "Claude", codex: "ChatGPT", agy: "Antigravity" };
 const nameOf = ({ tool, model }: MindChoice) => (tool === "ollama" ? `The local model '${model}'` : (NAMES[tool] ?? tool));
 
 export const unusable = (mind: MindChoice, reason: string) =>
@@ -17,6 +18,14 @@ export const unusable = (mind: MindChoice, reason: string) =>
 
 /** How often somebody who listens hears how far the answer is. */
 const LISTEN_MS = 2500;
+
+/** An online tool is only asked when the person has turned it on, and never for a project that is to stay on this computer. */
+export function mayAsk(services: LocalRuntimeServices, mind: MindChoice, project: Project | undefined): void {
+  if (!services.tools.allowed().has(mind.tool)) throw new OrchestratorError("TOOL_OFF", `${nameOf(mind)} is off. Turn it on in Tools first.`);
+  if (project?.privacy === "local-only") {
+    throw new OrchestratorError("PROJECT_LOCAL", `${project.name} is set to stay on this computer. Change that in Tools, or pick a reader that works here.`);
+  }
+}
 
 /**
  * One question, one answer in the shape asked for. An online tool is only asked when the person has
@@ -32,11 +41,7 @@ export async function askJson<S extends z.ZodType>(
   const adapter = services.providers.get(local ? services.localLlm.manifest.id : mindProviderId(mind.tool));
   if (!adapter) throw new OrchestratorError("MIND_UNKNOWN", `There is no reader called '${mind.tool}'.`);
   const accessMode = local ? "LOCAL" : "SUBSCRIPTION_CONNECTOR";
-  const allowed = services.tools.allowed().has(mind.tool);
-  if (!local && !allowed) throw new OrchestratorError("TOOL_OFF", `${nameOf(mind)} is off. Turn it on in Tools first.`);
-  if (!local && project?.privacy === "local-only") {
-    throw new OrchestratorError("PROJECT_LOCAL", `${project.name} is set to stay on this computer. Change that in Tools, or pick a reader that works here.`);
-  }
+  if (!local) mayAsk(services, mind, project);
   services.engine.policy.evaluateProvider(
     adapter.manifest,
     {
@@ -44,7 +49,7 @@ export async function askJson<S extends z.ZodType>(
       offlineMode: services.engine.offlineMode,
       requestedAccessMode: accessMode,
       requireCommercialRights: true,
-      cloudConsentGranted: allowed,
+      cloudConsentGranted: !local,
       allowPaidFallback: false,
       maxCostMicros: 0,
     },
@@ -58,6 +63,8 @@ export async function askJson<S extends z.ZodType>(
     }
   }
   let last = Date.now();
+  // Counted once for each question, also when it fails or its program does not say how much it took.
+  let tokens: TokenUse | undefined;
   const job = await adapter.submit({
     projectId: project?.project_id ?? "none",
     taskId: "read",
@@ -68,6 +75,7 @@ export async function askJson<S extends z.ZodType>(
     signal,
     quick,
     pictures,
+    used: (took) => (tokens = took),
     ...(heard && {
       heard: (soFar: string) => {
         if (Date.now() - last < LISTEN_MS) return;
@@ -82,6 +90,8 @@ export async function askJson<S extends z.ZodType>(
         }
       },
     }),
+  }).finally(() => {
+    if (project) services.engine.noteTokens(project.project_id, { tool: mind.tool, model: mind.model, tokens });
   });
   let bytes: Buffer;
   try {

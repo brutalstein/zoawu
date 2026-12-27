@@ -1,5 +1,5 @@
 import type { GameReading, Stock, StockItem, ToolGroup, ToolStatus, Toolset } from "@zoawu/contracts";
-import { BUILT_IN, chooseTools, type Pick } from "@zoawu/core/studio";
+import { BUILT_IN, chooseTools, type Feature, type Pick } from "@zoawu/core/studio";
 import {
   ArrowSquareOut, Books, Check, Cube, Cpu, Engine, ExclamationMark, Eye, FilmSlate, FilmStrip, Fingerprint, Desktop, HardDrives, Lamp, MapTrifold, Package, Memory, MicrophoneStage, PenNib, Person, SpeakerHigh, Sword, UsersThree, type Icon,
 } from "@phosphor-icons/react";
@@ -93,6 +93,10 @@ export const mindsOf = (tools: readonly ToolStatus[] | undefined, models: readon
   ...models.filter((m) => m.license !== "unknown").map((m) => [`ollama/${m.name}`, `${m.name}, on this computer`] as const),
 ];
 
+/** Subscriptions that draw, and that are turned on. A game that is to stay on this computer has none. */
+export const artistsOf = (tools: readonly ToolStatus[] | undefined, privacy: string) =>
+  privacy === "local-only" ? [] : (tools ?? []).filter((t) => (t.id === "codex" || t.id === "agy") && t.state === "ready").map((t) => [t.id, t.name] as const);
+
 /** The one next step that brings a tool to work, or nothing when it does. */
 function Bring({ tool, desk }: { tool: ToolStatus; desk: ToolDesk }) {
   const busy = desk.busy === tool.id;
@@ -144,7 +148,8 @@ function useStock(notify: (message: string) => void, installed: string | undefin
     if (stock && !stock.measuring) return;
     const wait = setTimeout(() => studioApi.stock().then(setStock, (e: Error) => notify(e.message)), stock ? 1500 : 0);
     return () => clearTimeout(wait);
-  }, [stock]);
+    // An answer that comes together with a change of what is installed is thrown away unseen, so that change asks as well.
+  }, [stock, installed]);
   const remove = (item: StockItem) =>
     askSure(
       `Delete ${item.name} from this computer?`,
@@ -224,6 +229,8 @@ export function ToolsetPicker(props: {
   /** The engine holds a project together, so it can only be chosen before there is one. */
   engine?: string | undefined;
   onPick: (picks: Toolset["picks"]) => void;
+  /** What the brief asks for in particular. */
+  asked?: readonly Feature[];
 }) {
   const tools = props.desk.tools ?? [];
   const wanted = props.engine ? { ...props.picks, engine: props.engine } : props.picks;
@@ -270,7 +277,7 @@ export function ToolsetPicker(props: {
       </li>
     );
   };
-  return <ul className="toolset">{chooseTools(props.reading, tools, wanted).map(row)}</ul>;
+  return <ul className="toolset">{chooseTools(props.reading, tools, wanted, props.asked).map(row)}</ul>;
 }
 
 const NEEDS = [

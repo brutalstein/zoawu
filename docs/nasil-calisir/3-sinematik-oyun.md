@@ -61,7 +61,8 @@ Bütün görevleri tek bir Unreal eklentisi oynatır: **ZoawuPlay** (C++). Göre
 
 | Bölüm | Davranış |
 |---|---|
-| İnsan aklı (`ZwMind`) | Rutin, merak, arama, uyarı, çatışma, kaçış. Görür, duyar, şüphelenir |
+| İnsan aklı (`ZwMind`) | Rutin, merak, arama, uyarı, çatışma, kaçış. Görür, duyar, şüphelenir. Eğilen kişi daha geç fark edilir; küçük sesi duvar keser |
+| Korumalar | Özel yerdekini önce dışarı kadar götürür, sonra bırakır. Baygın birini uyandırır, ölünün başında bekler |
 | Kıyafet | Herkesten alınabilir. Doğru kıyafet yasak bölgede dolaşmayı sağlar |
 | Bölgeler | Açık, özel, düşman. Yanlış yerdeysen önce uyarılırsın |
 | Hikâyeler | Zehir, elektrik, düşen eşya, gaz gibi farklı yollar |
@@ -73,7 +74,7 @@ Tuşlar: `WASD` yürü, `Shift` koş, `C` eğil, sağ tık nişan, sol tık ate�
 
 ### Kendi kendini oynama
 
-Oyun, görüntüsü ekrana gelmeden (`-RenderOffscreen`) 1280×720 açılır ve üç kat hızla oynanır. Oyuncu, bir insanın verdiği girdileri verir: önce doğrudan yol, sonra her hikâye ayrı ayrı. Kaybedilen yol bir kez daha denenir.
+Oyun, görüntüsü ekrana gelmeden (`-RenderOffscreen`) 1280×720 açılır ve üç kat hızla oynanır. Oyuncu, bir insanın verdiği girdileri verir: önce doğrudan yol, sonra her hikâye ayrı ayrı. Kaybedilen yol bir kez daha denenir. Durdurursan, devam ettiğinde yalnızca kazanılmamış yollar oynanır.
 
 Bu sırada yedi dünya kuralı izlenir. Belirlenen sınırı aşan yol kazanılmış sayılmaz:
 
@@ -88,6 +89,12 @@ Bu sırada yedi dünya kuralı izlenir. Belirlenen sınırı aşan yol kazanılm
 | Torn | Bedenin parçalanması |
 
 Ayrıca ayak kayması, elin eşyadan kopması, nişan sapması ve ani beden hareketleri ölçülür.
+
+### Paketlenen oyunun ölçümü
+
+*Windows build* iki sürüm çıkarır: dağıtılacak olan (Shipping) ve yanında kayıt tutan aynı oyun (Development). Hakkı ticari kullanıma uygun olmayan bir şey varsa dağıtılacak sürüm üretilmez. Kayıt tutan sürüm **gerçek hızda ve 1920×1080** baştan sona oynanır. Kural: 100 karenin 95'i 16,7 milisaniyeyi aşmamalı, yani oyun 60 kareyi sabit tutmalı. Aşarsa oyun yine senindir, ama sonuçta "slower than … a steady 60" yazar. Sayılar ve oyunun neden yapıldığı `Builds/<görev>/pace.json` dosyasında kalır.
+
+Bu ölçüm 25 Aralık'ta yazıldı ve otomatik testlerden geçti; **gerçek bir paketle henüz çalıştırılmadı**. Dağıtılan Shipping sürümünün içinde kendi kendine oynayan oyuncu yoktur, bu yüzden o doğrudan ölçülmez.
 
 ### Ölçülmüş bir örnek
 
@@ -104,6 +111,10 @@ Ayrıca ayak kayması, elin eşyadan kopması, nişan sapması ve ani beden hare
 
 ![Görevden bir kare](../images/play-villas.webp)
 
+25 Aralık'taki son koşuda dört yol kazanıldı, sonra deneme durduruldu. Kareler, filmler ve sayılar [galeride](../evidence/gallery/README.md).
+
 ## Sonradan değiştirmek
 
 Sohbete "havuz başına bir hikâye ekle, gece olsun" yazarsın. Model yalnızca farkı yazar. Değişmeyen ses kayıtları ve değişmeyen dünya yeniden yapılmaz. İş sürerken yazarsan istek sıraya girer.
+
+Yeri *World* odasında elle değiştirdiysen o değişiklik kalır. Yeni bir plan yerin tamamını değiştirirse senin halin silinmez; World'de `<görev>-kept` adıyla yanında durur.

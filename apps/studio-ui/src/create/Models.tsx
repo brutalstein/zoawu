@@ -122,7 +122,7 @@ function MakeModel({ projectId, can, begun, notify }: { projectId: string; can: 
   );
 }
 
-async function base64(blob: Blob): Promise<string> {
+export async function base64(blob: Blob): Promise<string> {
   const url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));

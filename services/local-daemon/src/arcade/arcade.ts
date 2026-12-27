@@ -9,10 +9,11 @@ import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
 import { z } from "zod";
 import type { Wish } from "../play/play.js";
 import { joined, Waiting } from "../play/waiting.js";
-import { report, say, settled, type Answer, type Question, type Said, type ToolLine } from "../play/talk.js";
+import { report, say, sayLacking, settled, type Answer, type Question, type Said, type ToolLine } from "../play/talk.js";
 import { hidePaths } from "../play/takes.js";
 import type { Foley } from "../play/things.js";
 import type { Line } from "../runtime/line.js";
+import { Runs } from "../runtime/runs.js";
 import { program } from "../runtime/tools.js";
 import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
@@ -85,7 +86,11 @@ export class Arcade {
   /** Serializes first-time Android keystore creation across projects. */
   private keying: Promise<void> = Promise.resolve();
 
-  constructor(private readonly engine: ZoawuEngine, private readonly home: string, private readonly hands: ArcadeHands, private readonly line: Line) {}
+  private readonly runs: Runs;
+
+  constructor(private readonly engine: ZoawuEngine, private readonly home: string, private readonly hands: ArcadeHands, private readonly line: Line) {
+    this.runs = new Runs(engine, "arcade");
+  }
 
   busy = (projectId: string): boolean => this.running.has(projectId);
 
@@ -93,6 +98,10 @@ export class Arcade {
     const root = this.root(projectId), kept = this.kept(root), game = this.game(root);
     const rawTalk = this.talks.get(projectId) ?? kept.state.talk;
     const state: ArcadeState = { ...kept.state, talk: rawTalk };
+    // Whoever asks for something now would lay a new game over these files.
+    const unreadable = !game && !state.asks && !this.busy(projectId) && existsSync(root.resolveRelative(`${HOME}/design.json`));
+    if (unreadable) state.problem ??= "The files of this game cannot be read any more. They lie in its folder under arcade. What you ask for now makes a new game in their place.";
+    if (kept.lost && !unreadable) state.problem = "What was said about this game cannot be read any more. The game itself is still there.";
     const queued = this.next.has(projectId, ID);
     if (state.now && !this.busy(projectId)) {
       const stopped = state.problem ?? "It was stopped before it was done.";
@@ -161,7 +170,7 @@ export class Arcade {
 
   pictures(projectId: string): string[] {
     const at = this.root(projectId).resolveRelative(`${HOME}/shots`);
-    return existsSync(at) ? readdirSync(at).filter((n) => /^[a-z]+-\d-[a-z]+\.jpg$/.test(n)).sort() : [];
+    return existsSync(at) ? readdirSync(at).filter((n) => /^[a-z]+-\d-[a-z]+(?:-level-\d+)?\.jpg$/.test(n)).sort() : [];
   }
   picture(projectId: string, name: string): { bytes: Buffer; type: string } {
     if (!this.pictures(projectId).includes(name)) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no such picture.");
@@ -258,9 +267,16 @@ export class Arcade {
     return talk;
   }
 
-  private kept(root: SafePathBroker): { state: ArcadeState; version: number } {
-    const file = root.resolveRelative(`${HOME}/state.json`);
-    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { state: ArcadeState; version: number } : { state: { now: null, went: [], problem: null }, version: 0 };
+  private kept(root: SafePathBroker): { state: ArcadeState; version: number; lost?: boolean } {
+    const file = root.resolveRelative(`${HOME}/state.json`), none = { state: { now: null, went: [], problem: null }, version: 0 };
+    if (!existsSync(file)) return none;
+    try {
+      const kept = JSON.parse(readFileSync(file, "utf8")) as { state: ArcadeState; version: number };
+      if (!Array.isArray(kept.state.went)) return { ...none, lost: true };
+      return kept;
+    } catch {
+      return { ...none, lost: true };
+    }
   }
   private keep(root: SafePathBroker, state: ArcadeState, grown = false): void {
     mkdirSync(root.resolveRelative(HOME), { recursive: true });
@@ -270,11 +286,20 @@ export class Arcade {
   private game(root: SafePathBroker): ArcadeGame | undefined {
     const whole = root.resolveRelative(`${HOME}/game.json`);
     if (existsSync(whole)) {
-      const parsed = JSON.parse(readFileSync(whole, "utf8")) as { design?: unknown; code?: unknown };
-      if (typeof parsed.code === "string") return { design: ArcadeDesignSchema.parse(parsed.design), code: parsed.code };
+      try {
+        const parsed = JSON.parse(readFileSync(whole, "utf8")) as { design?: unknown; code?: unknown };
+        if (typeof parsed.code === "string") return { design: ArcadeDesignSchema.parse(parsed.design), code: parsed.code };
+      } catch {
+        // The same game lies next to it in two files.
+      }
     }
     const [design, code] = ["design.json", "game.js"].map((name) => root.resolveRelative(`${HOME}/${name}`));
-    return existsSync(design!) && existsSync(code!) ? { design: ArcadeDesignSchema.parse(JSON.parse(readFileSync(design!, "utf8"))), code: readFileSync(code!, "utf8") } : undefined;
+    if (!existsSync(design!) || !existsSync(code!)) return undefined;
+    try {
+      return { design: ArcadeDesignSchema.parse(JSON.parse(readFileSync(design!, "utf8"))), code: readFileSync(code!, "utf8") };
+    } catch {
+      return undefined; // `state` says so
+    }
   }
   private keepGame(root: SafePathBroker, { design, code }: ArcadeGame): void {
     // Drop stale builds first so a crash mid-save never leaves old binaries beside a new game.
@@ -359,6 +384,7 @@ export class Arcade {
 
   private async ask(projectId: string, wish: Wish, signal: AbortSignal): Promise<void> {
     const root = this.root(projectId), state: ArcadeState = { now: "ask", went: [], problem: null, wish, talk: this.talk(projectId) };
+    sayLacking(state.talk!, wish.ask, "web");
     this.keep(root, state);
     try {
       await this.readPapers(projectId, state, signal);
@@ -437,7 +463,7 @@ export class Arcade {
         return trial.told;
       },
       look: async (tell) => {
-        const good = game!, names = this.pictures(projectId).filter((n) => /play/.test(n)).filter((n) => /-[24]-/.test(n)).slice(0, 4);
+        const good = game!, names = this.pictures(projectId).filter((n) => /play/.test(n)).filter((n) => /-[246]-/.test(n)).slice(0, 5);
         let better: ArcadeGame;
         try {
           better = await this.hands.change(state.wish!, good, LOOK(names), input(tell), names.map((n) => this.picture(projectId, n).bytes));
@@ -513,6 +539,7 @@ export class Arcade {
     };
 
     this.keep(root, state);
+    let close: ReturnType<Runs["begin"]> | undefined, by = "";
     try {
       if (first === 0) pictures = await this.readPapers(projectId, state, signal, Boolean(game));
       for (const step of ARCADE_STEPS.slice(first)) {
@@ -520,14 +547,19 @@ export class Arcade {
         this.keep(root, state);
         const began = Date.now(), [tool, command] = HANDS[step];
         if (step !== "write" && !game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
+        by = tool || [state.wish.mind.tool, state.wish.mind.model].filter(Boolean).join(" ");
+        close = this.runs.begin(projectId, ID, step, ARCADE_STEPS[ARCADE_STEPS.indexOf(step) - 1]);
         const said = await this.card(root, state, step, tool || state.wish.mind.tool, step === "write" && game ? "changes the game" : command, async (tell) => {
           const said = await steps[step](tell);
           return [said, said];
         }, signal);
         state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
+        close({ state: "SUCCEEDED", said, by });
+        close = undefined;
       }
     } catch (error) {
       state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
+      close?.({ state: signal.aborted ? "CANCELED" : "FAILED", said: state.problem, by });
     }
     state.now = !signal.aborted && this.next.has(projectId, ID) ? "write" : null;
     this.keep(root, state);

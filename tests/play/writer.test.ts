@@ -16,7 +16,7 @@ const writer = (answers: unknown[]) => {
     download: async () => ({ bytes: Buffer.from(JSON.stringify({ response: JSON.stringify(answers.shift()) })) }),
     cancel: async () => ({}),
   };
-  const services = { providers: new Map([["claude.subscription", adapter]]), localLlm: { manifest: { id: "local" } }, tools: { allowed: () => new Set(["claude"]) }, engine: { offlineMode: false, policy: { evaluateProvider: () => undefined } } };
+  const services = { providers: new Map([["claude.subscription", adapter]]), localLlm: { manifest: { id: "local" } }, tools: { allowed: () => new Set(["claude"]) }, engine: { offlineMode: false, noteTokens: () => undefined, policy: { evaluateProvider: () => undefined } } };
   return { asked, schemas, services: services as unknown as LocalRuntimeServices };
 };
 

@@ -82,8 +82,12 @@ export class Tools {
 
   allowed(): ReadonlySet<string> {
     if (!existsSync(this.file)) return new Set();
-    const { allowed } = JSON.parse(readFileSync(this.file, "utf8")) as { allowed?: string[] };
-    return new Set(allowed ?? []);
+    try {
+      const { allowed } = JSON.parse(readFileSync(this.file, "utf8")) as { allowed?: string[] };
+      return new Set(allowed ?? []);
+    } catch {
+      return new Set(); // a consent that nobody can read is none
+    }
   }
 
   async list(again = false): Promise<ToolStatus[]> {

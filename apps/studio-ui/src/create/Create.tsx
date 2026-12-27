@@ -1,32 +1,25 @@
 import type { AssetRevision, ForgeKit, ForgeSpec } from "@zoawu/contracts";
 import {
-  ArrowCounterClockwise,
-  ArrowsClockwise,
-  Camera,
   CheckCircle,
   DownloadSimple,
-  GridFour,
   Lightning,
   Shuffle,
+  Trash,
   WarningCircle,
   XCircle,
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { loadArtifact, studioApi, type TaskItem } from "../shared/api";
 import { propActs } from "../shared/acts";
-import { complain, menu } from "../shared/Menu";
+import { complain, discard, menu } from "../shared/Menu";
 import { formatBytes, Island, latestRevisions, Segments, Slider, Thumb } from "../shared/parts";
 import { clampSize, interpretPrompt } from "@zoawu/core/studio";
-import { Viewer, type ViewerHandle, type ViewMode } from "../shared/Viewer";
+import { Viewer } from "../shared/Viewer";
 import { Backdrop, Workspace } from "../shared/Workspace";
 import { Sign } from "../shared/Sign";
+import { Design, type DesignProps } from "./Design";
+import { Fact, LookTools, saveAs, useLook, VIEW_MODES } from "./stage";
 
-const VIEW_MODES: Array<[ViewMode, string]> = [
-  ["textured", "Textured"],
-  ["clay", "Clay"],
-  ["wire", "Wireframe"],
-  ["normals", "Normals"],
-];
 const AXES = ["Width", "Depth", "Height"] as const;
 
 type Settings = Required<ForgeSpec>;
@@ -42,14 +35,6 @@ function nextName(kitId: string, assets: AssetRevision[]): string {
   return `${kitId}_${String(n).padStart(2, "0")}`;
 }
 
-function saveAs(bytes: Blob, fileName: string) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(bytes);
-  link.download = fileName;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
 interface CreateProps {
   projectId: string;
   kits: ForgeKit[];
@@ -60,8 +45,23 @@ interface CreateProps {
   refresh: () => Promise<void>;
   notify: (message: string) => void;
 }
+const WAY = "zoawu.create.way";
 
-export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, refresh, notify }: CreateProps) {
+/** Two ways to a thing for the game: any thing from words, or a kit with its settings. */
+export function Create({ minds, artists, picked, open, ...props }: CreateProps & Pick<DesignProps, "minds" | "artists" | "picked" | "open">) {
+  const [way, setWay] = useState(() => (localStorage.getItem(WAY) === "kits" ? "kits" : "words"));
+  const choose = (next: string) => {
+    localStorage.setItem(WAY, next);
+    setWay(next);
+    if (next === "words" && props.selectedId) props.onSelect(undefined);
+  };
+  // Somebody who opens a prop wants its kit.
+  const kits = way === "kits" || props.selectedId !== undefined;
+  const head = <Segments label="Make it from" options={[["words", "Your words"], ["kits", "A kit"]]} value={kits ? "kits" : "words"} onChange={choose} />;
+  return kits ? <Kits {...props} head={head} /> : <Design projectId={props.projectId} notify={props.notify} minds={minds} artists={artists} picked={picked} open={open} head={head} />;
+}
+
+function Kits({ projectId, kits, assets, tasks, selectedId, onSelect, refresh, notify, head }: CreateProps & { head: ReactNode }) {
   const [settings, setSettings] = useState<Settings>(() => settingsFor(kits[0]!));
   const [name, setName] = useState(() => nextName(kits[0]!.id, assets));
   const [prompt, setPrompt] = useState("");
@@ -72,10 +72,7 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
   const submission = useRef(false);
   const [revision, setRevision] = useState<number>();
   const [lod, setLod] = useState(0);
-  const [mode, setMode] = useState<ViewMode>("textured");
-  const [spin, setSpin] = useState(false);
-  const [grid, setGrid] = useState(true);
-  const viewer = useRef<ViewerHandle | null>(null);
+  const look = useLook();
 
   const kit = kits.find((k) => k.id === settings.kit)!;
   const revisions = assets.filter((a) => a.asset_id === selectedId).sort((a, b) => a.revision - b.revision);
@@ -179,6 +176,7 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
   const settingsSheet = (
     <>
         <form className="sheet-head describe" onSubmit={applyPrompt}>
+          {head}
           <label htmlFor="describe">Describe a prop</label>
           <div className="describe-row">
             <input
@@ -375,6 +373,9 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
                 >
                   <DownloadSimple aria-hidden /> Download GLB
                 </button>
+                <button type="button" className="btn" onClick={() => void discard(projectId, { what: "prop", of: asset.asset_id }, refresh)}>
+                  <Trash aria-hidden /> Remove this prop
+                </button>
               </div>
             </>
           ) : (
@@ -422,13 +423,13 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
           <Viewer
             modelKey={shown?.hash ?? `kit:${kit.id}`}
             load={load}
-            mode={mode}
-            spin={spin}
-            grid={grid}
+            mode={look.mode}
+            spin={look.spin}
+            grid={look.grid}
             {...(asset ? {} : { stretch })}
             label={`3D view of ${asset?.asset_id ?? kit.label}`}
             onError={(message) => notify(`Could not show the model. ${message}`)}
-            handle={viewer}
+            handle={look.viewer}
           />
         </Backdrop>
 
@@ -438,30 +439,10 @@ export function Create({ projectId, kits, assets, tasks, selectedId, onSelect, r
         </header>
 
         <div className="stage-bar glass">
-          <Segments label="Surface view" options={VIEW_MODES} value={mode} onChange={setMode} />
+          <Segments label="Surface view" options={VIEW_MODES} value={look.mode} onChange={look.setMode} />
         </div>
 
-        <div className="tools glass">
-          <button type="button" aria-label="Rotate model" title="Rotate model" aria-pressed={spin} onClick={() => setSpin(!spin)}>
-            <ArrowsClockwise aria-hidden />
-          </button>
-          <button type="button" aria-label="Show grid" title="Show grid" aria-pressed={grid} onClick={() => setGrid(!grid)}>
-            <GridFour aria-hidden />
-          </button>
-          <button type="button" aria-label="Reset camera" title="Reset camera" onClick={() => viewer.current?.resetCamera()}>
-            <ArrowCounterClockwise aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Save image"
-            title="Save image"
-            onClick={() => {
-              void viewer.current?.snapshot().then((b) => b && saveAs(b, `${asset?.asset_id ?? kit.id}.png`), (e: Error) => notify(e.message));
-            }}
-          >
-            <Camera aria-hidden />
-          </button>
-        </div>
+        <LookTools look={look} name={asset?.asset_id ?? kit.id} notify={notify} />
 
         <JobStatus
           task={job}
@@ -480,15 +461,6 @@ function MadeWith({ provider }: { provider: string }) {
     <>
       <Sign of={id} /> {name}
     </>
-  );
-}
-
-function Fact({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div>
-      <dt>{label}</dt>
-      <dd>{value}</dd>
-    </div>
   );
 }
 

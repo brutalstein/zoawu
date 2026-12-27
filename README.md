@@ -55,7 +55,7 @@ Zoawu is a local game studio. It writes a mission from a description, lays out t
 
 ![The Create room of the Studio](docs/images/studio-create.webp)
 
-*Create: props built to size by Blender on your computer.*
+*Create: props built to size by Blender on your computer. Under "Your words" you describe any object, change what you do not like by words or by painting over it, and put the model into a place of your game.*
 
 ## How it works
 
@@ -85,17 +85,29 @@ A language model writes only the plan. Fixed code measures the layout, checks th
 
 ## Light games
 
-2D, hypercasual, puzzle, arcade and simple 3D games take another way. The model writes one script for a shell that Zoawu brings along: screens, touch and keys, physics, ready pictures and scenery, music and sounds in one key, goals, and a pace that grows. Zoawu then plays the game on a slowed phone and on a computer with the game's own player, sends faults and pictures back to the model, and writes one HTML file, a Windows program and, where the Android SDK is installed, a signed Android app and its bundle for the Play Store. The Windows program opens the game in the Edge or Chrome of the computer and is not signed. The bundle has not been through the check of the store.
+2D, hypercasual, puzzle, arcade and simple 3D games take another way. The model writes one script for a shell that Zoawu brings along: a title screen, a level map with stars, settings, pause and result screens, touch, keys and gamepad, physics, ready pictures and scenery, music and sounds in one key, goals, and a pace that grows. Zoawu then plays the game on a slowed phone and on a computer with the game's own player, plays every level of a game that has levels (twelve of them, spread out, when there are more), sends faults and pictures back to the model, and writes one HTML file, a Windows program and, where the Android SDK is installed, a signed Android app and its bundle for the Play Store. The Windows program opens the game in the Edge or Chrome of the computer and is not signed. The bundle has not been through the check of the store.
 
 In the Studio the game runs in a phone or a computer frame while you talk about it. The mouse is a finger there. Press *Point*, touch a place in the game and say what should change; colours and music change by hand at once, without a model.
 
-This way is checked by automated tests with small example games. The tests that play them need a graphics card, so they run on a computer and not in the CI. No game that a model wrote through it has been tried and judged yet.
+This way is checked by automated tests with small example games. The tests that play them need a graphics card, so they run on a computer and not in the CI. On 27 December 2026 two whole games were made through it, each from one description ([record](docs/evidence/light-games.json)):
+
+![Fox in Bloom, a platform game with ten levels](docs/evidence/gallery/light/fox-in-bloom.webp)
+![Cloudglass, a marble game in 3D with eight levels](docs/evidence/gallery/light/cloudglass.webp)
+
+| Game | Written by | Levels won by its own player | Files |
+|---|---|---|---|
+| *Fox in Bloom*, 2D platformer | Claude, in 7 min 27 s | 10 of 10 | web page, Windows program, signed Android app and bundle |
+| *Cloudglass*, 3D marble game | Codex, in 2 min 32 s | 8 of 8, after one repair | web page, Windows program, signed Android app and bundle |
+
+Nobody but their own player has played them to the end, and the Android files have not run on a phone yet.
 
 ## Tools you can add and remove
 
 The *Tools* room shows each program that Zoawu works with, whether it is ready, and how much room it takes. On Windows it opens the installer of a missing program and the uninstaller of one you no longer want; you confirm in its own window. Below that stands what Zoawu keeps beside your games: ready packs, voice and music programs, local models and build leftovers. Each can be deleted after a question that says what becomes free, whether new games need it, and how to get it back. Your games are not touched.
 
 ## Measured results
+
+Pictures and films of the tests are in the [gallery](docs/evidence/gallery/README.md).
 
 One new project, *Low Tide at Paradise*, from one description, on one laptop (RTX 5070 Laptop 8 GB, 31 GB RAM), 23 December 2026. The record is in [docs/evidence/one-description-mission.json](docs/evidence/one-description-mission.json).
 
@@ -129,19 +141,23 @@ The automated tests run offline, without accounts or keys, on Windows and Linux:
 - **The frame rate does not hold 60.** In the editor build at 1280×720, fifteen tests of three missions averaged 51 to 75 frames per second on the laptop above, and one frame in a hundred took 23 to 33 ms or longer. The packed game averaged 70. At 2560×1600 it reached 60 only with an internal resolution of 42 %.
 - **Music is not judged by ear.** Zoawu measures level, clipping and the join of a loop, not whether the music is good.
 - **The recorded voices are for non-commercial use.** The model that spoke the lines above does not allow commercial releases. Zoawu blocks them in the Unity release bundle, and says so beside the Windows build of an Unreal mission. VoxCPM2 (Apache-2.0) can take its place from the *Tools* room.
-- **Four makers are not proven yet.** The programs for voices (VoxCPM2), sound effects (MOSS-SoundEffect 2), pictures (Z-Image Turbo) and shapes (TRELLIS.2) are connected and tested with stand-ins only. What they make has not been judged.
+- **Two makers are not proven yet.** The programs for voices (VoxCPM2) and sound effects (MOSS-SoundEffect 2) are connected and tested with stand-ins only. What they make has not been judged.
+- **Models by words are tried on five objects.** A helmet, a barrel and two chests came out well on the laptop above. A cartoon car did not: its picture showed it tilted, and the model has no front wheels and unreadable lettering. A model takes eight to fourteen minutes, and about half an hour at the highest detail. It is made from one picture, so the sides that it does not show are made up, and coloured glass turned black. None of the five has stood in an Unreal mission yet.
+- **Pictures from a subscription are not cleared for sale.** ChatGPT and Antigravity can draw the picture for a model. Zoawu cannot tell who holds the rights in it, so the release check refuses a model made from one.
 
 The Unity path and its gaps are described in [docs/status.md](docs/status.md).
 
 ## Quick start
 
-Windows, [Node.js 24](https://nodejs.org) or later and pnpm. No account or key is needed to open the Studio.
+Windows and [Node.js 24](https://nodejs.org) or later. Double-click `zoawu.bat`: it gets the parts, builds them, starts Zoawu and opens the Studio in your browser. Close its window to stop. No account or key is needed.
+
+The same by hand, with pnpm:
 
 ```powershell
 pnpm install
 pnpm build
 pnpm zoawu doctor              # shows which tools this computer has
-pnpm zoawu serve --port 47123  # then open http://127.0.0.1:47123/
+pnpm zoawu serve --port 47123  # then open the link it writes; "pnpm zoawu studio" shows it again
 ```
 
 | To make | You also need |
@@ -154,7 +170,7 @@ The asset packs are not in this repository, because their licenses do not allow 
 
 ## Security and ownership
 
-- The Studio listens on `127.0.0.1` only and asks for a token.
+- The Studio listens on `127.0.0.1` only, asks for a token, and opens only in a browser that you let in with its link.
 - Keys stay in an encrypted store on your computer.
 - Files are written only inside the project folder.
 - Zoawu never changes from a local tool to a paid one by itself.
@@ -167,8 +183,10 @@ The asset packs are not in this repository, because their licenses do not allow 
 | [Architecture](docs/architecture.md) | How the repository is laid out |
 | [Decisions](docs/adr) | Why it is built this way |
 | [Status](docs/status.md) | The Unity path, its proofs and gaps |
+| [Production readiness](docs/production-readiness.md) | What was proven, how, and what is left |
 | [Roadmap](roadmap/README.md) | Research and what comes next |
 | [Contributing](CONTRIBUTING.md) | How to work on Zoawu |
+| [Security](SECURITY.md) | How to report a weakness |
 
 ## License
 

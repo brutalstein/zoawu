@@ -1,5 +1,6 @@
 import type { GameNeed, GameReading, ToolState, Toolset } from "@zoawu/contracts";
 import { fold } from "../plan/brief.js";
+import { lacking, type Feature } from "./features.js";
 
 /** What comes with Zoawu itself and is always there. */
 export const BUILT_IN = "zoawu";
@@ -121,9 +122,11 @@ export interface Pick {
 
 /**
  * The best tool for each craft of this game that the computer has ready. `wanted` is what the
- * person chose; it holds as long as that tool can do the craft at all.
+ * person chose; it holds as long as that tool can do the craft at all. `asked` is what the brief wants
+ * in particular: an engine that lacks a hard part of it is no candidate, however well it suits otherwise.
  */
-export function chooseTools(reading: GameReading, tools: Array<{ id: string; state: ToolState }>, wanted: Toolset["picks"] = {}): Pick[] {
+export function chooseTools(reading: GameReading, tools: Array<{ id: string; state: ToolState }>, wanted: Toolset["picks"] = {}, asked: readonly Feature[] = []): Pick[] {
+  const hard = asked.filter((f) => f.hard);
   const stateOf = (id: string): ToolState => (id === BUILT_IN ? "ready" : (tools.find((t) => t.id === id)?.state ?? "missing"));
   let engine: string | undefined;
   return CRAFTS.flatMap((craft) => {
@@ -131,9 +134,12 @@ export function chooseTools(reading: GameReading, tools: Array<{ id: string; sta
     const ranked = craft.tools
       .filter((c) => !c.engine || c.engine === engine)
       .sort((a, b) => worth(b, reading) - worth(a, reading));
-    const best = ranked[0];
+    // Where nothing has all of it, the person hears what is missing instead of getting no engine.
+    const able = craft.id === "engine" ? ranked.filter((c) => !lacking(hard, c.tool).length) : ranked;
+    const fit = able.length ? able : ranked;
+    const best = fit[0];
     if (!best) return [];
-    const pick = ranked.find((c) => c.tool === wanted[craft.id]) ?? ranked.find((c) => stateOf(c.tool) === "ready") ?? best;
+    const pick = ranked.find((c) => c.tool === wanted[craft.id]) ?? fit.find((c) => stateOf(c.tool) === "ready") ?? best;
     if (craft.id === "engine") engine = pick.tool;
     return [
       {

@@ -1,17 +1,21 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Project, WorldRecipe } from "@zoawu/contracts";
 import { OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
-import { AmbientCg, PolyHaven, type ScanCard, type ScanKind, type ScanSource } from "@zoawu/providers";
+import { ProviderAdapterError } from "@zoawu/provider-sdk";
+import { AmbientCg, PolyHaven, type ScanCard, type ScanFile, type ScanKind, type ScanSource } from "@zoawu/providers";
 import { isOwn } from "./models.js";
 import { packMaps } from "./maps.js";
 import type { Tools } from "../runtime/tools.js";
 
 const DAY_MS = 86_400_000;
 const AT_ONCE = 3;
+const TRIES = 3;
 
 interface Wanted {
+  projectId: string;
   privacy: Project["privacy"];
   root: SafePathBroker;
   kind: ScanKind;
@@ -36,14 +40,15 @@ export function scanMeasures(cards: readonly ModelCard[]): ReadonlyMap<string, S
 /** Scanned things and surfaces, fetched into `Scans/<id>/` of a project the moment a place wants them. */
 export class Library {
   private readonly queue: Wanted[] = [];
+  private readonly coming = new Set<Wanted>();
   private readonly under = new Map<string, string | null>(); // folder to what went wrong, null while it is on its way
-  private running = 0;
 
   constructor(
     private readonly engine: ZoawuEngine,
     private readonly tools: Tools,
     private readonly homeDir: string,
     private readonly sources: readonly ScanSource[] = [new PolyHaven(), new AmbientCg(packMaps)],
+    private readonly waitMs = 1500,
   ) {}
 
   /** What every library that is on has. One that does not answer leaves the others to be used. */
@@ -61,7 +66,15 @@ export class Library {
   private async listOf(source: ScanSource, kind: ScanKind): Promise<ScanCard[]> {
     // The number goes up when a card holds something new.
     const file = path.join(this.homeDir, "library", `${source.tool}-${kind}-2.json`);
-    if (existsSync(file) && Date.now() - statSync(file).mtimeMs < DAY_MS) return JSON.parse(readFileSync(file, "utf8")) as ScanCard[];
+    const kept = () => {
+      try {
+        return JSON.parse(readFileSync(file, "utf8")) as ScanCard[];
+      } catch {
+        return undefined; // there is none, or nobody can read it
+      }
+    };
+    const fresh = existsSync(file) && Date.now() - statSync(file).mtimeMs < DAY_MS ? kept() : undefined;
+    if (fresh) return fresh;
     try {
       this.permit(source);
       const cards = await source.catalog(kind);
@@ -69,7 +82,8 @@ export class Library {
       writeFileAtomicSync(file, JSON.stringify(cards));
       return cards;
     } catch (error) {
-      if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as ScanCard[];
+      const old = kept();
+      if (old) return old;
       throw error;
     }
   }
@@ -82,10 +96,20 @@ export class Library {
       const folder = root.resolveRelative(`Scans/${id}`);
       if (this.complete(root, kind, id) || this.under.get(folder) === null) continue;
       this.under.set(folder, null);
-      this.queue.push({ privacy, root, kind, id });
+      this.queue.push({ projectId, privacy, root, kind, id });
     }
     this.next();
   }
+
+  /** Nothing more comes for a project that is removed, or for any when the daemon ends. What is being fetched just now is thrown away. */
+  stop(projectId?: string): void {
+    const drop = (wanted: Wanted) => (projectId !== undefined && wanted.projectId !== projectId ? false : (this.under.delete(this.folderOf(wanted)), true));
+    this.queue.splice(0, this.queue.length, ...this.queue.filter((wanted) => !drop(wanted)));
+    for (const wanted of [...this.coming]) if (drop(wanted)) this.coming.delete(wanted);
+    this.next();
+  }
+
+  private folderOf = ({ root, id }: Wanted) => root.resolveRelative(`Scans/${id}`);
 
   private complete(root: SafePathBroker, kind: ScanKind, id: string): boolean {
     const sourceFile = root.resolveRelative(`Scans/${id}/source.json`);
@@ -123,31 +147,35 @@ export class Library {
   }
 
   private next(): void {
-    while (this.running < AT_ONCE) {
+    while (this.coming.size < AT_ONCE) {
       const wanted = this.queue.shift();
       if (!wanted) return;
-      this.running += 1;
-      const folder = wanted.root.resolveRelative(`Scans/${wanted.id}`);
+      this.coming.add(wanted);
+      const folder = this.folderOf(wanted);
       void this.fetch(wanted)
         .then(
-          () => this.under.delete(folder),
-          (error: unknown) => this.under.set(folder, error instanceof Error ? error.message : String(error)),
+          () => null,
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
         )
-        .finally(() => {
-          this.running -= 1;
+        .then((problem) => {
+          if (!this.coming.delete(wanted)) return; // stopped, and perhaps wanted anew since
+          if (problem === null) this.under.delete(folder);
+          else this.under.set(folder, problem);
           this.next();
         });
     }
   }
 
-  private async fetch({ privacy, root, kind, id }: Wanted): Promise<void> {
+  private async fetch(wanted: Wanted): Promise<void> {
+    const { privacy, root, kind, id } = wanted;
     const source = this.sources.find((each) => each.has(id));
     if (!source) throw new OrchestratorError("SCAN_UNKNOWN", `No library has ${id}.`);
     this.permit(source, privacy);
     const [card, files] = [
       (await this.listOf(source, kind)).find((c) => c.id === id),
-      await source.scan(kind, id),
+      await this.scan(source, wanted),
     ];
+    if (!this.coming.has(wanted)) return;
     const target = root.resolveRelative(`Scans/${id}`);
     const stagingRel = `Scans/.${id}.${randomBytes(4).toString("hex")}.tmp`;
     const staging = root.resolveRelative(stagingRel);
@@ -176,6 +204,23 @@ export class Library {
     } catch (error) {
       rmSync(staging, { recursive: true, force: true });
       throw error;
+    }
+  }
+
+  /** A free file may be asked for again. A line that is gone comes back in a moment, or it is said in plain words. */
+  private async scan(source: ScanSource, wanted: Wanted): Promise<ScanFile[]> {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await source.scan(wanted.kind, wanted.id);
+      } catch (error) {
+        const lost = error instanceof TypeError && /fetch failed|terminated|network/i.test(error.message);
+        const again = lost || (error instanceof ProviderAdapterError && error.retryable);
+        if (again && tries < TRIES && this.coming.has(wanted)) {
+          await sleep(this.waitMs * tries, undefined, { ref: false });
+          continue;
+        }
+        throw lost ? new ProviderAdapterError("transient", `${source.manifest.provider} cannot be reached. Look at your internet connection, then open the place again.`, true) : error;
+      }
     }
   }
 

@@ -16,13 +16,19 @@ export default defineConfig({
   test: {
     environment: "node",
     // The small CI machine also builds Android apps and drives a browser in these tests: with more, vitest gets no answer in time.
-    ...(process.env.CI && { minWorkers: 1, maxWorkers: 2 }),
+    ...(process.env.CI && { maxWorkers: 2 }),
     include: [
       "packages/**/*.test.ts",
       "services/**/*.test.ts",
       "apps/**/*.test.ts",
       "tests/**/*.test.ts",
     ],
+    // The pages run in a browser of their own, where nothing is counted.
+    coverage: {
+      include: ["packages/*/src/**", "services/*/src/**", "apps/cli/src/**"],
+      reporter: ["text-summary", "json-summary"],
+      thresholds: { statements: 85, branches: 75, functions: 85, lines: 85 },
+    },
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

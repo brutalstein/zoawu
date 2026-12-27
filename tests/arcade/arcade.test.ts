@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Browser } from "playwright-core";
 import { ArcadeDesignSchema } from "@zoawu/contracts";
-import { MemorySecretVault, SafePathBroker, type SecretVault, type ZoawuEngine } from "@zoawu/core";
+import { MemorySecretVault, SafePathBroker, type RunEnd, type SecretVault, type ZoawuEngine } from "@zoawu/core";
 import { webGame } from "@zoawu/engine-adapters";
 import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
 import { Line } from "../../services/local-daemon/src/runtime/line.js";
@@ -64,9 +64,9 @@ function player(page: string) {
     decodeAudioData: async (bytes: ArrayBuffer) => Buffer.from(bytes),
     createBufferSource: () => ({ ...node, playbackRate: { value: 1 }, start() { played((this as { buffer?: Buffer }).buffer); } }),
   };
-  const element = { style: { setProperty() {} }, addEventListener() {}, setAttribute() {}, querySelector: () => ({ style: {} }) };
+  const element = { dataset: {}, style: { setProperty() {} }, addEventListener() {}, setAttribute() {}, append() {}, replaceChildren() {}, querySelector: () => ({ style: {} }) };
   const window = { AudioContext: function () { return audio; } };
-  const dom = { documentElement: element, getElementById: () => element, addEventListener() {} };
+  const dom = { documentElement: element, getElementById: () => element, createElement: () => element, addEventListener() {} };
   runInNewContext(scripts[0]! + scripts[2]!.replace("  window.Zoawu =", "  window.play = (name) => { wake(); Z.sound(name); };\n  window.Zoawu ="), {
     window, parent: window, document: dom, atob, innerWidth: 900, innerHeight: 720, devicePixelRatio: 1,
     addEventListener() {}, matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ getPropertyValue: () => "" }),
@@ -77,7 +77,7 @@ function player(page: string) {
 const persistentVault = (): SecretVault => Object.assign(new MemorySecretVault(), { backendName: "test-persistent-vault" });
 
 function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemorySecretVault(), line = new Line()) {
-  const roots = new Map<string, string>([["p", root]]);
+  const roots = new Map<string, string>([["p", root]]), runs: Array<[task: string, state: RunEnd["state"], by: string]> = [];
   const engine = {
     getProject: (id: string) => ({ project_id: id }),
     getProjectPathBroker: (id: string) => {
@@ -86,6 +86,9 @@ function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemoryS
       return new SafePathBroker(dir);
     },
     vault,
+    zdb: { db: { isOpen: true } },
+    beginRun: ({ capability }: { capability: string }) => ({ task_id: capability }),
+    endRun: (task: string, end: RunEnd) => void runs.push([task, end.state, end.by]),
   } as unknown as ZoawuEngine;
   const all = {
     ask: vi.fn(async () => LIGHT_QUESTIONS.slice(0, 1)),
@@ -97,7 +100,7 @@ function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemoryS
     windows: () => ({ missing: "the Windows C# compiler" }),
     ...hands,
   } satisfies ArcadeHands;
-  return { arcade: new Arcade(engine, home, all, line), hands: all };
+  return { arcade: new Arcade(engine, home, all, line), hands: all, runs };
 }
 
 describe("the way of a light game", () => {
@@ -165,7 +168,7 @@ describe("the way of a light game", () => {
   });
 
   it("asks first, then writes, plays, looks and packs, and tells all of it", async () => {
-    const { arcade, hands } = make();
+    const { arcade, hands, runs } = make();
     arcade.hear("p", { ask: "A jumper", mind });
     await arcade.wish("p", { ask: "A jumper", mind });
     expect(arcade.state("p")).toMatchObject({ now: null, problem: null, asks: [{ ask: LIGHT_QUESTIONS[0]!.ask }], files: [] });
@@ -173,6 +176,7 @@ describe("the way of a light game", () => {
     expect(hands.write.mock.calls[0]).toMatchObject([{ ask: expect.stringContaining("Level by level") }, {}]);
     const state = arcade.state("p");
     expect(state.went.map((w) => w.step)).toEqual(["write", "try", "look", "export"]);
+    expect(runs).toEqual([["arcade.write", "SUCCEEDED", mind.tool], ["arcade.try", "SUCCEEDED", "zoawu"], ["arcade.look", "SUCCEEDED", mind.tool], ["arcade.export", "SUCCEEDED", "zoawu"]]);
     expect(state).toMatchObject({ now: null, problem: null, design: { title: "Sky Hop" }, files: [{ kind: "html", name: "sky-hop.html" }] });
     expect(state.asks).toBeUndefined();
     expect(state.talk!.filter((s) => s.who === "tool").map((s) => s.who === "tool" && [s.step, s.ok])).toEqual([["ask", true], ["write", true], ["try", true], ["look", true], ["export", true]]);
@@ -185,6 +189,16 @@ describe("the way of a light game", () => {
     expect(() => arcade.picture("p", "../state.json")).toThrow("no such picture");
   });
 
+  it("shows the picture of a level further on, and has it looked at", async () => {
+    const further = "computer-6-play-level-8";
+    const { arcade, hands } = make({ play: vi.fn(async () => ({ ...holds, pictures: [...holds.pictures, { name: further, jpeg: Buffer.from([8]) }] })) });
+    await arcade.wish("p", { ask: "A frog that jumps", mind });
+    await arcade.answered("p", []);
+    expect(arcade.pictures("p")).toContain(`${further}.jpg`);
+    expect(arcade.picture("p", `${further}.jpg`).bytes).toEqual(Buffer.from([8]));
+    expect(hands.change.mock.calls[0]![2]).toContain(further);
+  });
+
   it("has faults put right until it holds, and says so when it does not", async () => {
     let tries = 0;
     const { arcade, hands } = make({ ask: vi.fn(async () => []), play: vi.fn(async () => (++tries < 3 ? breaks("On a phone: it fell") : holds)), change: vi.fn<ArcadeHands["change"]>(async (_, old, why) => why.includes("it fell") ? say(`${tries}`) : old) });
@@ -195,6 +209,7 @@ describe("the way of a light game", () => {
     const never = make({ play: vi.fn(async () => breaks("On a phone: it fell")), change: vi.fn(async () => say("no")) });
     await never.arcade.wish("p", { ask: "Make it red", mind });
     expect(never.arcade.state("p").problem).toContain("still has faults");
+    expect(never.runs.map(([task, state]) => [task, state])).toEqual([["arcade.write", "SUCCEEDED"], ["arcade.try", "FAILED"]]);
     expect(never.hands.play).toHaveBeenCalledTimes(4);
     // The broken change must never overwrite the last good game or its built files.
     expect(readFileSync(path.join(root, "arcade", "game.js"), "utf8")).toBe(say("2").code);
@@ -360,6 +375,35 @@ describe("the way of a light game", () => {
     expect(arcade.state("p").went.at(-1)?.said).toContain("Windows game (unsigned)");
     expect(JSON.stringify(arcade.state("p"))).not.toContain(keys[0]);
     expect(existsSync(path.join(root, "arcade", "out", "sky-hop.apk"))).toBe(true);
+  });
+
+  it("goes on with the game when a file beside it cannot be read any more", async () => {
+    const { arcade } = make();
+    await arcade.wish("p", { ask: "A frog that jumps", mind });
+    await arcade.answered("p", []);
+    const at = path.join(root, "arcade");
+    const { design: made } = arcade.state("p");
+    expect(made).toBeDefined();
+    writeFileSync(path.join(at, "state.json"), "{");
+    writeFileSync(path.join(at, "game.json"), "{");
+    const again = make().arcade;
+    expect(again.state("p")).toMatchObject({ design: made, problem: expect.stringContaining("cannot be read") });
+    await again.tune("p", { title: "Still here" });
+    expect(make().arcade.state("p").design?.title).toBe("Still here");
+  });
+
+  it("stays open and says so when nothing of the game can be read any more", async () => {
+    const { arcade } = make();
+    await arcade.wish("p", { ask: "A frog that jumps", mind });
+    await arcade.answered("p", []);
+    for (const file of ["game.json", "design.json"]) writeFileSync(path.join(root, "arcade", file), "{");
+    writeFileSync(path.join(root, "arcade", "state.json"), JSON.stringify({ state: {}, version: 3 }));
+    const { arcade: again } = make();
+    expect(again.state("p")).toMatchObject({ design: undefined, files: [], problem: expect.stringContaining("makes a new game in their place") });
+    await expect(again.page("p")).rejects.toThrow("no game here yet");
+    await again.wish("p", { ask: "A frog that jumps", mind });
+    await again.answered("p", []);
+    expect(again.state("p")).toMatchObject({ problem: null, design: { title: "Sky Hop" } });
   });
 
   it("refuses ephemeral or unlocked Android keystores and serializes first-time key creation", async () => {
@@ -652,6 +696,7 @@ describe("the game runtime and Studio room", () => {
     refuseWrites?: boolean;
     decodeGate?: Promise<Buffer>;
     blankCanvas?: boolean;
+    pads?: Array<{ connected: boolean; buttons: Array<{ pressed: boolean }>; axes: number[] }>;
   } = {}) {
     const page = await webGame(design({ ...more, depth: "2d" }), FLAT, home, opts.takes);
     const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
@@ -692,7 +737,7 @@ describe("the game runtime and Studio room", () => {
         firstElementChild: id === "stage" ? { style: { width: "", height: "" }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 1120 }) } : null,
         querySelector: () => ({ textContent: "", style: {} }),
         querySelectorAll: (sel: string) => (sel === "button.on" ? padButtons.filter((b) => b.classes.has("on")) : padButtons),
-        append() {},
+        append() {}, replaceChildren() {},
         get innerHTML() { return html; },
         set innerHTML(v: string) {
           html = v;
@@ -746,7 +791,9 @@ describe("the game runtime and Studio room", () => {
       WebGLRenderer: class { domElement = { style: {} }; shadowMap = {}; info = { render: { calls: 1 } }; setPixelRatio() {} setSize(w: number, h: number) { resized(w, h); } render(_scene: unknown, camera: { position: { x: number } }) { rendered(camera.position.x); } },
       Scene: class { children: unknown[] = []; add() {} remove() {} traverse() {} },
       PerspectiveCamera: class { position = { x: 0, y: 0, z: 0, set() {} }; scale = { x: 1, y: 1, z: 1 }; lookAt() {} },
-      Color: class {}, Fog: class {},
+      Color: class { clone() { return this; } lerp() { return this; } multiplyScalar() { return this; } *[Symbol.iterator]() { yield* [0, 0, 0]; } }, Fog: class {},
+      SphereGeometry: class { attributes = { position: { count: 0 } }; setAttribute() {} dispose() {} }, Float32BufferAttribute: class {}, Mesh: class {},
+      PMREMGenerator: class { fromScene() { return { texture: null }; } dispose() {} },
       HemisphereLight: class {},
       DirectionalLight: class { position = { set() {} }; target = { position: { set() {} } }; shadow = { mapSize: { set() {} }, camera: {} }; },
       Matrix4: class { makeScale() { return this; } setPosition() { return this; } },
@@ -762,7 +809,7 @@ describe("the game runtime and Studio room", () => {
     const trackedTimeout = (fn: () => void, ms?: number) => { const h = setTimeout(fn, ms).unref(); timeouts.add(h); return h; };
     const trackedInterval = (fn: () => void, ms?: number) => { const h = setInterval(fn, ms).unref(); intervals.add(h); return h; };
     const ctx: Record<string, unknown> = {
-      window: windowObj, parent: windowObj, document: dom, localStorage, THREE, atob,
+      window: windowObj, parent: windowObj, document: dom, localStorage, navigator: { getGamepads: () => opts.pads ?? [] }, THREE, atob,
       performance: { now: () => nowMs },
       requestAnimationFrame: (cb: (t: number) => void) => { rafCb = cb; },
       setTimeout: trackedTimeout, clearTimeout: (h: ReturnType<typeof setTimeout>) => { timeouts.delete(h); clearTimeout(h); },
@@ -780,7 +827,7 @@ describe("the game runtime and Studio room", () => {
     return {
       window: windowObj as { Zoawu: { game: (def: unknown) => void }; __zw: { ready: boolean; faults: string[]; begin: () => void; drawn: () => Promise<boolean>; frames: () => number[]; look: () => { phase: string } }; __test: { Z: Record<string, unknown>; wake: () => void; pause: () => void; resume: () => void; over: (won: boolean) => void; begin: () => void; fault: (e: unknown) => void; K: number; W: number; H: number; STEP: number } },
       dom, ctx, getEl, rootEl, audio, audioCount: () => audioCount, oscillated, played, suspended, resumed, disconnected, resized, rendered,
-      dispatchWin, dispatchDoc, setNow: (t: number) => { nowMs = t; }, raf: (t: number) => { nowMs = t; rafCb?.(t); }, close,
+      stored, dispatchWin, dispatchDoc, setNow: (t: number) => { nowMs = t; }, raf: (t: number) => { nowMs = t; rafCb?.(t); }, close,
     };
   }
 
@@ -916,6 +963,49 @@ describe("the game runtime and Studio room", () => {
       stage.dispatch("pointermove", { pointerId: 4, isPrimary: true, pointerType: "mouse", clientX: 200, clientY: 100 });
       expect(env.window.__zw.look().phase).toBe("over");
       expect(env.window.__zw.faults).toEqual([]);
+    } finally {
+      env.close();
+    }
+  });
+
+  it("opens level by level, keeps the stars, and is played with a gamepad", async () => {
+    const pad = { connected: true, buttons: Array.from({ length: 16 }, () => ({ pressed: false })), axes: [0, 0] };
+    const env = await runtime({ levels: 3, depth: "3d" }, { pads: [pad] });
+    try {
+      const Z = env.window.__test.Z as { stage: number; win: (stars?: number) => void; lose: () => void; keys: Record<string, boolean> };
+      const zw = env.window.__zw as typeof env.window.__zw & { back: () => boolean };
+      env.window.Zoawu.game({ create() {}, update() {} });
+      await vi.waitFor(() => expect(zw.ready).toBe(true));
+      const phase = () => zw.look().phase;
+      zw.begin();
+      expect(Z.stage).toBe(1);
+      Z.lose();
+      zw.begin();
+      expect(Z.stage).toBe(1); // what was lost is played again
+      Z.win(2);
+      zw.begin();
+      expect(Z.stage).toBe(2);
+      Z.win(9);
+      expect(JSON.parse(env.stored.get(`${design().id}.stars`)!)).toEqual([2, 3]);
+      expect(zw.back()).toBe(true);
+      expect(phase()).toBe("title");
+      expect(zw.back()).toBe(false);
+      zw.begin();
+      expect(Z.stage).toBe(3); // the menu does not lose the next one
+
+      env.raf(2000);
+      pad.axes[0] = -1; env.raf(2016);
+      expect(Z.keys.left).toBe(true);
+      pad.axes[0] = 0; env.raf(2032);
+      expect(Z.keys.left).toBe(false);
+      pad.buttons[9]!.pressed = true; env.raf(2048);
+      expect(phase()).toBe("paused");
+      env.raf(2064);
+      expect(phase()).toBe("paused"); // held is not pressed again
+      pad.buttons[9]!.pressed = false; env.raf(2080);
+      pad.buttons[9]!.pressed = true; env.raf(2096);
+      expect(phase()).toBe("play");
+      expect(zw.faults).toEqual([]);
     } finally {
       env.close();
     }

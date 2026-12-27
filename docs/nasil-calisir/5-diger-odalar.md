@@ -39,7 +39,15 @@ Model kamera yazmaz. Türün ağırlığına göre (gerilim, dram gibi) planlar�
 
 ## Create: eşya
 
-Blender arka planda çalışır ve sekiz hazır türden ölçülü eşya üretir: kapı, terminal, kart, sandık, varil, lamba, boru, panel. Renk, yıpranma ve boyut cümleden ya da düğmelerden gelir. Bu bir "yazıdan 3D model" aracı değildir; cümlendeki kelimeleri türlerle eşleştirir.
+Odanın iki yolu var.
+
+**Your words: istediğin nesne.** Nesneyi anlat ya da bir resmini ver. Önce resmi çizilir (Z-Image Turbo). Beğenmediğin yeri sözle değiştirir, istersen üstünü boyarsın; boyarsan yalnızca o yer değişir (FLUX.2 klein). Her resim saklanır, eskisine dönebilirsin. Resim olunca 3D modeli yapılır (TRELLIS.2), en, boy ve yüksekliği ayarlanır, oyunun bir mekânına konur ya da GLB olarak iner. Yeni model, aynı tasarımın mekândaki eski modelinin yerine geçer. Tools odasında *Pictures* ve *Shapes* kurulu olmalı (birlikte yaklaşık 21 GB).
+
+Sınırları: model tek resimden yapılır, görünmeyen arka yüz uydurulur. Verdiğin resimle başlayan nesnenin hakları bilinmediği için yayında kullanılmaz. Renkli cam 3D'de siyah çıkabilir. Gerçek programlarla 26 ve 27 Aralık'ta beş nesneyle denendi (kask, varil, iki sandık, çizgi film arabası): çizim 24 saniye, değişiklik 18 saniye, model *High* ayarında 8 ile 14, *Highest* ayarında yaklaşık 32 dakika sürdü (varil yalnızca eski, kaba ayarla denendi). Araba iyi çıkmadı: resimde yan yatmış duruyordu, modelde ön tekerlekler yok ve yazılar okunmuyor. Nesnenin düz durduğu, bütünüyle göründüğü bir resim ver. Resmi aboneliğin de çizebilir (ChatGPT 41 saniye, Antigravity 92 saniye); o resmin hakları bilinmediği için modeli yayında kullanılmaz. Unreal görevinin içinde henüz denenmedi. Örnekler: [galeri](../evidence/gallery/README.md#create-by-words).
+
+**Silmek.** Bir modeli *Remove this model*, bütün tasarımı *Remove this design*, hazır kalıptan yapılan nesneyi *Remove this prop* siler. Tasarım silinince modelleri oyunda kalır. Sildiğin şey Library'den geri alınabilir.
+
+**A kit: ölçülü hazır türler.** Blender arka planda çalışır ve sekiz hazır türden ölçülü eşya üretir: kapı, terminal, kart, sandık, varil, lamba, boru, panel. Renk, yıpranma ve boyut cümleden ya da düğmelerden gelir. Bu yol cümlendeki kelimeleri türlerle eşleştirir.
 
 ![Create odası](gorseller/create-odasi.webp)
 

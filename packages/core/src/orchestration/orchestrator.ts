@@ -9,6 +9,7 @@ import {
   CreateTaskInputSchema,
   EvidenceRecordSchema,
   PrivacyProfileSchema,
+  TaskPolicySchema,
   type Approval,
   type AssetRevision,
   type CreateProjectInput,
@@ -19,6 +20,8 @@ import {
   type Task,
   type TaskState,
   isGate,
+  isRun,
+  RUN_CONTRACT,
 } from "@zoawu/contracts";
 import { ContentAddressableStore } from "../storage/artifact-store.js";
 import { ProductionBible } from "../plan/bible.js";
@@ -45,6 +48,25 @@ export interface ZoawuEngineOptions {
   offlineMode?: boolean;
 }
 
+/** How a step went that its maker ran itself. */
+export interface RunEnd {
+  state: "SUCCEEDED" | "FAILED" | "CANCELED";
+  said: string;
+  /** The program or model that did it. */
+  by: string;
+  input_hashes?: string[];
+}
+
+/** What the minds of a project took. `untold` questions went to a program that did not say how much. */
+export interface TokenSum {
+  asked: number;
+  untold: number;
+  input: number;
+  /** The part of `input` that came from a cache. */
+  cached: number;
+  output: number;
+}
+
 export interface AuditExportBundle {
   schema_version: typeof CONTRACT_SCHEMA_VERSION;
   exported_at: string;
@@ -54,6 +76,7 @@ export interface AuditExportBundle {
   assets: AssetRevision[];
   approvals: Approval[];
   evidence: EvidenceRecord[];
+  tokens: TokenSum;
   release_rights_passed: boolean;
   rights_blockers: string[];
 }
@@ -266,6 +289,7 @@ export class ZoawuEngine {
   createTask(rawInput: CreateTaskInput): Task {
     const input = CreateTaskInputSchema.parse(rawInput);
     if (input.capability === "release.export_bundle") input.policy.requires_approval = true;
+    if (isRun(input)) throw new OrchestratorError("INVALID_TRANSITION", "Such a step is begun by whoever carries it out.");
 
     return this.zdb.transaction(() => {
       const project = this.getProject(input.project_id);
@@ -344,6 +368,74 @@ export class ZoawuEngine {
     });
   }
 
+  /**
+   * Begins a step that the caller carries out itself. The same `key` is the same step, tried once more, and what was
+   * built on it before is out of date from now on. It has no lease: `endCutRuns` closes what a crash left open.
+   */
+  beginRun(input: { project_id: string; key: string; capability: string; after?: string | undefined; payload?: Record<string, unknown> }): Task {
+    return this.zdb.transaction(() => {
+      const project = this.getProject(input.project_id), nowIso = new Date().toISOString();
+      const find = (key: string) => {
+        const row = this.zdb.db.prepare("SELECT * FROM tasks WHERE project_id = ? AND idempotency_key = ?").get(input.project_id, key) as Record<string, unknown> | undefined;
+        return row && this.mapTask(row);
+      };
+      const old = find(input.key), after = input.after === undefined ? undefined : find(input.after);
+      if (old && !isRun(old)) throw new OrchestratorError("INVALID_TRANSITION", `Task '${old.task_id}' is not run by its maker.`);
+      if (old?.state === "RUNNING") throw new OrchestratorError("INVALID_TRANSITION", `Task '${old.task_id}' is running already.`);
+      const taskId = old?.task_id ?? `task_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      if (!old) {
+        this.zdb.db
+          .prepare(
+            `INSERT INTO tasks
+             (task_id, project_id, expected_project_revision, capability, depends_on_json, inputs_json, payload_json, output_contract, policy_json, idempotency_key, state, created_at, updated_at)
+             VALUES (?, ?, ?, ?, '[]', '[]', '{}', ?, ?, ?, 'CREATED', ?, ?)`,
+          )
+          .run(taskId, input.project_id, project.revision, input.capability, RUN_CONTRACT, JSON.stringify(TaskPolicySchema.parse({})), input.key, nowIso, nowIso);
+      }
+      this.zdb.db
+        .prepare(
+          `UPDATE tasks
+           SET state = 'RUNNING', attempt = attempt + 1, stale = 0, depends_on_json = ?, payload_json = ?, expected_project_revision = ?, worker_id = ?, lease_expires_at = NULL, error_code = NULL, error_message = NULL, result_json = NULL, updated_at = ?
+           WHERE task_id = ?`,
+        )
+        .run(JSON.stringify(after ? [after.task_id] : []), JSON.stringify(input.payload ?? {}), project.revision, RUN_CONTRACT, nowIso, taskId);
+      const task = this.getTask(taskId);
+      this.appendEvent(input.project_id, taskId, "task.started", { task_id: taskId, capability: input.capability, attempt: task.attempt });
+      const tasks = this.listTasks(input.project_id), later = this.withDependents(tasks, [taskId]);
+      for (const { task_id, state, stale } of tasks) {
+        if (task_id === taskId || !later.has(task_id) || state !== "SUCCEEDED" || stale) continue;
+        this.zdb.db.prepare("UPDATE tasks SET stale = 1, updated_at = ? WHERE task_id = ?").run(nowIso, task_id);
+        this.appendEvent(input.project_id, task_id, "task.invalidated_stale", { trigger_task_id: taskId });
+      }
+      return task;
+    });
+  }
+
+  /** Closes a step of `beginRun`. One that came to an end leaves evidence, whether it went well or not. */
+  endRun(taskId: string, end: RunEnd): Task {
+    return this.zdb.transaction(() => {
+      const task = this.getTask(taskId);
+      if (!isRun(task) || task.state !== "RUNNING") throw new OrchestratorError("INVALID_TRANSITION", `Task '${taskId}' is not being run by its maker.`);
+      if (end.state === "CANCELED") return this.cancel(task, end.said);
+      return this.completeTask({
+        taskId,
+        workerId: RUN_CONTRACT,
+        result: { said: end.said },
+        evidence: { input_hashes: end.input_hashes ?? [], output_hashes: [], engine_or_provider_version: end.by, policy_decision: "allowed", cost_micros: 0, passed: end.state === "SUCCEEDED", summary: end.said || "Done" },
+      }).task;
+    });
+  }
+
+  /** For a daemon that has just started: nobody is left to finish what the one before it was running. */
+  endCutRuns(): Task[] {
+    const rows = this.zdb.db.prepare("SELECT task_id FROM tasks WHERE state = 'RUNNING' AND output_contract = ?").all(RUN_CONTRACT) as Array<{ task_id: string }>;
+    return rows.map(({ task_id }) => this.failTask(task_id, null, "INTERRUPTED", "It was stopped before it was done."));
+  }
+
+  private notRun(task: Task): void {
+    if (isRun(task)) throw new OrchestratorError("INVALID_TRANSITION", "This step belongs to a game that is made in Play. Begin it or stop it there.");
+  }
+
   getTask(taskId: string): Task {
     const row = this.zdb.db
       .prepare("SELECT * FROM tasks WHERE task_id = ?")
@@ -373,6 +465,9 @@ export class ZoawuEngine {
   }): Approval {
     return this.zdb.transaction(() => {
       this.getProject(input.projectId);
+      if (input.taskId && this.getTask(input.taskId).project_id !== input.projectId) {
+        throw new OrchestratorError("TASK_NOT_FOUND", `Task not found in this project: ${input.taskId}`);
+      }
       const now = new Date();
       const expiresAt = new Date(now.getTime() + (input.ttlSeconds ?? 3600) * 1000).toISOString();
       const approvalId = `appr_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -639,6 +734,12 @@ export class ZoawuEngine {
   }
 
   cancelTask(taskId: string, reason = "Canceled by user"): Task {
+    const task = this.getTask(taskId);
+    this.notRun(task);
+    return this.cancel(task, reason);
+  }
+
+  private cancel({ task_id: taskId }: Task, reason: string): Task {
     return this.zdb.transaction(() => {
       const task = this.getTask(taskId);
       if (task.state === "SUCCEEDED" || task.state === "CANCELED") {
@@ -662,6 +763,7 @@ export class ZoawuEngine {
   pauseTask(taskId: string): Task {
     return this.zdb.transaction(() => {
       const task = this.getTask(taskId);
+      this.notRun(task);
       if (task.state !== "READY" && task.state !== "PLANNED" && task.state !== "RUNNING") {
         throw new OrchestratorError("INVALID_TRANSITION", `Cannot pause task in state '${task.state}'.`);
       }
@@ -685,11 +787,12 @@ export class ZoawuEngine {
   rerunTask(taskId: string): Task {
     return this.zdb.transaction(() => {
       const target = this.getTask(taskId);
+      this.notRun(target);
       if (!["SUCCEEDED", "FAILED", "CANCELED"].includes(target.state)) {
         throw new OrchestratorError("INVALID_TRANSITION", `Cannot re-run task in state '${target.state}'.`);
       }
       const tasks = this.listTasks(target.project_id);
-      const affected = tasks.filter((t) => this.withDependents(tasks, [taskId]).has(t.task_id));
+      const later = this.withDependents(tasks, [taskId]), affected = tasks.filter((t) => later.has(t.task_id));
       if (affected.some((t) => t.state === "RUNNING")) {
         throw new OrchestratorError("INVALID_TRANSITION", "A later step is still running.");
       }
@@ -875,6 +978,19 @@ export class ZoawuEngine {
     }));
   }
 
+  noteTokens(projectId: string, asked: { tool: string; model?: string | undefined; tokens?: { input: number; cached: number; output: number } | undefined }): void {
+    if (!this.zdb.db.isOpen) return; // an answer that came after the end
+    this.appendEvent(projectId, null, "mind.asked", { tool: asked.tool, ...(asked.model && { model: asked.model }), ...asked.tokens });
+  }
+
+  tokensOf(projectId: string): TokenSum {
+    const of = (what: string) => `json_extract(payload_json, '$.${what}')`;
+    const row = this.zdb.db
+      .prepare(`SELECT COUNT(*) AS asked, COALESCE(SUM(${of("input")} IS NULL), 0) AS untold, COALESCE(SUM(${of("input")}), 0) AS input, COALESCE(SUM(${of("cached")}), 0) AS cached, COALESCE(SUM(${of("output")}), 0) AS output FROM job_events WHERE project_id = ? AND event_type = 'mind.asked'`)
+      .get(projectId) as unknown as TokenSum;
+    return { ...row };
+  }
+
   exportAuditReport(projectId: string): AuditExportBundle {
     const { project, budget, tasks, assets, approvals, evidence } = this.zdb.transaction(() => {
       const project = this.getProject(projectId);
@@ -919,6 +1035,7 @@ export class ZoawuEngine {
       assets,
       approvals,
       evidence,
+      tokens: this.tokensOf(projectId),
       release_rights_passed: rightsBlockers.length === 0,
       rights_blockers: rightsBlockers,
     };

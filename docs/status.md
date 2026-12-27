@@ -29,5 +29,5 @@ This is the state of the Unity path, which was built first. For the Unreal depar
 - Subtitles have no voice yet.
 - Rebuilding the room replaces the generated scene and scripts under `Assets/Zoawu`. The previous version is kept in `.zoawu-checkpoints`.
 - Close the project in the Unity Editor before running these steps. Unity allows one instance per project.
-- The prompt box matches words to a kit, colors, wear and size. It is not a text-to-3D model.
+- The prompt box of **A kit** matches words to a kit, colors, wear and size. A model straight from words is made under **Your words**, with the kits Pictures and Shapes or a subscription that draws.
 - Meshy has never run against a real account here.

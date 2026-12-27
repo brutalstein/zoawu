@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   BudgetLedger,
@@ -45,6 +46,30 @@ describe("C03 & C05: Storage, SafePathBroker (A08), DPAPI Vault, Policy (A09), B
     } finally {
       zdb.close();
     }
+  });
+
+  it("refuses the database of a newer Zoawu, and keeps a copy before it changes an older one", () => {
+    const dir = makeTempDir("zoawu-db-"), dbPath = path.join(dir, "state.db"), latest = MIGRATIONS.at(-1)!.version;
+    const old = new DatabaseSync(dbPath);
+    old.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)");
+    old.exec(MIGRATIONS[0]!.sql);
+    old.exec("INSERT INTO schema_migrations VALUES (1, 'first', 'then')");
+    old.close();
+
+    new ZoawuDatabase(dbPath).close();
+    const kept = new DatabaseSync(`${dbPath}.before-${latest}.bak`);
+    expect(kept.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()).toEqual({ version: 1 });
+    kept.close();
+
+    const newer = new DatabaseSync(dbPath);
+    newer.exec(`INSERT INTO schema_migrations VALUES (${latest + 1}, 'later', 'then')`);
+    newer.close();
+    expect(() => new ZoawuDatabase(dbPath)).toThrow(/newer version of Zoawu/);
+    // Nothing holds the file after the refusal.
+    rmSync(dbPath);
+
+    new ZoawuDatabase(path.join(dir, "new.db")).close();
+    expect(readdirSync(dir).filter((file) => file.startsWith("new.db.before"))).toEqual([]);
   });
 
   it("stores and verifies SHA-256 artifacts and detects corruption", () => {

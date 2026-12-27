@@ -1,0 +1,237 @@
+{
+  "what": "Two light games made on 2026-12-27 through the daemon, as the Studio asks for them, each from one description.",
+  "computer": "Laptop, RTX 5070 Laptop 8 GB, 31 GB RAM, Windows 11",
+  "notes": [
+    "The seconds of the step 'try' hold a long wait for the graphics card, which made 3D models at the time. The trial itself plays for about half a minute, then every level.",
+    "The trial of every level was written after the first trial of both games, because that had only seen level 1. It then found later levels of Cloudglass, among them 6 and 7, that were not won within 110 seconds. Codex repaired them from that message, and all 8 levels were won.",
+    "The levels in the lists were played once more from the finished web page, outside the daemon, at 1280 x 720.",
+    "The first run ended before the Android files, because the script of this test kept its keys in memory only. The files were made when the runs went on with the vault of Windows, as the Studio uses it.",
+    "The Android signature was checked with apksigner for Fox in Bloom. No Android file ran on a phone. Nobody but the player inside each game has played them to the end."
+  ],
+  "games": [
+    {
+      "title": "Fox in Bloom",
+      "kind": "platform adventure",
+      "depth": "2d",
+      "written_by": "Claude, by subscription",
+      "asked": "A bright 2D platform adventure for phone and PC, level by level: a little fox runs and jumps through a forest, collects gems, avoids hedgehogs and falling rocks and reaches the flag. 10 levels, each with something new. Thumb buttons on the phone, keys and gamepad on the PC.\n\nSettled with the person:\n- What happens when the fox gets hit? Three hearts, then level restarts\n- How hard should it be? Gentle, for small children\n- What can the fox do against hedgehogs? Only dodge them\n- What are the gems for? Up to three stars per level",
+      "steps": [
+        {
+          "step": "write",
+          "seconds": 447,
+          "said": "Fox in Bloom: platform adventure"
+        },
+        {
+          "step": "try",
+          "seconds": 2823,
+          "said": "Best score 1972 in 2 rounds, 303 pictures a second on a slowed phone"
+        },
+        {
+          "step": "look",
+          "seconds": 83,
+          "said": "Polished. Best score 1970 in 2 rounds, 303 pictures a second on a slowed phone"
+        },
+        {
+          "step": "export",
+          "seconds": 8,
+          "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+        }
+      ],
+      "files": [
+        {
+          "name": "fox-in-bloom.html",
+          "bytes": 1863994
+        },
+        {
+          "name": "fox-in-bloom.apk",
+          "bytes": 471640
+        },
+        {
+          "name": "fox-in-bloom.aab",
+          "bytes": 469090
+        },
+        {
+          "name": "fox-in-bloom.exe",
+          "bytes": 1874432
+        }
+      ],
+      "every_level_played_by_its_own_player": [
+        {
+          "level": 1,
+          "won": true,
+          "tries": 1,
+          "seconds": 33,
+          "score": 2314
+        },
+        {
+          "level": 2,
+          "won": true,
+          "tries": 1,
+          "seconds": 37,
+          "score": 2862
+        },
+        {
+          "level": 3,
+          "won": true,
+          "tries": 1,
+          "seconds": 35,
+          "score": 2261
+        },
+        {
+          "level": 4,
+          "won": true,
+          "tries": 1,
+          "seconds": 43,
+          "score": 1947
+        },
+        {
+          "level": 5,
+          "won": true,
+          "tries": 1,
+          "seconds": 37,
+          "score": 3073
+        },
+        {
+          "level": 6,
+          "won": true,
+          "tries": 1,
+          "seconds": 41,
+          "score": 1983
+        },
+        {
+          "level": 7,
+          "won": true,
+          "tries": 1,
+          "seconds": 46,
+          "score": 1829
+        },
+        {
+          "level": 8,
+          "won": true,
+          "tries": 1,
+          "seconds": 44,
+          "score": 2491
+        },
+        {
+          "level": 9,
+          "won": true,
+          "tries": 1,
+          "seconds": 49,
+          "score": 1263
+        },
+        {
+          "level": 10,
+          "won": true,
+          "tries": 1,
+          "seconds": 54,
+          "score": 6190
+        }
+      ]
+    },
+    {
+      "title": "Cloudglass",
+      "kind": "Marble rolling",
+      "depth": "3d",
+      "written_by": "Codex, by subscription",
+      "asked": "A 3D game for phone and PC, level by level: roll a glass marble over floating tracks high in the clouds, with ramps, narrow bridges, moving platforms and coins, and reach the golden gate before the time runs out. 8 levels, each with something new. Drag or tilt keys to steer.\n\nSettled with the person:\n- What happens when the marble falls? Restart from a checkpoint\n- What are coins for? Boost your score\n- How should the game fit phone screens? Landscape\n- How challenging should the levels be? Relaxed and forgiving",
+      "steps": [
+        {
+          "step": "write",
+          "seconds": 152,
+          "said": "Cloudglass: Marble rolling"
+        },
+        {
+          "step": "try",
+          "seconds": 2377,
+          "said": "Best score 3440 in 2 rounds, 303 pictures a second on a slowed phone, all 8 levels won"
+        },
+        {
+          "step": "look",
+          "seconds": 95,
+          "said": "It looks right as it is"
+        },
+        {
+          "step": "export",
+          "seconds": 5,
+          "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+        }
+      ],
+      "files": [
+        {
+          "name": "cloudglass.html",
+          "bytes": 1020276
+        },
+        {
+          "name": "cloudglass.apk",
+          "bytes": 283224
+        },
+        {
+          "name": "cloudglass.aab",
+          "bytes": 277913
+        },
+        {
+          "name": "cloudglass.exe",
+          "bytes": 1030656
+        }
+      ],
+      "every_level_played_by_its_own_player": [
+        {
+          "level": 1,
+          "won": true,
+          "tries": 1,
+          "seconds": 33,
+          "score": 4700
+        },
+        {
+          "level": 2,
+          "won": true,
+          "tries": 1,
+          "seconds": 39,
+          "score": 5405
+        },
+        {
+          "level": 3,
+          "won": true,
+          "tries": 1,
+          "seconds": 39,
+          "score": 5505
+        },
+        {
+          "level": 4,
+          "won": true,
+          "tries": 1,
+          "seconds": 44,
+          "score": 6165
+        },
+        {
+          "level": 5,
+          "won": true,
+          "tries": 1,
+          "seconds": 44,
+          "score": 6365
+        },
+        {
+          "level": 6,
+          "won": true,
+          "tries": 1,
+          "seconds": 51,
+          "score": 6615
+        },
+        {
+          "level": 7,
+          "won": true,
+          "tries": 1,
+          "seconds": 51,
+          "score": 6375
+        },
+        {
+          "level": 8,
+          "won": true,
+          "tries": 1,
+          "seconds": 56,
+          "score": 6770
+        }
+      ]
+    }
+  ]
+}

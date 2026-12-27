@@ -574,10 +574,12 @@ export class RealUnrealEngineAdapter implements EnginePort {
   /**
    * Packages a standalone Windows x64 build via RunUAT BuildCookRun into a safe project-scoped directory: the game to hand on
    * (Shipping), and beside it the same game with a log (Development), so that what is handed on can be tried first.
+   * Without `release` only the one with a log is made: what may not be handed on has no build to hand on.
    */
   async packageWindowsBuild(input: {
     pathBroker: SafePathBroker;
     archiveRelativeDir: string;
+    release?: boolean;
     signal?: AbortSignal | undefined;
   }): Promise<{ passed: boolean; archiveDir: string; exitCode: number; outputTail: string }> {
     const { project, installation } = this.resolveInstallationForProject(
@@ -594,7 +596,7 @@ export class RealUnrealEngineAdapter implements EnginePort {
         `-project=${project.fullPath}`,
         "-noP4",
         "-platform=Win64",
-        "-clientconfig=Development+Shipping",
+        `-clientconfig=Development${input.release === false ? "" : "+Shipping"}`,
         "-nodebuginfo",
         "-utf8output",
         "-cook",
