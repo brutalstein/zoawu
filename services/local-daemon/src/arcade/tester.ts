@@ -183,7 +183,7 @@ export async function tryArcade(
   const handOver = async (page: Page, control: JSHandle<Control>, name: string, touch: boolean) => {
     const player = await watch((await watch((room ??= BotRoom.open(browser, code)))).player());
     const play = playing(control, player, new Hands(page, await page.context().newCDPSession(page), touch), (fault) => faults.push(`On a ${name}: ${fault}`));
-    return async () => { await play.stop(); await player.close().catch(() => undefined); };
+    return { turns: play.turns, end: async () => { await play.stop(); await player.close().catch(() => undefined); } };
   };
 
   const played = async (device: typeof PHONE | typeof DESK): Promise<(Played & { course: Course }) | undefined> => {
@@ -203,17 +203,17 @@ export async function tryArcade(
       const slow = await page.context().newCDPSession(where).catch(() => undefined);
       await slow?.send("Emulation.setCPUThrottlingRate", { rate: Math.max(1, PHONE_SLOWNESS / slowness) });
     }
-    const handsOff = await handOver(page, control, device.name, phone);
+    const its = await handOver(page, control, device.name, phone);
     await frames(control);
     const level = (now: Look) => (design.levels ? now.stage : now.peakLevel);
     const seen: Played = { bestScore: first.peakScore, bestLevel: level(first), atIdle: undefined, won: false, wonIn: undefined, untouched: false, drew: false, drawChecks: 0, rounds: 0, most: 0, frames: [], hands: 0, refused: 0, goals: [] };
     let shot = 0, before = 0, clock = 0;
     const course: Array<Course[number]> = [];
     const started = Date.now(), until = started + spans.plays, step = spans.plays / 4;
-    // On a busy computer the clock of a game runs behind. One that got nowhere yet has three times as long to show that it can.
+    // On a busy computer the clock of a game runs behind. One that got nowhere yet has three times as long, and its player at least five turns, to show that it can.
     const nowhere = () => !seen.rounds && (design.scored ? seen.bestScore <= 0 : seen.bestLevel <= 1 && !seen.won);
     const ran = () => course.at(-1)?.[0] ?? 0, most = started + Math.max(spans.plays, spans.idles) * SLOWEST;
-    while (Date.now() < until || (nowhere() && (Date.now() < most || ((ran() < spans.plays / 1000 || !seen.hands) && Date.now() < started + hangMs))) || (design.scored && ran() < spans.idles / 1000 && Date.now() < most)) {
+    while (Date.now() < until || (nowhere() && (Date.now() < most || ((ran() < spans.plays / 1000 || its.turns() < 5) && Date.now() < started + hangMs))) || (design.scored && ran() < spans.idles / 1000 && Date.now() < most)) {
       await page.waitForTimeout(400);
       const now = await look(control);
       Object.assign(seen, { most: Math.max(seen.most, now.things), bestScore: Math.max(seen.bestScore, now.peakScore), bestLevel: Math.max(seen.bestLevel, level(now)), hands: before + now.hands, refused: now.refused, goals: now.goals });
@@ -253,7 +253,7 @@ export async function tryArcade(
         if ((await look(control)).round <= now.round) faults.push("After a round ends, a new one does not begin.");
       }
     }
-    await handsOff();
+    await its.end();
     for (const text of (await look(control)).faults) faults.push(`On a ${device.name}: ${text}`);
     await page.context().close();
     return { ...seen, course, frames: seen.frames.slice(20) };
@@ -299,7 +299,7 @@ export async function tryArcade(
       let won = false, wonBy = 0, wonIn: Lasted = { time: 0, seconds: 0 }, clock = 0, played = 0, lost = 0, score = 0, broken: string[] = [], shown = level < levels;
       if (ready && alone.ready) {
         await Promise.all([begin(), watch(alone.control.evaluate((c, n) => c.begin(n), level))]);
-        const until = Date.now() + most, last = until + most * (SLOWEST - 1), handsOff = await handOver(page, control, `computer in level ${level}`, false), known = faults.length;
+        const until = Date.now() + most, last = until + most * (SLOWEST - 1), its = await handOver(page, control, `computer in level ${level}`, false), known = faults.length;
         while (!won && !broken.length && faults.length === known && lost < 3 && (Date.now() < until || (clock < most / 1000 && Date.now() < last))) {
           await page.waitForTimeout(400);
           const now = await look(control);
@@ -316,7 +316,7 @@ export async function tryArcade(
           levelHands += now.hands;
           if (!won && ++lost < 3) await begin();
         }
-        await handsOff();
+        await its.end();
         for (const text of broken) faults.push(`In level ${level}: ${text}`);
         if (!won && !broken.length) faults.push(`Level ${level}: the game's own player lost ${lost} times and never won it in ${Math.round(most / 1000)} seconds, with ${score} points at best. Either the level cannot be won in 30 to 90 seconds, or bot(look, memory) gets stuck in what is new there, or observe(Z) does not show it.`);
         let nobody = await watch(alone.control.evaluate((c) => c.see()));

@@ -155,8 +155,9 @@ export class Hands {
 }
 
 /** The game plays itself until somebody says stop: it is looked at, its player is asked, and hands do the answer. */
-export function playing(control: JSHandle<Control>, player: Player, hands: Hands, failed: (fault: string) => void): { stop: () => Promise<void> } {
-  let on = true;
+export function playing(control: JSHandle<Control>, player: Player, hands: Hands, tell: (fault: string) => void): { stop: () => Promise<void>; turns: () => number } {
+  let on = true, turns = 0;
+  const failed = (fault: string) => { turns = Infinity; tell(fault); }; // no more turns are to be waited for
   const over = (async () => {
     while (on) {
       const began = Date.now(), seen = await control.evaluate((c) => c.see());
@@ -168,6 +169,7 @@ export function playing(control: JSHandle<Control>, player: Player, hands: Hands
         if (!on) break;
         if ("fault" in answer) return failed(answer.fault);
         await hands.do(answer.act, seen);
+        turns++;
       }
       const left = EVERY_MS - (Date.now() - began);
       if (on && left > 0) await new Promise((next) => setTimeout(next, left));
@@ -178,5 +180,5 @@ export function playing(control: JSHandle<Control>, player: Player, hands: Hands
     const said = String(error instanceof Error ? error.message : error);
     if (on && !/closed|destroyed|detached/i.test(said)) failed(`Its player cannot see the game: ${said.slice(0, 300)}`);
   });
-  return { stop: async () => { on = false; await over.catch(() => undefined); await hands.rest().catch(() => undefined); } };
+  return { turns: () => turns, stop: async () => { on = false; await over.catch(() => undefined); await hands.rest().catch(() => undefined); } };
 }
