@@ -158,11 +158,11 @@ describe.skipIf(!there)("a deep game of ready things", () => {
     expect(bring).toHaveBeenCalledTimes(1);
 
     const page = await browser.newPage({ viewport: { width: 900, height: 600 } }), errors: string[] = [];
-    page.on("console", (m) => ["error", "warning"].includes(m.type()) && /THREE|WebGL|shader/i.test(m.text()) && errors.push(m.text())); page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text())); page.on("pageerror", (e) => errors.push(e.message));
     await openAlone(page, await webGame({ ...asked, engines: ["jolt"] }, GAME, path.join(home, "cache"), {}, goods));
     const control = await takeControl(page);
     type Seen = { drawn: number; hidden: number; dense: number; air: number; firm: number; high: number; stands: number; missing: string };
-    const until = async (what: (s: Seen) => boolean) => { for (let i = 0; i < 200; i++) { const { seen, faults } = await control.evaluate((c) => c.see()); expect(faults).toEqual([]); const s = JSON.parse(seen ?? "null") as Seen | null; if (s && what(s)) return s; await page.waitForTimeout(60); } throw new Error(`Never came. ${errors.join()}`); };
+    const until = async (what: (s: Seen) => boolean) => { for (let i = 0; i < 600; i++) { const { seen, faults } = await control.evaluate((c) => c.see()); expect(faults).toEqual([]); const s = JSON.parse(seen ?? "null") as Seen | null; if (s && what(s)) return s; await page.waitForTimeout(60); } throw new Error(`Never came. ${errors.join()}`); };
     await control.evaluate((c) => c.begin());
     const seen = await until((s) => s.dense < 200);
     expect(seen.drawn).toBe(200); // each bush once, near or far

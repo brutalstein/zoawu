@@ -45,14 +45,12 @@ describe("a model of the owner's", () => {
     expect(models.moving("p", id)).toBeUndefined();
   }, 60_000);
 
-  it("fits the bones of each body into the body they were made for", async () => {
-    for (const body of BODIES) {
-      const { glb, off } = await giveSkeleton(readFileSync(`packages/engine-adapters/vendor/mesh2motion/${body}/model.glb`), body);
-      const { animations, skins } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12))) as { animations: Array<{ name: string }>; skins: unknown[] };
-      expect([body, skins.length, off < 0.1]).toEqual([body, 1, true]);
-      expect(animations.length, body).toBeGreaterThan(2);
-    }
-  }, 120_000);
+  it.each(BODIES)("fits the bones of a body into the body they were made for: %s", async (body) => {
+    const { glb, off } = await giveSkeleton(readFileSync(`packages/engine-adapters/vendor/mesh2motion/${body}/model.glb`), body);
+    const { animations, skins } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12))) as { animations: Array<{ name: string }>; skins: unknown[] };
+    expect([skins.length, off < 0.1]).toEqual([1, true]);
+    expect(animations.length).toBeGreaterThan(2);
+  });
 
   it("is asked for by its name in the design, and only in a deep game", async () => {
     const problems = (code: string, more: Parameters<typeof design>[0]) => codeProblems({ code: `${code}\nfunction update() {} function observe() {} function bot() {} Zoawu.game({ update, observe, bot });`, design: design(more) });
@@ -78,7 +76,7 @@ describe.skipIf(!there)("a model of the owner's in a light game", () => {
       await openAlone(page, await webGame(design({ depth: "3d", shape: "landscape", models: ["own_fox"] }), GAME, path.join(home, "cache"), {}, goods));
       const control = await takeControl(page);
       const see = async () => { const { seen, faults } = await control.evaluate((c) => c.see()); expect(faults).toEqual([]); return JSON.parse(seen ?? "null") as { x: number; moves: string[]; bones: number[]; missing: boolean } | null; };
-      const until = async (what: (s: NonNullable<Awaited<ReturnType<typeof see>>>) => boolean) => { for (let i = 0; i < 200; i++) { const s = await see(); if (s && what(s)) return s; await page.waitForTimeout(60); } throw new Error("Never came"); };
+      const until = async (what: (s: NonNullable<Awaited<ReturnType<typeof see>>>) => boolean) => { for (let i = 0; i < 600; i++) { const s = await see(); if (s && what(s)) return s; await page.waitForTimeout(60); } throw new Error("Never came"); };
       await control.evaluate((c) => c.begin());
       const still = await until((s) => s.x === -2);
       expect(still.moves).toContain("walk"); expect(still.missing).toBe(false);

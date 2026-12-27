@@ -35,7 +35,7 @@ describe.skipIf(!there)("Jolt, Recast and Effekseer in one world", () => {
     page.on("console", (m) => m.type() === "error" && errors.push(m.text())); page.on("pageerror", (e) => errors.push(e.message));
     await openAlone(page, await webGame(deep, ENGINES, cache));
     const control = await takeControl(page), look = async () => { const { seen, time, faults } = await control.evaluate((c) => c.see()); expect(faults).toEqual([]); return { seen: JSON.parse(seen ?? "null") as Seen | null, time }; };
-    const until = async (what: (s: Seen, time: number) => boolean) => { for (let i = 0; i < 200; i++) { const { seen, time } = await look(); if (seen && what(seen, time)) return seen; await page.waitForTimeout(60); } throw new Error(`Never came: ${what} ${JSON.stringify(await look())} ${errors.join()}`); };
+    const until = async (what: (s: Seen, time: number) => boolean) => { for (let i = 0; i < 600; i++) { const { seen, time } = await look(); if (seen && what(seen, time)) return seen; await page.waitForTimeout(60); } throw new Error(`Never came: ${what} ${JSON.stringify(await look())} ${errors.join()}`); };
     expect([await control.evaluate((c) => c.started()), (await control.evaluate((c) => c.look())).faults, errors]).toEqual([true, [], []]);
     await control.evaluate((c) => c.begin());
 

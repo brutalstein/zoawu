@@ -2,7 +2,7 @@ import path from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 
 /** These drive a real browser, which takes the whole computer where no graphics card helps. */
-const BROWSER = ["tests/arcade/isolation.test.ts", "tests/arcade/page.test.ts", "tests/arcade/downloads.test.ts", "tests/studio/studio-in-browser.test.ts"];
+const BROWSER = ["tests/arcade/isolation.test.ts", "tests/arcade/page.test.ts", "tests/arcade/downloads.test.ts", "tests/arcade/engines.test.ts", "tests/arcade/own-models.test.ts", "tests/arcade/ready-assets.test.ts", "tests/studio/studio-in-browser.test.ts"];
 /** Needs Blender and Unity, and runs only when it is asked for: `pnpm test:live`. */
 const LIVE = "tests/engines/live-blender-and-unity.test.ts";
 
