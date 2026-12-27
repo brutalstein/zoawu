@@ -362,7 +362,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await props.first().getByRole("button", { name: /^More for/ }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
     await props.first().waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "Bring back" }).first().click();
+    await page.locator(".removed li", { hasText: "Prop, removed" }).getByRole("button", { name: "Bring back" }).click();
     await props.first().waitFor();
   }, SLOW);
 
@@ -372,7 +372,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await missions.getByRole("button", { name: /^More for/ }).click();
     await page.getByRole("menuitem", { name: "Remove" }).click();
     await missions.waitFor({ state: "detached" });
-    await page.locator("section", { has: page.getByRole("heading", { name: "Removed" }) }).getByRole("button", { name: "Bring back" }).first().click();
+    await page.locator(".removed li", { hasText: atoll().title }).getByRole("button", { name: "Bring back" }).click();
     await missions.waitFor();
     await room("play");
     await page.getByRole("button", { name: `More for ${atoll().title}` }).waitFor();
