@@ -148,7 +148,8 @@ function useStock(notify: (message: string) => void, installed: string | undefin
     if (stock && !stock.measuring) return;
     const wait = setTimeout(() => studioApi.stock().then(setStock, (e: Error) => notify(e.message)), stock ? 1500 : 0);
     return () => clearTimeout(wait);
-  }, [stock]);
+    // An answer that comes together with a change of what is installed is thrown away unseen, so that change asks as well.
+  }, [stock, installed]);
   const remove = (item: StockItem) =>
     askSure(
       `Delete ${item.name} from this computer?`,

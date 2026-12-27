@@ -167,6 +167,24 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     expect(existsSync(pack)).toBe(false);
   }, SLOW);
 
+  it("measures the room also when the tools and the first answer come at the same moment", async () => {
+    const slow = await page.context().newCDPSession(page);
+    for (let i = 0; i < 6; i++) {
+      let measured!: () => void;
+      const both = new Promise<void>((done) => (measured = done));
+      await page.route(/\/v1\/tools$/, async (route) => { const response = await route.fetch(); await both; await route.fulfill({ response }); });
+      await page.route(/\/v1\/stock$/, async (route) => { const response = await route.fetch(); measured(); await new Promise((done) => setTimeout(done, i * 4)); await route.fulfill({ response }); });
+      await slow.send("Emulation.setCPUThrottlingRate", { rate: 12 });
+      await page.goto("about:blank");
+      await room("tools");
+      await page.waitForTimeout(400);
+      await slow.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      await page.getByText(/^All of it/).waitFor({ timeout: 10_000 });
+      await page.unrouteAll({ behavior: "wait" });
+    }
+    await slow.detach();
+  }, SLOW * 2);
+
   it("shows a kit's size before installing and follows it until it is ready", async () => {
     let starts = 0, polls = 0, ready = false;
     const bytes = 4.1e9;
