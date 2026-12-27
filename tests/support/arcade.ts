@@ -33,7 +33,8 @@ Zoawu.game({
     walls = walls.filter((w) => w.x > -100 || (w.a.destroy(), w.b.destroy(), false));
     if (bird.y > Z.H || bird.y < 0) Z.lose();
   },
-  bot(Z) { const w = walls.find((w) => w.x > bird.x - 90); return bird.y > (w ? w.gap : Z.H / 2) + 50 && bird.body.velocity.y > -100 ? { tap: [300, 600] } : {}; },
+  observe() { return { x: bird.x, y: bird.y, vy: bird.body.velocity.y, walls: walls.map((w) => ({ x: w.x, gap: w.gap })) }; },
+  bot({ H, seen }) { const w = seen.walls.find((w) => w.x > seen.x - 90); return seen.y > (w ? w.gap : H / 2) + 50 && seen.vy > -100 ? { tap: [300, 600] } : {}; },
 });`;
 
 /** Three lanes, coins and blocks. */
@@ -53,7 +54,8 @@ Zoawu.game({
     if ((next -= dt) < 0) { next = 0.7; const bad = Z.random() < 0.5, at = Math.floor(Z.random() * 3) - 1; const m = new THREE.Mesh(bad ? new THREE.BoxGeometry(1.8, 1.4, 1) : new THREE.TorusGeometry(0.4, 0.14, 8, 20), new THREE.MeshStandardMaterial({ color: bad ? Z.colors.bad : Z.colors.second })); m.position.set(at * 2.6, 0.1, -50); m.castShadow = true; scene.add(m); things.push({ m, bad, at }); }
     things = things.filter((t) => { t.m.position.z += 17 * dt; const near = Math.abs(t.m.position.z) < 0.7 && Math.abs(t.m.position.x - me.position.x) < 1.2; if (near && t.bad) { Z.shake(); Z.lose(); } if (near && !t.bad) { Z.add(1); Z.sound("coin"); Z.burst(me.position.x, 0.4, 0); } if (t.m.position.z > 8 || (near && !t.bad)) { scene.remove(t.m); t.m.geometry.dispose(); t.m.material.dispose(); return false; } return true; });
   },
-  bot() { const t = things.find((t) => t.m.position.z < 0 && t.m.position.z > -14); if (!t) return {}; const want = t.bad ? (t.at === lane ? (lane === 1 ? 0 : lane + 1) : lane) : t.at; return want === lane ? {} : { swipe: want > lane ? "right" : "left" }; },
+  observe() { return { lane, things: things.map((t) => ({ z: t.m.position.z, at: t.at, bad: t.bad })) }; },
+  bot({ seen: { lane, things } }) { const t = things.find((t) => t.z < 0 && t.z > -14); if (!t) return {}; const want = t.bad ? (t.at === lane ? (lane === 1 ? 0 : lane + 1) : lane) : t.at; return want === lane ? {} : { swipe: want > lane ? "right" : "left" }; },
 });`;
 
 /** Balls thrown at a wall of crates. */
@@ -71,5 +73,6 @@ Zoawu.game({ gravity: 22,
     Z.on("tap", now); Z.on("key", (k) => k === "action" && now());
   },
   update() {},
+  observe() { return {}; },
   bot() { return { tap: [300, 500] }; },
 });`;

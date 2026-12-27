@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { findAndroid, findWindows, newKeyPassword, packAndroid, packageOf, packWindows, run, unknownArt, webGame, windowsLauncher } from "@zoawu/engine-adapters";
+import { openAlone, takeControl } from "../../services/local-daemon/src/arcade/player.js";
 import { openBrowser, tryArcade } from "../../services/local-daemon/src/arcade/tester.js";
 import { DEEP, design, FLAT, TUMBLE } from "../support/arcade.js";
 
@@ -16,7 +17,7 @@ describe("the page of a light game", () => {
     const page = await webGame(design({ title: "A </title><script>alert(1)</script>", tagline: "</script><img src=x>", art: ["fox"] }), 'const s = "</script><b>";\n' + FLAT, cache);
     expect(page).toContain("default-src 'none'");
     expect(page).not.toMatch(/(src|href)="https?:/);
-    expect(page.match(/<\/script>/g)).toHaveLength(4);
+    expect(page.match(/<\/script>/g)).toHaveLength(5);
     expect(page).toContain("fox");
     expect(page.length).toBeLessThan(2_500_000);
   });
@@ -28,7 +29,7 @@ describe("the page of a light game", () => {
 
 // A game is judged by how it plays, and a runner of the CI draws without a graphics card, a few pictures a second. These run on real computers.
 describe.skipIf(!browser || Boolean(process.env.CI))("the trial of a light game", () => {
-  const trial = async (kind: ReturnType<typeof design>, code: string, plays = 9000) => tryArcade(await webGame(kind, code, cache), kind, signal, () => {}, { plays, idles: 3000 });
+  const trial = async (kind: ReturnType<typeof design>, code: string, plays = 9000) => tryArcade({ html: await webGame(kind, code, cache), code }, kind, signal, () => {}, { plays, idles: 3000 });
   it("lets a flat and a deep game that hold through, with pictures of both devices", async () => {
     const [flat, deep] = await Promise.all([trial(design(), FLAT), trial(design({ depth: "3d" }), DEEP)]);
     for (const { faults, pictures } of [flat, deep]) {
@@ -39,19 +40,23 @@ describe.skipIf(!browser || Boolean(process.env.CI))("the trial of a light game"
   it("says what is wrong with one that breaks, one that lies still, and one that reaches out", async () => {
     const [broken, still, out] = await Promise.all([
       trial(design(), FLAT.replace("w.x -= 260 * dt;", "w.x -= 260 * dt; if (Z.time > 2) nothing.here();"), 5000),
-      trial(design(), "Zoawu.game({ create() {}, update() {}, bot() { return {}; } });", 3000),
+      trial(design(), "Zoawu.game({ create() {}, update() {}, observe() { return {}; }, bot() { return {}; } });", 3000),
       trial(design(), FLAT.replace("walls = [];", 'walls = []; fetch("https://example.com/");'), 3000),
     ]);
     expect(broken.faults.join()).toContain("nothing is not defined");
     expect(still.faults.join()).toContain("got nowhere");
+    // A program that breaks and one that nobody can play are two different things.
+    expect([broken.proof!.runs, broken.proof!.playedItself]).toEqual([false, false]);
     expect(out.faults.join()).toMatch(/Content Security Policy|Failed to fetch/i);
   });
   it("plays every level, and names the one that cannot be won", async () => {
-    const code = (stuck: number) => `let hits; Zoawu.game({ create(scene, Z) { hits = 0; Z.backdrop("hills"); Z.image(Z.W / 2, Z.H / 2, "fox"); Z.on("tap", () => { Z.add(1); if (++hits > 9 && Z.stage !== ${stuck}) Z.win(3); }); }, update() {}, bot(Z) { return { tap: [Z.W / 2, Z.H / 2] }; } });`;
-    const kind = design({ levels: 4, art: ["fox"] }), play = async (stuck: number) => tryArcade(await webGame(kind, code(stuck), cache), kind, signal, () => {}, { plays: 4000, idles: 2000, level: 9000 });
+    const code = (stuck: number) => `let hits; Zoawu.game({ create(scene, Z) { hits = 0; Z.backdrop("hills"); Z.image(Z.W / 2, Z.H / 2, "fox"); Z.on("tap", () => { Z.add(1); if (++hits > 9 && Z.stage !== ${stuck}) Z.win(3); }); }, update() {}, observe() { return {}; }, bot({ W, H }) { return { tap: [W / 2, H / 2] }; } });`;
+    const kind = design({ levels: 4, art: ["fox"] }), play = async (stuck: number) => tryArcade({ html: await webGame(kind, code(stuck), cache), code: code(stuck) }, kind, signal, () => {}, { plays: 4000, idles: 2000, level: 9000 });
     const [good, bad] = await Promise.all([play(0), play(4)]);
     expect(good.faults).toEqual([]);
     expect(good.told).toContain("all 4 levels won");
+    expect(good.proof).toMatchObject({ runs: true, playedItself: true, levels: { won: [1, 2, 3, 4], of: 4 }, playedByPerson: false });
+    expect(bad.proof).toMatchObject({ runs: true, playedItself: false });
     expect(bad.pictures.map((p) => p.name)).toContain("computer-6-play-level-4");
     expect(bad.faults).toEqual([expect.stringMatching(/^Level 4: .* never won it/)]);
   });
@@ -64,8 +69,9 @@ describe.skipIf(!browser || Boolean(process.env.CI))("the trial of a light game"
         page.setDefaultTimeout(8000);
         page.on("pageerror", (e) => wrong.push(e.message));
         const shot = async (what: string) => void (process.env.ZOAWU_SHOTS && (await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/${name}-${what}.png` })));
-        await page.setContent(await webGame(design({ levels: 12, art: ["fox", "gem-stone", "rocket"], goals: ["one", "two", "three"].map((stat) => ({ say: `Collect ten of ${stat}`, stat, count: 10 })), controls: "Thumb buttons on a phone. Arrows or A and D to run, Space or Up to jump. A gamepad works too.", depth: kind, shape: name === "phone" ? "portrait" : "landscape" }), code, cache));
-        await page.waitForFunction(() => window.__zw?.ready);
+        await openAlone(page, await webGame(design({ levels: 12, art: ["fox", "gem-stone", "rocket"], goals: ["one", "two", "three"].map((stat) => ({ say: `Collect ten of ${stat}`, stat, count: 10 })), controls: "Thumb buttons on a phone. Arrows or A and D to run, Space or Up to jump. A gamepad works too.", depth: kind, shape: name === "phone" ? "portrait" : "landscape" }), code, cache));
+        const control = await takeControl(page);
+        expect(await control.evaluate((c) => c.started())).toBe(true);
         await shot("title");
         // Whoever opens the game sees the way in without having to scroll.
         for (const id of ["#go", "#menu"]) expect(await page.locator(id).evaluate((b) => b.getBoundingClientRect().bottom <= innerHeight && b.getBoundingClientRect().top >= 0), `${name} ${id}`).toBe(true);
@@ -90,7 +96,7 @@ describe.skipIf(!browser || Boolean(process.env.CI))("the trial of a light game"
         await page.getByRole("button", { name: "Start over" }).waitFor();
         await shot("paused");
         await page.getByRole("button", { name: "Menu" }).click();
-        expect(await page.evaluate(() => window.__zw.look().phase)).toBe("title");
+        expect((await control.evaluate((c) => c.look())).phase).toBe("title");
         // Nothing that is pressed lies outside the picture.
         const out = await page.locator("#card button").evaluateAll((all) => all.filter((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.height < 40; }).length);
         expect(out).toBe(0);
@@ -106,11 +112,11 @@ describe.skipIf(!browser || Boolean(process.env.CI))("the trial of a light game"
     const chrome = await openBrowser();
     try {
       const page = await chrome.newPage();
-      await page.setContent(await webGame(design({ depth: "3d" }), code, cache));
-      await page.waitForFunction(() => window.__zw?.ready);
-      const turns = await page.evaluate(() => new Promise<number[]>((done) => {
+      await openAlone(page, await webGame(design({ depth: "3d" }), code, cache));
+      const control = await takeControl(page);
+      await control.evaluate((c) => c.started().then(() => c.begin()));
+      const turns = await page.frames()[1]!.evaluate(() => new Promise<number[]>((done) => {
         const seen: number[] = [], cam = (window as unknown as { cam: { rotation: { x: number } } }).cam;
-        window.__zw.begin();
         const look = () => (seen.push(cam.rotation.x), seen.length < 90 ? requestAnimationFrame(look) : done(seen));
         requestAnimationFrame(look);
       }));

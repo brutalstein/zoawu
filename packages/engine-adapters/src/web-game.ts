@@ -69,25 +69,36 @@ export async function misspelt(code: string): Promise<string | undefined> {
   }
 }
 
+/** The page forbids itself every connection. The frame of the game stands under the same rule. */
+const CLOSED = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+const template = (name: string) => readFileSync(path.join(TEMPLATE, name), "utf8");
+
 /**
- * A light game as one page that needs nothing else: no server, no network, no other file. The page forbids itself every
- * connection, so what a mind wrote can draw, sound and listen to hands, and nothing more.
+ * The page in which the player of a light game thinks, far from the game. Only here may a worker be made, and only
+ * whoever tries a game opens it: no game that somebody takes along has it.
+ */
+export const botPage = (): string => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:"><script>${template("bot-room.js")}</script></head><body></body></html>`;
+/** What runs in its worker: the hand-over first, then the script of the game. */
+export const botScript = (code: string): string => `${template("bot.js")}\n(()=>{"use strict";\n${code}\n})();`;
+
+/**
+ * A light game as one page that needs nothing else: no server, no network, no other file. The shell is the page itself.
+ * What a mind wrote lies in it as text and runs only in a closed frame, where it can draw and hear hands, and nothing more.
  */
 export async function webGame(design: ArcadeDesign, code: string, cache: string, takes: Record<string, WebSound> = {}): Promise<string> {
-  const [css, shell, drawn] = [readFileSync(path.join(TEMPLATE, "shell.css"), "utf8"), readFileSync(path.join(TEMPLATE, "shell.js"), "utf8"), await engine(design, cache)];
+  const [css, shell, drawn] = [template("shell.css"), template("shell.js"), await engine(design, cache)];
   const title = design.title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const sounds = data(takes);
   const recordings = sounds !== "{}" && Buffer.byteLength(sounds) <= 1_500_000 ? `window.TAKES=${sounds};` : "";
   return `<!doctype html>
 <html lang="${design.language}"><head><meta charset="utf-8"><title>${title}</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="${CLOSED}">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="${design.colors.back}">
 <style>${css}</style></head><body><div id="stage"></div><div id="ui"></div>
 <script>window.DESIGN=${data(design)};window.ART=${data(artOf(design.art, cache))};${recordings}</script>
-<script>${inside(drawn)}</script>
+<script type="text/plain" id="engine-code">${inside(drawn)}</script>
+<script type="text/plain" id="runtime-code">${inside(template("runtime.js"))}</script>
+<script type="text/plain" id="game-code">${inside(code)}</script>
 <script>${inside(shell)}</script>
-<script>"use strict";(()=>{
-${inside(code)}
-})();</script>
 </body></html>`;
 }

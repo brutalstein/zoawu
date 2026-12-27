@@ -152,7 +152,7 @@ export function Arcade(props: ArcadeProps) {
   useEffect(() => {
     const hear = (event: MessageEvent) => {
       const said = event.data as { zoawu?: string; text?: unknown; on?: unknown; ready?: unknown } | null;
-      if (event.source !== frame.current?.contentWindow || !said) return;
+      if (event.source !== frame.current?.contentWindow || event.origin !== "null" || !said) return; // a closed frame has no origin
       if (said.zoawu === "ready" || said.zoawu === "play" || (said.zoawu === "pong" && said.ready === true)) {
         heardAt.current = performance.now();
         setFrameReady(true);

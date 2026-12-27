@@ -52,7 +52,7 @@ export interface ArcadeHands {
   read(project: Project, wish: Wish, papers: readonly Paper[], signal: AbortSignal): Promise<string>;
   write(wish: Wish, input: ArcadeAsk): Promise<ArcadeGame>;
   change(wish: Wish, game: ArcadeGame, why: string, input: ArcadeAsk, pictures?: readonly Buffer[]): Promise<ArcadeGame>;
-  play(html: string, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<ArcadeTrial>;
+  play(page: { html: string; code: string }, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<ArcadeTrial>;
   makeSounds?: Foley;
   android?: typeof findAndroid;
   pack?: typeof packAndroid;
@@ -428,7 +428,7 @@ export class Arcade {
     /** Plays it, and has what was found put right, until it holds. */
     const holds = async (tell: (said: string) => void, draftOnly = false): Promise<ArcadeTrial> => {
       for (let i = 0; ; i++) {
-        const trial = await this.alone(signal, tell, async () => this.hands.play(await this.html(root, game!), game!.design, signal, tell));
+        const trial = await this.alone(signal, tell, async () => this.hands.play({ html: await this.html(root, game!), code: game!.code }, game!.design, signal, tell));
         signal.throwIfAborted();
         if (!trial.faults.length || !draftOnly) this.shots(root, trial);
         if (!trial.faults.length) return trial;

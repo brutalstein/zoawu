@@ -87,9 +87,11 @@ A language model writes only the plan. Fixed code measures the layout, checks th
 
 2D, hypercasual, puzzle, arcade and simple 3D games take another way. The model writes one script for a shell that Zoawu brings along: a title screen, a level map with stars, settings, pause and result screens, touch, keys and gamepad, physics, ready pictures and scenery, music and sounds in one key, goals, and a pace that grows. Zoawu then plays the game on a slowed phone and on a computer with the game's own player, plays every level of a game that has levels (twelve of them, spread out, when there are more), sends faults and pictures back to the model, and writes one HTML file, a Windows program and, where the Android SDK is installed, a signed Android app and its bundle for the Play Store. The Windows program opens the game in the Edge or Chrome of the computer and is not signed. The bundle has not been through the check of the store.
 
+The script of the model runs in a closed frame, and the game's own player outside the game: it sees a copy of what the game shows and answers only with touches and keys. A win or a point counts when the same game does not reach it untouched. [How a light game is kept apart](docs/arcade-isolation.md) says what that proves and what it does not.
+
 In the Studio the game runs in a phone or a computer frame while you talk about it. The mouse is a finger there. Press *Point*, touch a place in the game and say what should change; colours and music change by hand at once, without a model.
 
-This way is checked by automated tests with small example games. The tests that play them need a graphics card, so they run on a computer and not in the CI. On 27 December 2026 two whole games were made through it, each from one description ([record](docs/evidence/light-games.json)):
+This way is checked by automated tests with small example games. The tests that play them for long need a graphics card, so they run on a computer and not in the CI. On 27 December 2026 two whole games were made through it, each from one description ([record](docs/evidence/light-games.json)):
 
 ![Fox in Bloom, a platform game with ten levels](docs/evidence/gallery/light/fox-in-bloom.webp)
 ![Cloudglass, a marble game in 3D with eight levels](docs/evidence/gallery/light/cloudglass.webp)
@@ -99,7 +101,7 @@ This way is checked by automated tests with small example games. The tests that 
 | *Fox in Bloom*, 2D platformer | Claude, in 7 min 27 s | 10 of 10 | web page, Windows program, signed Android app and bundle |
 | *Cloudglass*, 3D marble game | Codex, in 2 min 32 s | 8 of 8, after one repair | web page, Windows program, signed Android app and bundle |
 
-Nobody but their own player has played them to the end, and the Android files have not run on a phone yet.
+These two were played by the older kind of player, which ran inside the game; no game has been written by a model for the new one yet. Nobody but their own player has played them to the end, and the Android files have not run on a phone yet.
 
 ## Tools you can add and remove
 

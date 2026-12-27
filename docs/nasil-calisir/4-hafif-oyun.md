@@ -45,11 +45,13 @@ Tür tarifleri tek dokunuş, sonsuz koşu, platform, eşleştirme, kule savunma,
 
 - Oyun açılıyor mu, başlat düğmesine basılabiliyor mu?
 - Oyunun kendi oyuncusu puan alabiliyor mu?
-- Hiçbir şey yapmayan biri aynı puanı alıyor mu? Alıyorsa oyun hatalıdır.
+- Hiçbir şey yapmayan biri aynı puanı (onda dokuzunu) alıyor ya da kazanıyor mu? Alıyorsa oyun hatalıdır. Oyunun "kazandım" demesi tek başına sayılmaz: yanında aynı oyunun hiç dokunulmayan bir kopyası çalışır.
 - Bitince sıfırdan başlıyor mu?
 - Kareler zamanında geliyor mu? Telefon denemesinde işlemci dört kat yavaşlatılır. Yirmi kareden biri telefonda 40, bilgisayarda 28 milisaniyeyi aşarsa hata sayılır.
 - Sahnede 2.500'den çok nesne birikiyor mu?
 - Bölümlü oyunda her bölüm kazanılabiliyor mu? Oyunun kendi oyuncusu bütün bölümleri oynar (12'den çoksa baştan sona yayılmış 12'sini). Kazanamadığı bölüm adıyla hata sayılır ve modele geri gider.
+
+Oyunun kendi oyuncusu oyunun içinde değildir. Yalnızca gösterilenin bir kopyasını görür ve dokunma, kaydırma ya da tuşla cevap verir; Zoawu bunu denetleyip gerçek bir el gibi uygular. Eskiden yapılmış oyunlar aynen açılır ve oynanır; yeniden denenirken oyuncuları yeni düzene göre yazdırılır. Denemeden geçmek oyunun eğlenceli olduğunu kanıtlamaz. Ayrıntı: [arcade-isolation.md](../arcade-isolation.md).
 
 ## Sanal telefon ve canlı değişiklik
 

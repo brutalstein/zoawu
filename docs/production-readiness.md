@@ -35,9 +35,9 @@ State of 27 December 2026, branch `feat/production-grade-studio`. A status says 
 | 15 | Runtime performance | 95 of 100 pictures within 16.7 ms, Full HD, normal speed | PARTIAL | `plays.test.ts`; earlier figures in [mission-ways.json](evidence/mission-ways.json) | The new measurement has not run on a real build |
 | 16 | Production performance | Times of all steps kept; heavy work in one line | LIVE VERIFIED | [one-description-mission.json](evidence/one-description-mission.json) | A build needs 21 GiB of free disk |
 | 17 | User experience | Every state shown is real; the way of making a game works in a browser test | AUTOMATED TEST VERIFIED | `studio-in-browser.test.ts` | No outside user has tried it |
-| 18 | Privacy and safety | Loopback only, a token, the page only for an admitted browser, writing only in the project | AUTOMATED TEST VERIFIED | `security-and-storage.test.ts`, `phase1-adapters-and-planner.test.ts`; `pnpm audit` finds nothing and runs in CI | No outside security review |
+| 18 | Privacy and safety | Loopback only, a token, the page only for an admitted browser, writing only in the project | AUTOMATED TEST VERIFIED | `security-and-storage.test.ts`, `phase1-adapters-and-planner.test.ts`; scripts of light games run apart from the page and from their tester, `isolation.test.ts` ([how](arcade-isolation.md)); `pnpm audit` finds nothing and runs in CI | No outside security review. WebRTC cannot be switched off inside an exported light game |
 | 19 | Licensing and provenance | Unknown rights block a release | AUTOMATED TEST VERIFIED | `release-and-sound.test.ts`, `plays.test.ts` | A mission without all rights gets only a private test build with a log; that was not yet tried with the real packer |
-| 20 | Test coverage and evidence | Tests, live records and pictures for each claim | AUTOMATED TEST VERIFIED | 641 tests pass; they reach 92 % of the lines and 80 % of the branches, and CI stops below 85 % and 75 %; [evidence](evidence) | The pages of the Studio run in a browser and are not counted |
+| 20 | Test coverage and evidence | Tests, live records and pictures for each claim | AUTOMATED TEST VERIFIED | 684 tests pass; they reach 92 % of the lines and 80 % of the branches, and CI stops below 85 % and 75 %; [evidence](evidence) | The pages of the Studio run in a browser and are not counted |
 | 21 | Native project ownership | The project opens and builds without Zoawu | PARTIAL | [phase-1-t2-evidence.json](evidence/phase-1-t2-evidence.json) (Unity) | Not checked for an Unreal mission on a clean computer |
 | 22 | Packaging and release | A build runs on another computer, with a report of rights | PARTIAL | [packed-mission.json](evidence/packed-mission.json), `downloads.test.ts` | Builds ran only on the computer that made them, unsigned |
 
@@ -48,7 +48,7 @@ State of 27 December 2026, branch `feat/production-grade-studio`. A status says 
 | Cinematic stealth mission | Live. First run needed repairs of Zoawu itself; later runs went through alone |
 | Closed first-person room (Signal Below) | Live, `pnpm t2:signal-below` |
 | Other land than the island | Built and looked at, not played |
-| 2D and light 3D game | Live: two games written by models, every level won by their own players, packed for web, Windows and Android ([record](evidence/light-games.json)). Not run on a real phone, not judged by an outside player |
+| 2D and light 3D game | Live: two games written by models, every level won by their own players (the older kind, inside the game; none was written for the isolated player yet), packed for web, Windows and Android ([record](evidence/light-games.json)). Not run on a real phone, not judged by an outside player |
 | Editing one part and making only that again | Automated tests |
 | Going on after a stop | Automated tests |
 | Work without any online model | Automated tests |

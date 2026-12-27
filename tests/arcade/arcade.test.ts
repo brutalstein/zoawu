@@ -11,7 +11,7 @@ import { webGame } from "@zoawu/engine-adapters";
 import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
 import { Line } from "../../services/local-daemon/src/runtime/line.js";
 import { RECIPES, recipesFor } from "../../services/local-daemon/src/arcade/recipes.js";
-import { tryArcade, type ArcadeTrial } from "../../services/local-daemon/src/arcade/tester.js";
+import { judged, tryArcade, type ArcadeTrial, type Idle, type Played } from "../../services/local-daemon/src/arcade/tester.js";
 import { codeProblems, edited, type ArcadeGame } from "../../services/local-daemon/src/arcade/writer.js";
 import { design, FLAT } from "../support/arcade.js";
 
@@ -64,11 +64,11 @@ function player(page: string) {
     decodeAudioData: async (bytes: ArrayBuffer) => Buffer.from(bytes),
     createBufferSource: () => ({ ...node, playbackRate: { value: 1 }, start() { played((this as { buffer?: Buffer }).buffer); } }),
   };
-  const element = { dataset: {}, style: { setProperty() {} }, addEventListener() {}, setAttribute() {}, append() {}, replaceChildren() {}, querySelector: () => ({ style: {} }) };
+  const element = { dataset: {}, textContent: "", remove() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 720 }), style: { setProperty() {} }, addEventListener() {}, setAttribute() {}, append() {}, replaceChildren() {}, querySelector: () => ({ style: {} }) };
   const window = { AudioContext: function () { return audio; } };
   const dom = { documentElement: element, getElementById: () => element, createElement: () => element, addEventListener() {} };
-  runInNewContext(scripts[0]! + scripts[2]!.replace("  window.Zoawu =", "  window.play = (name) => { wake(); Z.sound(name); };\n  window.Zoawu ="), {
-    window, parent: window, document: dom, atob, innerWidth: 900, innerHeight: 720, devicePixelRatio: 1,
+  runInNewContext(scripts[0]! + scripts[1]!.replace('  addEventListener("zoawu:try"', '  window.play = (name) => { wake(); sound(name); };\n  addEventListener("zoawu:try"'), {
+    window, parent: window, document: dom, atob, performance, requestAnimationFrame() {}, MessageChannel: class { port1 = { postMessage() {} }; port2 = {}; }, innerWidth: 900, innerHeight: 720, devicePixelRatio: 1,
     addEventListener() {}, matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ getPropertyValue: () => "" }),
   });
   return { play: (window as typeof window & { play: (id: string) => void }).play, oscillated, played };
@@ -159,7 +159,7 @@ describe("the way of a light game", () => {
     const take = { wav: wav(3).toString("base64"), model: hostile, license: "apache_2_0", sha256: "test" };
     const takes = Object.fromEntries(six.map(({ id }) => [id, take]));
     const page = await webGame(look, FLAT, home, takes);
-    expect(page.match(/<\/script>/g)).toHaveLength(4);
+    expect(page.match(/<\/script>/g)).toHaveLength(5);
     expect(page).not.toContain(hostile);
     expect(page).toContain("window.TAKES=");
     expect(Buffer.byteLength(/window\.TAKES=(.*?);<\/script>/.exec(page)![1]!)).toBeLessThanOrEqual(1_500_000);
@@ -539,7 +539,7 @@ describe("the way of a light game", () => {
     const opening = Promise.withResolvers<Browser>();
     const stop = new AbortController();
     const abortedRun = tryArcade(
-      "<html></html>",
+      { html: "<html></html>", code: "" },
       design(),
       stop.signal,
       () => undefined,
@@ -554,20 +554,19 @@ describe("the way of a light game", () => {
     const closeFrozen = vi.fn(async () => undefined);
     const hungPage = {
       on: () => undefined,
-      setContent: async () => undefined,
-      waitForFunction: async () => undefined,
-      evaluate: () => new Promise<never>(() => undefined),
+      goto: async () => undefined,
+      evaluateHandle: async () => ({ evaluate: () => new Promise<never>(() => undefined) }),
       context: () => ({ route: async () => undefined, close: async () => undefined, newCDPSession: async () => ({ send: async () => undefined }) }),
       waitForTimeout: async () => undefined,
       screenshot: async () => Buffer.from([1]),
-      locator: () => ({ click: async () => undefined }),
+      locator: () => ({ click: async () => undefined, textContent: async () => "" }),
     };
     const frozenBrowser = {
       newContext: async () => ({ route: async () => undefined, newPage: async () => hungPage, close: async () => undefined }),
       close: closeFrozen,
     } as unknown as Browser;
     const frozen = await tryArcade(
-      "<html></html>",
+      { html: "<html></html>", code: "" },
       design(),
       new AbortController().signal,
       () => undefined,
@@ -578,111 +577,29 @@ describe("the way of a light game", () => {
     expect(frozen.faults[0]).toMatch(/froze/i);
   });
 
-  it("catches unplayable games and avoids false fails in tryArcade", async () => {
-    interface Sim {
-      looks: Array<{ phase: "title" | "play" | "paused" | "over"; round: number; won?: boolean; score: number; level: number; peakScore?: number; lives: number | null; things: number; calls: number; W: number; H: number }>;
-      faults?: string[];
-      frames?: number[];
-      drawn?: boolean;
-      pageError?: string;
-      failAgain?: boolean;
-    }
-    const baseLook = { phase: "play" as const, round: 1, won: false, score: 5, level: 1, lives: null, things: 10, calls: 2, W: 720, H: 1280 };
-    const makeBrowser = (plans: [Sim, Sim, Sim]) => {
-      let idx = 0;
-      return {
-        newContext: async () => {
-          const plan = plans[idx++] ?? plans[2];
-          let step = 0, clicks = 0;
-          let frameBuf: number[] = [];
-          const handlers = new Map<string, (arg: unknown) => void>();
-          const page = {
-            on: (event: string, fn: (arg: unknown) => void) => handlers.set(event, fn),
-            setContent: async () => { if (plan.pageError) handlers.get("pageerror")?.(new Error(plan.pageError)); },
-            waitForFunction: async () => undefined,
-            evaluate: async (fn: unknown) => {
-              const src = String(fn);
-              if (src.includes("drawn")) return plan.drawn ?? true;
-              if (src.includes("faults.length")) return (plan.faults ?? []).length;
-              if (src.includes("faults")) return plan.faults ?? [];
-              if (src.includes("frames")) { const out = frameBuf; frameBuf = []; return out; }
-              if (src.includes("look")) {
-                const cur = plan.looks[Math.min(step++, plan.looks.length - 1)] ?? baseLook;
-                if (cur.phase === "play") frameBuf.push(...(plan.frames ?? Array.from({ length: 40 }, () => 16)));
-                return cur;
-              }
-              if (src.includes("begin")) { frameBuf.push(250, 260, 270); return undefined; }
-              return undefined;
-            },
-            context: () => ({ route: async () => undefined, close: async () => undefined, newCDPSession: async () => ({ send: async () => undefined }) }),
-            waitForTimeout: (ms: number) => new Promise<void>((r) => setTimeout(r, Math.min(ms, 15))),
-            screenshot: async () => { frameBuf.push(240, 250, 260, 270, 280, 290, 300, 310, 320, 330); return Buffer.from([1]); },
-            locator: () => ({ click: async () => { if (++clicks >= 2 && plan.failAgain) throw new Error("blocked"); } }),
-          };
-          return { route: async () => undefined, newPage: async () => page, close: async () => undefined };
-        },
-        close: async () => undefined,
-      } as unknown as Browser;
-    };
-    const spans = { plays: 35, idles: 20, limit: 5000 };
-    const runTrial = async (d: ReturnType<typeof design>, plans: [Sim, Sim, Sim]) => {
-      vi.useFakeTimers();
-      try {
-        const trial = tryArcade("<html></html>", d, new AbortController().signal, () => undefined, spans, async () => makeBrowser(plans));
-        await vi.advanceTimersByTimeAsync(200);
-        return await trial;
-      } finally {
-        vi.useRealTimers();
-      }
-    };
-
-    // False passes caught: blank screen, pageerror, idle fault, passive scoring equal in idle window, unscored instant loss, unclickable Play Again.
-    const blank = await runTrial(design(), [
-      { looks: [baseLook], drawn: false },
-      { looks: [baseLook], drawn: true },
-      { looks: [{ ...baseLook, score: 0 }] },
-    ]);
-    expect(blank.faults.some((f) => /drew nothing/i.test(f))).toBe(true);
-
-    const crashed = await runTrial(design(), [
-      { looks: [baseLook], pageError: "ReferenceError: boom" },
-      { looks: [baseLook] },
-      { looks: [{ ...baseLook, score: 0 }], faults: ["idle crash"] },
-    ]);
-    expect(crashed.faults.some((f) => f.includes("ReferenceError: boom"))).toBe(true);
-    expect(crashed.faults.some((f) => f.includes("While idle: idle crash"))).toBe(true);
-
-    const passive = await runTrial(design(), [
-      { looks: [baseLook, { ...baseLook, score: 10 }, { ...baseLook, score: 10 }, { ...baseLook, score: 25 }] },
-      { looks: [baseLook, { ...baseLook, score: 10 }, { ...baseLook, score: 10 }, { ...baseLook, score: 25 }] },
-      { looks: [{ ...baseLook, score: 10 }] },
-    ]);
-    expect(passive.faults.some((f) => /Whoever does nothing/.test(f))).toBe(true);
-
-    const instantLoss = await runTrial(design({ scored: false }), [
-      { looks: [baseLook, { ...baseLook, phase: "over", score: 0, level: 1, won: false }, { ...baseLook, score: 0, level: 1 }], failAgain: true },
-      { looks: [baseLook, { ...baseLook, phase: "over", score: 0, level: 1, won: false }, { ...baseLook, round: 2, score: 0, level: 1 }] },
-      { looks: [{ ...baseLook, score: 0 }] },
-    ]);
-    expect(instantLoss.faults.some((f) => /never won or passed/i.test(f))).toBe(true);
-    expect(instantLoss.faults.some((f) => /play again cannot be pressed/i.test(f))).toBe(true);
-
-    // False fails avoided: level up resetting score does not lose best score; screenshot spikes do not fail p95; unscored single-level win passes.
-    const levelReset = await runTrial(design(), [
-      { looks: [baseLook, { ...baseLook, score: 15, level: 1 }, { ...baseLook, score: 0, level: 2 }] },
-      { looks: [baseLook, { ...baseLook, score: 15, level: 1 }, { ...baseLook, score: 0, level: 2 }] },
-      { looks: [{ ...baseLook, score: 0 }] },
-    ]);
-    expect(levelReset.faults).toEqual([]);
-    const betweenPolls = { ...baseLook, score: 0, level: 2, peakScore: 15 };
-    expect((await runTrial(design(), [{ looks: [betweenPolls] }, { looks: [betweenPolls] }, { looks: [{ ...baseLook, score: 0 }] }])).faults).toEqual([]);
-
-    const oneLevelWin = await runTrial(design({ scored: false }), [
-      { looks: [baseLook, { ...baseLook, phase: "over", score: 0, level: 1, won: true }, { ...baseLook, round: 2, score: 0, level: 1 }] },
-      { looks: [baseLook, { ...baseLook, phase: "over", score: 0, level: 1, won: true }, { ...baseLook, round: 2, score: 0, level: 1 }] },
-      { looks: [{ ...baseLook, score: 0 }] },
-    ]);
-    expect(oneLevelWin.faults).toEqual([]);
+  it("judges by what hands reached and by what came without them, not by what the game says of itself", () => {
+    const good: Played = { bestScore: 25, bestLevel: 1, atIdle: 10, won: false, wonIn: undefined, untouched: false, drew: true, drawChecks: 1, rounds: 0, most: 10, frames: Array.from({ length: 200 }, () => 16), hands: 12, refused: 0, goals: [] };
+    const nobody: Idle = { score: 0, level: 1, won: false, seconds: 12 };
+    const say = (more: Partial<Played>, idle: Partial<Idle> = {}, look = design()) => judged(look, { phone: { ...good, ...more }, computer: { ...good, ...more } }, { ...nobody, ...idle }, 28).join("\n");
+    expect(say({})).toBe("");
+    expect(say({ drew: false })).toContain("drew nothing");
+    expect(say({ bestScore: 0 })).toContain("got nowhere");
+    expect(say({ bestScore: 0, rounds: 3 })).toContain("made no point in 4 rounds");
+    expect(say({ refused: 2 })).toContain("2 messages that are not in Z");
+    expect(say({ most: 9_000 })).toContain("9000 things");
+    expect(say({ frames: Array.from({ length: 200 }, () => 60) })).toContain("one picture in twenty takes 60 ms");
+    // Points: as many without a hand, and nearly as many. A few are the start of a runner.
+    expect(say({}, { score: 10 })).toContain("Whoever does nothing gets 10 points");
+    expect(say({}, { score: 9 })).toContain("Whoever does nothing gets 9 points");
+    expect(say({}, { score: 3 })).toBe("");
+    // A win: before any hand, without any hand, and a true one after a single tap.
+    expect(say({ won: true, wonIn: 0.4, untouched: true, rounds: 1 })).toContain("won before any hand had touched it");
+    expect(say({ won: true, wonIn: 2, rounds: 1 }, { won: true, seconds: 2.4 })).toContain("Whoever does nothing wins after 2 seconds");
+    const puzzle = design({ scored: false }), quick = { bestScore: 0, won: true, wonIn: 0.3, rounds: 4, hands: 1 };
+    expect(say(quick, {}, puzzle)).toBe("");
+    expect(say({ ...quick, won: false }, {}, puzzle)).toContain("never won or passed the first level in 4 rounds");
+    expect(say({ bestScore: 0, bestLevel: 3 }, { level: 3 }, puzzle)).toContain("Whoever does nothing comes to level 3");
+    expect(say({ bestScore: 0, bestLevel: 3 }, { level: 1 }, puzzle)).toBe("");
   });
 });
 
@@ -695,11 +612,10 @@ describe("the game runtime and Studio room", () => {
     takes?: Record<string, { wav: string; model: string; license: string; sha256: string }>;
     refuseWrites?: boolean;
     decodeGate?: Promise<Buffer>;
-    blankCanvas?: boolean;
     pads?: Array<{ connected: boolean; buttons: Array<{ pressed: boolean }>; axes: number[] }>;
   } = {}) {
-    const page = await webGame(design({ ...more, depth: "2d" }), FLAT, home, opts.takes);
-    const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+    const page = await webGame(design({ ...more, depth: "2d" }), "", home, opts.takes);
+    const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!), inert = (id: string) => new RegExp(`id="${id}">([\\s\\S]*?)</script>`).exec(page)![1]!;
     const oscillated = vi.fn(), played = vi.fn(), suspended = vi.fn(), resumed = vi.fn(), disconnected = vi.fn(), resized = vi.fn(), rendered = vi.fn();
     let audioCount = 0;
     const audio = {
@@ -734,6 +650,8 @@ describe("the game runtime and Studio room", () => {
         dispatch: (type: string, e: unknown = {}) => { for (const fn of listeners.get(type) ?? []) fn(e); },
         setAttribute: (k: string, v: string) => { attrs[k] = v; },
         setPointerCapture() {}, blur() {}, focus() {}, offsetWidth: 100,
+        remove() {}, tabIndex: 0, onload: undefined as (() => void) | undefined, contentWindow: undefined as unknown,
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 1120 }),
         firstElementChild: id === "stage" ? { style: { width: "", height: "" }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 1120 }) } : null,
         querySelector: () => ({ textContent: "", style: {} }),
         querySelectorAll: (sel: string) => (sel === "button.on" ? padButtons.filter((b) => b.classes.has("on")) : padButtons),
@@ -762,7 +680,9 @@ describe("the game runtime and Studio room", () => {
     const rootEl = makeEl("root");
     const winListeners = new Map<string, Array<(e: unknown) => void>>();
     const docListeners = new Map<string, Array<(e: unknown) => void>>();
-    let nowMs = 1000, rafCb: ((t: number) => void) | undefined;
+    let nowMs = 1000, rafCb: ((t: number) => void) | undefined, gameRaf: ((t: number) => void) | undefined;
+    let frame!: ReturnType<typeof makeEl>;
+    const gameListeners = new Map<string, Array<(e: unknown) => void>>();
     const dom = {
       hidden: false,
       activeElement: null as { tagName?: string } | null,
@@ -770,22 +690,17 @@ describe("the game runtime and Studio room", () => {
       getElementById: getEl,
       hasFocus: () => true,
       addEventListener: (t: string, fn: (e: unknown) => void) => { const list = docListeners.get(t) ?? []; list.push(fn); docListeners.set(t, list); },
-      createElement: (tag: string) => tag === "canvas" ? {
-        width: 64, height: 64,
-        getContext: () => ({
-          drawImage() {},
-          getImageData: () => {
-            const data = new Uint8ClampedArray(64 * 64 * 4);
-            if (!opts.blankCanvas) data[4] = 255;
-            return { data };
-          },
-        }),
-      } : makeEl(tag),
+      createElement: (tag: string) => {
+        const made = makeEl(tag);
+        if (tag === "iframe") { frame = made; made.contentWindow = { postMessage: (data: unknown, _to: string, ports: unknown[]) => { for (const hear of [...(gameListeners.get("message") ?? [])]) hear({ source: windowObj, data: structuredClone(data), ports, stopImmediatePropagation() {} }); } }; }
+        return made;
+      },
     };
     const stored = new Map<string, string>();
     const localStorage = {
       getItem: (k: string) => stored.get(k) ?? null,
       setItem: (k: string, v: string) => { if (opts.refuseWrites) throw new Error("QuotaExceededError"); stored.set(k, v); },
+      get length() { return stored.size; }, key: (i: number) => [...stored.keys()][i] ?? null,
     };
     const THREE = {
       WebGLRenderer: class { domElement = { style: {} }; shadowMap = {}; info = { render: { calls: 1 } }; setPixelRatio() {} setSize(w: number, h: number) { resized(w, h); } render(_scene: unknown, camera: { position: { x: number } }) { rendered(camera.position.x); } },
@@ -801,6 +716,15 @@ describe("the game runtime and Studio room", () => {
       BoxGeometry: class { dispose() {} }, MeshBasicMaterial: class { dispose() {} },
       InstancedMesh: class { count = 0; instanceMatrix = { needsUpdate: false }; setMatrixAt() {} dispose() {} },
     };
+    const Wire = class {
+      port1; port2;
+      constructor() {
+        const end = () => ({ onmessage: undefined as ((e: { data: unknown }) => void) | undefined, waiting: [] as unknown[], to: undefined as unknown, close() {}, postMessage(_: unknown) {} });
+        const [a, b] = [end(), end()];
+        for (const [from, to] of [[a, b], [b, a]] as const) from.postMessage = (data) => { const copy = structuredClone(data); if (to.onmessage) to.onmessage({ data: copy }); else to.waiting.push(copy); };
+        this.port1 = a; this.port2 = b;
+      }
+    };
     const windowObj: Record<string, unknown> = {
       name: "",
       AudioContext: function () { audioCount++; return audio; },
@@ -809,8 +733,8 @@ describe("the game runtime and Studio room", () => {
     const trackedTimeout = (fn: () => void, ms?: number) => { const h = setTimeout(fn, ms).unref(); timeouts.add(h); return h; };
     const trackedInterval = (fn: () => void, ms?: number) => { const h = setInterval(fn, ms).unref(); intervals.add(h); return h; };
     const ctx: Record<string, unknown> = {
-      window: windowObj, parent: windowObj, document: dom, localStorage, navigator: { getGamepads: () => opts.pads ?? [] }, THREE, atob,
-      performance: { now: () => nowMs },
+      window: windowObj, parent: windowObj, document: dom, localStorage, navigator: { getGamepads: () => opts.pads ?? [] }, atob, MessageChannel: Wire,
+      performance: { now: () => nowMs, timeOrigin: 0 },
       requestAnimationFrame: (cb: (t: number) => void) => { rafCb = cb; },
       setTimeout: trackedTimeout, clearTimeout: (h: ReturnType<typeof setTimeout>) => { timeouts.delete(h); clearTimeout(h); },
       setInterval: trackedInterval, clearInterval: (h: ReturnType<typeof setInterval>) => { intervals.delete(h); clearInterval(h); },
@@ -819,15 +743,37 @@ describe("the game runtime and Studio room", () => {
       matchMedia: (q: string) => ({ matches: q.includes("coarse") ? Boolean(opts.coarse) : false }),
       getComputedStyle: () => ({ getPropertyValue: () => "" }),
     };
-    const patched = scripts[0]! + `window.DESIGN.depth = ${JSON.stringify(more.depth ?? "2d")};` + scripts[2]!.replace("  window.Zoawu =", "  window.__test = { Z, wake, pause, resume, over, begin, fault, K, W, H, STEP };\n  window.Zoawu =");
-    runInNewContext(patched, ctx);
+    getEl("runtime-code").textContent = inert("runtime-code");
+    const depth = more.depth ?? "3d";
+    runInNewContext(`${scripts[0]!}window.DESIGN.depth = ${JSON.stringify(depth)};${scripts[1]!.replace('  addEventListener("zoawu:try"', '  window.__test = { wake, pause, resume, begin, back, look, faults, ready: () => ready, frames: control.frames, K };\n  addEventListener("zoawu:try"')}`, ctx);
+    const shell = windowObj.__test as { wake: () => void; pause: () => void; resume: () => void; begin: () => void; back: () => boolean; look: () => { phase: string; hands: number; score: number; refused: number }; faults: string[]; ready: () => boolean; frames: () => number[]; K: number };
+    const gameWin: Record<string, unknown> = {};
+    let port!: { onmessage?: (e: { data: unknown }) => void; postMessage: (data: unknown) => void; waiting: unknown[] };
+    const listen = (t: string, fn: (e: unknown) => void) => { const list = gameListeners.get(t) ?? []; list.push(fn); gameListeners.set(t, list); };
+    const gameDom = { documentElement: makeEl("game-root"), getElementById: (id: string) => makeEl(`game-${id}`), createElement: () => ({}), body: { append: () => { if (script) (gameWin.Zoawu as { game: (def: unknown) => void }).game(script); } } };
+    let script: unknown;
+    runInNewContext(inert("runtime-code").replace("  window.Zoawu =", "  window.__test = { Z, fault, W, H, STEP };\n  window.Zoawu ="), {
+      window: gameWin, parent: windowObj, document: gameDom, THREE, performance: ctx.performance,
+      requestAnimationFrame: (cb: (t: number) => void) => { gameRaf = cb; },
+      setTimeout: trackedTimeout, clearTimeout: ctx.clearTimeout, setInterval: trackedInterval, clearInterval: ctx.clearInterval,
+      innerWidth: opts.width ?? 720, innerHeight: opts.height ?? 1280, devicePixelRatio: opts.dpr ?? 1,
+      addEventListener: listen, removeEventListener: (t: string, fn: (e: unknown) => void) => gameListeners.set(t, (gameListeners.get(t) ?? []).filter((f) => f !== fn)), dispatchEvent() {}, Event: class {},
+    });
+    /** Loads the frame, and with it the script of the game. */
+    const open = (def?: unknown) => {
+      script = def;
+      const send = (frame.contentWindow as { postMessage: (data: unknown, to: string, ports: unknown[]) => void }).postMessage;
+      (frame.contentWindow as { postMessage: typeof send }).postMessage = (data, to, ports) => { port = ports[0] as typeof port; send(data, to, ports); for (const waiting of port.waiting.splice(0)) port.onmessage?.({ data: waiting }); };
+      frame.onload!();
+    };
+    const hook = () => gameWin.__test as { Z: Record<string, unknown>; fault: (e: unknown) => void; W: number; H: number; STEP: number };
     const dispatchWin = (t: string, e: unknown = {}) => { for (const fn of winListeners.get(t) ?? []) fn(e); };
     const dispatchDoc = (t: string, e: unknown = {}) => { for (const fn of docListeners.get(t) ?? []) fn(e); };
     const close = () => { for (const h of timeouts) clearTimeout(h); for (const h of intervals) clearInterval(h); };
     return {
-      window: windowObj as { Zoawu: { game: (def: unknown) => void }; __zw: { ready: boolean; faults: string[]; begin: () => void; drawn: () => Promise<boolean>; frames: () => number[]; look: () => { phase: string } }; __test: { Z: Record<string, unknown>; wake: () => void; pause: () => void; resume: () => void; over: (won: boolean) => void; begin: () => void; fault: (e: unknown) => void; K: number; W: number; H: number; STEP: number } },
+      shell, hook, game: async (def: unknown) => { open(def); await vi.waitFor(() => expect(shell.ready()).toBe(true)); }, open, forge: (data: unknown) => port.postMessage(data),
       dom, ctx, getEl, rootEl, audio, audioCount: () => audioCount, oscillated, played, suspended, resumed, disconnected, resized, rendered,
-      stored, dispatchWin, dispatchDoc, setNow: (t: number) => { nowMs = t; }, raf: (t: number) => { nowMs = t; rafCb?.(t); }, close,
+      stored, dispatchWin, dispatchDoc, setNow: (t: number) => { nowMs = t; }, raf: (t: number) => { nowMs = t; rafCb?.(t); gameRaf?.(t); }, close,
     };
   }
 
@@ -835,9 +781,8 @@ describe("the game runtime and Studio room", () => {
     const env = await runtime({ depth: "3d" });
     try {
       const dts: number[] = [];
-      env.window.Zoawu.game({ create() {}, update(_w: unknown, _Z: unknown, dt: number) { dts.push(dt); } });
-      await vi.waitFor(() => expect(env.window.__zw.ready).toBe(true));
-      env.window.__zw.begin();
+      await env.game({ create() {}, update(_w: unknown, _Z: unknown, dt: number) { dts.push(dt); } });
+      env.shell.begin();
       // Ten 300 Hz frames (33.33 ms total) execute exactly two 1/60 s fixed simulation steps.
       env.raf(1000);
       for (let i = 1; i <= 10; i++) env.raf(1000 + (i * 10) / 3);
@@ -845,20 +790,20 @@ describe("the game runtime and Studio room", () => {
       expect(dts[0]).toBeCloseTo(1 / 60, 5);
       expect(dts[1]).toBeCloseTo(1 / 60, 5);
       // Hiding the tab pauses, suspends audio, and prevents a 5-second jump or frame spike on return.
-      env.window.__test.wake();
+      env.shell.wake();
       env.dom.hidden = true;
       env.dispatchDoc("visibilitychange");
-      expect(env.window.__zw.look().phase).toBe("paused");
+      expect(env.shell.look().phase).toBe("paused");
       expect(env.suspended).toHaveBeenCalledTimes(1);
       expect(env.disconnected).toHaveBeenCalled();
       env.dom.hidden = false;
       env.dispatchDoc("visibilitychange");
-      env.window.__test.resume();
+      env.shell.resume();
       expect(env.resumed).toHaveBeenCalledTimes(1);
       env.raf(6033.333);
       expect(dts).toHaveLength(2);
-      expect(Math.max(0, ...env.window.__zw.frames())).toBeLessThan(100);
       env.raf(6050);
+      expect(Math.max(0, ...env.shell.frames())).toBeLessThan(100);
       expect(dts).toHaveLength(3);
     } finally {
       env.close();
@@ -869,16 +814,15 @@ describe("the game runtime and Studio room", () => {
     const env = await runtime({ depth: "3d" });
     try {
       let steps = 0;
-      env.window.Zoawu.game({ create() {}, update(w: { camera: { position: { x: number } } }, Z: { W: number }, dt: number) {
+      await env.game({ create() {}, update(w: { camera: { position: { x: number } } }, Z: { W: number }, dt: number) {
         expect(Z.W).toBe(720);
         expect(w.camera.position.x).toBeCloseTo(steps / 60, 9);
         steps++;
         w.camera.position.x += dt;
       } });
-      await vi.waitFor(() => expect(env.window.__zw.ready).toBe(true));
-      env.window.__zw.begin();
+      env.shell.begin();
       for (let i = 0; i <= hz; i++) env.raf(1000 + i * 1000 / hz);
-      expect(env.window.__zw.faults).toEqual([]);
+      expect(env.shell.faults).toEqual([]);
       expect(steps).toBe(60);
       const lead = Math.ceil(hz / 60);
       for (let i = lead + 1; i <= hz; i++) expect(env.rendered.mock.calls[i]![0] - env.rendered.mock.calls[i - 1]![0]).toBeCloseTo(1 / hz, 9);
@@ -891,9 +835,8 @@ describe("the game runtime and Studio room", () => {
     const env = await runtime({ depth: "3d" });
     try {
       let step = 0;
-      env.window.Zoawu.game({ create() {}, update(w: { camera: { position: { x: number } } }) { w.camera.position.x = ++step % 2 ? 0 : 30; } });
-      await vi.waitFor(() => expect(env.window.__zw.ready).toBe(true));
-      env.window.__zw.begin();
+      await env.game({ create() {}, update(w: { camera: { position: { x: number } } }) { w.camera.position.x = ++step % 2 ? 0 : 30; } });
+      env.shell.begin();
       for (let i = 0; i <= 60; i++) env.raf(1000 + (i * 1000) / 144);
       expect(step).toBeGreaterThan(20);
       expect(new Set(env.rendered.mock.calls.map((c) => Math.round(c[0] as number)))).toEqual(new Set([0, 30]));
@@ -906,8 +849,9 @@ describe("the game runtime and Studio room", () => {
     const gate = Promise.withResolvers<Buffer>();
     const env = await runtime({ sounds: [croak] }, { coarse: true, takes: { croak: { wav: wav(0.2).toString("base64"), model: "m", license: "apache_2_0", sha256: "h" } }, decodeGate: gate.promise });
     try {
-      const Z = env.window.__test.Z as { keys: Record<string, boolean>; pointer: { x: number; y: number; down: boolean }; on: (k: string, fn: (...a: unknown[]) => void) => void; pad: (n: string[]) => void; sound: (n: string) => void };
-      env.window.__zw.begin();
+      await env.game({ create() {}, update() {} });
+      const Z = env.hook().Z as { keys: Record<string, boolean>; pointer: { x: number; y: number; down: boolean }; on: (k: string, fn: (...a: unknown[]) => void) => void; pad: (n: string[]) => void; sound: (n: string) => void; win: () => void };
+      env.shell.begin();
       // Sound never starts before a user gesture.
       Z.sound("tap");
       expect(env.audioCount()).toBe(0);
@@ -938,7 +882,7 @@ describe("the game runtime and Studio room", () => {
       stage.dispatch("pointerdown", { pointerId: 3, isPrimary: true, pointerType: "touch", button: 0, clientX: 100, clientY: 100 });
       stage.dispatch("pointermove", { pointerId: 3, isPrimary: true, pointerType: "touch", clientX: -500, clientY: 5000 });
       expect(Z.pointer.x).toBe(0);
-      expect(Z.pointer.y).toBe(env.window.__test.H);
+      expect(Z.pointer.y).toBe(env.hook().H);
       stage.dispatch("pointercancel", { pointerId: 3, isPrimary: true, clientX: -500, clientY: 5000 });
       expect(Z.pointer.down).toBe(false);
       expect(taps).toHaveLength(1);
@@ -958,11 +902,11 @@ describe("the game runtime and Studio room", () => {
       await vi.waitFor(() => expect(env.played).toHaveBeenCalledTimes(1));
       expect(env.played).toHaveBeenCalledWith(wav(0.2));
 
-      Z.on("drag", () => env.window.__test.over(true));
+      Z.on("drag", () => Z.win());
       stage.dispatch("pointerdown", { pointerId: 4, isPrimary: true, pointerType: "mouse", button: 0, clientX: 100, clientY: 100 });
       stage.dispatch("pointermove", { pointerId: 4, isPrimary: true, pointerType: "mouse", clientX: 200, clientY: 100 });
-      expect(env.window.__zw.look().phase).toBe("over");
-      expect(env.window.__zw.faults).toEqual([]);
+      expect(env.shell.look().phase).toBe("over");
+      expect(env.shell.faults).toEqual([]);
     } finally {
       env.close();
     }
@@ -972,10 +916,8 @@ describe("the game runtime and Studio room", () => {
     const pad = { connected: true, buttons: Array.from({ length: 16 }, () => ({ pressed: false })), axes: [0, 0] };
     const env = await runtime({ levels: 3, depth: "3d" }, { pads: [pad] });
     try {
-      const Z = env.window.__test.Z as { stage: number; win: (stars?: number) => void; lose: () => void; keys: Record<string, boolean> };
-      const zw = env.window.__zw as typeof env.window.__zw & { back: () => boolean };
-      env.window.Zoawu.game({ create() {}, update() {} });
-      await vi.waitFor(() => expect(zw.ready).toBe(true));
+      await env.game({ create() {}, update() {} });
+      const Z = env.hook().Z as { stage: number; win: (stars?: number) => void; lose: () => void; keys: Record<string, boolean> }, zw = env.shell;
       const phase = () => zw.look().phase;
       zw.begin();
       expect(Z.stage).toBe(1);
@@ -1011,41 +953,68 @@ describe("the game runtime and Studio room", () => {
     }
   });
 
-  it("keeps best score when storage refuses writes, renders sharply on dense/zero screens, and surfaces faults and blank draws", async () => {
-    const dense = await runtime({ shape: "landscape", pixel: true }, { width: 1440, height: 900, dpr: 2, refuseWrites: true, blankCanvas: true });
-    const zero = await runtime({ depth: "3d" }, { width: 0, height: 0, blankCanvas: true });
+  it("keeps best score when storage refuses writes, renders sharply on dense/zero screens, and surfaces faults", async () => {
+    const dense = await runtime({ shape: "landscape", pixel: true }, { width: 1440, height: 900, dpr: 2, refuseWrites: true });
+    const zero = await runtime({}, { width: 0, height: 0 });
     const noStart = await runtime();
     try {
-      expect(dense.window.__test.K).toBe(2.5);
+      await dense.game({ create() {}, update() {} });
+      expect(dense.shell.K).toBe(2.5);
       expect(dense.rootEl.classes.has("pixel")).toBe(true);
       // Storage refuses setItem while getItem returns null: best score still stays for the session.
-      const Z = dense.window.__test.Z as { add: (n: number) => void; best: number };
-      dense.window.__zw.begin();
+      const Z = dense.hook().Z as { add: (n: number) => void; lose: () => void; best: number };
+      dense.shell.begin();
       Z.add(42);
-      dense.window.__test.over(false);
+      Z.lose();
       expect(Z.best).toBe(42);
-      // Standalone fault shows #fault banner and stops play.
-      dense.window.__zw.begin();
+      // A fault shows the #fault banner and stops play.
+      dense.shell.begin();
+      expect(Z.best).toBe(42);
       Z.add(17);
-      dense.window.__test.fault(new Error("broken step"));
+      dense.hook().fault(new Error("broken step"));
       expect(dense.getEl("fault").hidden).toBe(false);
       expect(dense.getEl("fault").textContent).toContain("broken step");
-      expect(dense.window.__zw.look().phase).toBe("paused");
-      dense.window.__test.resume();
-      expect(dense.window.__zw.look()).toMatchObject({ phase: "play", round: 2, score: 17 });
+      expect(dense.shell.look().phase).toBe("paused");
+      dense.shell.resume();
+      expect(dense.shell.look()).toMatchObject({ phase: "play", round: 2, score: 17 });
 
-      expect(Number.isFinite(zero.window.__test.W) && zero.window.__test.W > 0).toBe(true);
-      expect(Number.isFinite(zero.window.__test.H) && zero.window.__test.H > 0).toBe(true);
-      zero.window.Zoawu.game({ create() {}, update() {} });
-      await vi.waitFor(() => expect(zero.window.__zw.ready).toBe(true));
-      expect(await zero.window.__zw.drawn()).toBe(false);
-      // Load without Zoawu.game reports a fault.
-      noStart.dispatchWin("load");
-      expect(noStart.window.__zw.faults[0]).toMatch(/did not start/i);
+      await zero.game({ create() {}, update() {} });
+      expect(Number.isFinite(zero.hook().W) && zero.hook().W > 0).toBe(true);
+      expect(Number.isFinite(zero.hook().H) && zero.hook().H > 0).toBe(true);
+      // A script that never calls Zoawu.game is a fault.
+      noStart.open();
+      expect(noStart.shell.faults[0]).toMatch(/did not start/i);
     } finally {
       dense.close();
       zero.close();
       noStart.close();
+    }
+  });
+
+  it("gives a game back what it kept, and lets it say only what Z can say, about the round that is played", async () => {
+    const env = await runtime({ goals: [{ say: "Ten coins", stat: "coins", count: 10 }] });
+    env.stored.set("sky-hop.own.skin", '"red"');
+    try {
+      await env.game({ create() {}, update() {} });
+      const Z = env.hook().Z as { save: (key: string, value: unknown) => void; load: (key: string) => unknown; add: (n: number) => void };
+      expect(Z.load("skin")).toBe("red"); // kept by a version of the game that wrote to the disk itself
+      expect(Z.load("none")).toBeNull();
+      Z.save("skin", { hat: 2 });
+      expect([Z.load("skin"), env.stored.get("sky-hop.own.skin")]).toEqual([{ hat: 2 }, '{"hat":2}']);
+      expect(() => Z.save("big", "x".repeat(100_001))).toThrow("too much");
+
+      env.shell.begin();
+      Z.add(3);
+      const round = 1, before = env.shell.look();
+      for (const wrong of [null, "win", 7, {}, { say: "over", round }, { say: "begin", round }, { say: "constructor", round }, { say: "__proto__", round }, { say: "tell", round, score: "9", level: 1, lives: null }, { say: "tell", round, score: Infinity, level: 1, lives: null },
+        { say: "win", round, stars: "3" }, { say: "news", frames: ["x"], things: 1, calls: 1, heat: 0 }, { say: "flash", round, color: "url(https://example.com/)" }, { say: "pad", round, names: ["left", '"><img>'] }, { say: "save", key: "a", text: "{" },
+        { say: "seen", id: 999, time: 0, seen: "{}" }, { say: "marked", x: 0, y: 0, near: [], picture: "https://example.com/a.jpg" }, { say: "marked", x: 0, y: 0, near: ["nobody pointed"], picture: "data:image/jpeg;base64,AAAA" }]) env.forge(wrong);
+      expect(env.shell.look()).toEqual({ ...before, refused: 18 });
+      // What comes late, about a round that is over or one that never was, changes nothing.
+      for (const other of [0, 2]) env.forge({ say: "win", round: other, stars: 3 });
+      expect(env.shell.look()).toMatchObject({ phase: "play", score: 3, refused: 18 });
+    } finally {
+      env.close();
     }
   });
 
@@ -1069,7 +1038,7 @@ describe("the game runtime and Studio room", () => {
     expect(chatTsx).toContain("It was stopped before it was done.");
     expect(partsTsx).toContain('querySelector("input")?.disabled');
     // Notch-safe pad, scrollable landscape card, and pixelated canvas CSS.
-    expect(shellCss).toContain(".pixel #stage canvas { image-rendering: pixelated; }");
+    expect(readFileSync("packages/engine-adapters/templates/web-game/shell.js", "utf8")).toContain(".pixel canvas{image-rendering:pixelated}");
     expect(shellCss).toMatch(/#pad\s*\{[^}]*safe-area-inset-left/);
     expect(shellCss).toMatch(/#card\s*\{[^}]*overflow-y:\s*auto/);
   });
@@ -1084,7 +1053,7 @@ describe("the script of a light game", () => {
     expect(await codeProblems(game)).toEqual([]);
     expect((await codeProblems({ ...game, code: `${FLAT}\nlet = ;` }))[0]).toContain("Line");
     expect(await codeProblems({ code: "const update = 1;", design: design({ art: ["no-such-thing"], goals: [{ say: "Ten stars", stat: "stars", count: 10 }] }) })).toEqual([
-      expect.stringContaining("never called"), expect.stringContaining("no bot"), expect.stringContaining("no ready picture"), expect.stringContaining("never shows it"), expect.stringContaining('Z.count("stars")'),
+      expect.stringContaining("never called"), expect.stringContaining("no bot"), expect.stringContaining("no observe(Z)"), expect.stringContaining("no ready picture"), expect.stringContaining("never shows it"), expect.stringContaining('Z.count("stars")'),
     ]);
   });
   it("begins from what is known of its kind, in English and Turkish", () => {

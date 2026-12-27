@@ -47,3 +47,33 @@ export const ArcadeDesignSchema = z.object({
   }),
 });
 export type ArcadeDesign = z.infer<typeof ArcadeDesignSchema>;
+
+/** Raised when what the player of a light game sees or may answer changes its meaning. */
+export const ARCADE_PLAYER_VERSION = 1;
+export const ARCADE_KEYS = ["left", "right", "up", "down", "action", "other"] as const;
+const Key = z.enum(ARCADE_KEYS);
+const Point = z.tuple([z.number(), z.number()]);
+const Whole = z.number().int();
+
+/**
+ * What the game's own player sees when it is asked: a copy, as plain data. The shell of the game says what stands outside
+ * `seen`; `seen` and `time` are what the script lays open with observe(Z), and `score`, `level` and `lives` what it claims.
+ */
+export const BotObservationSchema = z.strictObject({
+  v: z.literal(ARCADE_PLAYER_VERSION),
+  W: Whole.positive(), H: Whole.positive(),
+  round: Whole.nonnegative(), stage: Whole.nonnegative(), time: z.number(),
+  score: z.number(), best: z.number(), level: z.number(), lives: z.number().nullable(),
+  goals: z.array(z.strictObject({ stat: z.string(), count: z.number(), of: z.number() })),
+  keys: z.strictObject(Object.fromEntries(ARCADE_KEYS.map((name) => [name, z.boolean()])) as Record<(typeof ARCADE_KEYS)[number], z.ZodBoolean>),
+  pointer: z.strictObject({ x: z.number(), y: z.number(), down: z.boolean() }),
+  seen: z.json(),
+});
+export type BotObservation = z.infer<typeof BotObservationSchema>;
+
+/** What a hand can do, and all that the game's own player may answer. Points are in those of the picture. */
+export const BotActionSchema = z.strictObject({
+  tap: Point, press: z.union([Point, z.literal(false)]), move: Point, drag: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  swipe: z.enum(["left", "right", "up", "down"]), key: Key, hold: z.array(Key).max(ARCADE_KEYS.length),
+}).partial();
+export type BotAction = z.infer<typeof BotActionSchema>;

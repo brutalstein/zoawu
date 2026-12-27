@@ -45,10 +45,12 @@ it.runIf(wanted)("has a browser to look with", () => expect(browser).toBeDefined
 
 const picture = Buffer.from(PIXEL, "base64");
 const changes: Array<{ why: string; pictures: number }> = [];
+/** The game speaks to the Studio past its shell. */
+const FORGED = 'walls = []; for (const to of [parent, parent.parent]) for (const said of [{ zoawu: "fault", text: "forged by the game" }, { zoawu: "mark", x: 0.5, y: 0.5, near: ["forged"], picture: "data:image/jpeg;base64,AAAA" }]) to.postMessage(said, "*");';
 /** Hands that make a light game at once. */
 const LIGHT: Partial<ArcadeHands> = {
   ask: async () => [{ ask: "How does a round go?", options: ["Endless", "Level by level"] }],
-  write: async () => ({ design: design({ goals: [{ say: "Pass 50 walls", stat: "walls", count: 50 }] }), code: FLAT.replace("Z.add(1);", 'Z.add(1); Z.count("walls");') }),
+  write: async () => ({ design: design({ goals: [{ say: "Pass 50 walls", stat: "walls", count: 50 }] }), code: FLAT.replace("Z.add(1);", 'Z.add(1); Z.count("walls");').replace("walls = [];", FORGED) }),
   change: async (_, old, why, __, pictures) => (changes.push({ why, pictures: pictures?.length ?? 0 }), old),
   play: async () => ({ faults: [], told: "Best score 7", pictures: [{ name: "phone-2-play", jpeg: picture }] }),
   android: () => ({ missing: "the Android SDK" }),
@@ -436,7 +438,11 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await frame.getByRole("button", { name: "Play", exact: true }).click();
     await frame.locator("#card").waitFor({ state: "hidden" });
     expect(await page.locator("iframe").getAttribute("sandbox")).toBe("allow-scripts");
+    expect(await frame.locator("#stage iframe").getAttribute("sandbox")).toBe("allow-scripts");
     await page.getByRole("button", { name: /Web page/ }).waitFor();
+    // What the game says past its shell is heard by nobody.
+    expect(await page.getByText("forged").count()).toBe(0);
+    expect(await page.getByRole("list", { name: "Attached files" }).count()).toBe(0);
     if (process.env.ZOAWU_SHOTS) await page.waitForTimeout(1200).then(() => page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/light.png` }));
     const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: /Web page/ }).click()]);
     expect(file.suggestedFilename()).toBe("sky-hop.html");
