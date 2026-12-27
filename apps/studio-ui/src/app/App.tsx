@@ -326,6 +326,9 @@ export function App() {
               onSelect={(id) => go("create", id)}
               refresh={refresh}
               notify={setNotice}
+              minds={minds}
+              picked={ready.toolset?.picks.writing}
+              open={openIn}
             />
           ) : view === "library" ? (
             <Library key={ready.id} projectId={ready.id} assets={ready.assets} open={openIn} refresh={refresh} />

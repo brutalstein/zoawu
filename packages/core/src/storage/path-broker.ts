@@ -183,13 +183,14 @@ export class SafePathBroker {
 }
 
 /**
- * Atomic file write with Windows EPERM/EACCES/EBUSY rename retry
+ * Atomic file write. The bytes reach the disk before the new name does, so that a power cut leaves the old file or the
+ * new one and never an empty one. With Windows EPERM/EACCES/EBUSY rename retry
  * (pattern acknowledged from OhMyGame Apache-2.0 in NOTICE).
  */
 export function writeFileAtomicSync(filePath: string, data: string | Buffer, { ownerOnly = false } = {}): void {
   mkdirSync(path.dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tempPath, ownerOnly && process.platform === "win32" ? "" : data, { flag: "wx", mode: ownerOnly ? 0o600 : 0o666 });
+  writeFileSync(tempPath, ownerOnly && process.platform === "win32" ? "" : data, { flag: "wx", mode: ownerOnly ? 0o600 : 0o666, flush: true });
   try {
     if (ownerOnly && process.platform === "win32") {
       const powershell = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -202,7 +203,7 @@ export function writeFileAtomicSync(filePath: string, data: string | Buffer, { o
         "$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($owner, 'FullControl', 'Allow'))",
         "[System.IO.File]::SetAccessControl($file, $acl)",
       ].join("; ")], { env: { ...process.env, ZOAWU_PRIVATE_FILE: tempPath }, windowsHide: true, timeout: 60_000 });
-      writeFileSync(tempPath, data);
+      writeFileSync(tempPath, data, { flush: true });
     }
     for (let attempt = 0; ; attempt++) {
       try {

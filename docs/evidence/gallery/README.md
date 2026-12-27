@@ -37,6 +37,24 @@ These films show the stills of a trial one after another, two a second. They are
 - [Body mechanics, 23 December](video/body-mechanics-dec23.mp4)
 - [A MetaHuman speaks a line](video/agent-speaks-silent.mp4) and [waits](video/agent-waits.mp4). The sound is left out, because the rights of that voice are not settled.
 
+## Create by words
+
+![The room for objects by words](studio/create-your-words-stand-in.webp)
+
+Taken in the browser test of 26 December. The programs that draw and shape were stand-ins: the green pictures and the barrel show how the room works, not what the models make.
+
+![A chest: the drawing, the changed drawing and four sides of the model](studio/create-chest.webp)
+
+Made on 27 December with the true programs, from Turkish words. First the drawing, then the same drawing after "a golden skull" was asked for on the painted side, then the model at 512, seen from four sides in Blender. The skull is where it was painted. The program could not see the other sides and made them up: one has a golden ornament that nobody asked for, and the lock sits on another side.
+
+![A diving helmet from four sides](studio/create-helmet.webp)
+
+A helmet from words, made on 27 December: 295,744 triangles, nearly 14 minutes. Rivets, wear and glass are there. The two small holes at its side are a flaw.
+
+![The same chest at 512 above and at 1024 below](studio/create-chest-512-and-1024.webp)
+
+The chest was first made at 512, in under three minutes. Since 27 December models are made at 1024, which the lower row shows: the shape is much finer, the grain of the wood a little softer. That took 9 minutes.
+
 ## Other lands
 
 Rendered to look at the place. No mission was played to its end there.

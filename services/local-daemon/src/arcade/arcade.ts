@@ -98,6 +98,7 @@ export class Arcade {
     const root = this.root(projectId), kept = this.kept(root), game = this.game(root);
     const rawTalk = this.talks.get(projectId) ?? kept.state.talk;
     const state: ArcadeState = { ...kept.state, talk: rawTalk };
+    if (kept.lost) state.problem = "What was said about this game cannot be read any more. The game itself is still there.";
     const queued = this.next.has(projectId, ID);
     if (state.now && !this.busy(projectId)) {
       const stopped = state.problem ?? "It was stopped before it was done.";
@@ -263,9 +264,14 @@ export class Arcade {
     return talk;
   }
 
-  private kept(root: SafePathBroker): { state: ArcadeState; version: number } {
-    const file = root.resolveRelative(`${HOME}/state.json`);
-    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { state: ArcadeState; version: number } : { state: { now: null, went: [], problem: null }, version: 0 };
+  private kept(root: SafePathBroker): { state: ArcadeState; version: number; lost?: boolean } {
+    const file = root.resolveRelative(`${HOME}/state.json`), none = { state: { now: null, went: [], problem: null }, version: 0 };
+    if (!existsSync(file)) return none;
+    try {
+      return JSON.parse(readFileSync(file, "utf8")) as { state: ArcadeState; version: number };
+    } catch {
+      return { ...none, lost: true };
+    }
   }
   private keep(root: SafePathBroker, state: ArcadeState, grown = false): void {
     mkdirSync(root.resolveRelative(HOME), { recursive: true });
@@ -275,8 +281,12 @@ export class Arcade {
   private game(root: SafePathBroker): ArcadeGame | undefined {
     const whole = root.resolveRelative(`${HOME}/game.json`);
     if (existsSync(whole)) {
-      const parsed = JSON.parse(readFileSync(whole, "utf8")) as { design?: unknown; code?: unknown };
-      if (typeof parsed.code === "string") return { design: ArcadeDesignSchema.parse(parsed.design), code: parsed.code };
+      try {
+        const parsed = JSON.parse(readFileSync(whole, "utf8")) as { design?: unknown; code?: unknown };
+        if (typeof parsed.code === "string") return { design: ArcadeDesignSchema.parse(parsed.design), code: parsed.code };
+      } catch {
+        // The same game lies next to it in two files.
+      }
     }
     const [design, code] = ["design.json", "game.js"].map((name) => root.resolveRelative(`${HOME}/${name}`));
     return existsSync(design!) && existsSync(code!) ? { design: ArcadeDesignSchema.parse(JSON.parse(readFileSync(design!, "utf8"))), code: readFileSync(code!, "utf8") } : undefined;

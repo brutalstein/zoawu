@@ -55,7 +55,7 @@ Zoawu is a local game studio. It writes a mission from a description, lays out t
 
 ![The Create room of the Studio](docs/images/studio-create.webp)
 
-*Create: props built to size by Blender on your computer.*
+*Create: props built to size by Blender on your computer. Under "Your words" you describe any object, change what you do not like by words or by painting over it, and put the model into a place of your game.*
 
 ## How it works
 
@@ -131,13 +131,16 @@ The automated tests run offline, without accounts or keys, on Windows and Linux:
 - **The frame rate does not hold 60.** In the editor build at 1280×720, fifteen tests of three missions averaged 51 to 75 frames per second on the laptop above, and one frame in a hundred took 23 to 33 ms or longer. The packed game averaged 70. At 2560×1600 it reached 60 only with an internal resolution of 42 %.
 - **Music is not judged by ear.** Zoawu measures level, clipping and the join of a loop, not whether the music is good.
 - **The recorded voices are for non-commercial use.** The model that spoke the lines above does not allow commercial releases. Zoawu blocks them in the Unity release bundle, and says so beside the Windows build of an Unreal mission. VoxCPM2 (Apache-2.0) can take its place from the *Tools* room.
-- **Four makers are not proven yet.** The programs for voices (VoxCPM2), sound effects (MOSS-SoundEffect 2), pictures (Z-Image Turbo) and shapes (TRELLIS.2) are connected and tested with stand-ins only. What they make has not been judged.
+- **Two makers are not proven yet.** The programs for voices (VoxCPM2) and sound effects (MOSS-SoundEffect 2) are connected and tested with stand-ins only. What they make has not been judged.
+- **Models by words are tried on three objects.** A helmet, a barrel and a chest came out well on the laptop above. A model takes nine to fourteen minutes at the present fineness. The model is made from one picture, so the sides that it does not show are made up, and coloured glass turned black. None of the three has stood in an Unreal mission yet.
 
 The Unity path and its gaps are described in [docs/status.md](docs/status.md).
 
 ## Quick start
 
-Windows, [Node.js 24](https://nodejs.org) or later and pnpm. No account or key is needed to open the Studio.
+Windows and [Node.js 24](https://nodejs.org) or later. Double-click `zoawu.bat`: it gets the parts, builds them, starts Zoawu and opens the Studio in your browser. Close its window to stop. No account or key is needed.
+
+The same by hand, with pnpm:
 
 ```powershell
 pnpm install

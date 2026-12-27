@@ -38,8 +38,8 @@ export class Models {
       .map(({ id, name, size, picture }) => ({ id, name, size, picture }));
   }
 
-  /** Takes a model in. The same file a second time is the same model. `size` is its longest side in cm, `picture` shows it, and `made` says what made it here. */
-  bring(projectId: string, given: string, glb: Buffer, { size, picture, made: by }: { size?: number; picture?: Buffer; made?: { license: string; by: string[]; words: string } } = {}): OwnModel {
+  /** Takes a model in. The same file a second time is the same model. `size` is its longest side in cm, or its width, depth and height, `picture` shows it, and `made` says what made it here. */
+  bring(projectId: string, given: string, glb: Buffer, { size, picture, made: by }: { size?: number | readonly number[]; picture?: Buffer; made?: { license: string; by: string[]; words: string } } = {}): OwnModel {
     const root = this.engine.getProjectPathBroker(projectId);
     const name = given.replace(/\.glb$/i, "").replace(/[_\s]+/g, " ").trim().slice(0, 60) || "Model";
     const sha256 = createHash("sha256").update(glb).digest("hex");
@@ -47,7 +47,7 @@ export class Models {
     let id = `${OWN}${slug}`;
     for (let n = 2; existsSync(root.resolveRelative(`Scans/${id}/source.json`)) || existsSync(root.resolveRelative(imported(id))); n++) {
       const old = existsSync(root.resolveRelative(`Scans/${id}/source.json`)) && this.read(root, id);
-      if (old && old.sha256 === sha256) return { id, name: old.name, size: old.size, picture: old.picture };
+      if (old && old.sha256 === sha256 && fits(old.size, size)) return { id, name: old.name, size: old.size, picture: old.picture };
       id = `${OWN}${slug}-${n}`;
     }
     const made = take(id, glb, size);
@@ -60,6 +60,34 @@ export class Models {
     write("source.json", `${JSON.stringify({ ...origin, name, sha256, size: made.size, brought_at: new Date().toISOString() }, null, 1)}\n`);
     if (picture) write("picture.webp", picture);
     return { id, name, size: made.size, picture: picture !== undefined };
+  }
+
+  /** The model as one file, as it stands in the game. */
+  glb(projectId: string, id: string): Buffer {
+    this.file(projectId, id);
+    const read = (end: string) => readFileSync(this.engine.getProjectPathBroker(projectId).resolveRelative(`Scans/${id}/${id}.${end}`));
+    const gltf = JSON.parse(read("gltf").toString("utf8")) as Gltf, bin = read("bin");
+    const { uri: _beside, ...buffer } = gltf.buffers![0]!;
+    const text = Buffer.from(JSON.stringify({ ...gltf, buffers: [buffer] }));
+    const full = (part: Buffer, by: string) => Buffer.concat([part, Buffer.alloc((4 - (part.length % 4)) % 4, by)]);
+    const [json, body] = [full(text, " "), full(bin, "\0")];
+    const head = (...n: number[]) => Buffer.from(new Uint32Array(n).buffer);
+    return Buffer.concat([head(0x46546c67, 2, 28 + json.length + body.length, json.length, 0x4e4f534a), json, head(body.length, 0x004e4942), body]);
+  }
+
+  /** The same model as another one with these sides in cm. What is known of it stays true. */
+  resize(projectId: string, id: string, size: readonly number[]): OwnModel {
+    const glb = this.glb(projectId, id);
+    const { name, picture, source, license, by, words } = this.read(this.engine.getProjectPathBroker(projectId), id);
+    return this.bring(projectId, name, glb, {
+      size, ...(picture && { picture: this.picture(projectId, id).bytes }),
+      ...(source === MADE_HERE && license && by && this.untouched(projectId, id) && { made: { license, by, words: words ?? "" } }),
+    });
+  }
+  /** Only what this computer made and nobody has changed since is known to be free. */
+  private untouched(projectId: string, id: string): boolean {
+    const root = this.engine.getProjectPathBroker(projectId);
+    return this.read(root, id).model_sha256 === createHash("sha256").update(readFileSync(root.resolveRelative(`Scans/${id}/${id}.bin`))).digest("hex");
   }
 
   remove(projectId: string, id: string, trash: Trash): Removed {
@@ -87,7 +115,7 @@ export class Models {
   }
 
   private read(root: SafePathBroker, id: string) {
-    let facts = { name: id.slice(OWN.length), size: [0, 0, 0], sha256: "", brought_at: "" };
+    let facts: { name: string; size: number[]; sha256: string; brought_at: string; source?: string; license?: string; by?: string[]; words?: string; model_sha256?: string } = { name: id.slice(OWN.length), size: [0, 0, 0], sha256: "", brought_at: "" };
     try {
       facts = { ...facts, ...JSON.parse(readFileSync(root.resolveRelative(`Scans/${id}/source.json`), "utf8")) as Partial<typeof facts> };
     } catch {
@@ -97,8 +125,12 @@ export class Models {
   }
 }
 
+/** Whether a model has the size that is asked for, to the full cm. */
+const fits = (now: readonly number[], size?: number | readonly number[]) =>
+  size === undefined || (typeof size === "number" ? Math.abs(Math.max(...now) - size) < 1 : now.every((side, i) => Math.abs(side - size[i]!) < 1));
+
 /** One .glb as one upright thing with its foot in the middle at zero. */
-function take(id: string, glb: Buffer, size?: number): { gltf: Gltf; bin: Buffer; size: number[] } {
+function take(id: string, glb: Buffer, size?: number | readonly number[]): { gltf: Gltf; bin: Buffer; size: number[] } {
   if (glb.length < 20 || glb.readUInt32LE(0) !== 0x46546c67 || glb.readUInt32LE(4) !== 2) throw new Error("This is not a .glb file. Export the model as GLB (glTF 2.0) and bring that.");
   const chunk = (at: number) => {
     const long = glb.readUInt32LE(at);
@@ -117,9 +149,10 @@ function take(id: string, glb: Buffer, size?: number): { gltf: Gltf; bin: Buffer
   try {
     let made = assemble(id, still, bin, [], true);
     if (size && made.parts.length === 1) {
-      const nodes = still.nodes ?? [], by = size / Math.max(...made.parts[0]!.size);
+      const nodes = still.nodes ?? [], now = made.parts[0]!.size;
+      const [w, d, h] = now.map((side, i) => (typeof size === "number" ? size / Math.max(...now) : size[i]! / Math.max(side, 0.01))) as [number, number, number];
       const roots = still.scenes?.[still.scene ?? 0]?.nodes ?? nodes.map((_, n) => n);
-      made = assemble(id, { ...still, nodes: [...nodes, { children: roots, scale: [by, by, by] }], scenes: [{ nodes: [nodes.length] }], scene: 0 }, bin, [], true);
+      made = assemble(id, { ...still, nodes: [...nodes, { children: roots, scale: [w, h, d] }], scenes: [{ nodes: [nodes.length] }], scene: 0 }, bin, [], true);
     }
     if (made.parts.length !== 1) throw new Error("empty");
     made.gltf.buffers![0]!.uri = `${id}.bin`;

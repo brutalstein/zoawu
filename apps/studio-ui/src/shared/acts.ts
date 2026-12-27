@@ -53,6 +53,10 @@ export const modelActs = (projectId: string, { id }: { id: string }, { after }: 
   { label: "Remove", icon: Trash, removes: true, do: () => discard(projectId, { what: "model", of: id }, after) },
 ];
 
+export const designActs = (projectId: string, { id }: { id: string }, { after }: Around): Acts => [
+  { label: "Remove", icon: Trash, removes: true, do: () => discard(projectId, { what: "design", of: id }, after) },
+];
+
 export const propActs = (projectId: string, id: string, { after, open }: Around): Acts => [
   goTo(id.replaceAll("_", " "), open),
   { label: "Remove", icon: Trash, removes: true, do: () => discard(projectId, { what: "prop", of: id }, after) },

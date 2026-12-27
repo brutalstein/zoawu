@@ -564,7 +564,7 @@ export const arcadeApi = {
 };
 
 export interface Thing {
-  what: "mission" | "place" | "person" | "scene" | "model" | "prop";
+  what: "mission" | "place" | "person" | "scene" | "model" | "design" | "prop";
   of: string;
 }
 export interface Removed extends Thing {
@@ -645,6 +645,46 @@ export interface Makings {
   making: Making[];
 }
 
+/** A thing on its way from words to a model, with every picture of it. */
+export interface DesignStep {
+  n: number;
+  /** The picture it was changed from. */
+  from?: number;
+  words: string;
+  /** What was made of it, the newest last. */
+  models: string[];
+  /** It goes back to a picture of the person's own. */
+  own: boolean;
+}
+export interface Design {
+  id: string;
+  name: string;
+  words: string;
+  /** The longest side in cm. */
+  size: number;
+  steps: DesignStep[];
+  work?: { now: "waits" | "words" | "picture" | "shape"; problem?: string };
+}
+export interface Designs {
+  can: { draw: boolean; change: boolean; shape: boolean };
+  designs: Design[];
+}
+/** Who puts the words so that the program that draws understands them best. Nobody has to. */
+type Helper = { tool?: string; model?: string | undefined };
+const designRoute = (projectId: string, at = "") => `/v1/projects/${projectId}/designs${at}`;
+const designAsk = <T = Designs>(projectId: string, at: string, body: object) => request<T>(designRoute(projectId, at), { method: "POST", body: JSON.stringify(body) });
+export const designApi = {
+  list: (projectId: string) => request<Designs>(designRoute(projectId)),
+  create: (projectId: string, wish: Helper & { words: string; size: number; picture?: string }) => designAsk<Designs & { id: string }>(projectId, "", wish),
+  draw: (projectId: string, id: string, by: Helper) => designAsk(projectId, `/${id}/draw`, by),
+  /** `mask`: a PNG in base64, white where it may change. */
+  change: (projectId: string, id: string, ask: Helper & { from: number; words: string; mask?: string }) => designAsk(projectId, `/${id}/change`, ask),
+  shape: (projectId: string, id: string, ask: { from: number; size: number }) => designAsk(projectId, `/${id}/shape`, ask),
+  resize: (projectId: string, id: string, ask: { model: string; size: number[] }) => designAsk<Designs & { model: string }>(projectId, `/${id}/size`, ask),
+  stop: (projectId: string, id: string) => designAsk(projectId, `/${id}/stop`, {}),
+  picture: (projectId: string, id: string, n: number) => fileOf(designRoute(projectId, `/${id}/pictures/${n}`), id),
+};
+
 const worldRoute = roomRoute("world");
 
 export const worldApi = {
@@ -672,6 +712,7 @@ export const worldApi = {
     request<{ making: Making }>(`/v1/projects/${projectId}/models/make`, { method: "POST", body: JSON.stringify(wish) }),
   dropMaking: (projectId: string, id: string) => request<Makings>(`/v1/projects/${projectId}/models/make/${id}`, { method: "DELETE" }),
   modelPicture: (projectId: string, id: string) => fileOf(`/v1/projects/${projectId}/models/${id}/picture`, id),
+  modelFile: async (projectId: string, id: string) => (await fileOf(`/v1/projects/${projectId}/models/${id}/glb`, id)).arrayBuffer(),
   keepModelPicture: (projectId: string, id: string, picture: Blob) =>
     request<unknown>(`/v1/projects/${projectId}/models/${id}/picture`, { method: "PUT", body: picture, headers: { "content-type": "image/webp" } }),
   library: (kind: "things" | "surfaces") => request<{ cards: LibraryCard[] }>(`/v1/library?kind=${kind}`),

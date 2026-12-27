@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -212,13 +212,18 @@ export class ZoawuDatabase {
       mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
     }
     this.db = new DatabaseSync(dbPath);
-    this.db.exec("PRAGMA foreign_keys = ON;");
-    this.db.exec("PRAGMA busy_timeout = 5000;");
-    if (dbPath !== ":memory:") {
-      this.db.exec("PRAGMA journal_mode = WAL;");
-      this.db.exec("PRAGMA synchronous = NORMAL;");
+    try {
+      this.db.exec("PRAGMA foreign_keys = ON;");
+      this.db.exec("PRAGMA busy_timeout = 5000;");
+      if (dbPath !== ":memory:") {
+        this.db.exec("PRAGMA journal_mode = WAL;");
+        this.db.exec("PRAGMA synchronous = NORMAL;");
+      }
+      this.migrate();
+    } catch (err) {
+      this.db.close();
+      throw err;
     }
-    this.migrate();
   }
 
   migrate(): number {
@@ -236,6 +241,13 @@ export class ZoawuDatabase {
     const applied = new Set(appliedRows.map((r) => r.version));
 
     let latest = appliedRows.at(-1)?.version ?? 0;
+    const newest = MIGRATIONS.at(-1)!.version;
+    if (latest > newest) throw new Error("This Zoawu folder was used by a newer version of Zoawu. Update Zoawu to open it.");
+    if (latest > 0 && latest < newest && this.dbPath !== ":memory:") {
+      const copy = `${this.dbPath}.before-${newest}.bak`;
+      rmSync(copy, { force: true }); // of an update that did not go through: the database is still the same
+      this.db.prepare("VACUUM INTO ?").run(copy);
+    }
     for (const migration of MIGRATIONS) {
       if (applied.has(migration.version)) continue;
       this.db.exec("BEGIN IMMEDIATE");

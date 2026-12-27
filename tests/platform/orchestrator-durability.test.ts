@@ -433,6 +433,24 @@ describe("C04: Durable Task DAG, CAS Revisions, Editor Locks & Crash Restart Rec
   });
 });
 
+it("lets an approval open only a step of the project that it was given for", () => {
+  const dir = makeTempDir("zoawu-approval-");
+  const engine = new ZoawuEngine({ dbPath: path.join(dir, "state.db"), artifactsDir: path.join(dir, "artifacts") });
+  try {
+    const [one, two] = ["one", "two"].map((name) => engine.createProject({ name, root_path: path.join(dir, name), engine: { id: "unity", version: "6" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id) as [string, string];
+    const { task_id, state } = engine.createTask({ project_id: two, expected_project_revision: 1, capability: "release.export_bundle", output_contract: "x.v1", idempotency_key: "release" });
+    expect(state).toBe("APPROVAL_REQUIRED");
+    const approve = (projectId: string) => engine.recordApproval({ projectId, taskId: task_id, scope: "publish", decision: "APPROVED", actor: "somebody", reason: "ok" });
+    expect(() => approve(one)).toThrow(OrchestratorError);
+    expect(engine.getTask(task_id).state).toBe("APPROVAL_REQUIRED");
+    expect(engine.exportAuditReport(one).approvals).toEqual([]);
+    approve(two);
+    expect(engine.getTask(task_id).state).toBe("READY");
+  } finally {
+    engine.close();
+  }
+});
+
 describe("steps that their maker runs", () => {
   const open = () => {
     const dir = makeTempDir("zoawu-runs-");

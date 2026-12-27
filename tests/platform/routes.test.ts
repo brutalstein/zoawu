@@ -205,6 +205,37 @@ describe("the doors of the daemon", () => {
     }
   });
 
+  it("call a fault of their own by its name, and write it down without the token", async () => {
+    const written = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const broken = vi.spyOn(engine, "listProjects").mockImplementation(() => {
+      throw new TypeError(`Cannot read ${daemon.token}`);
+    });
+    try {
+      const { status, text } = await knock("GET", "/v1/projects", { token: daemon.token });
+      expect([status, JSON.parse(text).error.code]).toEqual([500, "INTERNAL"]);
+      expect(written).toHaveBeenCalledWith(expect.stringMatching(/GET \/v1\/projects.*TypeError/s));
+      expect(JSON.stringify(written.mock.calls) + text).not.toContain(daemon.token);
+    } finally {
+      broken.mockRestore();
+      written.mockRestore();
+    }
+  });
+
+  it("shut in seconds, also on somebody who began to say something and never ended", async () => {
+    const at = path.join(home, "shut"), own = new ZoawuEngine({ dbPath: path.join(at, "zoawu.db"), artifactsDir: path.join(at, "artifacts"), offlineMode: true });
+    const other = await startLocalDaemon({ homeDir: at, engine: own, services: testServices(own), programs: { openEditor: fakeEditor, bringPlayer: () => undefined } });
+    const req = http.request({ host: "127.0.0.1", port: other.port, method: "POST", path: "/v1/read", headers: { authorization: `Bearer ${other.token}`, "content-length": 100 }, agent: false });
+    const cut = new Promise((resolve) => req.once("error", resolve));
+    req.write("{");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const began = Date.now();
+    await other.close();
+    own.close();
+    await cut;
+    expect(Date.now() - began).toBeLessThan(10_000);
+    rmSync(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  });
+
   it("answer nonsense with a reason, give nothing away, and stay open for the next one", async () => {
     const before = readdirSync(home).sort();
     const names = ["..%2F..%2Fsecret", "%2e%2e", "a%00b", "%", "x".repeat(300), "CON"];

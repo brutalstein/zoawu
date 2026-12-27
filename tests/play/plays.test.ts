@@ -12,7 +12,8 @@ import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, SecurityPathError, ZoawuEngine, type ThingSound } from "@zoawu/core";
 import { bringPacks, bringPlay, memoryFull, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { recordLines } from "../../services/local-daemon/src/film/recordings.js";
-import { Plays, readTrial, type Asker, type PaperReader, type Player, type Writer } from "../../services/local-daemon/src/play/play.js";
+import { Plays, type Asker, type PaperReader, type Writer } from "../../services/local-daemon/src/play/play.js";
+import { readTrial, type Player } from "../../services/local-daemon/src/play/trial.js";
 import { playRoute } from "../../services/local-daemon/src/routes/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
 import { speakLines, spokenLines, type Speaker } from "../../services/local-daemon/src/play/voices.js";
@@ -627,6 +628,17 @@ describe("a mission on its way from a plan to a game", () => {
     writeFileSync(path.join(root, "play/broken.json"), JSON.stringify({ plan: {}, mission: {} }));
     expect(all.list(projectId).map((m) => [m.id, m.title, m.problem])).toEqual([["atoll", atoll().title, null], ["broken", "broken", expect.stringContaining("cannot be read")]]);
     all.remove(projectId, "broken", new Trash());
+    expect(all.list(projectId).map((m) => m.id)).toEqual(["atoll"]);
+  });
+
+  it("shows the other missions when the state of one cannot be read, and lets that one be removed", () => {
+    const all = plays();
+    all.lay(projectId, "atoll", atoll());
+    all.lay(projectId, "broken", atoll());
+    mkdirSync(path.join(root, "Saved/Play"), { recursive: true });
+    for (const id of ["broken", "lost"]) writeFileSync(path.join(root, `Saved/Play/${id}.json`), "{");
+    expect(all.list(projectId).map((m) => [m.id, m.problem])).toEqual([["atoll", null], ["broken", expect.stringContaining("cannot be read")], ["lost", expect.stringContaining("cannot be read")]]);
+    for (const id of ["broken", "lost"]) all.remove(projectId, id, new Trash());
     expect(all.list(projectId).map((m) => m.id)).toEqual(["atoll"]);
   });
 

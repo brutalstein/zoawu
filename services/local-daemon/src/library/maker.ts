@@ -28,9 +28,17 @@ export interface Making {
   now: "waits" | "picture" | "shape";
   problem?: string;
 }
-type Kind = "pictures" | "shapes";
+export type Kind = "pictures" | "shapes";
 /** Runs a program to its end. Tests put their own in place. */
 export type RunProgram = (exe: string, args: string[], signal: AbortSignal) => Promise<void>;
+
+/** The ending that the file of a picture gets. */
+export function kindOf(picture: Buffer): "png" | "jpg" {
+  if (picture.length > 8 && picture.readUInt32BE(0) === 0x89504e47) return "png";
+  if (picture.length > 8 && picture.readUInt16BE(0) === 0xffd8) return "jpg";
+  throw new OrchestratorError("BAD_PICTURE", "The picture has to be a PNG or a JPEG.");
+}
+export const nameIn = (words: string) => words.split(/[,.;\n]/)[0]!.trim().slice(0, 60);
 
 const LONGEST_MS = 30 * 60_000;
 export const runProgram: RunProgram = (exe, args, signal) =>
@@ -42,9 +50,69 @@ export const runProgram: RunProgram = (exe, args, signal) =>
     });
   });
 
+const seed = () => String(randomInt(2 ** 31));
+
 /** One thing by itself, whole and evenly lit: a shape is read best from such a picture. */
 const portrait = (words: string) =>
   `${words}. A single object, complete and centred with space around it, seen from the front at a slight three-quarter angle and a little from above, soft even studio light, plain light grey background, no shadow on the ground, sharp detail, realistic materials. No text, no other objects.`;
+
+/** Whether what these programs made may be sold. Of nobody at all, nothing is known. */
+export const free = (by: ReadonlyArray<{ license: string }>) => by.length > 0 && by.every(({ license }) => license === "mit" || license === "apache_2_0");
+
+/** The other files of a kit lie beside its model. */
+const beside = ({ model }: VoiceProgram, name: string) => path.join(path.dirname(model), name);
+const CHANGES = "changes.gguf";
+/** Whoever installed the kit before it could change pictures has one without the files for it. */
+export const canChange = (pictures: VoiceProgram | null): pictures is VoiceProgram => pictures !== null && existsSync(beside(pictures, CHANGES));
+
+/**
+ * Weights wait in the memory of the computer, and 3 GB of the card stay free for the work itself. Without that a card
+ * of 8 GB overflows on a change of a picture and takes ten times as long.
+ */
+const MEMORY = ["--offload-to-cpu", "--max-vram", "-3"];
+
+export async function drawPicture(run: RunProgram, kit: VoiceProgram, words: string, to: string, signal: AbortSignal): Promise<void> {
+  await run(kit.cli, [
+    "--diffusion-model", kit.model, "--vae", beside(kit, "ae.safetensors"), "--llm", beside(kit, "words.gguf"), "--prompt", portrait(words),
+    "--cfg-scale", "1.0", "--steps", "8", "--width", "1024", "--height", "1024", "--seed", seed(), ...MEMORY, "--diffusion-fa", "--output", to,
+  ], signal);
+  if (!existsSync(to)) throw new Error("No picture came out. Say it in other words and try again.");
+}
+
+/** Changes a picture as the words say. With a mask, only where that is white. */
+export async function changePicture(run: RunProgram, kit: VoiceProgram, { picture, mask, words }: { picture: string; mask?: string; words: string }, to: string, signal: AbortSignal): Promise<void> {
+  await run(kit.cli, [
+    "--diffusion-model", beside(kit, CHANGES), "--vae", beside(kit, "changes-vae.safetensors"), "--llm", beside(kit, "words.gguf"),
+    "--ref-image", picture, ...(mask ? ["--init-img", picture, "--mask", mask, "--strength", "1.0"] : []),
+    "--prompt", `${words}. Keep everything else exactly as it is: the same single object, seen from the same side, in the same light, before the same plain background.`,
+    "--cfg-scale", "1.0", "--sampling-method", "euler", "--steps", "4", "--width", "1024", "--height", "1024", "--seed", seed(), ...MEMORY, "--diffusion-fa", "--output", to,
+  ], signal);
+  if (!existsSync(to)) throw new Error("No picture came out. Say the change in other words and try again.");
+}
+
+/** The first graphics card with memory of its own, in the list that the program of the shapes writes. */
+export const cardIn = (list: string) => /^ggml_vulkan: (\d+) = .*\| uma: 0 \|/m.exec(list)?.[1];
+
+/**
+ * By itself the program takes the card that reports the most memory. In a laptop that is the small one inside the
+ * processor, which counts the memory of the whole computer: a model takes an hour there and minutes on the other.
+ * Asked for a card that cannot be, it lists the ones there are and ends.
+ */
+const ownCard = ({ cli, model }: VoiceProgram, picture: string, to: string, signal: AbortSignal) =>
+  new Promise<string | undefined>((resolve) => {
+    execFile(cli, [picture, to, "--models", model, "--backend", "none"], { cwd: path.dirname(cli), windowsHide: true, timeout: 30_000, signal }, (_error, out, err) => resolve(cardIn(`${err}\n${out}`)));
+  }).catch(() => undefined);
+
+/**
+ * At 1024 a rivet is round and metal looks worn; at 512 both melt into the surface. One model takes about ten minutes on
+ * a card of 8 GB, and without `--fa-fast` over twenty.
+ */
+export async function shapeModel(run: RunProgram, kit: VoiceProgram, picture: string, to: string, signal: AbortSignal): Promise<void> {
+  const card = await ownCard(kit, picture, to, signal);
+  signal.throwIfAborted();
+  await run(kit.cli, [picture, to, "--models", kit.model, "--res", "1024", "--fa-fast", "--atlas", "2048", "--webp", "off", "--seed", seed(), "--require-gpu", ...(card ? ["--backend", `Vulkan${card}`] : [])], signal);
+  if (!existsSync(to)) throw new Error("No model came out of this picture. Take one that shows a single thing as a whole.");
+}
 
 /** Models from words or from a picture, made on this computer. One at a time, and never beside a mission that is being made. */
 export class Maker {
@@ -71,9 +139,8 @@ export class Maker {
     const shapes = this.program("shapes"), pictures = wish.picture ? null : this.program("pictures");
     if (!shapes || (!wish.picture && !pictures)) throw new OrchestratorError("KIT_MISSING", `Install ${shapes ? "Pictures" : "Shapes"} under Tools first.`);
     const given = wish.picture ? Buffer.from(wish.picture, "base64") : undefined;
-    const kind = given && given.length > 8 && (given.readUInt32BE(0) === 0x89504e47 ? "png" : given.readUInt16BE(0) === 0xffd8 ? "jpg" : false);
-    if (given && !kind) throw new OrchestratorError("BAD_PICTURE", "The picture has to be a PNG or a JPEG.");
-    const making: Making & { end: AbortController; over?: Promise<void> } = { id: randomUUID(), name: wish.words.split(/[,.;\n]/)[0]!.trim().slice(0, 60), now: "waits", end: new AbortController() };
+    const kind = given && kindOf(given);
+    const making: Making & { end: AbortController; over?: Promise<void> } = { id: randomUUID(), name: nameIn(wish.words), now: "waits", end: new AbortController() };
     const mine = this.makings.get(projectId) ?? new Map();
     this.makings.set(projectId, mine.set(making.id, making));
     const { signal } = making.end;
@@ -85,17 +152,17 @@ export class Maker {
           if (given) writeFileSync(picture, given);
           else {
             making.now = "picture";
-            await this.draw(pictures!, wish.words, picture, signal);
+            await drawPicture(this.run, pictures!, wish.words, picture, signal);
           }
           making.now = "shape";
           const glb = path.join(folder, "model.glb");
-          await this.shape(shapes, picture, glb, signal);
+          await shapeModel(this.run, shapes, picture, glb, signal);
           signal.throwIfAborted();
           // From words alone, everything in it comes from these two programs, and their licenses let it be sold.
-          const licenses = [shapes.license, pictures?.license];
+          const by = pictures ? [pictures, shapes] : [];
           this.models.bring(projectId, making.name, readFileSync(glb), {
             size: wish.size, picture: readFileSync(picture),
-            ...(pictures && licenses.every((l) => l === "mit" || l === "apache_2_0") && { made: { license: pictures.license, by: [pictures.name, shapes.name], words: wish.words } }),
+            ...(free(by) && { made: { license: by[0]!.license, by: by.map(({ name }) => name), words: wish.words } }),
           });
         } finally {
           await rm(folder, { recursive: true, force: true }).catch(() => undefined); // a stopped program may still hold a file
@@ -122,24 +189,5 @@ export class Maker {
     const all = [...this.makings].filter(([key]) => !projectId || key === projectId).flatMap(([, mine]) => [...mine.values()]);
     for (const making of all) making.end.abort(new Error("Stopped."));
     await Promise.all(all.map((m) => m.over));
-  }
-
-  private async draw({ cli, model }: VoiceProgram, words: string, to: string, signal: AbortSignal): Promise<void> {
-    const beside = (name: string) => path.join(path.dirname(model), name);
-    await this.run(cli, [
-      "--diffusion-model", model, "--vae", beside("ae.safetensors"), "--llm", beside("words.gguf"), "--prompt", portrait(words),
-      "--cfg-scale", "1.0", "--steps", "8", "--width", "1024", "--height", "1024", "--seed", String(randomInt(2 ** 31)), "--offload-to-cpu", "--diffusion-fa", "--output", to,
-    ], signal);
-    if (!existsSync(to)) throw new Error("No picture came out. Say it in other words and try again.");
-  }
-
-  /** Fine first. A graphics card without the room for that makes it coarser. */
-  private async shape({ cli, model }: VoiceProgram, picture: string, to: string, signal: AbortSignal): Promise<void> {
-    const make = (res: string) => this.run(cli, [picture, to, "--models", model, "--res", res, "--atlas", "2048", "--webp", "off", "--require-gpu"], signal);
-    await make("1024").catch((error: unknown) => {
-      if (signal.aborted) throw error;
-      return make("512");
-    });
-    if (!existsSync(to)) throw new Error("No model came out of this picture. Take one that shows a single thing as a whole.");
   }
 }

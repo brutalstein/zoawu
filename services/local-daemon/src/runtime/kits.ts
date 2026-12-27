@@ -55,6 +55,9 @@ export const KITS: Kit[] = [
       { url: hub("leejet/Z-Image-Turbo-GGUF", "c61c0e422dc8b541b7548cf33a4ef8302b0f8085", "z_image_turbo-Q4_K.gguf"), sha256: "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd", bytes: 3864250304, to: "z-image-turbo.gguf" },
       { url: hub("Qwen/Qwen3-4B-GGUF", "bc640142c66e1fdd12af0bd68f40445458f3869b", "Qwen3-4B-Q4_K_M.gguf"), sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5", bytes: 2497280256, to: "words.gguf" },
       { url: hub("Comfy-Org/z_image_turbo", "6fc90a3b1b653e935a0d175e260736de25b84df5", "split_files/vae/ae.safetensors"), sha256: "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38", bytes: 335304388, to: "ae.safetensors" },
+      // FLUX.2 klein changes a picture that is there. It reads the words with the same model.
+      { url: hub("leejet/FLUX.2-klein-4B-GGUF", "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd", "flux-2-klein-4b-Q8_0.gguf"), sha256: "0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28", bytes: 4300629440, to: "changes.gguf" },
+      { url: hub("Comfy-Org/vae-text-encorder-for-flux-klein-4b", "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965", "split_files/vae/flux2-vae.safetensors"), sha256: "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3", bytes: 336211292, to: "changes-vae.safetensors" },
     ],
     card: { name: "Z-Image Turbo", cli: "app/sd-cli.exe", model: "z-image-turbo.gguf", license: "apache_2_0" },
   },

@@ -66,7 +66,15 @@ export class Library {
   private async listOf(source: ScanSource, kind: ScanKind): Promise<ScanCard[]> {
     // The number goes up when a card holds something new.
     const file = path.join(this.homeDir, "library", `${source.tool}-${kind}-2.json`);
-    if (existsSync(file) && Date.now() - statSync(file).mtimeMs < DAY_MS) return JSON.parse(readFileSync(file, "utf8")) as ScanCard[];
+    const kept = () => {
+      try {
+        return JSON.parse(readFileSync(file, "utf8")) as ScanCard[];
+      } catch {
+        return undefined; // there is none, or nobody can read it
+      }
+    };
+    const fresh = existsSync(file) && Date.now() - statSync(file).mtimeMs < DAY_MS ? kept() : undefined;
+    if (fresh) return fresh;
     try {
       this.permit(source);
       const cards = await source.catalog(kind);
@@ -74,7 +82,8 @@ export class Library {
       writeFileAtomicSync(file, JSON.stringify(cards));
       return cards;
     } catch (error) {
-      if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as ScanCard[];
+      const old = kept();
+      if (old) return old;
       throw error;
     }
   }

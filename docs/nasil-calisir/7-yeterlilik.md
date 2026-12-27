@@ -29,7 +29,7 @@ Bu tablo koddaki listenin aynısıdır (`features.ts`). "Evet" yalnızca o yolda
 | Hareket | Epic örnekleri, ücretsiz paketler | Yürüme ve durma yeterli; konuşma jesti az |
 | Mekân | Ada; üç doğa: tropik, kuzey (köknar, çakıl), Akdeniz (zeytinlik, kiremit) | Kuzey ve Akdeniz kuruldu ve resimle bakıldı, görev denemesi yalnız tropikte yapıldı. Şehir, kar, çöl için paket ve tarif gerekir |
 | Eşya | Paketler, taramalar, Blender | Sık görülen şeyler için yeterli |
-| Özel 3D model (yazıdan ya da resimden) | TRELLIS.2 ve Z-Image Turbo bilgisayarda; Meshy kendi anahtarınla | Yazıldı; gerçek programla **henüz denenmedi** |
+| Özel 3D model (yazıdan ya da resimden) | Z-Image Turbo, FLUX.2 klein (resmi değiştirir) ve TRELLIS.2 bilgisayarda; Meshy kendi anahtarınla | Gerçek programlarla üç nesnede denendi, model başına 9 ile 14 dakika; Unreal görevinde henüz denenmedi. Meshy denenmedi |
 | Ses | VoxCPM2 (Apache-2.0, ticari yayına uygun) ya da eski ses programı (ticari değil) | VoxCPM2 yazıldı; gerçek programla **henüz denenmedi** |
 | Müzik | ACE-Step 1.5 (MIT) | Var; kalitesini kulakla değerlendiren olmadı |
 | Ses efekti | Hazır paketler (28 ses); tuzak ve şalterlere özel ses için MOSS-SoundEffect 2 | Üretici yazıldı; gerçek programla **henüz denenmedi** |
@@ -50,7 +50,7 @@ Bu tablo koddaki listenin aynısıdır (`features.ts`). "Evet" yalnızca o yolda
 
 ## Bu bilgisayar sınıfının sınırı
 
-TRELLIS.2'nin asıl sürümü 24 GB ekran belleği ister. Zoawu, 8 GB'lık kartlar için küçültülmüş sürümünü kullanır; bu bilgisayardaki süresi ve kalitesi henüz ölçülmedi. Step1X-3D (yaklaşık 27 GB) sığmaz, Hunyuan3D'nin lisansı bazı ülkeleri dışarıda bırakır. Yerel sonuç yetmezse yol, kendi anahtarınla kullanacağın ücretli bir servistir. Ayrıntı: [providers.md](../providers.md).
+TRELLIS.2'nin asıl sürümü 24 GB ekran belleği ister. Zoawu, 8 GB'lık kartlar için küçültülmüş sürümünü kullanır; bu bilgisayarda bir model ince ayarda (1024) 9 ile 14 dakika sürer ve yaklaşık 300 bin üçgen taşır. Step1X-3D (yaklaşık 27 GB) sığmaz, Hunyuan3D'nin lisansı bazı ülkeleri dışarıda bırakır. Yerel sonuç yetmezse yol, kendi anahtarınla kullanacağın ücretli bir servistir. Ayrıntı: [providers.md](../providers.md).
 
 ## Neler eklenebilir?
 
@@ -70,7 +70,8 @@ Yeni araç eklemek iki kayıt ister: `packages/engine-adapters/src/tools.ts` iç
 - Paketlenmiş oyun yalnızca yapıldığı bilgisayarda ve yalnızca doğrudan yolla denendi.
 - Kare hızı 60'ı her an tutmaz. 1280×720 ve üç kat hızda son denemeler saniyede 63 ile 74 kare verdi, ama en yavaş yüz karede biri 23 ile 31 milisaniye sürdü. Gerçek hızda, Full HD ölçümü yazıldı, henüz çalıştırılmadı.
 - Hafif oyun yolunda bir modelin yazdığı oyun canlı denenmedi.
-- VoxCPM2, MOSS-SoundEffect 2, Z-Image Turbo ve TRELLIS.2 ile konuşan kod yalnızca yerlerine geçen deneme programlarıyla sınandı. Üretilen ses ve modeller henüz dinlenmedi, görülmedi.
+- VoxCPM2 ve MOSS-SoundEffect 2 ile konuşan kod yalnızca yerlerine geçen deneme programlarıyla sınandı. Üretilen sesler henüz dinlenmedi.
+- Sözle yapılan 3D modeller yalnızca üç nesnede, gözle değerlendirildi. Resimde görünmeyen yüzler uydurulur, renkli cam siyah çıkabilir.
 
 ## Geliştirirken kullanılan, üründe olmayan araçlar
 

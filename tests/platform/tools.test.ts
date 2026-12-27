@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -163,6 +163,13 @@ describe("connected tools", () => {
     const read = await call("POST", "/read", { brief: AGENT, tool: "claude" });
     expect(read.body).toMatchObject({ title: "Cold Water", reading });
     expect(asked).toHaveLength(1);
+  });
+
+  it("counts as off when nobody can read what was allowed, and can be turned on again", async () => {
+    const { home, call } = await studio("{}");
+    writeFileSync(path.join(home, "tools.json"), "{");
+    expect((await call("GET", "/tools")).body.tools[0].state).toBe("off");
+    expect((await call("POST", "/tools/claude/allow", { on: true })).body.tools[0].state).toBe("ready");
   });
 
   it("never asks it for a game that stays on this computer", async () => {

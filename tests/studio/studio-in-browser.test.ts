@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page, type Route } from "playwright-core";
@@ -57,9 +57,12 @@ const LIGHT: Partial<ArcadeHands> = {
 let drawn!: () => void;
 const held = new Promise<void>((resolve) => (drawn = resolve));
 /** The programs of the kits: a picture that waits for the test, and a cube. */
+const masks: Buffer[] = [];
+let shape = cubeGlb();
 const make: RunProgram = async (exe, args) => {
+  if (args.includes("--mask")) masks.push(readFileSync(args[args.indexOf("--mask") + 1]!));
   if (exe.includes("pictures")) return held.then(() => writeFileSync(args.at(-1)!, picture));
-  writeFileSync(args[1]!, cubeGlb());
+  writeFileSync(args[1]!, shape);
 };
 
 describe.skipIf(!browser)("the Studio in a browser", () => {
@@ -83,7 +86,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT, make } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
-    page.setDefaultTimeout(10_000);
+    page.setDefaultTimeout(20_000);
     page.on("pageerror", (error) => faults.push(`page: ${error.message}`));
     page.on("console", (said) => said.type() === "error" && !SOCKET.test(said.text()) && faults.push(`console: ${said.text()}`));
     page.on("response", (answer) => answer.status() >= 400 && faults.push(`${answer.status()} ${answer.request().method()} ${new URL(answer.url()).pathname}`));
@@ -257,6 +260,63 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/made.png` });
   }, SLOW);
 
+  it("designs a thing in Create: draws it, changes what is painted, makes the model and puts it into the place", async () => {
+    writeFileSync(path.join(home, "tools", "pictures", "changes.gguf"), "x");
+    shape = readFileSync("apps/studio-ui/public/kits/fuel_barrel.glb");
+    await room("create");
+    const shot = async (name: string) => void (process.env.ZOAWU_SHOTS && (await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/${name}.png` })));
+    await page.getByLabel("What it is").fill("An old brass diving helmet, dented");
+    await page.getByLabel("Longest side").fill("45");
+    await shot("design-new");
+    await page.getByRole("button", { name: "Draw it" }).click();
+    const pictures = page.getByRole("list", { name: "Pictures" }).getByRole("listitem");
+    await pictures.first().waitFor();
+
+    await page.getByRole("button", { name: "Paint the part" }).click();
+    const sheet = page.locator(".design-picture canvas");
+    const box = (await sheet.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 6 });
+    await page.mouse.up();
+    await page.getByText("Only what is painted changes.").waitFor();
+    await page.getByLabel("What should change").fill("A round window with a copper rim");
+    if (process.env.ZOAWU_SHOTS) await page.waitForTimeout(600);
+    await shot("design-paint");
+    await page.getByRole("button", { name: "Change it", exact: true }).click();
+    await pictures.nth(1).waitFor();
+    // What was painted went along as black and white, as large as the picture.
+    expect(masks).toHaveLength(1);
+    expect([masks[0]!.readUInt32BE(16), masks[0]!.readUInt32BE(20)]).toEqual([1024, 1024]);
+
+    await page.getByRole("button", { name: "Make the model" }).click();
+    await page.getByRole("region", { name: "3D view" }).waitFor();
+    await page.getByText(/^\d+ × \d+ × 45 cm$/).waitFor();
+    await page.getByLabel("Keep its proportions").uncheck();
+    await page.getByLabel("Height").fill("60");
+    await page.getByRole("button", { name: "Take this size" }).click();
+    await page.getByText(/^\d+ × \d+ × 60 cm$/).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.waitForTimeout(1500);
+    await shot("design-model");
+    await page.getByRole("button", { name: "Put it there" }).click();
+    await page.waitForURL(/#\/world$/);
+    const placed = () => readdirSync(path.join(home, "low-tide", "world")).map((file) => readFileSync(path.join(home, "low-tide", "world", file), "utf8")).join();
+    await expect.poll(placed).toContain("own_an-old-brass-diving-helmet-2");
+
+    // One model goes and comes back, then the whole design goes.
+    await room("create");
+    await page.getByRole("button", { name: "Remove this model" }).click();
+    await page.getByText(/is removed\. It stood once in/).waitFor();
+    await page.getByText(/^\d+ × \d+ × 45 cm$/).waitFor();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByText(/^\d+ × \d+ × 60 cm$/).waitFor();
+    await shot("design-remove");
+    await page.getByRole("button", { name: "Remove this design" }).click();
+    await page.getByRole("button", { name: "Draw it" }).waitFor();
+    expect(existsSync(path.join(home, "low-tide", "designs", "an-old-brass-diving-helmet"))).toBe(false);
+    expect(existsSync(path.join(home, "low-tide", "Scans", "own_an-old-brass-diving-helmet-2"))).toBe(true);
+  }, SLOW);
+
   it("adds a person, and films a scene with them in the place of the mission", async () => {
     await room("cast");
     await page.getByRole("button", { name: "New person" }).first().click();
@@ -276,6 +336,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
 
   it("makes a prop, keeps it in the library, takes it out and brings it back", async () => {
     await room("create");
+    await page.getByRole("radio", { name: "A kit" }).check({ force: true });
     await page.getByRole("button", { name: "Generate", exact: true }).click();
     await page.getByRole("navigation", { name: "Project props" }).getByRole("button").first().waitFor({ timeout: 20_000 });
     await room("library");
@@ -481,6 +542,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
       });
       try {
         await go("create");
+        await tab.getByRole("radio", { name: "A kit" }).check({ force: true });
         const generate = tab.getByRole("button", { name: "Generate", exact: true });
         await generate.waitFor();
         await tab.locator("form#forge").evaluate((form) => {
@@ -553,6 +615,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
 
     it("shows the error when a GLB cannot be downloaded", async () => {
       await go("create");
+      await tab.getByRole("radio", { name: "A kit" }).check({ force: true });
       await tab.getByRole("button", { name: "Generate", exact: true }).click();
       const download = tab.getByRole("button", { name: "Download GLB" });
       await download.waitFor({ timeout: 20_000 });

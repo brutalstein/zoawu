@@ -216,6 +216,16 @@ it("asks again when the line is gone for a moment, and says so when it stays gon
   expect([tries, existsSync(path.join(root, "Scans", "chair"))]).toEqual([3, false]);
 });
 
+it("asks for the list again when the copy of it cannot be read", async () => {
+  const asked = vi.fn(async () => []);
+  const source: ScanSource = { ...shelf, tool: "polyhaven", manifest: shelf.manifest, has: () => true, page: (id) => `https://example.invalid/${id}`, catalog: asked, files: async () => [] } as unknown as ScanSource;
+  const library = new Library(engine, { allowed: () => new Set(["polyhaven"]) } as unknown as Tools, home, [source]);
+  mkdirSync(path.join(home, "library"), { recursive: true });
+  writeFileSync(path.join(home, "library", "polyhaven-models-2.json"), "[{");
+  expect(await library.catalog("models")).toEqual([]);
+  expect(asked).toHaveBeenCalledOnce();
+});
+
 it("fetches nothing more into a project that was removed, and begins again when it is back", async () => {
   const held: Array<() => void> = [], asked: string[] = [];
   const slow: ScanSource = {
@@ -609,12 +619,11 @@ describe("a model from words or a picture", () => {
     make = async (exe, args) => {
       ran.push([path.basename(path.dirname(exe)), ...args]);
       if (exe.includes("pictures")) writeFileSync(args.at(-1)!, PNG);
-      else if (args.includes("1024")) throw new Error("out of memory");
       else writeFileSync(args[1]!, twoCubes());
     };
     expect((await knock("POST", "/make", { words: "A red hydrant, rusty", size: 80 })).status).toBe(202);
     await none();
-    expect(ran.map((r) => [r[0], r[r.indexOf("--res") + 1]])).toEqual([["pictures", "pictures"], ["shapes", "1024"], ["shapes", "512"]]);
+    expect(ran.map((r) => [r[0], r[r.indexOf("--res") + 1]])).toEqual([["pictures", "pictures"], ["shapes", "1024"]]);
     expect(ran[0]![ran[0]!.indexOf("--prompt") + 1]).toMatch(/^A red hydrant, rusty\. A single object/);
     expect((await knock("GET")).json.models).toEqual([{ id: "own_a-red-hydrant", name: "A red hydrant", size: [80, 20, 20], picture: true }]);
 

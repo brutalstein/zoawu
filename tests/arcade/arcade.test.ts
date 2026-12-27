@@ -367,6 +367,21 @@ describe("the way of a light game", () => {
     expect(existsSync(path.join(root, "arcade", "out", "sky-hop.apk"))).toBe(true);
   });
 
+  it("goes on with the game when a file beside it cannot be read any more", async () => {
+    const { arcade } = make();
+    await arcade.wish("p", { ask: "A frog that jumps", mind });
+    await arcade.answered("p", []);
+    const at = path.join(root, "arcade");
+    const { design: made } = arcade.state("p");
+    expect(made).toBeDefined();
+    writeFileSync(path.join(at, "state.json"), "{");
+    writeFileSync(path.join(at, "game.json"), "{");
+    const again = make().arcade;
+    expect(again.state("p")).toMatchObject({ design: made, problem: expect.stringContaining("cannot be read") });
+    await again.tune("p", { title: "Still here" });
+    expect(make().arcade.state("p").design?.title).toBe("Still here");
+  });
+
   it("refuses ephemeral or unlocked Android keystores and serializes first-time key creation", async () => {
     const kit = { tools: "", platform: "", level: 36, java: () => "" };
     const keyFile = path.join(home, "keys", "android.p12");

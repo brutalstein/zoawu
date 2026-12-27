@@ -1,5 +1,7 @@
 # Zoawu nasıl çalışır?
 
+**Başlatmak:** `zoawu.bat` dosyasına çift tıkla; Studio tarayıcında açılır. Pencereyi kapatınca Zoawu durur.
+
 Bu klasör Zoawu'nun bugünkü halini baştan sona anlatır: hangi parçalardan oluştuğunu, hangi aracı ne zaman seçtiğini, bir cümlenin nasıl oyuna dönüştüğünü ve henüz neyi yapamadığını. Anlatılanlar 25 Aralık 2026 tarihli koda dayanır. Tasarlanan ama yazılmayan şeyler ayrıca belirtilmiştir. Denemelerden kareler ve filmler [kanıt galerisinde](../evidence/gallery/README.md), her alanın kanıtlı durumu [puan kartında](../production-readiness.md) durur.
 
 | Bölüm | Ne anlatır |

@@ -465,6 +465,9 @@ export class ZoawuEngine {
   }): Approval {
     return this.zdb.transaction(() => {
       this.getProject(input.projectId);
+      if (input.taskId && this.getTask(input.taskId).project_id !== input.projectId) {
+        throw new OrchestratorError("TASK_NOT_FOUND", `Task not found in this project: ${input.taskId}`);
+      }
       const now = new Date();
       const expiresAt = new Date(now.getTime() + (input.ttlSeconds ?? 3600) * 1000).toISOString();
       const approvalId = `appr_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
