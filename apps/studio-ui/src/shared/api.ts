@@ -543,6 +543,10 @@ export interface ArcadeState extends Omit<PlayState, "now" | "went" | "doing"> {
   /** Grows with every change of the game. */
   version: number;
   files: Array<{ kind: ArcadeFileKind; name: string; bytes: number }>;
+  /** Files from an earlier version, which are not given out. */
+  outdated: ArcadeFileKind[];
+  /** Whether this very game held in a trial. */
+  tested: boolean;
   sounds?: { kit: boolean; made: string[] };
 }
 const arcadeRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/arcade${action}`;

@@ -74,7 +74,7 @@ Rendered to look at the place. No mission was played to its end there.
 
 ## Light games
 
-Two whole games, each made from one description on 27 December through the same way that the Studio takes. Nothing in them was changed by hand.
+Four whole games, each made from one description on 27 December through the same way that the Studio takes. Nothing in them was changed by hand.
 
 ![Fox in Bloom: title, phone, and levels 3, 6, 8 and 10](light/fox-in-bloom.webp)
 
@@ -83,6 +83,11 @@ Two whole games, each made from one description on 27 December through the same 
 ![Cloudglass: title, phone and later levels](light/cloudglass.webp)
 
 *Cloudglass*, 3D, written by Codex. Eight levels. The first version could not be won in its later levels. The trial found that, Codex repaired it, and now its own player wins each at the first try. The levels differ in their track, but look much alike.
+
+![Last Light Home: the web page and the Studio](light/last-light-home-isolated.webp)
+![Powder Pass: the web page and the Studio](light/powder-pass-isolated.webp)
+
+*Last Light Home*, 2D, by Claude, and *Powder Pass*, 3D, by Codex, are new games for the closed frame. The [records](../light-games-isolated/README.md) hold their logs, measurements and hashes, and how the two games above were brought over.
 
 ![Title, settings, levels, win and pause on a phone and on a computer](light/menu.webp)
 

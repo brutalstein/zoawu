@@ -31,6 +31,8 @@ A layer uses only the layers above it in this table.
 
 What serves every department has its own folders: `storage` and `orchestration` in the core, `server` and `runtime` in the daemon, `app` and `shared` in the Studio, `tests/platform` and `tests/engines`. `season` in the Studio holds the seasonal scenery.
 
+The script of a light game and its player are written by a model and are not trusted. The shell, the closed frame, the player's worker and the tester are kept apart as [arcade-isolation.md](arcade-isolation.md) says.
+
 ## Where something new goes
 
 1. New data: a schema in `packages/contracts/src`, exported and entered in `CONTRACT_REGISTRY`.

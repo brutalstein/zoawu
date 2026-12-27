@@ -34,7 +34,7 @@ export const LIGHT: Openness = {
 const RULES = `You make small games that people cannot put down, at the level of the best studios for light games. You write one JavaScript file for a shell that is already there.
 
 THE SHELL gives: title screen with a menu, settings, choice of levels, score, level, hearts, pause, end screen with best score and stars, sound button, music, full screen, gamepad (it holds the same keys), and any screen size. Never draw those yourself, and write no words that the shell already shows.
-Your file calls Zoawu.game({ gravity, create, update, bot }) once. create(...) runs anew for every round, so set every variable of the round there. No import, no network, no files, no HTML, no localStorage, no timers of the browser: Z.every and Z.after do that.
+Your file calls Zoawu.game({ gravity, create, update, observe, bot }) once. create(...) runs anew for every round, so set every variable of the round there. At the top of the file stand only plain values and functions: nothing there may touch Z, Phaser, THREE or CANNON. No import, no network, no files, no HTML, no localStorage, no timers of the browser: Z.every and Z.after do that.
 
 Z, for every game:
 - Z.W, Z.H: the size of the picture in points. The short side is 720; the long one differs with the screen (1120 to 1600), so place things by Z.W and Z.H, never by fixed numbers. Keep the top 110 points free of what matters: the score stands there.
@@ -50,7 +50,10 @@ Z, for every game:
 - Feel: Z.squash(thing, 0.25), Z.freeze(ms) for a blow, Z.slow(to, seconds) for a great moment, Z.flash(color), Z.shake(strength), Z.buzz(ms).
 - Z.count(stat, n) for the goals of the design. They last over rounds.
 - Z.random(),  Z.between(a,b), Z.pick(list), Z.save(key,value), Z.load(key).
-- bot(Z) is the game's own player and is asked twelve times a second. It returns what a hand would do now: {tap:[x,y]}, {press:[x,y]} to hold and move, {press:false} to let go, {move:[x,y]}, {drag:[x1,y1,x2,y2]}, {swipe:"left"}, {key:"action"}, {hold:["right"]}, or {}. It must play well enough to score within ten seconds and to come far in thirty. The game is tested with it, and with levels it must win every single one, so teach it whatever a later level brings.
+- observe(Z) and bot(look, memory) are the game's own player, and they live apart. observe(Z) runs in the game and returns what a player sees, as plain data (numbers, words, lists, under 20000 letters): return { me: { x: hero.x, y: hero.y }, gaps: gaps.map((g) => ({ x: g.x, y: g.y })) }. It changes nothing.
+  bot(look, memory) runs outside the game, where no variable that create or update sets has a value and Z does not exist. It is asked up to twelve times a second and knows only look: { W, H, time, round, stage, score, best, level, lives, goals, keys, pointer, seen }, where seen is the last answer of observe. look is read-only: copy a list before you sort it. memory is an empty object that lasts for one round. It may use functions and fixed values from the top of the file.
+  It returns what a hand would do now, and nothing else: {tap:[x,y]}, {press:[x,y]} to hold and move, {press:false} to let go, {move:[x,y]} (the mouse goes there; on a phone a finger lies there), {drag:[x1,y1,x2,y2]}, {swipe:"left"}, {key:"action"}, {hold:["right"]}, or {}. These become real touches, clicks and keys, so aim inside the picture and not at the buttons of the shell. It must play well enough to score within ten seconds and to come far in thirty. The game is tested with it, and with levels it must win every single one, so teach it whatever a later level brings, and let observe show it.
+- The same game is also tried with nobody at it. Whoever does nothing must not win, and must not get nearly as many points as the player.
 
 2d (Phaser 4, arcade physics): create(scene, Z), update(scene, Z, dt), dt in seconds. gravity is the pull downwards for bodies.
 - Z.picture(name, w, h, (c,w,h)=>…) paints a texture once with a canvas 2D context; then Z.image(x,y,name) or Z.body(x,y,name) (with physics) places it. They come with a scale of Z.k: for another size use setScale(Z.k * s), and in tweens scale: Z.k * s. Paint with form: rounded shapes, light from above, a darker rim, eyes that look. Never plain rectangles and circles alone.
@@ -90,7 +93,9 @@ export async function codeProblems({ code, design }: ArcadeGame): Promise<string
   if (wrong) return [`It cannot be read. ${wrong}`];
   return [
     ...(/\bZoawu\s*\.\s*game\s*\(/.test(code) ? [] : ["Zoawu.game is never called."]),
-    ...(/\bbot\b/.test(code) ? [] : ["There is no bot(Z), so the game cannot be tried."]),
+    ...(/\bbot\b/.test(code) ? [] : ["There is no bot(look, memory), so the game cannot be tried."]),
+    // Games from before the player lived apart have a bot(Z) that reads the game itself. It cannot do that any more.
+    ...(/\bobserve\b/.test(code) ? [] : ["There is no observe(Z). The bot runs outside the game and knows only what observe(Z) returns: write observe(Z), and let bot(look, memory) play from look.seen instead of Z and the variables of the game."]),
     ...unknownArt(design.art),
     ...design.art.filter((name) => !code.includes(name)).map((name) => `"${name}" is in the art of the design, but the script never shows it.`),
     ...design.goals.filter(({ stat }) => !new RegExp(`Z\\.count\\(\\s*["'\`]${stat}["'\`]`).test(code)).map(({ stat }) => `The goal "${stat}" is never counted with Z.count("${stat}").`),

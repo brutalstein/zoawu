@@ -152,7 +152,7 @@ export function Arcade(props: ArcadeProps) {
   useEffect(() => {
     const hear = (event: MessageEvent) => {
       const said = event.data as { zoawu?: string; text?: unknown; on?: unknown; ready?: unknown } | null;
-      if (event.source !== frame.current?.contentWindow || !said) return;
+      if (event.source !== frame.current?.contentWindow || event.origin !== "null" || !said) return; // a closed frame has no origin
       if (said.zoawu === "ready" || said.zoawu === "play" || (said.zoawu === "pong" && said.ready === true)) {
         heardAt.current = performance.now();
         setFrameReady(true);
@@ -241,16 +241,17 @@ export function Arcade(props: ArcadeProps) {
             <small>{size(f.bytes)}</small>
           </button>
         ))}
-        {!now && state.files.length > 0 && state.files.length < Object.keys(FILES).length && state.went.some((w) => w.step === "try") && (
+        {state.outdated.length > 0 && <p className="hint">The files that were made before are from an earlier version of Zoawu and are kept back. Make them again: the game is played first, and whoever has it keeps what they reached.</p>}
+        {!now && (state.outdated.length > 0 || (state.files.length > 0 && state.files.length < Object.keys(FILES).length)) && state.went.some((w) => w.step === "try") && (
           <button type="button" className="btn arcade-file" disabled={pending} onClick={() => void act(() => arcadeApi.make(projectId, { from: "export" }))}>
             <DownloadSimple aria-hidden />
             <span>
-              <strong>Make the app files</strong>
-              <small>From the game as it is now</small>
+              <strong>{state.outdated.length ? "Make the files again" : "Make the app files"}</strong>
+              <small>{state.tested ? "From the game as it is now" : "Plays the game as it is now first"}</small>
             </span>
           </button>
         )}
-        {!state.files.length && <p className="hint">The files come when the game holds.</p>}
+        {!state.files.length && !state.outdated.length && <p className="hint">The files come when the game holds.</p>}
       </section>
       <Look key={projectId} design={design} disabled={Boolean(now)} tune={async (change) => take(await arcadeApi.tune(projectId, change))} failed={say}>
         {design.sounds?.length && state.sounds && (

@@ -1,5 +1,10 @@
 import path from "node:path";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
+
+/** These drive a real browser, which takes the whole computer where no graphics card helps. */
+const BROWSER = ["tests/arcade/isolation.test.ts", "tests/arcade/page.test.ts", "tests/arcade/downloads.test.ts", "tests/studio/studio-in-browser.test.ts"];
+/** Needs Blender and Unity, and runs only when it is asked for: `pnpm test:live`. */
+const LIVE = "tests/engines/live-blender-and-unity.test.ts";
 
 export default defineConfig({
   resolve: {
@@ -15,13 +20,13 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    // The small CI machine also builds Android apps and drives a browser in these tests: with more, vitest gets no answer in time.
+    // The small CI machine also builds Android apps in these tests: with more, vitest gets no answer in time.
     ...(process.env.CI && { maxWorkers: 2 }),
-    include: [
-      "packages/**/*.test.ts",
-      "services/**/*.test.ts",
-      "apps/**/*.test.ts",
-      "tests/**/*.test.ts",
+    // First everything that only counts, then the browsers: side by side one takes from the other the time that it is measured by.
+    projects: [
+      { extends: true, test: { name: "code", include: ["packages/**/*.test.ts", "services/**/*.test.ts", "apps/**/*.test.ts", "tests/**/*.test.ts"], exclude: [...configDefaults.exclude, ...BROWSER, LIVE], sequence: { groupOrder: 0 } } },
+      { extends: true, test: { name: "browser", include: BROWSER, sequence: { groupOrder: 1 }, ...(process.env.CI && { maxWorkers: 1 }) } },
+      { extends: true, test: { name: "live", include: [LIVE], sequence: { groupOrder: 2 } } },
     ],
     // The pages run in a browser of their own, where nothing is counted.
     coverage: {

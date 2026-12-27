@@ -1,0 +1,1096 @@
+{
+  "migrated": {
+    "what": "again",
+    "at": "2026-12-27T19:01:06.405Z",
+    "seconds": 462,
+    "asked": "A bright 2D platform adventure for phone and PC, level by level: a little fox runs and jumps through a forest, collects gems, avoids hedgehogs and falling rocks and reaches the flag. 10 levels, each with something new. Thumb buttons on the phone, keys and gamepad on the PC.\n\nSettled with the person:\n- What happens when the fox gets hit? Three hearts, then level restarts\n- How hard should it be? Gentle, for small children\n- What can the fox do against hedgehogs? Only dodge them\n- What are the gems for? Up to three stars per level",
+    "by": {
+      "tool": "claude"
+    },
+    "answers": [],
+    "before": {
+      "design": "fox-in-bloom",
+      "files": [],
+      "outdated": [
+        "html",
+        "apk",
+        "aab",
+        "exe"
+      ],
+      "tested": false,
+      "script": "f703e0f4a6871c9ef25ee24b304b495befb1bfcb709d7801a5b378863e24116c"
+    },
+    "runtime": "2-ad3e100b8fea",
+    "problem": null,
+    "steps": [
+      {
+        "step": "write",
+        "seconds": 447,
+        "said": "Fox in Bloom: platform adventure"
+      },
+      {
+        "step": "try",
+        "seconds": 2823,
+        "said": "Best score 1972 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "look",
+        "seconds": 83,
+        "said": "Polished. Best score 1970 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "export",
+        "seconds": 457,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "design": {
+      "id": "fox-in-bloom",
+      "title": "Fox in Bloom",
+      "tagline": "Run, hop and make the forest flower!",
+      "kind": "platform adventure",
+      "language": "en",
+      "depth": "2d",
+      "shape": "landscape",
+      "controls": "Phone: thumb buttons to run and jump. PC: arrows or A/D to run, Space or Up to jump. Gamepad works too.",
+      "scored": true,
+      "levels": 10,
+      "pixel": false,
+      "colors": {
+        "back": "#c4ecff",
+        "ink": "#17324a",
+        "accent": "#ff8a3c",
+        "onAccent": "#2b1200",
+        "main": "#3fa34d",
+        "second": "#7a4fd0",
+        "good": "#1b8a4b",
+        "bad": "#cf2b47"
+      },
+      "music": {
+        "mood": "happy",
+        "bpm": 112,
+        "key": 7
+      },
+      "sounds": [
+        {
+          "id": "giggle",
+          "caption": "tiny cute cartoon animal giggle, happy squeak, short and soft",
+          "seconds": 0.6,
+          "fallback": "good"
+        },
+        {
+          "id": "boing",
+          "caption": "soft springy mushroom bounce, cartoon boing, warm and round",
+          "seconds": 0.6,
+          "fallback": "jump"
+        },
+        {
+          "id": "splash",
+          "caption": "small friendly water splash, a little animal plops into a pond",
+          "seconds": 0.8,
+          "fallback": "whoosh"
+        },
+        {
+          "id": "flutter",
+          "caption": "quick magical butterfly wing flutter with a light sparkle",
+          "seconds": 0.5,
+          "fallback": "whoosh"
+        }
+      ],
+      "physics": "simple",
+      "art": [
+        "fox",
+        "gem-stone",
+        "hedgehog",
+        "rock",
+        "triangular-flag",
+        "mushroom",
+        "butterfly",
+        "star",
+        "fallen-leaf",
+        "deciduous-tree",
+        "evergreen-tree",
+        "herb",
+        "tulip",
+        "sunflower",
+        "blossom",
+        "hibiscus"
+      ],
+      "goals": [
+        {
+          "say": "Collect 10 gems",
+          "stat": "gems",
+          "count": 10
+        },
+        {
+          "say": "Reach 3 flags",
+          "stat": "flags",
+          "count": 3
+        },
+        {
+          "say": "Hop over 20 hedgehogs",
+          "stat": "hops",
+          "count": 20
+        },
+        {
+          "say": "Make 1000 flowers bloom",
+          "stat": "flowers",
+          "count": 1000
+        },
+        {
+          "say": "Finish 3 levels without a scratch",
+          "stat": "unhurt",
+          "count": 3
+        },
+        {
+          "say": "Find every gem in 3 levels",
+          "stat": "perfect",
+          "count": 3
+        }
+      ],
+      "words": {
+        "play": "Play",
+        "again": "Try again",
+        "go": "Go!",
+        "paused": "Paused",
+        "won": "Hooray!",
+        "lost": "Oops! Once more?",
+        "best": "Best",
+        "record": "New best!",
+        "level": "Level",
+        "sound": "Sound",
+        "levels": "Levels",
+        "next": "Next level",
+        "restart": "Start again",
+        "home": "Home",
+        "back": "Back",
+        "settings": "Settings",
+        "music": "Music",
+        "effects": "Effects",
+        "vibration": "Vibration",
+        "calm": "Less motion",
+        "full": "Full screen"
+      }
+    },
+    "script": {
+      "lines": 1028,
+      "sha256": "b18f5d98ce45ff30ce26163667c52b36310fec51ae9ec68cbce68a9d42c564ac"
+    },
+    "tested": true,
+    "outdated": [],
+    "files": [
+      {
+        "kind": "html",
+        "name": "fox-in-bloom.html",
+        "bytes": 1878290
+      },
+      {
+        "kind": "apk",
+        "name": "fox-in-bloom.apk",
+        "bytes": 475736
+      },
+      {
+        "kind": "aab",
+        "name": "fox-in-bloom.aab",
+        "bytes": 474679
+      },
+      {
+        "kind": "exe",
+        "name": "fox-in-bloom.exe",
+        "bytes": 1888768
+      }
+    ],
+    "evidence": {
+      "v": 1,
+      "id": "fox-in-bloom",
+      "at": "2026-12-27T19:03:14.397Z",
+      "seconds": 321.6,
+      "game": "ddd59eeca9970cd0a2fd0dc6bf2025b66b8344fe0212cf00c9fce5716e589ec9",
+      "runtime": "2-ad3e100b8fea",
+      "player": 1,
+      "browser": "159.0.8154.113",
+      "holds": true,
+      "faults": [],
+      "runs": true,
+      "playedItself": true,
+      "hands": 305,
+      "devices": {
+        "phone": {
+          "rounds": 0,
+          "hands": 16,
+          "bestScore": 1879,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 15,
+          "pictures": {
+            "count": 5018,
+            "median": 3.400000000001455,
+            "slow": 10.200000000000728
+          }
+        },
+        "computer": {
+          "rounds": 0,
+          "hands": 15,
+          "bestScore": 1970,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 15,
+          "pictures": {
+            "count": 6061,
+            "median": 3.399999999999636,
+            "slow": 6.799999999999272
+          }
+        }
+      },
+      "idle": {
+        "clock": 12,
+        "score": 1,
+        "played": 465,
+        "won": false
+      },
+      "levels": {
+        "of": 10,
+        "tried": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "won": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ]
+      },
+      "goals": [
+        {
+          "stat": "gems",
+          "count": 10,
+          "of": 10
+        },
+        {
+          "stat": "flags",
+          "count": 0,
+          "of": 3
+        },
+        {
+          "stat": "hops",
+          "count": 0,
+          "of": 20
+        },
+        {
+          "stat": "flowers",
+          "count": 90,
+          "of": 1000
+        },
+        {
+          "stat": "unhurt",
+          "count": 0,
+          "of": 3
+        },
+        {
+          "stat": "perfect",
+          "count": 0,
+          "of": 3
+        }
+      ],
+      "playedByPerson": false
+    },
+    "made": {
+      "v": 1,
+      "runtime": "2-ad3e100b8fea",
+      "game": "ddd59eeca9970cd0a2fd0dc6bf2025b66b8344fe0212cf00c9fce5716e589ec9",
+      "files": {
+        "html": {
+          "sha256": "12defe1cedd9d9abd76892005cc1e561ef86a0bd966004c3c804c78259fc7f59",
+          "bytes": 1878290
+        },
+        "exe": {
+          "sha256": "7cd04e646aeaccb2be71e89996841d31e022428792aa78bf3915e4c000823b45",
+          "bytes": 1888768
+        },
+        "apk": {
+          "sha256": "2f15aff6b3f24fdba7a77986ed9ebaf7be03b875dc58c0149abce9a090724cf7",
+          "bytes": 475736
+        },
+        "aab": {
+          "sha256": "30fbccca0c939b89574e3897fb97c8129fbf2ccf13a4ab4a153d5abf221c5dc9",
+          "bytes": 474679
+        }
+      }
+    },
+    "cards": [
+      {
+        "step": "ask",
+        "tool": "claude",
+        "seconds": 4,
+        "ok": true,
+        "said": "4 questions"
+      },
+      {
+        "step": "write",
+        "tool": "claude",
+        "seconds": 447,
+        "ok": true,
+        "said": "Fox in Bloom: platform adventure"
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 2823,
+        "ok": true,
+        "said": "Best score 1972 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "look",
+        "tool": "claude",
+        "seconds": 83,
+        "ok": true,
+        "said": "Polished. Best score 1970 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 0,
+        "ok": false,
+        "said": "Android signing needs a persistent vault on this computer so the key password is not lost on restart."
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 8,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 457,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "log": [
+      {
+        "second": 6,
+        "line": "export by zoawu: Plays it first: this game was not tried yet as it is now"
+      },
+      {
+        "second": 10,
+        "line": "export by zoawu: phone: score 1, level 1"
+      },
+      {
+        "second": 22,
+        "line": "export by zoawu: Puts right: On a computer: The game has no observe(Z), so its player sees nothing. bot(look, memory) runs outside the game and knows"
+      },
+      {
+        "second": 117,
+        "line": "export by zoawu: Changes the game"
+      },
+      {
+        "second": 135,
+        "line": "export by zoawu: phone: score 25, level 1"
+      },
+      {
+        "second": 137,
+        "line": "export by zoawu: computer: score 72, level 1"
+      },
+      {
+        "second": 139,
+        "line": "export by zoawu: phone: score 118, level 1"
+      },
+      {
+        "second": 141,
+        "line": "export by zoawu: phone: score 167, level 1"
+      },
+      {
+        "second": 143,
+        "line": "export by zoawu: phone: score 267, level 1"
+      },
+      {
+        "second": 145,
+        "line": "export by zoawu: computer: score 412, level 1"
+      },
+      {
+        "second": 147,
+        "line": "export by zoawu: computer: score 535, level 1"
+      },
+      {
+        "second": 149,
+        "line": "export by zoawu: computer: score 642, level 1"
+      },
+      {
+        "second": 151,
+        "line": "export by zoawu: phone: score 856, level 1"
+      },
+      {
+        "second": 153,
+        "line": "export by zoawu: computer: score 980, level 1"
+      },
+      {
+        "second": 155,
+        "line": "export by zoawu: computer: score 1180, level 1"
+      },
+      {
+        "second": 157,
+        "line": "export by zoawu: computer: score 1329, level 1"
+      },
+      {
+        "second": 159,
+        "line": "export by zoawu: computer: score 1473, level 1"
+      },
+      {
+        "second": 162,
+        "line": "export by zoawu: phone: score 1796, level 1"
+      },
+      {
+        "second": 164,
+        "line": "export by zoawu: phone: score 1879, level 1"
+      },
+      {
+        "second": 206,
+        "line": "export by zoawu: level 1: won"
+      },
+      {
+        "second": 213,
+        "line": "export by zoawu: level 2: won"
+      },
+      {
+        "second": 254,
+        "line": "export by zoawu: level 3: won"
+      },
+      {
+        "second": 268,
+        "line": "export by zoawu: level 4: won"
+      },
+      {
+        "second": 305,
+        "line": "export by zoawu: level 5: won"
+      },
+      {
+        "second": 317,
+        "line": "export by zoawu: level 6: won"
+      },
+      {
+        "second": 360,
+        "line": "export by zoawu: level 7: won"
+      },
+      {
+        "second": 372,
+        "line": "export by zoawu: level 8: won"
+      },
+      {
+        "second": 443,
+        "line": "export by zoawu: level 10: won"
+      },
+      {
+        "second": 450,
+        "line": "export by zoawu: Builds the unsigned Windows game"
+      },
+      {
+        "second": 452,
+        "line": "export by zoawu: Builds and signs the Android app and Play Store bundle"
+      },
+      {
+        "second": 462,
+        "line": "export by zoawu: Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ]
+  },
+  "again": {
+    "what": "again",
+    "at": "2026-12-27T19:53:37.837Z",
+    "seconds": 319,
+    "asked": "A bright 2D platform adventure for phone and PC, level by level: a little fox runs and jumps through a forest, collects gems, avoids hedgehogs and falling rocks and reaches the flag. 10 levels, each with something new. Thumb buttons on the phone, keys and gamepad on the PC.\n\nSettled with the person:\n- What happens when the fox gets hit? Three hearts, then level restarts\n- How hard should it be? Gentle, for small children\n- What can the fox do against hedgehogs? Only dodge them\n- What are the gems for? Up to three stars per level",
+    "by": {
+      "tool": "claude"
+    },
+    "answers": [],
+    "before": {
+      "design": "fox-in-bloom",
+      "files": [],
+      "outdated": [
+        "html",
+        "apk",
+        "aab",
+        "exe"
+      ],
+      "tested": false,
+      "script": "b18f5d98ce45ff30ce26163667c52b36310fec51ae9ec68cbce68a9d42c564ac"
+    },
+    "runtime": "2-10b4ae173626",
+    "problem": null,
+    "steps": [
+      {
+        "step": "write",
+        "seconds": 447,
+        "said": "Fox in Bloom: platform adventure"
+      },
+      {
+        "step": "try",
+        "seconds": 2823,
+        "said": "Best score 1972 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "look",
+        "seconds": 83,
+        "said": "Polished. Best score 1970 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "export",
+        "seconds": 316,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "design": {
+      "id": "fox-in-bloom",
+      "title": "Fox in Bloom",
+      "tagline": "Run, hop and make the forest flower!",
+      "kind": "platform adventure",
+      "language": "en",
+      "depth": "2d",
+      "shape": "landscape",
+      "controls": "Phone: thumb buttons to run and jump. PC: arrows or A/D to run, Space or Up to jump. Gamepad works too.",
+      "scored": true,
+      "levels": 10,
+      "pixel": false,
+      "colors": {
+        "back": "#c4ecff",
+        "ink": "#17324a",
+        "accent": "#ff8a3c",
+        "onAccent": "#2b1200",
+        "main": "#3fa34d",
+        "second": "#7a4fd0",
+        "good": "#1b8a4b",
+        "bad": "#cf2b47"
+      },
+      "music": {
+        "mood": "happy",
+        "bpm": 112,
+        "key": 7
+      },
+      "sounds": [
+        {
+          "id": "giggle",
+          "caption": "tiny cute cartoon animal giggle, happy squeak, short and soft",
+          "seconds": 0.6,
+          "fallback": "good"
+        },
+        {
+          "id": "boing",
+          "caption": "soft springy mushroom bounce, cartoon boing, warm and round",
+          "seconds": 0.6,
+          "fallback": "jump"
+        },
+        {
+          "id": "splash",
+          "caption": "small friendly water splash, a little animal plops into a pond",
+          "seconds": 0.8,
+          "fallback": "whoosh"
+        },
+        {
+          "id": "flutter",
+          "caption": "quick magical butterfly wing flutter with a light sparkle",
+          "seconds": 0.5,
+          "fallback": "whoosh"
+        }
+      ],
+      "physics": "simple",
+      "art": [
+        "fox",
+        "gem-stone",
+        "hedgehog",
+        "rock",
+        "triangular-flag",
+        "mushroom",
+        "butterfly",
+        "star",
+        "fallen-leaf",
+        "deciduous-tree",
+        "evergreen-tree",
+        "herb",
+        "tulip",
+        "sunflower",
+        "blossom",
+        "hibiscus"
+      ],
+      "goals": [
+        {
+          "say": "Collect 10 gems",
+          "stat": "gems",
+          "count": 10
+        },
+        {
+          "say": "Reach 3 flags",
+          "stat": "flags",
+          "count": 3
+        },
+        {
+          "say": "Hop over 20 hedgehogs",
+          "stat": "hops",
+          "count": 20
+        },
+        {
+          "say": "Make 1000 flowers bloom",
+          "stat": "flowers",
+          "count": 1000
+        },
+        {
+          "say": "Finish 3 levels without a scratch",
+          "stat": "unhurt",
+          "count": 3
+        },
+        {
+          "say": "Find every gem in 3 levels",
+          "stat": "perfect",
+          "count": 3
+        }
+      ],
+      "words": {
+        "play": "Play",
+        "again": "Try again",
+        "go": "Go!",
+        "paused": "Paused",
+        "won": "Hooray!",
+        "lost": "Oops! Once more?",
+        "best": "Best",
+        "record": "New best!",
+        "level": "Level",
+        "sound": "Sound",
+        "levels": "Levels",
+        "next": "Next level",
+        "restart": "Start again",
+        "home": "Home",
+        "back": "Back",
+        "settings": "Settings",
+        "music": "Music",
+        "effects": "Effects",
+        "vibration": "Vibration",
+        "calm": "Less motion",
+        "full": "Full screen"
+      }
+    },
+    "script": {
+      "lines": 1028,
+      "sha256": "b18f5d98ce45ff30ce26163667c52b36310fec51ae9ec68cbce68a9d42c564ac"
+    },
+    "tested": true,
+    "outdated": [],
+    "files": [
+      {
+        "kind": "html",
+        "name": "fox-in-bloom.html",
+        "bytes": 1878122
+      },
+      {
+        "kind": "apk",
+        "name": "fox-in-bloom.apk",
+        "bytes": 475736
+      },
+      {
+        "kind": "aab",
+        "name": "fox-in-bloom.aab",
+        "bytes": 474602
+      },
+      {
+        "kind": "exe",
+        "name": "fox-in-bloom.exe",
+        "bytes": 1888768
+      }
+    ],
+    "evidence": {
+      "v": 1,
+      "id": "fox-in-bloom",
+      "at": "2026-12-27T19:53:40.479Z",
+      "seconds": 307,
+      "game": "ddd59eeca9970cd0a2fd0dc6bf2025b66b8344fe0212cf00c9fce5716e589ec9",
+      "runtime": "2-10b4ae173626",
+      "player": 1,
+      "browser": "159.0.8154.113",
+      "holds": true,
+      "faults": [],
+      "runs": true,
+      "playedItself": true,
+      "hands": 286,
+      "devices": {
+        "phone": {
+          "rounds": 0,
+          "hands": 18,
+          "bestScore": 1966,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 14,
+          "pictures": {
+            "count": 8226,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        },
+        "computer": {
+          "rounds": 0,
+          "hands": 18,
+          "bestScore": 1965,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 15,
+          "pictures": {
+            "count": 8320,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        }
+      },
+      "idle": {
+        "clock": 12,
+        "score": 1,
+        "played": 485,
+        "won": false
+      },
+      "levels": {
+        "of": 10,
+        "tried": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "won": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ]
+      },
+      "goals": [
+        {
+          "stat": "gems",
+          "count": 10,
+          "of": 10
+        },
+        {
+          "stat": "flags",
+          "count": 0,
+          "of": 3
+        },
+        {
+          "stat": "hops",
+          "count": 0,
+          "of": 20
+        },
+        {
+          "stat": "flowers",
+          "count": 85,
+          "of": 1000
+        },
+        {
+          "stat": "unhurt",
+          "count": 0,
+          "of": 3
+        },
+        {
+          "stat": "perfect",
+          "count": 0,
+          "of": 3
+        }
+      ],
+      "playedByPerson": false
+    },
+    "made": {
+      "v": 1,
+      "runtime": "2-10b4ae173626",
+      "game": "ddd59eeca9970cd0a2fd0dc6bf2025b66b8344fe0212cf00c9fce5716e589ec9",
+      "files": {
+        "html": {
+          "sha256": "0eb494dc7331cc53c68294dc131b129dcd058b9695c1c8737f49875f749cad69",
+          "bytes": 1878122
+        },
+        "exe": {
+          "sha256": "5e7a7bcade119123a76cc496dccc9999bc186c844a5d16dbe0c38c70e5d11102",
+          "bytes": 1888768
+        },
+        "apk": {
+          "sha256": "b4e89cf475e0ca94048d2107dde189b76f4bae21117c5fd648720201315e26c2",
+          "bytes": 475736
+        },
+        "aab": {
+          "sha256": "a600206a9428a636331bc603ee5004a9df207af0c49469b5f408fd24ee00d200",
+          "bytes": 474602
+        }
+      }
+    },
+    "cards": [
+      {
+        "step": "ask",
+        "tool": "claude",
+        "seconds": 4,
+        "ok": true,
+        "said": "4 questions"
+      },
+      {
+        "step": "write",
+        "tool": "claude",
+        "seconds": 447,
+        "ok": true,
+        "said": "Fox in Bloom: platform adventure"
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 2823,
+        "ok": true,
+        "said": "Best score 1972 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "look",
+        "tool": "claude",
+        "seconds": 83,
+        "ok": true,
+        "said": "Polished. Best score 1970 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 0,
+        "ok": false,
+        "said": "Android signing needs a persistent vault on this computer so the key password is not lost on restart."
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 8,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 457,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 315,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "log": [
+      {
+        "second": 5,
+        "line": "export by zoawu: Plays it first: this game was not tried yet as it is now"
+      },
+      {
+        "second": 9,
+        "line": "export by zoawu: phone: score 39, level 1"
+      },
+      {
+        "second": 11,
+        "line": "export by zoawu: phone: score 74, level 1"
+      },
+      {
+        "second": 13,
+        "line": "export by zoawu: phone: score 162, level 1"
+      },
+      {
+        "second": 15,
+        "line": "export by zoawu: phone: score 202, level 1"
+      },
+      {
+        "second": 17,
+        "line": "export by zoawu: phone: score 328, level 1"
+      },
+      {
+        "second": 19,
+        "line": "export by zoawu: computer: score 493, level 1"
+      },
+      {
+        "second": 21,
+        "line": "export by zoawu: computer: score 537, level 1"
+      },
+      {
+        "second": 23,
+        "line": "export by zoawu: computer: score 643, level 1"
+      },
+      {
+        "second": 25,
+        "line": "export by zoawu: computer: score 914, level 1"
+      },
+      {
+        "second": 27,
+        "line": "export by zoawu: computer: score 981, level 1"
+      },
+      {
+        "second": 29,
+        "line": "export by zoawu: computer: score 1178, level 1"
+      },
+      {
+        "second": 31,
+        "line": "export by zoawu: computer: score 1327, level 1"
+      },
+      {
+        "second": 33,
+        "line": "export by zoawu: computer: score 1630, level 1"
+      },
+      {
+        "second": 35,
+        "line": "export by zoawu: computer: score 1965, level 1"
+      },
+      {
+        "second": 77,
+        "line": "export by zoawu: level 1: won"
+      },
+      {
+        "second": 84,
+        "line": "export by zoawu: level 2: won"
+      },
+      {
+        "second": 124,
+        "line": "export by zoawu: level 3: won"
+      },
+      {
+        "second": 138,
+        "line": "export by zoawu: level 4: won"
+      },
+      {
+        "second": 173,
+        "line": "export by zoawu: level 5: won"
+      },
+      {
+        "second": 185,
+        "line": "export by zoawu: level 6: won"
+      },
+      {
+        "second": 226,
+        "line": "export by zoawu: level 7: won"
+      },
+      {
+        "second": 242,
+        "line": "export by zoawu: level 8: won"
+      },
+      {
+        "second": 281,
+        "line": "export by zoawu: level 9: won"
+      },
+      {
+        "second": 311,
+        "line": "export by zoawu: Builds and signs the Android app and Play Store bundle"
+      },
+      {
+        "second": 319,
+        "line": "export by zoawu: Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ]
+  },
+  "check": {
+    "what": "check",
+    "at": "2026-12-27T19:59:42.856Z",
+    "runtime": "2-10b4ae173626",
+    "files": {
+      "html": {
+        "bytes": 1878122,
+        "sha256": "0eb494dc7331cc53c68294dc131b129dcd058b9695c1c8737f49875f749cad69",
+        "asWrittenDown": true
+      },
+      "exe": {
+        "bytes": 1888768,
+        "sha256": "5e7a7bcade119123a76cc496dccc9999bc186c844a5d16dbe0c38c70e5d11102",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "apk": {
+        "bytes": 475736,
+        "sha256": "b4e89cf475e0ca94048d2107dde189b76f4bae21117c5fd648720201315e26c2",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "aab": {
+        "bytes": 474602,
+        "sha256": "a600206a9428a636331bc603ee5004a9df207af0c49469b5f408fd24ee00d200",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      }
+    },
+    "fromDisk": {
+      "round": {
+        "phase": "over",
+        "won": true,
+        "stage": 2,
+        "score": 3292,
+        "hands": 22,
+        "seconds": 37
+      },
+      "faults": [],
+      "askedFromTheNetwork": [],
+      "kept": [
+        "fox-in-bloom.best",
+        "fox-in-bloom.stats",
+        "fox-in-bloom.stars"
+      ],
+      "theSameAfterOpeningAgain": true
+    }
+  },
+  "preview": {
+    "what": "preview",
+    "at": "2026-12-27T19:59:57.879Z",
+    "runtime": "2-10b4ae173626",
+    "begun": true,
+    "score": "1",
+    "errors": [],
+    "askedFromOutside": []
+  },
+  "filesBefore": {
+    "game.js": "f703e0f4a6871c9ef25ee24b304b495befb1bfcb709d7801a5b378863e24116c",
+    "fox-in-bloom.aab": "ad6e63da9a4394b8192c66588fabc5aeaa7e8cea64485220d8092f9179ec9d7f",
+    "fox-in-bloom.apk": "43bc77f96dd4d49a08ba1075e805c76627eaca3ff1b6a5faf9eb7f839dcf1b3a",
+    "fox-in-bloom.exe": "5bf4ac99b31e408e19c852647fe1ad2089a6d680dd71e6feabed5c527d0ae6b3",
+    "fox-in-bloom.html": "c6307362281b03e10739bf699522289b32dce9a31eb4dff1eecc0bcbdac0911f"
+  },
+  "saves": {
+    "levelsWonInTheOldFile": [
+      1,
+      2
+    ],
+    "before": {
+      "fox-in-bloom.best": "3293",
+      "fox-in-bloom.stars": "[3,3]",
+      "fox-in-bloom.stats": "{\"flowers\":212,\"gems\":84,\"flags\":2,\"unhurt\":2,\"hops\":7,\"perfect\":1}"
+    },
+    "after": {
+      "fox-in-bloom.best": "3293",
+      "fox-in-bloom.stars": "[3,3]",
+      "fox-in-bloom.stats": "{\"flowers\":212,\"gems\":84,\"flags\":2,\"unhurt\":2,\"hops\":7,\"perfect\":1}"
+    },
+    "lost": []
+  }
+}
