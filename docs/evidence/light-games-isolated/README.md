@@ -35,6 +35,18 @@ Top: without skills. Middle and bottom: with them. The title, two moments of lev
 
 With the skills the way of a boat is shown by arrows, the reach of a danger by a ring, and the boats that are home by a row of signs. The scene without them is richer in light and water. That is what one can see in three games, by one look; nobody has played them side by side, and it does not show that the skills make games better.
 
+The skill for look and light was rewritten after that, and the same wish written once more: Last Light Harbour, six of six levels won by its own player.
+
+![Two moments of level 1 before and after the skill was rewritten](../gallery/light/look-and-light.webp)
+
+Left two moments with the old skill, right two with the new one: a harbour, houses with lit windows, lamps, water that catches the light. One game each, judged by one look.
+
+## Ready scans
+
+![A tower, a brick wall, rocks, firs, ferns and a barrel under a photographed sky](../gallery/light/ready-assets.webp)
+
+A scene written by hand on 28 December to try the parts of a 3D game: 14 kinds of things, three surfaces and a sky from Poly Haven, some 870 pieces, about 320 draws and 3.2 million triangles a picture, 60 pictures a second on a laptop with 8 GB of graphics memory. Its page weighs 39 MB. No game written by a model with these scans has been tried yet, and none on a phone.
+
 ## What a record holds
 
 | Part | From | Says |

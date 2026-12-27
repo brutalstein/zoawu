@@ -22,6 +22,23 @@ What each department uses, checked on 2026-12-23. Everything here costs nothing;
 
 A subscription can draw as well: with *ChatGPT* (Codex) or *Antigravity* picked in Create, the drawing comes from there and only the model is made on the computer. Tried on 27 December: ChatGPT took 41 seconds, Antigravity 92 seconds at the third try, after its servers were full once. Who holds the rights in such a picture depends on the terms of the plan, which Zoawu cannot read. So a model made from one counts as `unknown` and the release check refuses it until somebody has settled its rights.
 
+## Engines and models inside light games
+
+| What | Where it works | What it gives |
+|---|---|---|
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | in the page of every new 3D game | bodies, walkers, joints, rays |
+| [Recast Navigation](https://github.com/recastnavigation/recastnavigation) | in the page of a 3D game that names it | ways around whatever stands still in Jolt, and crowds |
+| [Effekseer](https://github.com/effekseer/Effekseer) | in the page of a 3D game that names it | 21 finished effects |
+| [Claude Code Game Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) | with the model that writes the game | the sheet of the genre and the specialists that fit the wish |
+| [Mesh2Motion](https://github.com/Mesh2Motion/mesh2motion-app) | *Create*, on the processor | bones and moves for a model that is built like one of nine bodies, in two to six seconds. What has no limbs does not get good ones |
+| [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com), both CC0 | in the page of every new 3D game | the things, ground, walls and sky that the place is built of: 518 things, 2737 surfaces and 1087 skies on 28 December. A game names at least six things, one surface and a sky |
+
+The first four are switches under *Tools*. Poly Haven and ambientCG are switched on there as well; without them, or in a project that stays on this computer, a 3D game is built of simple shapes. A model from *Create* and every scan go into a game as a light copy: at most 12,000 triangles near and a tenth of that far away, pictures of 1024 points, or 2048 for what is larger than two metres. Phones take pictures of half that width. What is still open: a page with fifteen kinds of things weighs 30 to 40 MB, four trees of more than a hundred megabytes are left out, and neither library has people or animals.
+
+UniRig was tried for the bones as well and left out: it wants a graphics card and gigabytes of weights for what the nine bodies do on the processor.
+
+MapAnything built places from photos for a while and was left out too: what the photos do not show stays empty, and a place of ready scans looks better and can be played in everywhere.
+
 ## Looked at and left out
 
 | What | Why not |
@@ -34,10 +51,6 @@ A subscription can draw as well: with *ChatGPT* (Codex) or *Antigravity* picked 
 | Freesound | The interface for programs is free for non-commercial use only |
 | Jolt Physics (MIT) | Unreal moves bodies, cloth and falling things with its own Chaos. A second world of physics beside it would have to be kept in step with the first, for nothing that a mission lacks. Looked at on 2026-12-24 |
 | Recast Navigation as a library of our own (zlib) | It is in Unreal already, and everybody in a mission walks by it. As a check of a plan before the engine starts, it was tried on 1,500 rooms with furniture at random (2026-12-24): it refused none that our own check lets through, and took twelve times as long |
-| Jolt Physics and Recast Navigation for light games | Both would come as WebAssembly, which the closed frame does not allow. cannon-es, and a search over a grid written with the game, are enough for quick rounds. Looked at on 2026-12-27 |
-| Effekseer (MIT) | Its effects need an editor and files of their own, and its web version is WebAssembly as well. Light games draw their sparks by code, and Unreal has Niagara |
-| UniRig (MIT) | Gives a skeleton to a model from *Create*, which nothing here does yet. About 6 GB of weights and 5 to 10 GB of programs, 8 GB of graphics memory, and a setup that is said to be fragile on Windows. Read on 2026-12-27, not tried |
-| MapAnything | Makes rooms from photographs. About 4.9 GB of weights and 12 GB of graphics memory, more than the computer that this is made for has. Read on 2026-12-27, not tried |
 
 ## Adding a library of scans
 

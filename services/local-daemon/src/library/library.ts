@@ -90,9 +90,26 @@ export class Library {
 
   /** Fetches what the place needs and the project does not have. */
   want(projectId: string, world: WorldRecipe): void {
+    this.order(projectId, needs(world));
+  }
+
+  /** Fetches these and waits for them. What does not come is said. */
+  async bring(projectId: string, wanted: ReadonlyArray<{ kind: ScanKind; id: string }>, tell: (left: number) => void): Promise<void> {
+    const root = this.engine.getProjectPathBroker(projectId), folder = (id: string) => root.resolveRelative(`Scans/${id}`);
+    this.order(projectId, wanted);
+    for (let was = 0; ; ) {
+      const left = wanted.filter(({ kind, id }) => !this.complete(root, kind, id)), lost = left.find(({ id }) => this.under.get(folder(id)) !== null);
+      if (!left.length) return;
+      if (lost) throw new OrchestratorError("SCAN_LOST", this.under.get(folder(lost.id)) ?? `${lost.id} did not come.`);
+      if (left.length !== was) tell(was = left.length);
+      await sleep(200);
+    }
+  }
+
+  private order(projectId: string, wanted: ReadonlyArray<{ kind: ScanKind; id: string }>): void {
     const root = this.engine.getProjectPathBroker(projectId);
     const { privacy } = this.engine.getProject(projectId);
-    for (const { kind, id } of needs(world)) {
+    for (const { kind, id } of wanted) {
       const folder = root.resolveRelative(`Scans/${id}`);
       if (this.complete(root, kind, id) || this.under.get(folder) === null) continue;
       this.under.set(folder, null);
@@ -124,6 +141,8 @@ export class Library {
       ? meta.files
       : kind === "models"
         ? [`${id}.gltf`]
+        : kind === "hdris"
+        ? [`${id}.hdr`]
         : [`T_${id}_diff.jpg`, `T_${id}_nor_dx.jpg`, `T_${id}_arm.jpg`];
     return expected.every((name) => {
       try {

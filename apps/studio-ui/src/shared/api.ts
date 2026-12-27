@@ -631,12 +631,19 @@ async function fileOf(route: string, name: string): Promise<Blob> {
   return res.blob();
 }
 
+/** The bodies that a skeleton comes from, as the engine calls them and as somebody says it. */
+export const BODIES = { human: "Person", horse: "Horse", fox: "Dog, cat or fox", bird: "Bird", dragon: "Dragon", kaiju: "Dinosaur", spider: "Spider", snake: "Snake", fish: "Fish" };
+export type Body = keyof typeof BODIES;
+
 /** A model that somebody brought into the game. A piece of a place names it like a scan. */
 export interface OwnModel {
   id: string;
   name: string;
   size: number[];
   picture: boolean;
+  /** Whose skeleton it has, and what it can do with it. */
+  body: Body | null;
+  moves: string[];
 }
 
 /** A model that is being made from words or a picture. */
@@ -733,6 +740,9 @@ export const worldApi = {
   /** `size` is the longest side in cm, `picture` a PNG or JPEG in base64. */
   makeModel: (projectId: string, wish: { words: string; size: number; picture?: string }) =>
     request<{ making: Making }>(`/v1/projects/${projectId}/models/make`, { method: "POST", body: JSON.stringify(wish) }),
+  moveModel: (projectId: string, id: string, body: Body | null) =>
+    request<{ models: OwnModel[] }>(`/v1/projects/${projectId}/models/${id}/moving`, { method: "PUT", body: JSON.stringify({ body }) }),
+  movingFile: async (projectId: string, id: string) => (await fileOf(`/v1/projects/${projectId}/models/${id}/moving`, id)).arrayBuffer(),
   dropMaking: (projectId: string, id: string) => request<Makings>(`/v1/projects/${projectId}/models/make/${id}`, { method: "DELETE" }),
   modelPicture: (projectId: string, id: string) => fileOf(`/v1/projects/${projectId}/models/${id}/picture`, id),
   modelFile: async (projectId: string, id: string) => (await fileOf(`/v1/projects/${projectId}/models/${id}/glb`, id)).arrayBuffer(),

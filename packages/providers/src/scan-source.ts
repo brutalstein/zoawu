@@ -1,8 +1,8 @@
 import type { LicenseClassification, ProviderManifest } from "@zoawu/contracts";
 import type { ScanPart } from "./scan-parts.js";
 
-/** What a library lends out: whole things, and the surfaces that things are made of. */
-export type ScanKind = "models" | "textures";
+/** What a library lends out: whole things, the surfaces that things are made of, and skies that were photographed all around with the light they give. */
+export type ScanKind = "models" | "textures" | "hdris";
 export interface ScanCard {
   id: string;
   name: string;

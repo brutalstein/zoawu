@@ -15,6 +15,7 @@ import type { Foley } from "../play/things.js";
 import type { Line } from "../runtime/line.js";
 import { Runs } from "../runtime/runs.js";
 import { program } from "../runtime/tools.js";
+import { copied, goodsOf, type GameModels } from "./models.js";
 import type { Skill } from "./skills.js";
 import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
@@ -22,7 +23,10 @@ import { FAULTS, LOOK, type ArcadeAsk, type ArcadeGame } from "./writer.js";
 
 const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
 /** Names a game by all that somebody can change in it. */
-const hashOf = ({ design, code }: ArcadeGame) => sha256(JSON.stringify([ArcadeDesignSchema.parse(design), code]));
+const hashOf = (root: SafePathBroker, { design, code }: ArcadeGame) => {
+  const goods = goodsOf(design), made = goods.length ? copied(root) : {};
+  return sha256(JSON.stringify([ArcadeDesignSchema.parse(design), code, ...goods.map((id) => made[id] ?? null)]));
+};
 /** A record that cannot be read, or is of another version, says nothing. */
 const read = <T>(file: string, shape: z.ZodType<T>): T | undefined => {
   try {
@@ -74,6 +78,8 @@ export interface ArcadeHands {
   play(page: { html: string; code: string }, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<ArcadeTrial>;
   /** The skills that are on now. */
   skills?(): readonly Skill[];
+  /** What the owner made in Create, and the ready scans of the libraries. */
+  models?: Pick<GameModels, "offered" | "stock" | "copies">;
   makeSounds?: Foley;
   android?: typeof findAndroid;
   pack?: typeof packAndroid;
@@ -147,7 +153,7 @@ export class Arcade {
   async page(projectId: string): Promise<Buffer> {
     const root = this.root(projectId), game = this.game(root);
     if (!game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
-    return Buffer.from(await this.html(root, game));
+    return Buffer.from(await this.html(projectId, game));
   }
 
   sound(projectId: string, id: string): { bytes: Buffer; type: string } {
@@ -170,7 +176,7 @@ export class Arcade {
           (await makeArcadeSounds(root, game.design, effects, (order) => this.alone(signal, tell, () => make(order)), signal, tell, regenerate)) ?? "The sounds are ready.", undefined,
         ], signal);
         if (existsSync(root.resolveRelative(`${HOME}/out/${game.design.id}.html`))) {
-          const html = await this.html(root, game, true);
+          const html = await this.html(projectId, game, true);
           signal.throwIfAborted();
           this.keepPage(root, game, html);
         }
@@ -241,7 +247,7 @@ export class Arcade {
     const run: Run = { end: new AbortController(), over: new Promise((resolve) => (over = resolve)) };
     this.running.set(projectId, run);
     try {
-      const html = await this.html(root, next, true);
+      const html = await this.html(projectId, next, true);
       run.end.signal.throwIfAborted();
       this.keepGame(root, next);
       this.keepPage(root, next, html);
@@ -282,8 +288,10 @@ export class Arcade {
   /** The graphics card does one thing at a time, here and in every other room. */
   private alone = <T>(signal: AbortSignal, tell: (said: string) => void, work: () => Promise<T>): Promise<T> => this.line.take(signal, () => tell("Waits until the computer is done with something else"), work);
   private effects = (design?: ArcadeDesign) => design?.sounds?.length && this.hands.makeSounds ? program(this.home, "effects") : null;
-  private html = (root: SafePathBroker, game: ArcadeGame, release = false) =>
-    webGame(game.design, game.code, path.join(this.home, "tools", "web"), soundsForPage(arcadeSounds(root, game.design, this.effects(game.design)), release));
+  private html = async (projectId: string, game: ArcadeGame, release = false) => {
+    const root = this.root(projectId);
+    return webGame(game.design, game.code, path.join(this.home, "tools", "web"), soundsForPage(arcadeSounds(root, game.design, this.effects(game.design)), release), await this.hands.models?.copies(root, projectId, game.design));
+  };
   private talk(projectId: string): Said[] {
     const talk = this.talks.get(projectId) ?? this.state(projectId).talk ?? [];
     this.talks.set(projectId, talk);
@@ -342,7 +350,7 @@ export class Arcade {
     mkdirSync(root.resolveRelative(`${HOME}/out`), { recursive: true });
     const bytes = Buffer.from(html), page = { sha256: sha256(bytes), bytes: bytes.length }, before = this.made(root), same = before?.files.html?.sha256 === page.sha256;
     writeFileAtomicSync(root.resolveRelative(`${HOME}/out/${game.design.id}.html`), html);
-    this.keepMade(root, { v: 1, runtime: arcadeRuntime(), game: hashOf(game), files: { ...(same && before.files), html: page } });
+    this.keepMade(root, { v: 1, runtime: arcadeRuntime(), game: hashOf(root, game), files: { ...(same && before.files), html: page } });
   }
   private keepApp(root: SafePathBroker, { id }: ArcadeDesign, kind: FileKind): void {
     const file = root.resolveRelative(`${HOME}/out/${id}.${kind}`), made = this.made(root);
@@ -353,12 +361,12 @@ export class Arcade {
   /** A trial speaks for the game that was tried, in the runtime in which it was tried. */
   private tested(root: SafePathBroker, game: ArcadeGame): boolean {
     const seen = read(root.resolveRelative(`${HOME}/evidence.json`), ArcadeEvidenceSchema);
-    return Boolean(seen?.holds && seen.game === hashOf(game) && seen.runtime === arcadeRuntime());
+    return Boolean(seen?.holds && seen.game === hashOf(root, game) && seen.runtime === arcadeRuntime());
   }
   private keepEvidence(root: SafePathBroker, game: ArcadeGame, { faults, proof }: ArcadeTrial, began: number): void {
     const evidence: ArcadeEvidence = {
       v: ARCADE_EVIDENCE_VERSION, id: game.design.id, at: new Date(began).toISOString(), seconds: Math.round((Date.now() - began) / 100) / 10,
-      game: hashOf(game), runtime: arcadeRuntime(), player: ARCADE_PLAYER_VERSION, holds: !faults.length && Boolean(proof), faults: faults.map((f) => this.plain(root, f)),
+      game: hashOf(root, game), runtime: arcadeRuntime(), player: ARCADE_PLAYER_VERSION, holds: !faults.length && Boolean(proof), faults: faults.map((f) => this.plain(root, f)),
       // A game that froze let nobody see anything.
       ...(proof ?? { browser: "", runs: false, playedItself: false, hands: 0, devices: {}, idle: null, levels: { of: game.design.levels ?? 0, tried: [], won: [] }, goals: [], playedByPerson: false }),
     };
@@ -367,7 +375,7 @@ export class Arcade {
   }
   /** What can be taken along, and what only lies there. A file counts when it was made of this game in this runtime. */
   private out(root: SafePathBroker, game: ArcadeGame): Pick<ArcadeView, "files" | "outdated"> {
-    const made = this.made(root), fresh = made && made.runtime === arcadeRuntime() && made.game === hashOf(game), files: ArcadeView["files"] = [], outdated: FileKind[] = [];
+    const made = this.made(root), fresh = made && made.runtime === arcadeRuntime() && made.game === hashOf(root, game), files: ArcadeView["files"] = [], outdated: FileKind[] = [];
     for (const kind of ARCADE_FILES) {
       const name = `${game.design.id}.${kind}`, info = statSync(root.resolveRelative(`${HOME}/out/${name}`), { throwIfNoEntry: false });
       if (!info?.isFile()) continue;
@@ -476,19 +484,29 @@ export class Arcade {
       this.keepGame(root, next);
       this.keep(root, state, true);
     };
-    const input = (tell: (said: string) => void): ArcadeAsk => ({ project, signal, tell });
+    const input = (tell: (said: string) => void): ArcadeAsk => ({ project, signal, tell, models: this.hands.models?.offered(projectId) ?? [] });
     /** For work on the game itself. Putting a fault right needs no craft, and shall change nothing else. */
-    const skilled = (tell: (said: string) => void): ArcadeAsk => {
+    const skilled = async (tell: (said: string) => void): Promise<ArcadeAsk> => {
       const skills = this.hands.skills?.() ?? [];
       told = skills.map(({ name }) => name);
-      return { ...input(tell), skills };
+      return { ...input(tell), skills, stock: await stock(tell) };
+    };
+    /** Without a library a game is still made, of shapes, and the person knows why. */
+    const stock = async (tell: (said: string) => void) => {
+      if (game?.design.depth === "2d") return undefined;
+      try {
+        return await this.hands.models?.stock(projectId);
+      } catch (error) {
+        tell(`Goes on without ready things: ${this.plain(root, error)}`);
+        return undefined;
+      }
     };
 
     /** Plays it, and has what was found put right, until it holds. */
     const holds = async (tell: (said: string) => void, draftOnly = false): Promise<ArcadeTrial> => {
       for (let i = 0; ; i++) {
         let began = 0;
-        const trial = await this.alone(signal, tell, async () => (began = Date.now(), this.hands.play({ html: await this.html(root, game!), code: game!.code }, game!.design, signal, tell)));
+        const trial = await this.alone(signal, tell, async () => (began = Date.now(), this.hands.play({ html: await this.html(projectId, game!), code: game!.code }, game!.design, signal, tell)));
         signal.throwIfAborted();
         if (!trial.faults.length || !draftOnly) {
           this.shots(root, trial);
@@ -504,8 +522,9 @@ export class Arcade {
     };
     const steps: Record<ArcadeStep, (tell: (said: string) => void) => Promise<string>> = {
       write: async (tell) => {
-        const next = game ? await this.hands.change(state.wish!, game, `The person who plays it says:\n${state.wish!.ask}\n\n${pictures.length ? "They sent the pictures along. A ring in one marks the place that they mean.\n\n" : ""}Do that, and what follows from it.`, skilled(tell), pictures) : await this.hands.write(state.wish!, skilled(tell));
+        const next = game ? await this.hands.change(state.wish!, game, `The person who plays it says:\n${state.wish!.ask}\n\n${pictures.length ? "They sent the pictures along. A ring in one marks the place that they mean.\n\n" : ""}Do that, and what follows from it.`, await skilled(tell), pictures) : await this.hands.write(state.wish!, await skilled(tell));
         signal.throwIfAborted();
+        if (goodsOf(next.design).length) await this.hands.models?.copies(root, projectId, next.design, { fresh: true, tell });
         if (heldDraft) game = next;
         else {
           const { papers: _, ...done } = state.wish!;
@@ -529,7 +548,7 @@ export class Arcade {
         const good = game!, names = this.pictures(projectId).filter((n) => /play/.test(n)).filter((n) => /-[246]-/.test(n)).slice(0, 5);
         let better: ArcadeGame;
         try {
-          better = await this.hands.change(state.wish!, good, LOOK(names), skilled(tell), names.map((n) => this.picture(projectId, n).bytes));
+          better = await this.hands.change(state.wish!, good, LOOK(names), await skilled(tell), names.map((n) => this.picture(projectId, n).bytes));
         } catch (error) {
           signal.throwIfAborted();
           return `Nobody could look at the pictures: ${this.plain(root, error)}`; // the game holds without it
@@ -564,7 +583,8 @@ export class Arcade {
             this.keep(root, state, true);
           }
         }
-        const html = await this.html(root, game!, true);
+        if (design.models?.length) tell("Your own models go along: give the game to others only when they are yours to give");
+        const html = await this.html(projectId, game!, true);
         const target = (kind: FileKind) => root.resolveRelative(`${HOME}/out/${design.id}.${kind}`);
         this.keepPage(root, game!, html);
         const made = ["Web page for every phone and computer"];

@@ -49,10 +49,10 @@ export function OwnPicture({ projectId, model }: { projectId: string; model: Own
   );
 }
 
-const STEPS: Record<Makings["making"][number]["now"], string> = { waits: "Waits for the computer", picture: "Draws a picture of it", shape: "Shapes it" };
+export const STEPS: Record<Makings["making"][number]["now"], string> = { waits: "Waits for the computer", picture: "Draws a picture of it", shape: "Shapes it" };
 
 /** What is being made in this game now. When one is done, the shelf is read again. */
-function useMakings(projectId: string, done: () => unknown) {
+export function useMakings(projectId: string, done: () => unknown) {
   const [now, setNow] = useState<Makings>();
   const count = useRef(0);
   const take = (next: Makings) => {

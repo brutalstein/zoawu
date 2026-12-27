@@ -307,14 +307,14 @@ addEventListener("message", function open(first) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(1); renderer.setSize(W * K, H * K, false); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
     stage.append(renderer.domElement);
-    const solid = D.physics === "solid", geos = new Map(), mats = new Map(), once = (map, key, make) => map.get(key) ?? (map.set(key, make()), map.get(key));
-    let world, stands = false, bits = [], pairs = [], soft = [], fine = K, slowFor = 0;
+    const engines = D.engines ?? [], jolt = engines.includes("jolt"), solid = D.physics === "solid" && !jolt, geos = new Map(), mats = new Map(), once = (map, key, make) => map.get(key) ?? (map.set(key, make()), map.get(key));
+    let world, own, makes, stands = false, bits = [], pairs = [], soft = [], fine = K, slowFor = 0;
     const pose = motion(4);
     const mark = (o) => {
       pose.mark(o.position, xyz); pose.mark(o.scale, xyz);
       if (o.rotation) pose.mark(o.rotation, xyz, true);
     };
-    const free = (scene) => scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); } if (o.isInstancedMesh) o.dispose(); });
+    const free = (scene) => scene.traverse((o) => { if (!o.geometry?.userData.stays) o.geometry?.dispose(); for (const m of [o.material].flat()) if (!m?.userData.stays) { m?.map?.dispose(); m?.dispose(); } if (o.isInstancedMesh) o.dispose(); });
     /** What shines shows a sky. Without one, metal is black. */
     const heaven = () => {
       const ball = new THREE.SphereGeometry(10, 16, 12), at = ball.attributes.position, hues = [], high = new THREE.Color(0xffffff), back = new THREE.Color(D.colors.back).lerp(high, 0.75), low = back.clone().multiplyScalar(0.4);
@@ -338,26 +338,31 @@ addEventListener("message", function open(first) {
       const sky = new THREE.HemisphereLight(0xffffff, back, 1), sun = new THREE.DirectionalLight(0xffffff, 2.6);
       sun.position.set(8, 16, 8); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 60 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
       scene.add(sky, sun, sun.target); world = { scene, camera, sun, sky, renderer, THREE }; bits = []; pairs = []; soft = [];
+      own?.end(); makes?.end(); makes = window.OWN_MODELS?.open({ THREE, camera });
+      for (const what of ["model", "scatter", "surface", "block", "land"]) Z[what] = (...given) => { if (!makes) throw new Error(`Z.${what}: name what it shows in "models" or "assets" of the design`); return makes[what](...given); };
+      const sunny = makes?.sky(world) ?? [8, 16, 8]; sun.position.set(...sunny);
+      const at = round; own = window.ENGINES?.open({ THREE, scene, camera, renderer, gravity: def.gravity ?? 20, tell: (what) => (typeof what === "function" ? phase === "play" && round === at && safely(what) : fault(what)) });
       if (solid) { const p = (world.physics = new CANNON.World({ gravity: new CANNON.Vec3(0, -(def.gravity ?? 20), 0), allowSleep: true })); p.broadphase = new CANNON.SAPBroadphase(p); p.defaultContactMaterial.contactEquationStiffness = 1e8; }
       /** Gives a thing weight. What it is made of says its shape: a ball rolls, everything else is a box around it. */
       Z.solid = (thing, { weight = 1, still = false, bounce = 0.25, grip = 0.4, hit } = {}) => {
-        if (!solid) throw new Error('Z.solid needs "physics": "solid" in the design');
+        if (!solid) throw new Error('Z.solid needs "physics": "solid" or the engine "jolt" in the design');
         const turned = thing.quaternion.clone(); thing.quaternion.identity(); thing.updateWorldMatrix(true, true); const box = new THREE.Box3().setFromObject(thing), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3()).sub(thing.position); thing.quaternion.copy(turned);
         const round = thing.geometry?.type === "SphereGeometry" || thing.userData.round, body = new CANNON.Body({ mass: still ? 0 : weight, material: new CANNON.Material({ friction: grip, restitution: bounce }), position: new CANNON.Vec3(...thing.position), quaternion: new CANNON.Quaternion(...turned) });
         body.addShape(round ? new CANNON.Sphere(size.x / 2) : new CANNON.Box(new CANNON.Vec3(size.x / 2, size.y / 2, size.z / 2)), new CANNON.Vec3(...mid)); body.allowSleep = true; body.thing = thing;
         if (hit) body.addEventListener("collide", (e) => { const at = round, other = e.body.thing, speed = Math.abs(e.contact.getImpactVelocityAlongNormal()); setTimeout(() => phase === "play" && round === at && safely(() => hit(other, speed))); });
         world.physics.addBody(body); pairs.push([thing, body]); return body;
       };
-      Z.gone = (thing) => { scene.remove(thing); soft = soft.filter((s) => s.what !== thing); pairs = pairs.filter(([t, b]) => t !== thing || (world.physics.removeBody(b), false)); };
+      Z.gone = (thing) => { scene.remove(thing); own?.gone(thing); soft = soft.filter((s) => s.what !== thing); pairs = pairs.filter(([t, b]) => t !== thing || (world.physics.removeBody(b), false)); };
       Z.mat = (color, shine = 0) => once(mats, `${color}${shine}`, () => new THREE.MeshStandardMaterial({ color: D.colors[color] ?? color, roughness: 0.75 - shine * 0.6, metalness: shine * 0.5 }));
       Z.toy = (kind, color = "main", size = 1) => toy(kind, color, size);
       Z.sprite = (name, size = 1) => { const s = new THREE.Sprite(once(mats, `art-${name}`, () => { if (!art.has(name)) throw new Error(`Z.sprite: "${name}" is not in the art of the design`); const map = new THREE.CanvasTexture(art.get(name)); map.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map, alphaTest: 0.05 }); })); s.userData.kind = name; s.scale.setScalar(size); return s; };
       Z.squash = (what, much = 0.25) => { const old = soft.find((s) => s.what === what), size = old?.size ?? what.scale.clone(); soft = soft.filter((s) => s !== old); soft.push({ what, size, much, t: 0 }); };
       /** Light and its shadow go along with whoever is followed. */
-      Z.light = (x, y, z) => { sun.target.position.set(x, y, z); sun.position.set(x + 8, y + 16, z + 8); };
+      Z.light = (x, y, z) => { sun.target.position.set(x, y, z); sun.position.set(x + sunny[0], y + sunny[1], z + sunny[2]); };
       Z.burst = (x, y, z, color = D.colors.accent, count = 14) => { const m = new THREE.InstancedMesh(once(geos, "zw-bit", () => new THREE.BoxGeometry(0.18, 0.18, 0.18)), once(mats, `bit-${color}`, () => new THREE.MeshBasicMaterial({ color })), clamp(count, 1, 60)); m.frustumCulled = false; scene.add(m); bits.push({ m, t: 0, v: Array.from({ length: m.count }, () => [(Math.random() - 0.5) * 9, Math.random() * 8 + 2, (Math.random() - 0.5) * 9]), at: [x, y, z] }); };
       let shook = 0; Z.shake = (strength = 1) => (shook = calm ? 0 : 0.22 * strength); world.shook = (dt = STEP) => (shook *= 0.86 ** (dt / STEP));
       const proj = new THREE.Vector3();
+      if (own) Object.assign(Z, own.Z);
       Z.screen = (x, y, z) => { camera.updateWorldMatrix(true, false); proj.set(x, y, z).project(camera); return [(proj.x + 1) / 2 * W, (1 - proj.y) / 2 * H]; };
       Z.popup = (x, y, z, words) => Z.say(words, 0.7);
       safely(() => def.create(world, Z));
@@ -399,7 +404,9 @@ addEventListener("message", function open(first) {
           if (top !== world.scene) mark(world.camera);
           const go = advance(STEP);
           if (go && phase === "play" && world.physics) { world.physics.step(1 / 90, go, 6); for (let i = 0; i < pairs.length; i++) { const p = pairs[i]; p[0].position.copy(p[1].interpolatedPosition); p[0].quaternion.copy(p[1].interpolatedQuaternion); } }
+          if (go && phase === "play") own?.step(go);
           if (go && phase === "play") def.update?.(world, Z, go);
+          if (go && phase === "play") makes?.step(go);
           for (let i = soft.length - 1; i >= 0; i--) {
             const s = soft[i]; s.t += STEP;
             if (s.t < 0.7) { const w = s.much * Math.exp(-7 * s.t) * Math.cos(24 * s.t); s.what.scale.set(s.size.x * (1 + w), s.size.y * (1 - w), s.size.z * (1 + w)); }
@@ -419,13 +426,13 @@ addEventListener("message", function open(first) {
       if (mixed) pose.mix();
       const s = world.shook(raw), c = world.camera.position, x = c.x, y = c.y;
       if (s) { c.x += (Math.random() - 0.5) * s; c.y += (Math.random() - 0.5) * s; }
-      try { renderer.render(world.scene, world.camera); }
+      try { renderer.render(world.scene, world.camera); own?.draw(); }
       catch (error) { fault(error); }
       finally { c.x = x; c.y = y; if (mixed) pose.restore(); }
     };
     addEventListener("resize", () => { const nk = wantK(); if (nk > fine) { fine = nk; slowFor = 0; renderer.setSize(Math.round(W * fine), Math.round(H * fine), false); } });
     made = { again: () => { pose.clear(); stands = false; build(); }, hold: (yes) => { stands = yes; if (!yes) pose.clear(); }, things: () => { let n = 0; world.scene.traverse(() => n++); return n; }, calls: () => renderer.info.render.calls,
-      shot: (take) => { renderer.render(world.scene, world.camera); take(renderer.domElement); },
+      shot: (take) => { renderer.render(world.scene, world.camera); own?.draw(); take(renderer.domElement); },
       at: (x, y) => { const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((x / W) * 2 - 1, 1 - (y / H) * 2), world.camera); return ray.intersectObjects(world.scene.children, true).slice(0, 4).map(({ object }) => { for (let o = object; o; o = o.parent) if (o.userData.kind || o.name) return o.userData.kind || o.name; return object.geometry?.type.replace("Geometry", "").toLowerCase(); }).filter(Boolean); } };
     build(); requestAnimationFrame(loop); say("ready");
   }
@@ -452,7 +459,8 @@ addEventListener("message", function open(first) {
     /** What the player of the game may know: only what the script itself lays open, as plain text. */
     see(m) {
       let seen = null;
-      if (typeof def?.observe === "function") seen = safely(() => { const all = JSON.stringify(def.observe(Z) ?? null); if (all.length > 20_000) throw new Error("observe(Z) lays open more than 20000 letters. A player needs what is near, not everything."); return all; }) ?? null;
+      // While its models still load there is no round to look at, and that is no fault of the script.
+      if (made && typeof def?.observe === "function") seen = safely(() => { const all = JSON.stringify(def.observe(Z) ?? null); if (all.length > 20_000) throw new Error("observe(Z) lays open more than 20000 letters. A player needs what is near, not everything."); return all; }) ?? null;
       say("seen", { id: m.id, time: clock, seen });
     },
     mark({ x, y }) {
@@ -466,7 +474,7 @@ addEventListener("message", function open(first) {
   };
   port.onmessage = ({ data }) => safely(() => ORDERS[data.do]?.(data));
 
-  window.Zoawu = { game: (what) => safely(() => { if (typeof what?.create !== "function") throw new Error("Zoawu.game needs create"); def = what; void drawn.then(() => safely(() => (D.depth === "3d" ? deep : flat)(what))); }) };
+  window.Zoawu = { game: (what) => safely(() => { if (typeof what?.create !== "function") throw new Error("Zoawu.game needs create"); def = what; void Promise.all([drawn, window.ENGINES?.ready, window.OWN_MODELS?.ready]).then(() => safely(() => (D.depth === "3d" ? deep : flat)(what)), fault); }) };
   document.body.append(Object.assign(document.createElement("script"), { textContent: `"use strict";(()=>{\n${code}\n})();` }));
   if (!def) fault("The game script did not start.");
 });

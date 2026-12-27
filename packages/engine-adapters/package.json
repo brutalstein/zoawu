@@ -19,7 +19,10 @@
     "@zoawu/core": "workspace:*",
     "cannon-es": "^0.20.0",
     "esbuild": "^0.28.2",
+    "jolt-physics": "1.1.2",
+    "meshoptimizer": "1.1.1",
     "phaser": "^4.3.0",
+    "recast-navigation": "0.44.0",
     "three": "^0.188.0"
   }
 }

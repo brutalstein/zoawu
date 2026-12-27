@@ -1,12 +1,15 @@
-import { ARCADE_READY_SOUNDS, ArcadeDesignSchema, type ArcadeDesign, type Project } from "@zoawu/contracts";
-import { misspelt, unknownArt } from "@zoawu/engine-adapters";
+import { ARCADE_READY_SOUNDS, ArcadeDesignSchema, type ArcadeDesign, type ArcadeEngine, type Project } from "@zoawu/contracts";
+import { ARCADE_EFFECTS, misspelt, unknownArt } from "@zoawu/engine-adapters";
 import { leaveOut } from "@zoawu/core";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, type MindChoice } from "../runtime/minds.js";
 import type { Openness } from "../play/talk.js";
+import { surfacesFor } from "../world/draw.js";
+import type { OwnThing, Stock } from "./models.js";
 import { recipesFor } from "./recipes.js";
-import { skillText, type Skill } from "./skills.js";
+import { ENGINE_SKILLS, skillText, STUDIO_SKILL, type Skill } from "./skills.js";
+import { studioIndex, StudioPickSchema, studioText } from "./studio.js";
 
 export interface ArcadeGame {
   design: ArcadeDesign;
@@ -27,7 +30,7 @@ const ChangeSchema = z.object({
 
 export const LIGHT: Openness = {
   of: "this light game",
-  can: "The game can be anything in two or simple three dimensions with quick rounds for one player, alone, without a network: hypercasual, arcade, puzzle, platformer, runner, shooter, racing, tower defence, idle, cards, board games, word and quiz games, roguelikes, small strategy. It runs on phones and computers. Pictures are drawn by code; no photographs, no lifelike people, no online play, no purchases or advertisements.",
+  can: "The game can be anything in two or three dimensions with quick rounds for one player, alone, without a network: hypercasual, arcade, puzzle, platformer, runner, shooter, racing, tower defence, idle, cards, board games, word and quiz games, roguelikes, small strategy. It runs on phones and computers. Flat games are drawn by code. Deep games are built of ready scans of real things, ground and skies, so they can look lifelike, though people and animals stay simple unless the owner made them in Create. No online play, no purchases or advertisements.",
   about: "what the hand does, how a round is won or lost, upright or lying screen, look and mood, how hard, levels or endless",
 };
 
@@ -62,7 +65,7 @@ Z, for every game:
 - Z.body(x,y,name,{round,still}). With "physics": "solid" (Matter) also {bounce,grip,weight}; there gravity 1000 is that of the earth, and scene.matter gives joints and springs.
 - Z.backdrop("hills"|"sky"|"forest"|"desert"|"city"|"space"|"sea"|"cave"|"grid") paints scenery in three depths in the colours of the design; its answer has move(dx,dy) for going along. Z.trail(thing, color) leaves a trail.
 - Z.burst(x,y,color,count), Z.popup(x,y,text,color). scene.add, scene.physics.add, scene.tweens are Phaser's. Draw no Graphics anew each frame. No camera zoom.
-3d (three.js): create(world, Z), update(world, Z, dt); world = {THREE, scene, camera, sun, sky, renderer}. Sky, sun with shadow and fog are there; set castShadow and receiveShadow, the camera, and scene.background and fog if you want others. Z.light(x,y,z) keeps the shadow with whoever is followed. Z.burst(x,y,z,color,count), Z.screen(x,y,z) gives [x,y] in the picture. Do not render yourself. Z.toy(kind, color, size) gives ready things that stand on the ground (y 0 is their foot, about one unit wide): box ball crate barrel tree pine rock house tower car coin gem ring spike person cloud flag. Z.sprite(name, size) shows a picture of "art" upright. Z.mat(color, shine) is a shared material. Build what is missing from several simple shapes; use InstancedMesh for many. Take things out with Z.gone(thing).
+3d (three.js): create(world, Z), update(world, Z, dt); world = {THREE, scene, camera, sun, sky, renderer}. Sky, sun with shadow and fog are there; set castShadow and receiveShadow, the camera, and scene.background and fog if you want others. Z.light(x,y,z) keeps the shadow with whoever is followed. Z.burst(x,y,z,color,count), Z.screen(x,y,z) gives [x,y] in the picture. Do not render yourself. Z.toy(kind, color, size) gives ready things that stand on the ground (y 0 is their foot, about one unit wide): box ball crate barrel tree pine rock house tower car coin gem ring spike person cloud flag. Z.sprite(name, size) shows a picture of "art" upright. Z.mat(color, shine) is a shared material. Where READY ASSETS are listed below, the place is built of those and toys are only marks of play; without them, build what is missing from several simple shapes, and use InstancedMesh for many. Take things out with Z.gone(thing).
 - With "physics": "solid": Z.solid(thing, {weight, still, bounce, grip, hit:(other, speed)=>…}) gives it a true body and answers it: body.applyImpulse(new CANNON.Vec3(x,y,z)), body.velocity.set(x,y,z), body.angularVelocity. gravity is about 20. Then move the body, not the thing. The ground is a still body too. Under 150 draws a picture.
 
 WHAT MAKES IT GOOD, and what it is judged by:
@@ -102,6 +105,27 @@ export async function codeProblems({ code, design }: ArcadeGame): Promise<string
     ...design.goals.filter(({ stat }) => !new RegExp(`Z\\.count\\(\\s*["'\`]${stat}["'\`]`).test(code)).map(({ stat }) => `The goal "${stat}" is never counted with Z.count("${stat}").`),
     ...(design.levels && !/\bZ\s*\.\s*stage\b/.test(code) ? ["The design has levels, but the script never asks Z.stage which one is played."] : []),
     ...(/\bupdate\b/.test(code) ? [] : ["There is no update."]),
+    ...engineProblems(design, code),
+    ...modelProblems(design, code),
+  ];
+}
+
+/** What of Z only an engine brings. */
+const BRINGS: Record<ArcadeEngine, RegExp> = { jolt: /\bZ\s*\.\s*(walker|joint|ray)\b/, recast: /\bZ\s*\.\s*(ways|path|mover|somewhere)\b/, effekseer: /\bZ\s*\.\s*effect\b/ };
+function engineProblems({ depth, engines = [] }: ArcadeDesign, code: string): string[] {
+  if (depth === "2d") return engines.length ? [`"engines" are for deep games. A flat game leaves them out.`] : [];
+  return [
+    ...(Object.entries(BRINGS) as Array<[ArcadeEngine, RegExp]>).flatMap(([engine, words]) => { const used = words.exec(code); return used && !engines.includes(engine) ? [`${used[0]} needs "${engine}" in the "engines" of the design.`] : []; }),
+    ...(engines.includes("jolt") && /\bCANNON\b/.test(code) ? ["With jolt there is no CANNON: give plain numbers instead."] : []),
+    ...[...code.matchAll(/\bZ\s*\.\s*effect\s*\(\s*["'`]([^"'`]*)["'`]/g)].filter(([, name]) => !ARCADE_EFFECTS.includes(name!)).map(([, name]) => `There is no effect "${name}", only ${ARCADE_EFFECTS.join(", ")}.`),
+  ];
+}
+
+function modelProblems({ depth, models = [] }: ArcadeDesign, code: string): string[] {
+  if (depth === "2d") return models.length ? [`"models" are for deep games. A flat game leaves them out.`] : [];
+  return [
+    ...models.filter((id) => !code.includes(id)).map((id) => `"${id}" is in the models of the design, but the script never shows it.`),
+    ...[...new Set(code.match(/\bown_[a-z0-9-]+/g) ?? [])].filter((id) => !models.includes(id)).map((id) => `"${id}" is not in the "models" of the design.`),
   ];
 }
 
@@ -111,10 +135,72 @@ export interface ArcadeAsk {
   tell: (said: string) => void;
   /** The crafts that go along with this question. */
   skills?: readonly Skill[];
+  /** What the owner made in Create, that a deep game can take. */
+  models?: readonly OwnThing[];
+  /** The ready scans that a deep game is built of. */
+  stock?: Stock | undefined;
+}
+const ownText = (models: readonly OwnThing[]) => models.length ? `\n\nTHE OWNER'S OWN MODELS, made in Create. A deep game ("depth": "3d") shows them wherever the wish fits one: whoever made a fox wants to see that fox and not another. Those that the script shows stand by their id in "models" of the design, and only those, at most twelve; a flat game has none.
+- Z.model(id, height) gives a new THREE.Group with its foot at its place, looking along +z, height units high (without height: as many units as metres below). Use it like a Z.toy: scene.add, Z.solid, Z.walker, Z.mover, Z.gone. Turn it with rotation.y = Math.atan2(vx, vz) where nothing else turns it.
+- One with moves stands, walks, runs, falls and flies by itself, read from how fast it is moved: never play these. thing.play("attack") does another of its moves once and answers whether it has it, thing.play("sit", { hold: true }) does it until thing.play(null). "death" stays lying. One without moves is stiff: hop, tilt and squash it when it goes.
+${models.map(({ id, name, size: [w, h, d], moves }) => `- ${id}: ${JSON.stringify(name)}, ${w} wide, ${h} high, ${d} deep${moves.length ? `, moves: ${moves.join(" ")}` : ", no moves"}`).join("\n")}` : "";
+const metres = ([w = 0, d = 0, h = 0]: readonly number[]) => [w, h, d].map((cm) => Math.round(cm / 5) / 20).join("x");
+const HOURS = ["clear", "partly cloudy", "overcast", "midday", "morning-afternoon", "sunrise-sunset", "night", "indoor", "urban", "nature"];
+/** So many skies with nothing below them, and so many with a land around. */
+const SKIES = 60;
+const NEED = { things: 6, surfaces: 1 };
+export function stockText({ things, surfaces, skies }: Stock): string {
+  const pure = (card: Stock["skies"][number]) => card.tags.includes("pure skies"), sky = (card: Stock["skies"][number]) => `${card.id}(${HOURS.filter((h) => card.tags.includes(h)).join(",")})`;
+  return `\n\nREADY ASSETS. This is a MUST for every deep game ("depth": "3d"), and it is how the studios work whose games fill seventy gigabytes and still run smoothly: nobody there builds a rock, a wall or a crate from boxes and balls. Ground, walls, rocks, plants, buildings, furniture, vehicles, tools, food and weapons are photographed and measured in the world, and maps are put together from them. You do the same, with the scans below. "assets" of the design names what the game takes along: {"things": [${NEED.things} to 24 names], "surfaces": [${NEED.surfaces} to 6 names], "sky": one name}, only what the script shows, each letter by letter as in the lists. A shape of your own or a Z.toy is allowed only for what no list has: marks of play such as coins, gems, goals, beams, and moving parts of a machine. Whoever has no scan and no model of the owner's, such as a person or an animal, may be a Z.toy.
+What they give, all in metres (one unit is one metre; a person is 1.8 high):
+- Z.model("name", height) one thing with its foot at its place, as it was measured; give height only to make it larger or smaller than it truly is. "name#2" is the third thing of a set. Scale by at most a third: a scan is true to size.
+- Z.scatter("name", [[x, y, z, turn, size], …], {height, until}) many of one kind at once: grass, stones, trees, fence posts, crates. It is one thing for scene.add, Z.gone and Z.solid(it, {still: true}). Take it for everything that stands there more than three times, and turn and size (0.8 to 1.25) each one differently. It draws the near ones fully, the far ones with a tenth, and those out of sight not at all; until is how many metres away it ends, by its size when you leave it out.
+- Z.land("surface", {size: [w, d], height: (x, z) => y, over: "surface", mix: (x, z) => 0 to 1}) the ground, with its middle at 0, 0. over with mix lays a second surface where paths, shores and slopes are. Write one function for the height and ask it for everything that you set down, so that nothing floats or sinks.
+- Z.block("surface", w, h, d) a wall, floor, step, kerb or platform on its foot. Z.surface("surface", across, up) the same as a material for a shape of your own. world.sun, sky, fog and what shines come from the photographed sky by themselves: change them only a little. Z.light(x, y, z) keeps the shadows with the hero.
+- Bodies and ways are made of these by themselves: Z.solid(thing, {still: true}), then Z.ways(). Leaves are passed through.
+How a map is made, in this order:
+1. A plan before any beauty: where it begins, where it leads, the ways between, three places that differ, and one landmark that is seen from almost everywhere. Lengths come from the walk: a person runs 5 metres a second, so 100 metres are twenty seconds.
+2. The land: height in large calm shapes, edges closed by what would close them in the world (cliffs, walls, water, thick wood), never by an invisible wall or the end of the ground.
+3. The large things, few kinds, each used often: turned, sunk a little into the ground, leaning together in groups of three and five. From one kit build walls and houses edge to edge.
+4. The middle things tell what happens here: who lives, works or fought there, and why each thing lies where it lies. Thick near the ways and the places, thin between. Nothing in a grid, nothing evenly spread.
+5. The small ones bind it to the ground: stones, grass and leaves where walls, trunks and rocks meet the earth, along paths and in corners. A thing on bare ground looks laid on.
+6. The view: something near at the edge of the picture, the matter in the middle, the landmark behind. Light leads to the way. What is played with stands out by light and calm around it, not by loud colours.
+What keeps it smooth: at most 24 kinds and 6 surfaces; 40 to 400 spots in one Z.scatter, 2500 in all; at most 60 separate Z.model; nothing made or loaded in update; far things through fog, not cut off.
+
+Things, with width x height x depth:
+${things.map((c) => (c.parts ? `${c.id}: ${c.parts.slice(0, 24).map((p, i) => `#${i} ${metres(p.size)}`).join(", ")}` : `${c.id} ${metres(c.size)}`)).join("\n")}
+
+Surfaces:
+${surfacesFor(surfaces)}
+
+Skies with nothing below: ${skies.filter(pure).slice(0, SKIES).map(sky).join(" ")}
+Skies with a land or a room around, for a game that is played there: ${skies.filter((c) => !pure(c)).slice(0, SKIES).map(sky).join(" ")}`;
+}
+/** What a deep game lacks of ready things. `must`: it is new, and has to be built of them. */
+export function stockProblems({ design: { depth, assets }, code }: ArcadeGame, stock: Stock | undefined, must: boolean): string[] {
+  if (depth === "2d") return assets ? [`"assets" are for deep games. A flat game leaves them out.`] : [];
+  if (!assets) return must && stock ? [`This deep game is built of shapes. It must be built of the READY ASSETS: name at least ${NEED.things} things, ${NEED.surfaces} surface and the sky in "assets" of the design, and make its ground, walls and all that stands there of them.`] : [];
+  const names = [...assets.things, ...assets.surfaces], toys = [...new Set([...code.matchAll(/\bZ\s*\.\s*toy\s*\(\s*["'`](crate|barrel|tree|pine|rock|house|tower|car|cloud)["'`]/g)].map(([, kind]) => kind))];
+  return [
+    ...(must && assets.things.length < NEED.things ? [`Only ${assets.things.length} ready things: a place needs at least ${NEED.things} kinds.`] : []),
+    ...(must && !assets.surfaces.length ? ["The ground has no ready surface."] : []),
+    ...(must && toys.length ? [`Z.toy shows ${toys.join(", ")}: take ready things for these.`] : []),
+    ...names.filter((id) => !code.includes(id)).map((id) => `"${id}" is in the assets of the design, but the script never shows it.`),
+    ...[...code.matchAll(/\bZ\s*\.\s*(model|scatter|surface|block|land)\s*\(\s*["'`]([^"'`]+)["'`]/g)].filter(([, , id]) => !id!.startsWith("own_") && !names.includes(id!)).map(([, how, id]) => `Z.${how} shows "${id}", which is not in the "assets" of the design.`),
+    ...(stock ? [
+      ...assets.things.filter((id) => { const [scan, part] = id.split("#"), card = stock.things.find((c) => c.id === scan); return !card || Number(part ?? 0) >= (card.parts?.length ?? 1); }).map((id) => `There is no ready thing "${id}".${near(id, stock.things)}`),
+      ...assets.surfaces.filter((id) => !stock.surfaces.some((c) => c.id === id)).map((id) => `There is no ready surface "${id}".${near(id, stock.surfaces)}`),
+      ...(stock.skies.some((c) => c.id === assets.sky) ? [] : [`There is no ready sky "${assets.sky}".${near(assets.sky, stock.skies)}`]),
+    ] : []),
+  ];
+}
+function near(id: string, cards: Stock["things"]): string {
+  const words = id.toLowerCase().split(/[_#-]/).filter((w) => w.length > 2), found = cards.map((c) => [c.id, words.filter((w) => c.id.toLowerCase().includes(w)).length] as const).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name]) => name);
+  return found.length ? ` Near it: ${found.join(", ")}.` : "";
 }
 type Ask = <S extends z.ZodType>(schema: S, prompt: string, told: string, pictures?: readonly Buffer[]) => Promise<z.infer<S>>;
-const asker = (services: LocalRuntimeServices, mind: MindChoice, { project, signal, tell, skills = [] }: ArcadeAsk): Ask => (schema, prompt, told, pictures) =>
-  askJson(services, mind, { project, schema, signal, prompt: `${RULES}${skillText(skills)}\n\n${prompt}`, ...(pictures?.length && { pictures }), heard: (part) => {
+const asker = (services: LocalRuntimeServices, mind: MindChoice, { project, signal, tell, skills = [], models = [], stock }: ArcadeAsk, has?: readonly ArcadeEngine[]): Ask => (schema, prompt, told, pictures) =>
+  askJson(services, mind, { project, schema, signal, prompt: `${RULES}${skillText(skills, has)}${stock ? stockText(stock) : ""}${ownText(models)}\n\n${prompt}`, ...(pictures?.length && { pictures }), heard: (part) => {
     const code = (part as { code?: unknown } | undefined)?.code;
     tell(typeof code === "string" ? `${told}: ${code.split("\n").length} lines` : told);
   } });
@@ -123,16 +209,29 @@ const shown = ({ design, code }: ArcadeGame) => `The design:\n${JSON.stringify(d
 /** A whole new game from a wish. */
 export async function writeArcade(services: LocalRuntimeServices, mind: MindChoice, wish: string, input: ArcadeAsk): Promise<ArcadeGame> {
   const ask = asker(services, mind, input);
-  const known = recipesFor(wish);
-  const game = await ask(z.object({ design: DesignSchema, code: z.string().min(200) }), `${DESIGN}\n\nThe wish:\n${wish}${leaveOut(wish, "web")}${known.length ? `\n\nWhat is known to work in such games. Take what fits the wish, and add one idea of your own that nobody has seen:\n${known.map((r) => `- ${r.kind}: ${r.how}`).join("\n")}` : ""}\n\nThink first about what makes exactly this game a pleasure, then write the design and the whole script.`, "Writes the game");
-  return sound(ask, game, input);
+  const known = recipesFor(wish), sheets = input.skills?.some(({ id }) => id === STUDIO_SKILL) ? await studio(services, mind, wish, input) : "";
+  const game = await ask(z.object({ design: DesignSchema, code: z.string().min(200) }), `${DESIGN}\n\nThe wish:\n${wish}${leaveOut(wish, "web")}${known.length ? `\n\nWhat is known to work in such games. Take what fits the wish, and add one idea of your own that nobody has seen:\n${known.map((r) => `- ${r.kind}: ${r.how}`).join("\n")}` : ""}${sheets}\n\nThink first about what makes exactly this game a pleasure, then write the design and the whole script.`, "Writes the game");
+  // What a flat game cannot take is not read once more with every repair.
+  return sound(game.design.depth === "2d" ? asker(services, mind, { ...input, stock: undefined, models: [] }) : ask, game, input);
+}
+
+/** What Claude Code Game Studios knows of such a game. The game is written without it when nobody could say what fits. */
+async function studio(services: LocalRuntimeServices, mind: MindChoice, wish: string, { project, signal, tell }: ArcadeAsk): Promise<string> {
+  tell("Asks the game studio");
+  try {
+    const pick = await askJson(services, mind, { project, schema: StudioPickSchema, signal, prompt: `Somebody wishes for a small game. Pick what of this studio fits it.\n\n${studioIndex()}\n\nThe wish:\n${wish}` });
+    return `\n\nWhat a studio of specialists says about such games. The shell and the wish win where they differ, and what it says of asking people, files and other engines does not count here:\n${studioText(pick)}`;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return "";
+  }
 }
 
 /** A change of the game there is: what the person wants, what the trial found, or what the pictures show. */
 export async function changeArcade(services: LocalRuntimeServices, mind: MindChoice, game: ArcadeGame, why: string, input: ArcadeAsk, pictures?: readonly Buffer[]): Promise<ArcadeGame> {
-  const ask = asker(services, mind, input);
+  const ask = asker(services, mind, input, game.design.engines);
   const { edits, design } = await ask(ChangeSchema, `${DESIGN}\n\n${shown(game)}\n\n${why}`, pictures?.length ? "Looks at the pictures" : "Changes the game", pictures);
-  return sound(ask, applied(game, edits, design), input);
+  return sound(ask, applied(game, edits, design), input, game.design);
 }
 
 const applied = (game: ArcadeGame, edits: readonly Edit[], design: Partial<ArcadeDesign> | null): ArcadeGame & { wrong: string[] } => ({
@@ -142,10 +241,15 @@ const applied = (game: ArcadeGame, edits: readonly Edit[], design: Partial<Arcad
 });
 
 /** Has what cannot even be read put right by whoever wrote it. */
-async function sound(ask: Ask, game: ArcadeGame & { wrong?: string[] }, input: ArcadeAsk): Promise<ArcadeGame> {
+async function sound(ask: Ask, game: ArcadeGame & { wrong?: string[] }, input: ArcadeAsk, { depth: was, engines: has = [], models: had = [], assets }: Partial<ArcadeDesign> = {}): Promise<ArcadeGame> {
   let now = game;
+  const off = ENGINE_SKILLS.filter((skill) => !input.skills?.includes(skill) && !has.includes(skill.engine!));
+  // A deep game from before keeps the physics that it was written for.
+  const jolt = was !== "3d" && input.skills?.find(({ engine }) => engine === "jolt");
   for (let i = 0; ; i++) {
-    const wrong = [...(now.wrong ?? []), ...(await codeProblems(now))];
+    const wrong = [...(now.wrong ?? []), ...(await codeProblems(now)), ...stockProblems(now, input.stock, was !== "3d" || Boolean(assets)), ...off.filter(({ engine }) => now.design.engines?.includes(engine!)).map(({ name, engine }) => `${name} is turned off. Do without "${engine}" in the "engines" of the design and without what it brings.`),
+      ...(jolt && now.design.depth === "3d" && !now.design.engines?.includes("jolt") ? [`The owner wants Jolt in every deep game: name "jolt" in the "engines" of the design and give what moves and what it stands on its bodies.`] : []),
+      ...(now.design.models ?? []).filter((id) => !had.includes(id) && !input.models?.some((own) => own.id === id)).map((id) => `The owner has no model "${id}".`)];
     if (!wrong.length) return { design: now.design, code: now.code };
     if (i === REPAIRS) throw new Error(`The script of the game does not hold together:\n${wrong.slice(0, 4).join("\n")}`);
     input.tell(`Puts ${wrong.length} ${wrong.length === 1 ? "thing" : "things"} right`);

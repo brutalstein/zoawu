@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { giveSkeleton, type Body } from "@zoawu/engine-adapters";
 import { MADE_HERE, OrchestratorError, type SafePathBroker, writeFileAtomicSync, type ZoawuEngine } from "@zoawu/core";
 import { assemble, type Gltf } from "@zoawu/providers";
 import type { Removed, Trash } from "../runtime/trash.js";
@@ -12,6 +13,9 @@ export interface OwnModel {
   /** Width, depth and height in cm. */
   size: number[];
   picture: boolean;
+  /** The body whose skeleton it has, and what it can do with it in a light game. */
+  body: Body | null;
+  moves: string[];
 }
 export const MAX_MODEL_BYTES = 256 * 1024 * 1024;
 export const MAX_PICTURE_BYTES = 1024 * 1024;
@@ -20,6 +24,7 @@ export const MAX_PICTURE_BYTES = 1024 * 1024;
 const OWN = "own_";
 export const isOwn = (id: string) => id.startsWith(OWN);
 
+const RIG = "moving.glb";
 /** What Unreal made of it. */
 const imported = (id: string) => `Content/Zoawu/Scans/${id}`;
 
@@ -35,7 +40,7 @@ export class Models {
       .filter((id) => isOwn(id) && existsSync(path.join(scans, id, "source.json")))
       .map((id) => this.read(root, id))
       .sort((a, b) => b.brought_at.localeCompare(a.brought_at))
-      .map(({ id, name, size, picture }) => ({ id, name, size, picture }));
+      .map(shown);
   }
 
   /** Takes a model in. The same file a second time is the same model. `size` is its longest side in cm, or its width, depth and height, `picture` shows it, and `made` says what made it here. */
@@ -47,7 +52,7 @@ export class Models {
     let id = `${OWN}${slug}`;
     for (let n = 2; existsSync(root.resolveRelative(`Scans/${id}/source.json`)) || existsSync(root.resolveRelative(imported(id))); n++) {
       const old = existsSync(root.resolveRelative(`Scans/${id}/source.json`)) && this.read(root, id);
-      if (old && old.sha256 === sha256 && fits(old.size, size)) return { id, name: old.name, size: old.size, picture: old.picture };
+      if (old && old.sha256 === sha256 && fits(old.size, size)) return shown(old);
       id = `${OWN}${slug}-${n}`;
     }
     const made = take(id, glb, size);
@@ -59,7 +64,7 @@ export class Models {
     const origin = by ? { source: MADE_HERE, ...by, model_sha256: createHash("sha256").update(made.bin).digest("hex") } : { source: "own file", license: "unknown" };
     write("source.json", `${JSON.stringify({ ...origin, name, sha256, size: made.size, brought_at: new Date().toISOString() }, null, 1)}\n`);
     if (picture) write("picture.webp", picture);
-    return { id, name, size: made.size, picture: picture !== undefined };
+    return { id, name, size: made.size, picture: picture !== undefined, body: null, moves: [] };
   }
 
   /** The model as one file, as it stands in the game. */
@@ -73,6 +78,23 @@ export class Models {
     const [json, body] = [full(text, " "), full(bin, "\0")];
     const head = (...n: number[]) => Buffer.from(new Uint32Array(n).buffer);
     return Buffer.concat([head(0x46546c67, 2, 28 + json.length + body.length, json.length, 0x4e4f534a), json, head(body.length, 0x004e4942), body]);
+  }
+
+  /** The model with its skeleton, or nothing when it has none. */
+  moving(projectId: string, id: string): Buffer | undefined {
+    this.file(projectId, id);
+    const file = this.engine.getProjectPathBroker(projectId).resolveRelative(`Scans/${id}/${RIG}`);
+    return existsSync(file) ? readFileSync(file) : undefined;
+  }
+  /** Gives it the skeleton and the moves of a body, or takes them away. That lies beside the still one, which stays as it is for Unreal. */
+  async move(projectId: string, id: string, body: Body | null): Promise<void> {
+    const at = path.dirname(this.file(projectId, id)), about = path.join(at, "moves.json");
+    if (!body) return [about, path.join(at, RIG)].forEach((file) => rmSync(file, { force: true }));
+    const { glb } = await giveSkeleton(this.glb(projectId, id), body);
+    const { animations = [] } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12))) as { animations?: Array<{ name: string }> };
+    this.file(projectId, id); // it may have been removed meanwhile
+    writeFileAtomicSync(path.join(at, RIG), glb);
+    writeFileAtomicSync(about, JSON.stringify({ body, moves: animations.map(({ name }) => name) }));
   }
 
   /** The same model as another one with these sides in cm. What is known of it stays true. */
@@ -121,9 +143,17 @@ export class Models {
     } catch {
       // It can still be seen and removed, and does not take the others out of sight.
     }
-    return { ...facts, id, picture: existsSync(root.resolveRelative(`Scans/${id}/picture.webp`)) };
+    let rig: { body: Body | null; moves: string[] } = { body: null, moves: [] };
+    try {
+      rig = JSON.parse(readFileSync(root.resolveRelative(`Scans/${id}/moves.json`), "utf8")) as typeof rig;
+    } catch {
+      // It stands still.
+    }
+    return { ...facts, ...rig, id, picture: existsSync(root.resolveRelative(`Scans/${id}/picture.webp`)) };
   }
 }
+
+const shown = ({ id, name, size, picture, body, moves }: OwnModel): OwnModel => ({ id, name, size, picture, body, moves });
 
 /** Whether a model has the size that is asked for, to the full cm. */
 const fits = (now: readonly number[], size?: number | readonly number[]) =>

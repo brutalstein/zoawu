@@ -13,6 +13,10 @@ const OwnSound = z.object({
   fallback: z.enum(ARCADE_READY_SOUNDS),
 });
 
+/** Engines that a deep game can take along: true bodies and somebody who walks, ways over the ground, and light and smoke. */
+export const ARCADE_ENGINES = ["jolt", "recast", "effekseer"] as const;
+export type ArcadeEngine = (typeof ARCADE_ENGINES)[number];
+
 /** A light game: quick rounds in two or three dimensions, for a phone, a browser or a computer. What it does is in its script. */
 export const ArcadeDesignSchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/),
@@ -36,6 +40,16 @@ export const ArcadeDesignSchema = z.object({
   sounds: z.array(OwnSound).max(6).refine((sounds) => new Set(sounds.map(({ id }) => id)).size === sounds.length, "Sound names must differ").optional(),
   /** `simple`: things that move, fall and touch, quick for hundreds. `solid`: true bodies that roll, stack, swing and tip over. */
   physics: z.enum(["simple", "solid"]),
+  /** What a deep game takes along besides. Each makes its page some megabytes larger, so only what it uses stands here. */
+  engines: z.array(z.enum(ARCADE_ENGINES)).max(ARCADE_ENGINES.length).optional(),
+  /** Models that the owner made in Create and that stand in this game, by their names in the project. */
+  models: z.array(z.string().regex(/^own_[a-z0-9-]{1,60}$/)).max(12).optional(),
+  /** Ready scans of true things that a deep game is built of, by their names in the library: things to stand there, surfaces of ground and walls, and the sky that lights them. */
+  assets: z.object({
+    things: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,79}(#\d{1,3})?$/)).max(24),
+    surfaces: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,79}$/)).max(6),
+    sky: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{1,79}$/),
+  }).optional(),
   /** Ready pictures that come along, by their names in the Fluent set, such as `fox` or `gem-stone`. */
   art: z.array(z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/)).max(30),
   /** Small aims over many rounds: reached when `stat` was counted so often. */

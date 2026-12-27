@@ -15,6 +15,8 @@ interface ViewerProps {
   mode: ViewMode;
   spin: boolean;
   grid: boolean;
+  /** The move of its skeleton that it shows. */
+  move?: string | undefined;
   /** Live stretch for the kit preview, in glTF axes. */
   stretch?: [number, number, number];
   label: string;
@@ -35,7 +37,7 @@ const KEYS: Record<string, [around: number, over: number, nearer: number]> = {
 
 /** A model on its stage. The page holds the canvas and tells what a hand does on it; a worker reads the model and draws. */
 export function Viewer(props: ViewerProps) {
-  const { modelKey, mode, spin, grid, stretch, label } = props;
+  const { modelKey, mode, spin, grid, stretch, move, label } = props;
   const host = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   latest.current = props;
@@ -82,7 +84,7 @@ export function Viewer(props: ViewerProps) {
   }, [again]);
 
   const [sx, sy, sz] = stretch ?? [1, 1, 1];
-  useEffect(() => tellModels({ is: "look", mode, spin, grid, stretch: [sx, sy, sz] }), [mode, spin, grid, sx, sy, sz, again]);
+  useEffect(() => tellModels({ is: "look", mode, spin, grid, stretch: [sx, sy, sz], move }), [mode, spin, grid, sx, sy, sz, move, again]);
 
   useEffect(() => {
     let stale = false;

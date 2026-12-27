@@ -55,7 +55,7 @@ Zoawu is a local game studio. It writes a mission from a description, lays out t
 
 ![The Create room of the Studio](docs/images/studio-create.webp)
 
-*Create: props built to size by Blender on your computer. Under "Your words" you describe any object, change what you do not like by words or by painting over it, and put the model into a place of your game.*
+*Create: props built to size by Blender on your computer. Under "Your words" you describe any object, change what you do not like by words or by painting over it, and put the model into a place of your game. Under "Your models" you give a model bones, so that it walks and fights in a light game.*
 
 ## How it works
 
@@ -80,12 +80,12 @@ A language model writes only the plan. Fixed code measures the layout, checks th
 | **Cast** | Faces, bodies, clothes and crowds | MetaHuman, Fab |
 | **Film** | Scenes with direction, a solved camera and voices | Unreal Engine |
 | **Play** | Missions with guards, disguises, traps and several ways to finish | ZoawuPlay, an Unreal plugin in this repository |
-| **Light games** | 2D, casual and simple 3D games for phone and PC | Phaser, three.js |
-| **Create** | Props with textures and detail levels | Blender |
+| **Light games** | 2D and casual games, and 3D games in places built of scanned things, for phone and PC | Phaser, three.js, Poly Haven, ambientCG, Jolt Physics, Recast Navigation, Effekseer |
+| **Create** | Props with textures and detail levels; bones and moves for your models | Blender, Mesh2Motion |
 
 ## Light games
 
-2D, hypercasual, puzzle, arcade and simple 3D games take another way. The model writes one script for a shell that Zoawu brings along: a title screen, a level map with stars, settings, pause and result screens, touch, keys and gamepad, physics, ready pictures and scenery, music and sounds in one key, goals, and a pace that grows. Zoawu then plays the game on a slowed phone and on a computer with the game's own player, plays every level of a game that has levels (twelve of them, spread out, when there are more), sends faults and pictures back to the model, and writes one HTML file, a Windows program and, where the Android SDK is installed, a signed Android app and its bundle for the Play Store. The Windows program opens the game in the Edge or Chrome of the computer and is not signed. The bundle has not been through the check of the store. What is known about feel, cameras, levels, enemies, sound and balance goes along to the model as eleven skills, which you turn on and off under *Tools*; the page of a game names those that went into it.
+2D, hypercasual, puzzle, arcade and small 3D games take another way. The model writes one script for a shell that Zoawu brings along: a title screen, a level map with stars, settings, pause and result screens, touch, keys and gamepad, physics, ready pictures and scenery, music and sounds in one key, goals, and a pace that grows. Zoawu then plays the game on a slowed phone and on a computer with the game's own player, plays every level of a game that has levels (twelve of them, spread out, when there are more), sends faults and pictures back to the model, and writes one HTML file, a Windows program and, where the Android SDK is installed, a signed Android app and its bundle for the Play Store. The Windows program opens the game in the Edge or Chrome of the computer and is not signed. The bundle has not been through the check of the store. What is known about feel, cameras, levels, enemies, sound and balance goes along to the model as skills, together with the genre sheets of Claude Code Game Studios. Every new 3D game is built of ready scans: real things, ground and skies from Poly Haven and ambientCG, put together like the maps of large studios and drawn with fewer triangles the further away they are. Zoawu refuses one that is made of boxes and balls, unless the game has to stay on this computer. Such a game moves by Jolt Physics, and takes Recast Navigation and Effekseer when it needs them. You turn all of these on and off under *Tools*; the page of a game names those that went into it.
 
 The script of the model runs in a closed frame, and the game's own player outside the game: it sees a copy of what the game shows and answers only with touches and keys. A win or a point counts when the same game does not reach it untouched. [How a light game is kept apart](docs/arcade-isolation.md) says what that proves and what it does not.
 

@@ -1,0 +1,7 @@
+{
+  "name": "effekseer-for-webgl",
+  "version": "1.70.5",
+  "description": "Effekseer for WebGL 1.70e and its sample effects, as released at https://github.com/effekseer/EffekseerForWebGL/releases/tag/170e",
+  "license": "MIT",
+  "private": true
+}

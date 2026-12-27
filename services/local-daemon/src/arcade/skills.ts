@@ -1,3 +1,4 @@
+import type { ArcadeEngine } from "@zoawu/contracts";
 import type { Tool } from "@zoawu/engine-adapters";
 
 /** What a craft of game making knows, told in the words of the shell of light games. Its owner turns it on and off in the Tools room. */
@@ -5,13 +6,18 @@ export interface Skill {
   id: string;
   name: string;
   does: string;
-  /** Whose work it is drawn from. The text here is our own: theirs speaks of Godot, Unity and Roblox. */
+  /** Where whose work it is lives. */
   from: string;
+  /** What the Tools room says of it: whose it is, and whether it runs, is read as it is, or was put in our own words. */
+  note?: string;
+  /** The engine that a deep game may take along while this is on. */
+  engine?: ArcadeEngine;
   text: string;
 }
 
 const AWESOME = "https://github.com/gamedev-skills/awesome-gamedev-agent-skills";
 const CCGS = "https://github.com/Donchitos/Claude-Code-Game-Studios";
+export const STUDIO_SKILL = "skill-studio";
 
 export const SKILLS: readonly Skill[] = [
   {
@@ -32,10 +38,13 @@ Each new thing comes in four steps: seen where it cannot hurt, used alone, used 
 Lead by light, by coins along the way, and by a landmark, not by walls and text. A key never lies behind its own door, and no step leads to a place without a way back or an end. For each level put its shortest good way in the script as data, and let the bot walk along it: then it is known that the level can be won. Beside the safe way there is always one that is harder and pays more.`,
   },
   {
-    id: "skill-visuals", name: "Look and light", does: "One light, one bright accent and clear depth, so that the eye finds what matters.", from: AWESOME,
-    text: `Choose first where the light comes from and what the eye finds first, and keep to both everywhere. Three steps of brightness: far things pale and close to each other, the ground in the middle, what is played with darkest or brightest. The accent colour belongs only to what the player wants or must do; use it for nothing else.
-Hero and danger are known by their outline alone, at 40 points in size and in grey. A shine belongs to a surface, to the air or to a deed: one of them, not all. Glow needs light around it too: a soft disc of the same colour on the ground below. Keep fine patterns away from what moves fast.
-Living scenery is slow (3 to 8 s for one breath) and small. When everything is loud nothing is: take away effects until the next move is clear in half a second.`,
+    id: "skill-visuals", name: "Look and light", does: "A place with air, light and depth, in which the eye still finds what matters.", from: AWESOME,
+    note: "Our own words, from Awesome GameDev Agent Skills (Apache-2.0) and from what made our best looking games glow.",
+    text: `First build the place, then keep it clear. A flat ground with things on it is unfinished.
+Choose where the light comes from: moon, lamp, window, fire. Then lay the picture in five layers. 1 Sky and ground as gradients of three or four colours, never one flat colour, brightest near the light. 2 Far shapes, pale and soft. 3 What the ground is made of: 20 to 40 small marks (glints on water, grass, dust, cracks), smaller and closer together far away, larger near by; let them drift or shine up slowly, each at its own time. 4 What is played with. 5 Air in front: mist, rays, leaves or dust, two sheets that move at different speeds, thin wherever something is played.
+Light is added, not painted: a soft picture from createRadialGradient that ends in nothing, shown with setBlendMode(1) in 2d, or as a sprite with THREE.AdditiveBlending in 3d. Every lamp, star and window gets one, and a second, wide and flat, where its light falls on the ground. A beam is brightest at its root, fades to its end and has a core and a soft edge. What the light meets answers: it grows brighter, its edge shines, its shadow points away. Not more than three of these cover more than a quarter of the picture.
+Give each thing a light side, a dark side, a thin bright edge towards the light and a soft shadow or foam where it stands. Two or three small things live by themselves: smoke, a lit window, a bird. The place answers the player: it grows warmer or lighter with success.
+Clear all the same: far things differ little in brightness, what is played with differs most. The accent colour belongs only to what the player wants or must do. Hero and danger are known by their outline alone, at 40 points in size and in grey. Layers 3 and 5 stay under a third of full strength around the hero, and no fine pattern lies under what moves fast. If the next move is not clear in half a second, make the scenery calmer, not poorer.`,
   },
   {
     id: "skill-3d-materials", name: "3D materials and light", does: "Surfaces that look like wood, metal or glass, with shadows that hold things to the ground.", from: AWESOME,
@@ -79,11 +88,46 @@ Teach by doing: at the start one hand or arrow shows the first move over the thi
 Each formula has a floor and a ceiling. Costs grow by a factor (1.1 to 1.2), what is gained by steps, so that a purchase is always 20 to 60 s away. Look for loops: when who leads gets stronger still, add something that costs more or hits harder for them; who falls behind gets one small help.
 Every choice has a case in which it is the best one. If one thing is always right, make it dearer or give it a weakness. Rare things come at the latest after a fixed count of tries. Rewards follow skill and are told before; a surprise comes on top. Hardness and strength grow together, and strength is a step ahead right after a purchase.`,
   },
+  {
+    id: STUDIO_SKILL, name: "Claude Code Game Studios", does: "Its sheet of the genre, its look book and its specialists go along when a new game is written: 69 genres and 18 specialists, those that fit the wish.", from: CCGS,
+    note: "The files of Claude Code Game Studios (MIT), read as they are.", text: "",
+  },
+  {
+    id: "skill-jolt", name: "Jolt Physics", does: "The physics engine of Horizon Forbidden West, in 3D games: bodies that stack, swing and roll, and heroes who walk up steps and slopes.", from: "https://github.com/jrouwe/JoltPhysics", engine: "jolt",
+    note: "Jolt Physics 5 by JoltPhysics.js 1.1.2 (MIT), taken along by games that use it.",
+    text: `"engines": ["jolt"] in the design. It is the physics of every deep game: whatever falls, rolls, walks, is pushed or bumps into something is a body of it, never sums of your own. It replaces "physics": "solid"; CANNON does not exist then.
+- Z.solid(thing, {weight, still, shape, bounce, grip, ghost, fast, hit:(other, speed)=>…}) answers a body: position, velocity and angularVelocity (each x, y, z and set(x,y,z)), push(x,y,z) for a blow (weight times speed), turn(x,y,z). shape: "box" (else), "ball", "capsule", "rod", "hull" for odd things that move, "mesh" for ground, ramps, arches and rooms that stand still. ghost: it is felt by hit, and nothing is held up (coins, goals, zones). fast: for shots. Place the thing in the scene first; then move the body, not the thing.
+- Z.walker(thing, {height, radius, slope, step, strength, hit}) for every hero on foot: call go(x, z) in each update with the speed along the ground, jump(speed) when a key falls (answers whether it did), ground tells whether they stand, position.set(…) puts them elsewhere. It climbs steps and slopes, slides along walls, rides on what moves and pushes what is light. Turn the thing yourself to where it goes. Never give it Z.solid too.
+- Z.joint(a, b, {kind:"point"|"hinge"|"rope", at:[x,y,z], axis:[x,y,z], length}) holds two bodies together; its end() breaks it: bridges, doors, chains, pendulums. Z.ray(from, way, far) answers {thing, at, far} or null: sight, shots, ground below.
+- Everything that stands still needs a body too, the ground above all, at least 0.5 thick. Under 300 bodies that move.`,
+  },
+  {
+    id: "skill-recast", name: "Recast Navigation", does: "The path finding of Unreal, Unity and Godot, in 3D games: enemies and helpers who find the way around walls and make room for one another.", from: "https://github.com/recastnavigation/recastnavigation", engine: "recast",
+    note: "Recast Navigation by recast-navigation-js 0.44 (MIT), taken along by games that use it.",
+    text: `"engines": ["recast"] in the design. Take it as soon as somebody follows, flees, guards or walks around something in a deep game; never write a search for ways yourself.
+- When the ground and the walls stand: Z.ways(things, {radius, height, step, slope, fine}) lays the ways over the named things. With jolt call Z.ways() without names: every still body counts, so walls are walked around by themselves. Call it again when a wall has gone or come, not in every update.
+- Z.mover(thing, {speed, quick, radius, height, face, hit}) walks by itself: go(x,y,z) or go([x,y,z]) sends it, also to a hero in every update; there tells that it arrived, stop(), speed can be set, end() lets it stand. It faces where it goes and keeps off the others. With jolt it has a body: it pushes crates, the walker cannot go through it, and hit tells whom it bumped into. Up to 60.
+- Z.path(from, to) answers the corners as [x,y,z], [] when there is no way: for a line on the ground that shows it, and for the bot. Z.somewhere(near, far) answers a place on the ways: use it for where things and enemies appear, then nothing stands in a wall.
+- Give enemies a mind on top: guard a round of places, see with Z.ray, follow, lose sight, look around, go back.`,
+  },
+  {
+    id: "skill-effekseer", name: "Effekseer", does: "Fire, ice, lightning, shock waves and light from the effect tool of Japanese game studios, in 3D games.", from: "https://github.com/effekseer/Effekseer", engine: "effekseer",
+    note: "Effekseer for WebGL 1.70e and its sample effects (MIT), taken along by games that use them.",
+    text: `"engines": ["effekseer"] in the design. Take it for a deep game with magic, blows, fire or great moments. Z.effect(name, x, y, z, {size, color, speed, turn:[x,y,z], follow: thing}) plays one and answers {move(x,y,z), stop()}. The name stands in the script as a plain word in quotes: a page holds only the effects that are named.
+- At size 1 about two units wide: fire, inferno, ice, lightning, wind, gust, hit, heal, laser. About five: shockwave, splash, pillar (golden light), bolt, holy, blow, slash, thunder (from above). Fills the sky: aurora, streaks, frost. arrow is a volley.
+- One effect says one thing: hit for a blow, shockwave for a landing or blast, heal or pillar for what is good, fire for danger. The same effect in another color is another thing. Small events get Z.burst alone; Z.effect belongs to the middle and the great ones. At most 12 at once, never a new one in each update: start one with follow and stop it.
+- With jolt play it in hit, sized by the speed of the blow; with recast let it follow the mover.`,
+  },
 ];
+export const ENGINE_SKILLS = SKILLS.filter((skill) => skill.engine);
 
 /** As the Tools room lists them, beside the programs. */
 export const skillTools = (): Tool[] =>
-  SKILLS.map(({ id, name, does, from }) => ({ id, name, does, group: "skill", get: from, probe: async () => ({ state: "ready", note: `Drawn from ${from === CCGS ? "Claude Code Game Studios (MIT)" : "Awesome GameDev Agent Skills (Apache-2.0)"}.` }) }));
+  SKILLS.map(({ id, name, does, from, note }) => ({ id, name, does, group: "skill", get: from, probe: async () => ({ state: "ready", note: note ?? `Our own words, drawn from ${from === CCGS ? "Claude Code Game Studios (MIT)" : "Awesome GameDev Agent Skills (Apache-2.0)"}.` }) }));
 
-/** For whoever writes or changes a light game: what the skills that are on have to say. */
-export const skillText = (on: readonly Skill[]): string => (on.length ? `\n\nCRAFTS that the owner turned on. Follow them where they bear on this game; where they differ from THE SHELL or from the wish, those win:\n${on.map(({ name, text }) => `# ${name}\n${text}`).join("\n")}` : "");
+/** For whoever writes or changes a light game: what the skills that are on have to say, and the engines that the game has already. */
+export function skillText(on: readonly Skill[], has: readonly ArcadeEngine[] = []): string {
+  const crafts = on.filter(({ engine, text }) => !engine && text), engines = ENGINE_SKILLS.filter((skill) => on.includes(skill) || has.includes(skill.engine!));
+  const told = (skills: readonly Skill[]) => skills.map(({ name, text }) => `# ${name}\n${text}`).join("\n");
+  return `${crafts.length ? `\n\nCRAFTS that the owner turned on. Follow them where they bear on this game; where they differ from THE SHELL or from the wish, those win:\n${told(crafts)}` : ""}${engines.length ? `\n\nENGINES for deep games ("depth": "3d"), beside what Z has. They share one world. Name in "engines" of the design those that the game uses and no others, since each makes the page larger:\n${told(engines)}` : ""}`;
+}

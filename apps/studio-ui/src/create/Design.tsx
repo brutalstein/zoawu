@@ -14,7 +14,8 @@ import { askOf, useMind, type Mind } from "../shared/words";
 import { Backdrop, Workspace } from "../shared/Workspace";
 import { Making } from "./Making";
 import { base64 } from "./Models";
-import { Fact, LookTools, saveAs, useLook, VIEW_MODES } from "./stage";
+import { ownFile, ownKey, saveOwn, Skeleton, useMove } from "./Own";
+import { Fact, LookTools, trianglesOf, useLook, VIEW_MODES } from "./stage";
 
 const LOOK_AGAIN_MS = 1500;
 const HERE = "pictures";
@@ -95,6 +96,7 @@ export function Design({ projectId, minds, artists, picked, head, open, notify }
   const step = design?.steps.find((s) => s.n === pickedStep) ?? design?.steps.at(-1);
   const models = step?.models.flatMap((id) => own.find((m) => m.id === id) ?? []) ?? [];
   const model = models.find((m) => m.id === pickedModel) ?? models.at(-1);
+  const moves = useMove(model);
   const works = design?.work && !design.work.problem;
   const shown = works && (view === "making" || !step) ? "making" : view === "model" && model ? "model" : "picture";
 
@@ -297,6 +299,8 @@ export function Design({ projectId, minds, artists, picked, head, open, notify }
               })
             }
           />
+          {model.body && <p className="hint">In another size it begins without a skeleton.</p>}
+          <Skeleton key={ownKey(model)} projectId={projectId} model={model} {...moves} changed={loadOwn} notify={notify} />
           <PutInto
             places={places}
             off={busy}
@@ -312,7 +316,7 @@ export function Design({ projectId, minds, artists, picked, head, open, notify }
               }
             }}
           />
-          <button type="button" className="btn" onClick={() => void worldApi.modelFile(projectId, model.id).then((b) => saveAs(new Blob([b]), `${model.id.slice(4)}.glb`)).catch(complain)}>
+          <button type="button" className="btn" onClick={() => void saveOwn(projectId, model)}>
             <DownloadSimple aria-hidden /> Download GLB
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => void discard(projectId, { what: "model", of: model.id }, loadOwn)}>
@@ -361,9 +365,9 @@ export function Design({ projectId, minds, artists, picked, head, open, notify }
         ) : shown === "model" && model ? (
           <Backdrop>
             <Viewer
-              modelKey={model.id}
+              modelKey={ownKey(model)}
               load={() =>
-                worldApi.modelFile(projectId, model.id).then((glb) => {
+                ownFile(projectId, model).then((glb) => {
                   setTriangles(trianglesOf(glb));
                   return glb;
                 })
@@ -371,6 +375,7 @@ export function Design({ projectId, minds, artists, picked, head, open, notify }
               mode={look.mode}
               spin={look.spin}
               grid={look.grid}
+              move={moves.move}
               label={`3D view of ${model.name}`}
               onError={(message) => notify(`Could not show the model. ${message}`)}
               handle={look.viewer}
@@ -760,13 +765,4 @@ async function squared(data: Blob): Promise<string> {
   const blob = await new Promise<Blob | null>((resolve) => sheet.toBlob(resolve, "image/jpeg", 0.9));
   if (!blob) throw new Error("The picture could not be read.");
   return base64(blob);
-}
-
-/** Counted from the file itself. */
-function trianglesOf(glb: ArrayBuffer): number {
-  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true)))) as {
-    accessors: Array<{ count: number }>;
-    meshes: Array<{ primitives: Array<{ indices?: number; attributes: { POSITION: number } }> }>;
-  };
-  return json.meshes.flatMap((m) => m.primitives).reduce((sum, p) => sum + Math.floor(json.accessors[p.indices ?? p.attributes.POSITION]!.count / 3), 0);
 }
