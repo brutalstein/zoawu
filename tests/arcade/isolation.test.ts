@@ -192,7 +192,7 @@ describe.skipIf(!there)("a light game and its player, kept apart", () => {
     ["answers what no hand can do", "return { win: true };", "no hand can do that"],
     ["answers with too much", 'return { tap: [1, 2], more: "x".repeat(5000) };', "more than a hand can do"],
     ["plays the way the old ones did", "look.win(3); return {};", "is not a function"],
-    ["never comes to an end", "if (memory.asked) for (;;); memory.asked = true; return {};", "thought for more than 1 seconds"],
+    ["never comes to an end", "if (memory.asked) for (;;); memory.asked = true; return {};", "thought for more than 5 seconds"],
     ["talks without being asked", "for (let i = 0; i < 100; i++) self.postMessage({ id: 1e9 + i, act: '{\"tap\":[1,1]}' }); return {};", "without being asked"],
     ["answers for itself", "for (let i = 0; i < 100; i++) self.postMessage({ id: 1, act: 7 }); return {};", "bot(look, memory)"],
   ])("a player that %s is stopped", async (_, body, said) => {
@@ -267,7 +267,7 @@ describe.skipIf(!there)("a light game and its player, kept apart", () => {
     expect(workers).toBeGreaterThan(0);
     await expect.poll(() => own.isConnected()).toBe(false);
     expect(own.contexts()).toEqual([]);
-  });
+  }, 300_000);
 
   it.each([
     ["in its game", "update() { if (window.Z.time > 1) for (;;); }", "observe() { return {}; }, bot({ W, H }) { return { tap: [W / 2, H / 2] }; }"],

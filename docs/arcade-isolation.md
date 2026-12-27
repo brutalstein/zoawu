@@ -41,7 +41,7 @@ Version 1, `BotObservationSchema` and `BotActionSchema` in `packages/contracts/s
 4. The tester checks the answer. A field too many, a word for a number or an unknown key ends the trial with a fault. A point outside the picture is moved to its edge.
 5. The tester does it with mouse, touch and key events of the browser. They go through the shell exactly as those of a person.
 
-The player is asked at most every 80 ms. It has one second for an answer (ten for the first, while the worker starts). Too late, more than 2,000 letters, or more than 20 messages that nobody asked for: the worker is ended and stays so. In it are no `Z`, no document, no page above it, no storage and no network. When a trial stops, the browser that belongs to it is closed, with everything in it.
+The player is asked at most every 80 ms. It has five seconds for an answer (a minute for the first, while the worker starts). Too late, more than 2,000 letters, or more than 20 messages that nobody asked for: the worker is ended and stays so. In it are no `Z`, no document, no page above it, no storage and no network. When a trial stops, the browser that belongs to it is closed, with everything in it.
 
 ## What counts as played
 
@@ -54,7 +54,7 @@ The shell counts what hands do, and the game cannot raise that number. Beside ea
 
 Two pages never run equally fast, least of all on a computer without a graphics card. So the two are compared at the same second of the game's own clock, not of the clock on the wall. When that clock hardly ran, nothing is known, and that is a fault too.
 
-A frozen game and a slow computer are told apart by what the game goes on saying: it reports with every few pictures. When an answer is late, the tester asks the shell twice whether it still hears the game, five seconds apart. Only silence is a freeze. Where the page took long to start, these seconds and the time for the whole trial become longer, up to five times. A phone is a computer slowed four times, and less where the computer is slow itself.
+A script that hangs never answers again, however long one waits. So a question may stay open for a whole minute before the game counts as frozen: a computer without a graphics card, busy with three games, was seen to need more than ten seconds. A phone is a computer slowed four times, and less where the computer is slow itself. The whole trial has a limit as well.
 
 The untouched game is asked for `observe(Z)` as well, or a script could tell from that question whether it is being played. There is no shortest time: a puzzle that one right tap solves passes.
 

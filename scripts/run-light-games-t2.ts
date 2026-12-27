@@ -111,6 +111,8 @@ async function inStudio() {
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (said) => said.type() === "error" && errors.push(said.text()));
     page.on("request", (r) => !r.url().startsWith(daemon.url) && !/^(data|blob|about):/.test(r.url()) && asked.push(r.url()));
+    const { projects } = (await (await fetch(`${daemon.url}/v1/projects`, { headers: { authorization: `Bearer ${daemon.token}` } })).json()) as { projects: Array<{ project_id: string; name: string }> };
+    await page.addInitScript((id) => void (window === top && localStorage.setItem("zoawu.project", id)), projects.find((p) => p.name === name)!.project_id);
     await page.goto(daemon.studio);
     const game = page.locator("iframe").first().contentFrame();
     await game.locator("#go").click({ timeout: 30_000 });
@@ -118,7 +120,7 @@ async function inStudio() {
     await level.click({ timeout: 2000 }).catch(() => undefined); // a game without levels begins at once
     await pause(3000);
     await page.screenshot({ path: path.join(home, `${name}.preview.png`) });
-    keep({ what, at: new Date().toISOString(), runtime: arcadeRuntime(), plays: (await game.locator("#ui").getAttribute("class")) ?? "", score: await game.locator("#score").textContent(), errors, askedFromOutside: asked });
+    keep({ what, at: new Date().toISOString(), runtime: arcadeRuntime(), begun: await game.locator("#card").isHidden(), score: await game.locator("#score").textContent(), errors, askedFromOutside: asked });
     console.log(readFileSync(path.join(home, `${name}.preview.json`), "utf8"));
   } finally {
     await browser.close();

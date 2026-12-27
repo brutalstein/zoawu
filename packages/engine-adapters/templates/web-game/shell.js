@@ -187,7 +187,7 @@
   const { port1: port, port2: theirs } = new MessageChannel(), order = (what, more) => port.postMessage({ do: what, ...more });
   const stage = $("stage"), frame = document.createElement("iframe"), part = (id) => { const e = $(id), text = e.textContent; e.remove(); return text; };
   const code = part("game-code"), asked = new Map();
-  let questions = 0, beats = 0, heardNow = 0, heardAt = 0, opened = false, left = false;
+  let questions = 0, heardNow = 0, heardAt = 0, opened = false, left = false;
   /** Asks the game, which may be frozen and never answer. */
   const ask = (what, more) => new Promise((resolve) => { if (left) return resolve({ time: 0, seen: null }); const id = ++questions; asked.set(id, resolve); order(what, { id, ...more }); });
   let started; const starts = new Promise((resolve) => (started = resolve));
@@ -241,7 +241,6 @@
   const again = (e, name) => { e.classList.remove(name); void e.offsetWidth; e.classList.add(name); };
   const answer = (id, what) => { const wait = asked.get(id); if (!wait) return false; asked.delete(id); wait(what); };
   port.onmessage = ({ data: m }) => {
-    beats++;
     // A game that never stops talking would hold up the page. That it is ready and what it answers still count, or whoever asked would wait for ever.
     const now = performance.now(); if (now - heardAt > 1000) { heardAt = now; heardNow = 0; } if (++heardNow > MOST_HEARD && !(m?.say === "ready" || (asked.size && (m?.say === "alive" || m?.say === "seen")))) return void refused++;
     if (m === null || typeof m !== "object" || typeof m.say !== "string") return void refused++;
@@ -510,8 +509,6 @@
     box: (({ left, top, width, height }) => ({ left, top, width, height }))(frame.getBoundingClientRect()) });
   const control = {
     started: () => starts, begin, look: () => ask("alive").then(({ time }) => ({ ...look(), time })), seed: (n) => order("seed", { n }), frames: () => frames.splice(0),
-    /** Grows as long as the game says anything, which it does with every few pictures. One that hangs says nothing. */
-    beats: () => beats,
     async drawn(jpeg) {
       const image = new Image(); image.src = `data:image/jpeg;base64,${jpeg}`; await image.decode();
       const c = document.createElement("canvas"), g = c.getContext("2d"), { left, top, width, height } = frame.getBoundingClientRect(), k = image.width / innerWidth;

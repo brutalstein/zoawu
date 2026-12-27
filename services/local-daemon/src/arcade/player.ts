@@ -35,8 +35,6 @@ export interface Control {
   look(): Promise<Look>;
   see(): Promise<Seen>;
   frames(): number[];
-  /** So often the game said something. */
-  beats(): number;
   /** Whether a picture of the browser (JPEG, base64) shows more than one color where the game stands. */
   drawn(jpeg: string): Promise<boolean>;
 }
@@ -54,11 +52,11 @@ export async function openAlone(page: Page, html: string, headers: Record<string
     given = true;
     return route.fulfill({ contentType: "text/html; charset=utf-8", headers, body: html });
   });
-  await page.goto(GAME_AT, { waitUntil: "load" });
+  await page.goto(GAME_AT, { waitUntil: "load", timeout: 0 }); // the trial has a limit of its own
 }
 
-const THINKS_MS = 1_000;
-const STARTS_MS = 10_000;
+const THINKS_MS = 5_000;
+const STARTS_MS = 60_000;
 /** Twelve times a second, as a quick hand. */
 const EVERY_MS = 80;
 
