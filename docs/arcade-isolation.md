@@ -54,7 +54,7 @@ The shell counts what hands do, and the game cannot raise that number. Beside ea
 
 Two pages never run equally fast, least of all on a computer without a graphics card. So the two are compared at the same second of the game's own clock, not of the clock on the wall. When that clock hardly ran, nothing is known, and that is a fault too.
 
-A script that hangs never answers again, however long one waits. So a question may stay open for a whole minute before the game counts as frozen: a computer without a graphics card, busy with three games, was seen to need more than ten seconds. A phone is a computer slowed four times, and less where the computer is slow itself. The whole trial has a limit as well.
+A script that hangs never answers again, however long one waits. So a question may stay open for a whole minute before the game counts as frozen: a computer without a graphics card, busy with three games, was seen to need more than ten seconds. A phone is a computer slowed four times, and less where the computer is slow itself. The whole trial has a limit as well. Then its pages are ended by their process numbers before the browser closes: a script that never rests would otherwise outlive the browser and keep a processor busy until the computer is turned off.
 
 The untouched game is asked for `observe(Z)` as well, or a script could tell from that question whether it is being played. There is no shortest time: a puzzle that one right tap solves passes.
 

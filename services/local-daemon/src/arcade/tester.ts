@@ -55,6 +55,27 @@ export async function openBrowser(): Promise<Browser> {
   throw new Error("A light game is tried in Chrome or Edge, and neither starts on this computer.");
 }
 
+/**
+ * A page whose script never rests outlives its browser and keeps a processor busy for good. So the pages are ended first,
+ * while the browser still knows which processes are its own.
+ */
+async function shut(browser: Browser): Promise<void> {
+  try {
+    const { processInfo } = await (await browser.newBrowserCDPSession()).send("SystemInfo.getProcessInfo");
+    for (const { type, id } of processInfo) {
+      if (type !== "renderer") continue;
+      try {
+        process.kill(id, "SIGKILL");
+      } catch {
+        // It is gone already.
+      }
+    }
+  } catch {
+    // The browser is closed already.
+  }
+  await browser.close().catch(() => undefined);
+}
+
 const at = (frames: number[], share: number) => [...frames].sort((a, b) => a - b)[Math.floor(frames.length * share)] ?? 0;
 
 const deviceOf = ({ rounds, hands, bestScore, bestLevel, won, refused, most, frames }: Played): NonNullable<ArcadeEvidence["devices"]["phone"]> =>
@@ -143,7 +164,7 @@ export async function tryArcade(
     timer = setTimeout(() => deadline.abort(new Error("The game froze, or was so slow that its trial did not come to an end.")), ms).unref();
   };
   within(limit);
-  const stop = () => void browser.close().catch(() => undefined);
+  const stop = () => void shut(browser);
   signal.addEventListener("abort", stop, { once: true });
   deadline.signal.addEventListener("abort", stop, { once: true });
   // A frozen game never answers its shell.
@@ -388,6 +409,6 @@ export async function tryArcade(
     cancelAbort();
     signal.removeEventListener("abort", stop);
     deadline.signal.removeEventListener("abort", stop);
-    await browser.close().catch(() => undefined);
+    await shut(browser);
   }
 }

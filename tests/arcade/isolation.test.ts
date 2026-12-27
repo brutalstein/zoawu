@@ -276,11 +276,22 @@ describe.skipIf(!there)("a light game and its player, kept apart", () => {
     let own!: Browser;
     const code = game("window.Z = Z; Z.backdrop('hills');", player).replace(/update\(\) *\{ *\}/, update || "update() {}");
     expect(code).toContain("for (;;)");
-    const { faults, proof } = await tryArcade({ html: await webGame(design(), code, cache), code }, design(), new AbortController().signal, () => {}, { plays: 6000, idles: 3000 }, async () => (own = await openBrowser()));
+    const alive = (id: number) => { try { return process.kill(id, 0); } catch { return false; } };
+    const pages = new Set<number>();
+    let looks!: ReturnType<typeof setInterval>;
+    const { faults, proof } = await tryArcade({ html: await webGame(design(), code, cache), code }, design(), new AbortController().signal, () => {}, { plays: 6000, idles: 3000 }, async () => {
+      own = await openBrowser();
+      const session = await own.newBrowserCDPSession();
+      looks = setInterval(() => void session.send("SystemInfo.getProcessInfo").then(({ processInfo }) => { for (const { type, id } of processInfo) if (type === "renderer") pages.add(id); }, () => clearInterval(looks)), 500);
+      return own;
+    }).finally(() => clearInterval(looks));
     expect(faults.join()).toMatch(/froze/);
     expect(proof).toBeUndefined();
     expect(own.isConnected()).toBe(false);
     expect(own.contexts()).toEqual([]);
+    // A script that never rests outlives its browser unless its process is ended.
+    expect(pages.size).toBeGreaterThan(0);
+    await expect.poll(() => [...pages].filter(alive), { timeout: 10_000 }).toEqual([]);
   }, 300_000);
 
   describe("a trial is not fooled by", () => {
