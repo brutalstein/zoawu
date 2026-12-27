@@ -1,4 +1,5 @@
 import type { ArcadeDesign } from "@zoawu/contracts";
+import type { ArcadeProof } from "../../services/local-daemon/src/arcade/tester.js";
 
 export const design = (more: Partial<ArcadeDesign> = {}): ArcadeDesign => ({
   id: "sky-hop", title: "Sky Hop", tagline: "Up, and never down", kind: "one-tap climber", language: "en", depth: "2d", shape: "portrait",
@@ -9,6 +10,12 @@ export const design = (more: Partial<ArcadeDesign> = {}): ArcadeDesign => ({
   words: { play: "Play", again: "Again", go: "Go on", paused: "Paused", won: "You did it", lost: "Oh no", best: "Best", record: "New best", level: "Level", sound: "Sound", levels: "Levels", next: "Next level", restart: "Start over", home: "Menu", back: "Back", settings: "Settings", music: "Music", effects: "Sounds", vibration: "Vibration", calm: "Less shaking", full: "Full screen" },
   ...more,
 });
+
+/** What a trial says of a game that holds. */
+export const PROOF: ArcadeProof = {
+  browser: "1.0", runs: true, playedItself: true, hands: 9, devices: {}, idle: { clock: 12, score: 0, played: 3, won: false },
+  levels: { of: 0, tried: [], won: [] }, goals: [], playedByPerson: false,
+};
 
 /** Through gaps in walls that come nearer, by a tap. */
 export const FLAT = `

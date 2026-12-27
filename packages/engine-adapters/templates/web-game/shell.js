@@ -210,7 +210,7 @@
       if (frames.length < 4000) frames.push(...m.frames); things = m.things; calls = m.calls; heat = clamp(m.heat, 0, 1);
     },
     save(m) { if (!text(m.key, 100) || !text(m.text, 100_000)) return false; try { keepOwn(m.key, m.text); } catch { return false; } },
-    alive: (m) => answer(m.id, true),
+    alive: (m) => answer(m.id, { time: number(m.time) ? m.time : 0 }) !== false && number(m.time),
     seen(m) { const good = number(m.time) && (m.seen === null || text(m.seen, MOST_SEEN)); return answer(m.id, good ? { time: m.time, seen: m.seen } : { time: 0, seen: null }) !== false && good; },
     marked(m) { if (!pointed || !number(m.x) || !number(m.y) || !Array.isArray(m.near) || !m.near.every((n) => text(n, 200)) || !text(m.picture, 3_000_000) || !m.picture.startsWith("data:image/jpeg;base64,")) return false; pointed = false; if (parent !== window) parent.postMessage({ zoawu: "mark", x: m.x, y: m.y, near: m.near.slice(0, 3), picture: m.picture }, "*"); },
   };
@@ -508,7 +508,7 @@
   const look = () => ({ phase, round, won: lastWon, ...state, stage: LEVELS ? chosen : 0, hands, wonBy, seconds: (played + (phase === "play" ? performance.now() - since : 0)) / 1000, things, calls, refused, faults: [...faults], goals: aims.map((g) => ({ stat: g.stat, count: Math.min(stats[g.stat] ?? 0, g.count), of: g.count })), W, H,
     box: (({ left, top, width, height }) => ({ left, top, width, height }))(frame.getBoundingClientRect()) });
   const control = {
-    started: () => starts, begin, look: () => ask("alive").then(look), seed: (n) => order("seed", { n }), frames: () => frames.splice(0),
+    started: () => starts, begin, look: () => ask("alive").then(({ time }) => ({ ...look(), time })), seed: (n) => order("seed", { n }), frames: () => frames.splice(0),
     async drawn(jpeg) {
       const image = new Image(); image.src = `data:image/jpeg;base64,${jpeg}`; await image.decode();
       const c = document.createElement("canvas"), g = c.getContext("2d"), { left, top, width, height } = frame.getBoundingClientRect(), k = image.width / innerWidth;

@@ -11,7 +11,7 @@ import { MINDS, type Tool } from "@zoawu/engine-adapters";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
 import { MindProvider } from "@zoawu/providers";
 import type { ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
-import { design, FLAT } from "../support/arcade.js";
+import { design, FLAT, PROOF } from "../support/arcade.js";
 import { atoll } from "../support/atoll.js";
 import { fakeEditor, testServices } from "../support/doubles.js";
 
@@ -52,7 +52,7 @@ const LIGHT: Partial<ArcadeHands> = {
   ask: async () => [{ ask: "How does a round go?", options: ["Endless", "Level by level"] }],
   write: async () => ({ design: design({ goals: [{ say: "Pass 50 walls", stat: "walls", count: 50 }] }), code: FLAT.replace("Z.add(1);", 'Z.add(1); Z.count("walls");').replace("walls = [];", FORGED) }),
   change: async (_, old, why, __, pictures) => (changes.push({ why, pictures: pictures?.length ?? 0 }), old),
-  play: async () => ({ faults: [], told: "Best score 7", pictures: [{ name: "phone-2-play", jpeg: picture }] }),
+  play: async () => ({ faults: [], told: "Best score 7", proof: PROOF, pictures: [{ name: "phone-2-play", jpeg: picture }] }),
   android: () => ({ missing: "the Android SDK" }),
 };
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -8,6 +9,18 @@ import { build, transform } from "esbuild";
 
 const TEMPLATE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "templates", "web-game");
 const { resolve } = createRequire(import.meta.url);
+
+/** Raised when games that were taken along must be made anew although no file of the page changed, as when a pack around it did. Files from before the closed frame have no version. */
+const ARCADE_RUNTIME = 2;
+let runtime: string | undefined;
+/** What a light game is put together with, as one name: the files of the page and the engines in it. It stands in every page. */
+export function arcadeRuntime(): string {
+  if (runtime) return runtime;
+  const hash = createHash("sha256");
+  for (const name of ["shell.css", "shell.js", "runtime.js", "bot.js", "bot-room.js"]) hash.update(template(name).replace(/\r\n/g, "\n"));
+  for (const file of [resolve("phaser/package.json"), path.join(path.dirname(resolve("three")), "..", "package.json"), path.join(path.dirname(resolve("cannon-es")), "..", "package.json")]) hash.update((JSON.parse(readFileSync(file, "utf8")) as { version: string }).version);
+  return (runtime = `${ARCADE_RUNTIME}-${hash.digest("hex").slice(0, 12)}`);
+}
 
 /** What draws the game, as one plain script. three.js comes as modules only, so it is put together once and kept. */
 async function engine({ depth, physics }: ArcadeDesign, cache: string): Promise<string> {
@@ -93,6 +106,7 @@ export async function webGame(design: ArcadeDesign, code: string, cache: string,
   return `<!doctype html>
 <html lang="${design.language}"><head><meta charset="utf-8"><title>${title}</title>
 <meta http-equiv="Content-Security-Policy" content="${CLOSED}">
+<meta name="zoawu-runtime" content="${arcadeRuntime()}">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="${design.colors.back}">
 <style>${css}</style></head><body><div id="stage"></div><div id="ui"></div>
 <script>window.DESIGN=${data(design)};window.ART=${data(artOf(design.art, cache))};${recordings}</script>

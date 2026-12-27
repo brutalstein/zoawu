@@ -16,6 +16,8 @@ export interface Look {
   hands: number; wonBy: number | null;
   /** So long this round was played, without pauses. */
   seconds: number;
+  /** The clock of the game in this round. It runs behind on a device that does not keep up. */
+  time: number;
   things: number; calls: number;
   /** What the game sent that no game may send. */
   refused: number;
@@ -24,7 +26,7 @@ export interface Look {
   W: number; H: number;
   box: { left: number; top: number; width: number; height: number };
 }
-type Seen = Look & Pick<BotObservation, "time" | "best" | "keys" | "pointer"> & { seen: string | null };
+type Seen = Look & Pick<BotObservation, "best" | "keys" | "pointer"> & { seen: string | null };
 /** The shell hands this to whoever asks for it in its own page. */
 export interface Control {
   started(): Promise<boolean>;

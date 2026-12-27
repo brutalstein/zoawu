@@ -448,7 +448,7 @@ addEventListener("message", function open(first) {
     calm(m) { calm = m.on; },
     beat(m) { began = m.at; },
     size: () => void dispatchEvent(new Event("resize")),
-    alive: (m) => { news(); say("alive", { id: m.id }); },
+    alive: (m) => { news(); say("alive", { id: m.id, time: clock }); },
     /** What the player of the game may know: only what the script itself lays open, as plain text. */
     see(m) {
       let seen = null;

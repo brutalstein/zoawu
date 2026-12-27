@@ -5,15 +5,15 @@ import path from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Browser } from "playwright-core";
-import { ArcadeDesignSchema } from "@zoawu/contracts";
+import { ArcadeDesignSchema, ArcadeEvidenceSchema } from "@zoawu/contracts";
 import { MemorySecretVault, SafePathBroker, type RunEnd, type SecretVault, type ZoawuEngine } from "@zoawu/core";
-import { webGame } from "@zoawu/engine-adapters";
+import { arcadeRuntime, packageOf, webGame } from "@zoawu/engine-adapters";
 import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
 import { Line } from "../../services/local-daemon/src/runtime/line.js";
 import { RECIPES, recipesFor } from "../../services/local-daemon/src/arcade/recipes.js";
-import { judged, tryArcade, type ArcadeTrial, type Idle, type Played } from "../../services/local-daemon/src/arcade/tester.js";
+import { bestAt, judged, tryArcade, type ArcadeTrial, type Idle, type Played } from "../../services/local-daemon/src/arcade/tester.js";
 import { codeProblems, edited, type ArcadeGame } from "../../services/local-daemon/src/arcade/writer.js";
-import { design, FLAT } from "../support/arcade.js";
+import { design, FLAT, PROOF } from "../support/arcade.js";
 
 let home: string;
 let root: string;
@@ -26,7 +26,7 @@ afterEach(() => rmSync(home, { recursive: true, force: true, maxRetries: 10, ret
 
 const mind = { tool: "claude" };
 const game: ArcadeGame = { design: design(), code: FLAT };
-const holds: ArcadeTrial = { faults: [], told: "Best score 7", pictures: [1, 2, 3, 4].map((n) => ({ name: `phone-${n}-${n === 1 ? "title" : "play"}`, jpeg: Buffer.from([n]) })) };
+const holds: ArcadeTrial = { faults: [], told: "Best score 7", proof: PROOF, pictures: [1, 2, 3, 4].map((n) => ({ name: `phone-${n}-${n === 1 ? "title" : "play"}`, jpeg: Buffer.from([n]) })) };
 const breaks = (what: string): ArcadeTrial => ({ ...holds, faults: [what] });
 const say = (more: string): ArcadeGame => ({ design: design(), code: `${FLAT}\n// ${more}` });
 const croak = { id: "croak", caption: "A wet frog croak", seconds: 0.2, fallback: "jump" } as const;
@@ -377,6 +377,113 @@ describe("the way of a light game", () => {
     expect(existsSync(path.join(root, "arcade", "out", "sky-hop.apk"))).toBe(true);
   });
 
+  describe("files and trials of another time", () => {
+    const at = (...names: string[]) => path.join(root, "arcade", ...names), json = (name: string) => JSON.parse(readFileSync(at(name), "utf8")) as Record<string, unknown>;
+    const packs = () => ({
+      android: () => ({ tools: "", platform: "", level: 36, java: () => "" }), windows: () => "csc.exe",
+      pack: vi.fn<NonNullable<ArcadeHands["pack"]>>(async ({ html, out, bundle }) => (writeFileSync(out, `apk ${html}`), writeFileSync(bundle!, `aab ${html}`))),
+      packWindows: vi.fn<NonNullable<ArcadeHands["packWindows"]>>(async ({ html, out }) => writeFileSync(out, `exe ${html}`)),
+    });
+    const all = ["html", "apk", "aab", "exe"];
+
+    it("gives out nothing from an older runtime, and makes it anew under the same names when somebody asks", async () => {
+      const { arcade, hands } = make({ ask: async () => [], ...packs() }, persistentVault());
+      await arcade.wish("p", { ask: "A jumper", mind });
+      expect(arcade.state("p")).toMatchObject({ outdated: [], tested: true, problem: null });
+      expect(arcade.file("p", "html").bytes.toString()).toContain(`<meta name="zoawu-runtime" content="${arcadeRuntime()}">`);
+      expect(json("out/made.json")).toMatchObject({ v: 1, runtime: arcadeRuntime() });
+      const tries = hands.play.mock.calls.length;
+
+      // As before anybody wrote down what a file was made of, and as after an update of the page.
+      for (const spoil of [() => rmSync(at("out", "made.json")), () => writeFileSync(at("out", "made.json"), JSON.stringify({ ...json("out/made.json"), runtime: "1-000000000000" }))]) {
+        spoil();
+        for (const kind of all) writeFileSync(at("out", `sky-hop.${kind}`), "old");
+        expect(arcade.state("p")).toMatchObject({ files: [], outdated: all });
+        for (const kind of all) expect(() => arcade.file("p", kind)).toThrow("earlier version");
+        expect(existsSync(at("out", "sky-hop.exe"))).toBe(true); // nothing is thrown away before there is something new
+        await arcade.again("p", "export");
+        expect(arcade.state("p")).toMatchObject({ outdated: [], problem: null });
+        for (const kind of all) expect(arcade.file("p", kind).bytes.toString()).toContain("zoawu-runtime");
+      }
+      // Its trial was of this game in this runtime, so it is not played again. What a player kept hangs on these names.
+      expect(hands.play).toHaveBeenCalledTimes(tries);
+      const names = hands.pack.mock.calls.map(([to]) => [packageOf(to.design, to.projectId), path.basename(to.out)].join());
+      expect(new Set(names).size).toBe(1);
+    });
+
+    it("keeps the old files back and in place when the new ones fail, and drops those that cannot be made here", async () => {
+      const kits = packs(), { arcade, hands } = make({ ask: async () => [], ...kits }, persistentVault());
+      await arcade.wish("p", { ask: "A jumper", mind });
+      rmSync(at("out", "made.json"));
+      hands.packWindows.mockRejectedValueOnce(new Error("csc fell"));
+      await arcade.again("p", "export");
+      expect(arcade.state("p")).toMatchObject({ files: [{ kind: "html" }], outdated: ["apk", "aab", "exe"], problem: "csc fell" });
+      (hands as { android: ArcadeHands["android"] }).android = () => ({ missing: "the Android SDK" });
+      await arcade.again("p", "export");
+      expect(arcade.state("p").files.map((f) => f.kind)).toEqual(["html", "exe"]);
+      expect(arcade.state("p").outdated).toEqual([]);
+      expect(existsSync(at("out", "sky-hop.apk"))).toBe(false);
+    });
+
+    it("gives out no file that somebody laid in the place of the one that was made", async () => {
+      const { arcade } = make({ ask: async () => [], ...packs() }, persistentVault());
+      await arcade.wish("p", { ask: "A jumper", mind });
+      const same = readFileSync(at("out", "sky-hop.exe"));
+      writeFileSync(at("out", "sky-hop.exe"), Buffer.alloc(same.length, 1));
+      expect(() => arcade.file("p", "exe")).toThrow("not the one that was made");
+    });
+
+    it("writes down what a trial saw, and lets it speak for no other game, runtime or kind of trial", async () => {
+      const { arcade, hands } = make({ ask: async () => [] });
+      await arcade.wish("p", { ask: "A jumper", mind });
+      const seen = ArcadeEvidenceSchema.parse(json("evidence.json"));
+      expect(seen).toMatchObject({ v: 1, id: "sky-hop", runtime: arcadeRuntime(), holds: true, faults: [], hands: 9, playedByPerson: false });
+      const kept = readFileSync(at("evidence.json"), "utf8"), whole = readFileSync(at("game.json"), "utf8");
+      const spoils: Array<[string, () => void]> = [
+        ["another script", () => writeFileSync(at("game.json"), JSON.stringify({ ...JSON.parse(whole), code: `${FLAT}\n// by hand` }))],
+        ["another design", () => writeFileSync(at("game.json"), JSON.stringify({ design: design({ scored: false }), code: FLAT }))],
+        ["another runtime", () => writeFileSync(at("evidence.json"), kept.replace(arcadeRuntime(), "1-000000000000"))],
+        ["another kind of trial", () => writeFileSync(at("evidence.json"), kept.replace('"v": 1', '"v": 0'))],
+        ["faults", () => writeFileSync(at("evidence.json"), kept.replace('"holds": true', '"holds": false'))],
+        ["something that is no evidence", () => writeFileSync(at("evidence.json"), "{")],
+      ];
+      for (const [what, spoil] of spoils) {
+        writeFileSync(at("game.json"), whole);
+        writeFileSync(at("evidence.json"), kept);
+        expect(arcade.state("p").tested, what).toBe(true);
+        spoil();
+        expect(arcade.state("p").tested, what).toBe(false);
+        const tries = hands.play.mock.calls.length;
+        await arcade.again("p", "export");
+        expect(hands.play.mock.calls.length, what).toBe(tries + 1);
+        expect(arcade.state("p"), what).toMatchObject({ tested: true, problem: null });
+      }
+      // Colours by hand are another game as well.
+      await arcade.tune("p", { colors: { accent: "#ff0000" } });
+      expect(arcade.state("p").tested).toBe(false);
+    });
+
+    it("has the player of an old game rewritten before it packs it, and packs nothing when that does not hold", async () => {
+      const old = { design: design(), code: 'Zoawu.game({ create() {}, bot(Z) { return {}; } }); // Z.save("best-run")' };
+      const { arcade, hands } = make({ play: vi.fn(async ({ code }) => (code === old.code ? breaks("The game has no observe(Z)") : holds)), change: vi.fn(async (_: unknown, was: ArcadeGame) => ({ ...was, code: was.code.replace("bot(Z)", "observe() { return {}; }, bot()") })) });
+      mkdirSync(at("out"), { recursive: true });
+      writeFileSync(at("game.json"), JSON.stringify(old));
+      writeFileSync(at("state.json"), JSON.stringify({ state: { now: null, went: ["write", "try", "look", "export"].map((step) => ({ step, seconds: 1, said: "" })), problem: null, wish: { ask: "A jumper", mind } }, version: 4 }));
+      writeFileSync(at("out", "sky-hop.html"), "old");
+      expect(arcade.state("p")).toMatchObject({ design: { id: "sky-hop" }, files: [], outdated: ["html"], tested: false });
+      expect((await arcade.page("p")).toString()).toContain('sandbox'); // it can be played at once
+      hands.change.mockImplementation(async (_, was) => was);
+      await arcade.again("p", "export");
+      expect(arcade.state("p")).toMatchObject({ files: [], outdated: ["html"], problem: expect.stringContaining("still has faults") });
+      expect(json("game.json")).toMatchObject({ code: old.code });
+      hands.change.mockImplementation(async (_, was) => ({ ...was, code: was.code.replace("bot(Z)", "observe() { return {}; }, bot()") }));
+      await arcade.again("p", "export");
+      expect(hands.change.mock.calls.at(-1)![2]).toContain("no observe(Z)");
+      expect(arcade.state("p")).toMatchObject({ design: { id: "sky-hop" }, files: [{ kind: "html" }], outdated: [], tested: true, problem: null });
+      expect(arcade.file("p", "html").bytes.toString()).toContain('Z.save("best-run")');
+    });
+  });
+
   it("goes on with the game when a file beside it cannot be read any more", async () => {
     const { arcade } = make();
     await arcade.wish("p", { ask: "A frog that jumps", mind });
@@ -577,6 +684,14 @@ describe("the way of a light game", () => {
     expect(frozen.faults[0]).toMatch(/froze/i);
   });
 
+  it("compares two games by their own clocks, however fast each of them ran", () => {
+    // Five points a second in both. By the clock on the wall one of them is twice as far.
+    const quick = Array.from({ length: 10 }, (_, i) => [i, i * 5] as const), slow = Array.from({ length: 10 }, (_, i) => [i / 2, i * 2.5] as const);
+    expect(bestAt(quick, 4)).toBe(20);
+    expect(bestAt(slow, 4)).toBe(20);
+    expect([bestAt([], 4), bestAt([[1, 3], [Infinity, 3]], 4), bestAt([[2, 8]], 1), bestAt([[2, 8]], 9)]).toEqual([0, 3, 4, 8]);
+  });
+
   it("judges by what hands reached and by what came without them, not by what the game says of itself", () => {
     const good: Played = { bestScore: 25, bestLevel: 1, atIdle: 10, won: false, wonIn: undefined, untouched: false, drew: true, drawChecks: 1, rounds: 0, most: 10, frames: Array.from({ length: 200 }, () => 16), hands: 12, refused: 0, goals: [] };
     const nobody: Idle = { score: 0, level: 1, won: false, seconds: 12 };
@@ -593,9 +708,9 @@ describe("the way of a light game", () => {
     expect(say({}, { score: 9 })).toContain("Whoever does nothing gets 9 points");
     expect(say({}, { score: 3 })).toBe("");
     // A win: before any hand, without any hand, and a true one after a single tap.
-    expect(say({ won: true, wonIn: 0.4, untouched: true, rounds: 1 })).toContain("won before any hand had touched it");
-    expect(say({ won: true, wonIn: 2, rounds: 1 }, { won: true, seconds: 2.4 })).toContain("Whoever does nothing wins after 2 seconds");
-    const puzzle = design({ scored: false }), quick = { bestScore: 0, won: true, wonIn: 0.3, rounds: 4, hands: 1 };
+    expect(say({ won: true, wonIn: { time: 0.4, seconds: 0.4 }, untouched: true, rounds: 1 })).toContain("won before any hand had touched it");
+    expect(say({ won: true, wonIn: { time: 2, seconds: 2 }, rounds: 1 }, { won: true, seconds: 2.4 })).toContain("Whoever does nothing wins after 2 seconds");
+    const puzzle = design({ scored: false }), quick = { bestScore: 0, won: true, wonIn: { time: 0.3, seconds: 0.3 }, rounds: 4, hands: 1 };
     expect(say(quick, {}, puzzle)).toBe("");
     expect(say({ ...quick, won: false }, {}, puzzle)).toContain("never won or passed the first level in 4 rounds");
     expect(say({ bestScore: 0, bestLevel: 3 }, { level: 3 }, puzzle)).toContain("Whoever does nothing comes to level 3");

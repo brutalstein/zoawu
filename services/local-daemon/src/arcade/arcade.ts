@@ -1,10 +1,10 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { ArcadeDesignSchema, type ArcadeDesign, type Project } from "@zoawu/contracts";
+import { ARCADE_EVIDENCE_VERSION, ARCADE_FILES, ARCADE_PLAYER_VERSION, ArcadeDesignSchema, ArcadeEvidenceSchema, ArcadeExportsSchema, type ArcadeDesign, type ArcadeEvidence, type ArcadeExports, type Project } from "@zoawu/contracts";
 import { OrchestratorError, writeFileAtomicSync, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
-import { findAndroid, findWindows, newKeyPassword, packAndroid, packWindows, webGame } from "@zoawu/engine-adapters";
+import { arcadeRuntime, findAndroid, findWindows, newKeyPassword, packAndroid, packWindows, webGame } from "@zoawu/engine-adapters";
 import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
 import { z } from "zod";
 import type { Wish } from "../play/play.js";
@@ -19,6 +19,18 @@ import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
 import { FAULTS, LOOK, type ArcadeAsk, type ArcadeGame } from "./writer.js";
 
+const sha256 = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+/** Names a game by all that somebody can change in it. */
+const hashOf = ({ design, code }: ArcadeGame) => sha256(JSON.stringify([ArcadeDesignSchema.parse(design), code]));
+/** A record that cannot be read, or is of another version, says nothing. */
+const read = <T>(file: string, shape: z.ZodType<T>): T | undefined => {
+  try {
+    return shape.parse(JSON.parse(readFileSync(file, "utf8")));
+  } catch {
+    return undefined;
+  }
+};
+
 /** The way from a wish to a light game that is known to work, on a phone and on a computer. */
 export const ARCADE_STEPS = ["write", "try", "look", "export"] as const;
 export type ArcadeStep = (typeof ARCADE_STEPS)[number];
@@ -28,7 +40,7 @@ const HANDS: Record<ArcadeStep, readonly [tool: string, command: string]> = {
   look: ["", "looks at the pictures as a player"],
   export: ["zoawu", "web page, Windows game, Android app and Play Store bundle"],
 };
-const FILES = ["html", "apk", "aab", "exe"] as const;
+type FileKind = (typeof ARCADE_FILES)[number];
 export interface ArcadeState {
   now: ArcadeStep | "ask" | "sounds" | null;
   went: Array<{ step: ArcadeStep; seconds: number; said: string }>;
@@ -43,7 +55,11 @@ export interface ArcadeView extends ArcadeState {
   /** Grows with every change of the game, so that the page knows when to load it anew. */
   version: number;
   /** What can be taken along. */
-  files: Array<{ kind: (typeof FILES)[number]; name: string; bytes: number }>;
+  files: Array<{ kind: FileKind; name: string; bytes: number }>;
+  /** Files that lie there from an earlier game or an earlier runtime. They are not given out, and are made anew at a word. */
+  outdated: FileKind[];
+  /** Whether this very game held in a trial with this very runtime. */
+  tested: boolean;
   sounds?: { kit: boolean; made: string[] };
 }
 /** Everything around the maker that thinks, plays or runs a program. Tests put their own in place. */
@@ -119,7 +135,7 @@ export class Arcade {
     const design = game?.design;
     const effects = this.effects(design);
     const sounds = design?.sounds?.length ? { kit: Boolean(effects), made: arcadeSounds(root, design, effects).map(({ id }) => id) } : undefined;
-    return { ...state, version: kept.version, design, files: design ? this.files(root, design) : [], ...(sounds && { sounds }) };
+    return { ...state, version: kept.version, design, ...(game ? this.out(root, game) : { files: [], outdated: [] }), tested: Boolean(game && this.tested(root, game)), ...(sounds && { sounds }) };
   }
 
   /** The game as the page shows it: it is played there in a closed frame. */
@@ -148,11 +164,10 @@ export class Arcade {
         await this.card(root, state, "sounds", "Sound effects", "makes the game's own sounds", async (tell) => [
           (await makeArcadeSounds(root, game.design, effects, (order) => this.alone(signal, tell, () => make(order)), signal, tell, regenerate)) ?? "The sounds are ready.", undefined,
         ], signal);
-        if (this.files(root, game.design).some(({ kind }) => kind === "html")) {
+        if (existsSync(root.resolveRelative(`${HOME}/out/${game.design.id}.html`))) {
           const html = await this.html(root, game, true);
           signal.throwIfAborted();
-          this.keepPage(root, game.design, html);
-          this.dropApps(root, game.design);
+          this.keepPage(root, game, html);
         }
       } catch (error) {
         state.problem = signal.aborted ? "Stopped." : this.plain(root, error);
@@ -163,9 +178,12 @@ export class Arcade {
   }
 
   file(projectId: string, kind: string): { bytes: Buffer; type: string } {
-    const root = this.root(projectId), game = this.game(root), found = game && this.files(root, game.design).find((f) => f.kind === kind);
+    const root = this.root(projectId), game = this.game(root), all = game && this.out(root, game), found = all?.files.find((f) => f.kind === kind);
+    if (!found && all?.outdated.some((old) => old === kind)) throw new OrchestratorError("ARCADE_OUTDATED", "This file is from an earlier version. Make the files again first.");
     if (!found) throw new OrchestratorError("ARCADE_NOT_FOUND", "This was not made yet.");
-    return { bytes: readFileSync(root.resolveRelative(`${HOME}/out/${found.name}`)), type: kind === "apk" ? "application/vnd.android.package-archive" : "application/octet-stream" };
+    const bytes = readFileSync(root.resolveRelative(`${HOME}/out/${found.name}`));
+    if (sha256(bytes) !== this.made(root)?.files[found.kind]?.sha256) throw new OrchestratorError("ARCADE_OUTDATED", "This file is not the one that was made. Make the files again first.");
+    return { bytes, type: kind === "apk" ? "application/vnd.android.package-archive" : "application/octet-stream" };
   }
 
   pictures(projectId: string): string[] {
@@ -221,7 +239,7 @@ export class Arcade {
       const html = await this.html(root, next, true);
       run.end.signal.throwIfAborted();
       this.keepGame(root, next);
-      this.keepPage(root, next.design, html);
+      this.keepPage(root, next, html);
       this.keep(root, this.kept(root).state, true);
     } finally {
       const queued = !run.end.signal.aborted ? this.next.take(projectId, ID) : undefined;
@@ -309,21 +327,49 @@ export class Arcade {
     writeFileAtomicSync(root.resolveRelative(`${HOME}/design.json`), JSON.stringify(design, null, 2));
     writeFileAtomicSync(root.resolveRelative(`${HOME}/game.js`), code);
   }
-  private keepPage(root: SafePathBroker, { id }: ArcadeDesign, html: string): void {
+  /** What the files beside the game were made of, or nothing for those from before that was written down. */
+  private made(root: SafePathBroker): ArcadeExports | undefined {
+    return read(root.resolveRelative(`${HOME}/out/made.json`), ArcadeExportsSchema);
+  }
+  private keepMade = (root: SafePathBroker, made: ArcadeExports) => writeFileAtomicSync(root.resolveRelative(`${HOME}/out/made.json`), JSON.stringify(made, null, 2));
+  /** Apps carry this page in them. When it is another one than before, they are not given out until they are made again. */
+  private keepPage(root: SafePathBroker, game: ArcadeGame, html: string): void {
     mkdirSync(root.resolveRelative(`${HOME}/out`), { recursive: true });
-    writeFileAtomicSync(root.resolveRelative(`${HOME}/out/${id}.html`), html);
+    const bytes = Buffer.from(html), page = { sha256: sha256(bytes), bytes: bytes.length }, before = this.made(root), same = before?.files.html?.sha256 === page.sha256;
+    writeFileAtomicSync(root.resolveRelative(`${HOME}/out/${game.design.id}.html`), html);
+    this.keepMade(root, { v: 1, runtime: arcadeRuntime(), game: hashOf(game), files: { ...(same && before.files), html: page } });
   }
-  private dropApps(root: SafePathBroker, { id }: ArcadeDesign): void {
-    for (const kind of FILES) {
-      if (kind !== "html") rmSync(root.resolveRelative(`${HOME}/out/${id}.${kind}`), { force: true });
+  private keepApp(root: SafePathBroker, { id }: ArcadeDesign, kind: FileKind): void {
+    const file = root.resolveRelative(`${HOME}/out/${id}.${kind}`), made = this.made(root);
+    if (!made || !existsSync(file)) return;
+    const bytes = readFileSync(file);
+    this.keepMade(root, { ...made, files: { ...made.files, [kind]: { sha256: sha256(bytes), bytes: bytes.length } } });
+  }
+  /** A trial speaks for the game that was tried, in the runtime in which it was tried. */
+  private tested(root: SafePathBroker, game: ArcadeGame): boolean {
+    const seen = read(root.resolveRelative(`${HOME}/evidence.json`), ArcadeEvidenceSchema);
+    return Boolean(seen?.holds && seen.game === hashOf(game) && seen.runtime === arcadeRuntime());
+  }
+  private keepEvidence(root: SafePathBroker, game: ArcadeGame, { faults, proof }: ArcadeTrial, began: number): void {
+    const evidence: ArcadeEvidence = {
+      v: ARCADE_EVIDENCE_VERSION, id: game.design.id, at: new Date(began).toISOString(), seconds: Math.round((Date.now() - began) / 100) / 10,
+      game: hashOf(game), runtime: arcadeRuntime(), player: ARCADE_PLAYER_VERSION, holds: !faults.length && Boolean(proof), faults: faults.map((f) => this.plain(root, f)),
+      // A game that froze let nobody see anything.
+      ...(proof ?? { browser: "", runs: false, playedItself: false, hands: 0, devices: {}, idle: null, levels: { of: game.design.levels ?? 0, tried: [], won: [] }, goals: [], playedByPerson: false }),
+    };
+    mkdirSync(root.resolveRelative(HOME), { recursive: true });
+    writeFileAtomicSync(root.resolveRelative(`${HOME}/evidence.json`), JSON.stringify(ArcadeEvidenceSchema.parse(evidence), null, 2));
+  }
+  /** What can be taken along, and what only lies there. A file counts when it was made of this game in this runtime. */
+  private out(root: SafePathBroker, game: ArcadeGame): Pick<ArcadeView, "files" | "outdated"> {
+    const made = this.made(root), fresh = made && made.runtime === arcadeRuntime() && made.game === hashOf(game), files: ArcadeView["files"] = [], outdated: FileKind[] = [];
+    for (const kind of ARCADE_FILES) {
+      const name = `${game.design.id}.${kind}`, info = statSync(root.resolveRelative(`${HOME}/out/${name}`), { throwIfNoEntry: false });
+      if (!info?.isFile()) continue;
+      if (fresh && made.files[kind]?.bytes === info.size) files.push({ kind, name, bytes: info.size });
+      else outdated.push(kind);
     }
-  }
-  private files(root: SafePathBroker, { id }: ArcadeDesign): ArcadeView["files"] {
-    return FILES.flatMap((kind) => {
-      const name = `${id}.${kind}`, file = root.resolveRelative(`${HOME}/out/${name}`);
-      const info = statSync(file, { throwIfNoEntry: false });
-      return info?.isFile() ? [{ kind, name, bytes: info.size }] : [];
-    });
+    return { files, outdated };
   }
 
   /** One work at a time for a game. What was said meanwhile follows at once. */
@@ -428,9 +474,13 @@ export class Arcade {
     /** Plays it, and has what was found put right, until it holds. */
     const holds = async (tell: (said: string) => void, draftOnly = false): Promise<ArcadeTrial> => {
       for (let i = 0; ; i++) {
-        const trial = await this.alone(signal, tell, async () => this.hands.play({ html: await this.html(root, game!), code: game!.code }, game!.design, signal, tell));
+        let began = 0;
+        const trial = await this.alone(signal, tell, async () => (began = Date.now(), this.hands.play({ html: await this.html(root, game!), code: game!.code }, game!.design, signal, tell)));
         signal.throwIfAborted();
-        if (!trial.faults.length || !draftOnly) this.shots(root, trial);
+        if (!trial.faults.length || !draftOnly) {
+          this.shots(root, trial);
+          this.keepEvidence(root, game!, trial, began);
+        }
         if (!trial.faults.length) return trial;
         if (i === REPAIRS) throw new Error(`The game still has faults:\n${trial.faults.slice(0, 3).join("\n")}`);
         tell(`Puts right: ${trial.faults[0]!.split("\n")[0]!.slice(0, 120)}`);
@@ -486,23 +536,29 @@ export class Arcade {
         }
       },
       export: async (tell) => {
+        if (!this.tested(root, game!)) {
+          tell("Plays it first: this game was not tried yet as it is now");
+          const before = game!;
+          await holds(tell, true);
+          if (game !== before) take(game!);
+        }
         const { design } = game!, effects = this.effects(design);
         if (effects && this.hands.makeSounds) {
           const said = await makeArcadeSounds(root, design, effects, (order) => this.alone(signal, tell, () => this.hands.makeSounds!(order)), signal, tell);
           if (said) {
             tell(said);
-            this.dropApps(root, design);
             this.keep(root, state, true);
           }
         }
         const html = await this.html(root, game!, true);
-        const target = (kind: (typeof FILES)[number]) => root.resolveRelative(`${HOME}/out/${design.id}.${kind}`);
-        this.keepPage(root, design, html);
+        const target = (kind: FileKind) => root.resolveRelative(`${HOME}/out/${design.id}.${kind}`);
+        this.keepPage(root, game!, html);
         const made = ["Web page for every phone and computer"];
         const csc = (this.hands.windows ?? findWindows)();
         if (typeof csc === "string") {
           tell("Builds the unsigned Windows game");
           await (this.hands.packWindows ?? packWindows)({ csc, design, projectId, html, out: target("exe"), signal });
+          this.keepApp(root, design, "exe");
           made.push("Windows game (unsigned)");
         } else made.push(`A Windows game needs ${csc.missing}`);
         const kit = (this.hands.android ?? findAndroid)();
@@ -519,7 +575,10 @@ export class Arcade {
         }
         const password = keptPassword ?? newKeyPassword();
         if (!keptPassword) vault.set(name, password);
-        const runPack = () => (this.hands.pack ?? packAndroid)({ kit, design, projectId, html, out: target("apk"), bundle: target("aab"), key: { file: keyFile, password }, signal });
+        const runPack = async () => {
+          await (this.hands.pack ?? packAndroid)({ kit, design, projectId, html, out: target("apk"), bundle: target("aab"), key: { file: keyFile, password }, signal });
+          for (const kind of ["apk", "aab"] as const) this.keepApp(root, design, kind);
+        };
         if (!existsSync(keyFile)) {
           const prev = this.keying;
           let release!: () => void;
@@ -553,6 +612,8 @@ export class Arcade {
           const said = await steps[step](tell);
           return [said, said];
         }, signal);
+        // Only now, when the new ones are there. What could not be made again here would be from the old runtime.
+        if (step === "export") for (const kind of this.out(root, game!).outdated) rmSync(root.resolveRelative(`${HOME}/out/${game!.design.id}.${kind}`), { force: true });
         state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
         close({ state: "SUCCEEDED", said, by });
         close = undefined;
