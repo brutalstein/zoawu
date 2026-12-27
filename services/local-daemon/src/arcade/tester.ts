@@ -15,7 +15,8 @@ export interface ArcadeTrial {
 /** What the trial itself saw. Which game it was, in what and when, is added by whoever keeps it. */
 export type ArcadeProof = Pick<ArcadeEvidence, "browser" | "runs" | "playedItself" | "hands" | "devices" | "idle" | "levels" | "goals" | "playedByPerson">;
 
-const PHONE = { name: "phone", viewport: { width: 412, height: 892 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+/** Not a dense screen: Chrome only plays at one, and draws a frame that has a process of its own at half its size there. A true dense screen shows it whole. */
+export const PHONE = { name: "phone", viewport: { width: 412, height: 892 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
 const FLAT_PHONE = { ...PHONE, viewport: { width: 892, height: 412 } };
 const DESK = { name: "computer", viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 };
 /** So long the game plays itself. What works shows itself in this time, and nobody waits minutes for it. */

@@ -15,6 +15,7 @@ import type { Foley } from "../play/things.js";
 import type { Line } from "../runtime/line.js";
 import { Runs } from "../runtime/runs.js";
 import { program } from "../runtime/tools.js";
+import type { Skill } from "./skills.js";
 import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
 import { FAULTS, LOOK, type ArcadeAsk, type ArcadeGame } from "./writer.js";
@@ -49,6 +50,8 @@ export interface ArcadeState {
   asks?: Question[] | undefined;
   talk?: Said[] | undefined;
   retryWrite?: true;
+  /** The skills that were told to whoever wrote this game, by name. */
+  skills?: string[] | undefined;
 }
 export interface ArcadeView extends ArcadeState {
   design?: ArcadeDesign | undefined;
@@ -69,6 +72,8 @@ export interface ArcadeHands {
   write(wish: Wish, input: ArcadeAsk): Promise<ArcadeGame>;
   change(wish: Wish, game: ArcadeGame, why: string, input: ArcadeAsk, pictures?: readonly Buffer[]): Promise<ArcadeGame>;
   play(page: { html: string; code: string }, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<ArcadeTrial>;
+  /** The skills that are on now. */
+  skills?(): readonly Skill[];
   makeSounds?: Foley;
   android?: typeof findAndroid;
   pack?: typeof packAndroid;
@@ -458,18 +463,26 @@ export class Arcade {
 
   private async make(projectId: string, from: ArcadeStep, wish: Wish | undefined, signal: AbortSignal): Promise<void> {
     const root = this.root(projectId), project = this.engine.getProject(projectId), before = this.kept(root).state, first = ARCADE_STEPS.indexOf(from);
-    const state: ArcadeState = { now: from, went: before.went.filter((w) => ARCADE_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, talk: this.talk(projectId) };
+    const state: ArcadeState = { now: from, went: before.went.filter((w) => ARCADE_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, talk: this.talk(projectId), skills: before.skills };
     if (!state.wish) throw new OrchestratorError("PLAY_NO_WISH", "Nothing was asked for yet.");
     let game = this.game(root), pictures: Buffer[] = [];
     // An already-tested game stays on disk until a requested change also holds.
     let heldDraft = first === 0 && Boolean(game && (before.retryWrite || before.went.some((w) => w.step === "try")));
     if (heldDraft) state.retryWrite = true;
+    let told: string[] = [];
     const take = (next: ArcadeGame) => {
       game = next;
+      state.skills = [...new Set([...(state.skills ?? []), ...told])];
       this.keepGame(root, next);
       this.keep(root, state, true);
     };
     const input = (tell: (said: string) => void): ArcadeAsk => ({ project, signal, tell });
+    /** For work on the game itself. Putting a fault right needs no craft, and shall change nothing else. */
+    const skilled = (tell: (said: string) => void): ArcadeAsk => {
+      const skills = this.hands.skills?.() ?? [];
+      told = skills.map(({ name }) => name);
+      return { ...input(tell), skills };
+    };
 
     /** Plays it, and has what was found put right, until it holds. */
     const holds = async (tell: (said: string) => void, draftOnly = false): Promise<ArcadeTrial> => {
@@ -491,7 +504,7 @@ export class Arcade {
     };
     const steps: Record<ArcadeStep, (tell: (said: string) => void) => Promise<string>> = {
       write: async (tell) => {
-        const next = game ? await this.hands.change(state.wish!, game, `The person who plays it says:\n${state.wish!.ask}\n\n${pictures.length ? "They sent the pictures along. A ring in one marks the place that they mean.\n\n" : ""}Do that, and what follows from it.`, input(tell), pictures) : await this.hands.write(state.wish!, input(tell));
+        const next = game ? await this.hands.change(state.wish!, game, `The person who plays it says:\n${state.wish!.ask}\n\n${pictures.length ? "They sent the pictures along. A ring in one marks the place that they mean.\n\n" : ""}Do that, and what follows from it.`, skilled(tell), pictures) : await this.hands.write(state.wish!, skilled(tell));
         signal.throwIfAborted();
         if (heldDraft) game = next;
         else {
@@ -516,7 +529,7 @@ export class Arcade {
         const good = game!, names = this.pictures(projectId).filter((n) => /play/.test(n)).filter((n) => /-[246]-/.test(n)).slice(0, 5);
         let better: ArcadeGame;
         try {
-          better = await this.hands.change(state.wish!, good, LOOK(names), input(tell), names.map((n) => this.picture(projectId, n).bytes));
+          better = await this.hands.change(state.wish!, good, LOOK(names), skilled(tell), names.map((n) => this.picture(projectId, n).bytes));
         } catch (error) {
           signal.throwIfAborted();
           return `Nobody could look at the pictures: ${this.plain(root, error)}`; // the game holds without it
@@ -536,6 +549,7 @@ export class Arcade {
         }
       },
       export: async (tell) => {
+        told = []; // what a look brought that was not kept
         if (!this.tested(root, game!)) {
           tell("Plays it first: this game was not tried yet as it is now");
           const before = game!;

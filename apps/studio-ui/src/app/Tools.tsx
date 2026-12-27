@@ -1,7 +1,7 @@
 import type { GameReading, Stock, StockItem, ToolGroup, ToolStatus, Toolset } from "@zoawu/contracts";
 import { BUILT_IN, chooseTools, type Feature, type Pick } from "@zoawu/core/studio";
 import {
-  ArrowSquareOut, Books, Check, Cube, Cpu, Engine, ExclamationMark, Eye, FilmSlate, FilmStrip, Fingerprint, Desktop, HardDrives, Lamp, MapTrifold, Package, Memory, MicrophoneStage, PenNib, Person, SpeakerHigh, Sword, UsersThree, type Icon,
+  ArrowSquareOut, Books, Check, Cube, Cpu, Engine, ExclamationMark, Eye, FilmSlate, FilmStrip, Fingerprint, GraduationCap, Desktop, HardDrives, Lamp, MapTrifold, Package, Memory, MicrophoneStage, PenNib, Person, SpeakerHigh, Sword, UsersThree, type Icon,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useState } from "react";
 import { studioApi, type DoctorData, type LocalModel } from "../shared/api";
@@ -11,6 +11,7 @@ import { Sign, SignPicker } from "../shared/Sign";
 
 const GROUPS: Record<ToolGroup, [name: string, icon: Icon]> = {
   mind: ["Reading and writing", PenNib],
+  skill: ["Skills for light games", GraduationCap],
   engine: ["Engines", Engine],
   make: ["People and objects", UsersThree],
   library: ["Libraries", Books],
@@ -110,7 +111,7 @@ function Bring({ tool, desk }: { tool: ToolStatus; desk: ToolDesk }) {
       </div>
     );
   }
-  if (tool.state === "ready" && !tool.sends) return null;
+  if (tool.state === "ready" && !tool.sends && tool.group !== "skill") return null;
   if (tool.state === "ready" || tool.state === "off") {
     const on = tool.state === "ready";
     return (

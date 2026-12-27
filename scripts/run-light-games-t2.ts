@@ -92,7 +92,7 @@ async function byDaemon() {
       keep({
         what, at: new Date(began).toISOString(), seconds: Math.round((Date.now() - began) / 1000), asked: now.wish?.ask, by: now.wish?.mind, answers, before,
         runtime: arcadeRuntime(), problem: now.problem, steps: now.went, design: now.design, script: { lines: code.split("\n").length, sha256: sha256(code) },
-        tested: now.tested, outdated: now.outdated, files: now.files, evidence: read(path.join(dir, "evidence.json")), made: read(path.join(dir, "out", "made.json")),
+        skills: now.skills, tested: now.tested, outdated: now.outdated, files: now.files, evidence: read(path.join(dir, "evidence.json")), made: read(path.join(dir, "out", "made.json")),
         cards: now.talk?.flatMap((said) => (said.who === "tool" ? [{ step: said.step, tool: said.tool, seconds: said.seconds, ok: said.ok, said: said.lines.at(-1) }] : [])), log,
       });
       note(now.problem ?? `ready: ${now.files.map((f) => f.name).join(", ")}`);

@@ -18,6 +18,23 @@ Laptop with Windows 11, RTX 5070 Laptop, Chrome 159.
 
 Left the finished web page, played from the disk by the game's own player. Right the Studio.
 
+## With the skills of the Tools room
+
+In the night to 28 December Claude wrote two more games from the words of Last Light Home, with all eleven skills on: Keeper of the Small Boats, and Paper Lantern Bay after the pictures of the phone were put right. Both held in their first trial without a repair, and their own players won all six levels. Paper Lantern Bay took 14 minutes; it was then played from the disk and begun in the Studio without a fault ([record](paper-lantern-bay.json)).
+
+![The same wish three times: without skills, and twice with them](../gallery/light/skills-off-and-on.webp)
+
+Top: without skills. Middle and bottom: with them. The title, two moments of level 1, and level 6.
+
+| | Last Light Home | Keeper of the Small Boats | Paper Lantern Bay |
+|---|:--:|:--:|:--:|
+| Skills | none | 11 | 11 |
+| Minutes | 15 | 14 | 14 |
+| Levels won, repairs | 6 of 6, none | 6 of 6, none | 6 of 6, none |
+| Calls of sparks, sounds, shakes and the like in the script | about the same | about the same | about the same |
+
+With the skills the way of a boat is shown by arrows, the reach of a danger by a ring, and the boats that are home by a row of signs. The scene without them is richer in light and water. That is what one can see in three games, by one look; nobody has played them side by side, and it does not show that the skills make games better.
+
 ## What a record holds
 
 | Part | From | Says |
@@ -42,6 +59,7 @@ A model writes another game each time, so the hashes will differ. The rest must 
 - Android on a phone. The files were built and signed; none was installed.
 - The Windows file by a double click. It holds the same page, and that was played in Chrome.
 - That saves survive on Android and in the Windows game. There they hang on the package, the key and the profile, which stay the same; it was tried only with the web page.
+- What the phone pictures of these four games looked like to the model. Until 28 December the trial drew the game in a quarter of its phone, so the model that polished them saw it too small there. The finished files are not touched by this.
 - An honest measure of speed on a phone. A slow phone is a computer slowed four times.
 - Cloudglass is won in level 1 with one key held down. The trial allows that, because the same level is not won without it.
 - One rerun of Powder Pass was stopped by hand and is not in its record. Other games were played at the same time, and so it seemed too slow.

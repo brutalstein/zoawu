@@ -1,0 +1,600 @@
+{
+  "game": "Paper Lantern Bay",
+  "make": {
+    "what": "make",
+    "at": "2026-12-27T21:04:33.310Z",
+    "seconds": 811,
+    "asked": "A 2D game for phone and PC, level by level: a lighthouse keeper at night turns the beam to guide small boats through rocks into the harbour before the fog closes in. 6 levels, each with something new. One finger or the arrow keys are enough.\n\nSettled with the person:\n- How do the boats respond to your beam? They steer toward the light\n- When is a level lost? Too few boats get home\n- Which way should the screen be held? Upright\n- Which look and mood do you want? Calm, moonlit paper cutouts",
+    "by": {
+      "tool": "claude"
+    },
+    "answers": [
+      {
+        "ask": "How do the boats respond to your beam?",
+        "answer": "They steer toward the light"
+      },
+      {
+        "ask": "When is a level lost?",
+        "answer": "Too few boats get home"
+      },
+      {
+        "ask": "Which way should the screen be held?",
+        "answer": "Upright"
+      },
+      {
+        "ask": "Which look and mood do you want?",
+        "answer": "Calm, moonlit paper cutouts"
+      }
+    ],
+    "runtime": "2-10b4ae173626",
+    "problem": null,
+    "steps": [
+      {
+        "step": "write",
+        "seconds": 411,
+        "said": "Paper Lantern Bay: Lighthouse steering puzzle"
+      },
+      {
+        "step": "try",
+        "seconds": 169,
+        "said": "Best score 530, 40 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 6 levels won. Its own player did this with 2814 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "look",
+        "seconds": 215,
+        "said": "Polished. Best score 530, 40 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 6 levels won. Its own player did this with 2800 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "export",
+        "seconds": 7,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "design": {
+      "id": "paper-lantern-bay",
+      "title": "Paper Lantern Bay",
+      "tagline": "Turn the light. Bring the little boats home before the fog.",
+      "kind": "Lighthouse steering puzzle",
+      "language": "en",
+      "depth": "2d",
+      "shape": "portrait",
+      "controls": "Slide a finger or move the mouse to turn the beam, or hold the left and right arrow keys. Boats in the light follow it.",
+      "scored": true,
+      "levels": 6,
+      "pixel": false,
+      "colors": {
+        "back": "#13203c",
+        "ink": "#f5ecd9",
+        "accent": "#ffcb57",
+        "onAccent": "#1b1c36",
+        "main": "#f0e6d2",
+        "second": "#5a79ab",
+        "good": "#82d9b5",
+        "bad": "#f0654f"
+      },
+      "music": {
+        "mood": "calm",
+        "bpm": 76,
+        "key": 2
+      },
+      "sounds": [
+        {
+          "id": "horn",
+          "caption": "Soft distant small boat horn, one short warm low toot over calm water",
+          "seconds": 0.9,
+          "fallback": "wobble"
+        },
+        {
+          "id": "lamp",
+          "caption": "Old brass lighthouse lamp switching on, warm click and gentle glow hum",
+          "seconds": 0.8,
+          "fallback": "power"
+        },
+        {
+          "id": "bell",
+          "caption": "Tiny brass ship bell, one single gentle ding",
+          "seconds": 0.5,
+          "fallback": "clink"
+        },
+        {
+          "id": "moor",
+          "caption": "Small wooden boat bumping softly against a pier with a happy bell chime",
+          "seconds": 0.9,
+          "fallback": "good"
+        },
+        {
+          "id": "wreck",
+          "caption": "Small wooden boat crunching on rock with paper crumple and a splash",
+          "seconds": 0.9,
+          "fallback": "boom"
+        },
+        {
+          "id": "hush",
+          "caption": "Fog swallowing a sound, soft falling airy whoosh",
+          "seconds": 0.9,
+          "fallback": "bad"
+        }
+      ],
+      "physics": "simple",
+      "art": [
+        "sailboat",
+        "crescent-moon",
+        "star"
+      ],
+      "goals": [
+        {
+          "say": "Bring 3 boats home",
+          "stat": "home",
+          "count": 3
+        },
+        {
+          "say": "Collect 20 floating stars",
+          "stat": "glint",
+          "count": 20
+        },
+        {
+          "say": "Moor two boats together 5 times",
+          "stat": "duo",
+          "count": 5
+        },
+        {
+          "say": "Put out 6 false lights",
+          "stat": "snuff",
+          "count": 6
+        },
+        {
+          "say": "Lose no boat in 4 rounds",
+          "stat": "clean",
+          "count": 4
+        },
+        {
+          "say": "Guide the great steamer home",
+          "stat": "liner",
+          "count": 1
+        }
+      ],
+      "words": {
+        "play": "Light the lamp",
+        "again": "Play again",
+        "go": "Go!",
+        "paused": "Paused",
+        "won": "Safe in harbour",
+        "lost": "Too few came home",
+        "best": "Best",
+        "record": "New record!",
+        "level": "Night",
+        "sound": "Sound",
+        "levels": "Nights",
+        "next": "Next night",
+        "restart": "Start over",
+        "home": "Menu",
+        "back": "Back",
+        "settings": "Settings",
+        "music": "Music",
+        "effects": "Effects",
+        "vibration": "Vibration",
+        "calm": "Less motion",
+        "full": "Full screen"
+      }
+    },
+    "script": {
+      "lines": 856,
+      "sha256": "2d104740b3bcab9eba03530176fc66de9c8f6de31ffbe0193bbc900b1b5863c0"
+    },
+    "skills": [
+      "Game feel",
+      "Camera",
+      "Level design",
+      "Look and light",
+      "3D materials and light",
+      "Physics tuning",
+      "Enemies that think",
+      "Endless variety",
+      "Sound and music",
+      "Clear to read",
+      "Balance and rewards"
+    ],
+    "tested": true,
+    "outdated": [],
+    "files": [
+      {
+        "kind": "html",
+        "name": "paper-lantern-bay.html",
+        "bytes": 1614696
+      },
+      {
+        "kind": "apk",
+        "name": "paper-lantern-bay.apk",
+        "bytes": 438872
+      },
+      {
+        "kind": "aab",
+        "name": "paper-lantern-bay.aab",
+        "bytes": 435817
+      },
+      {
+        "kind": "exe",
+        "name": "paper-lantern-bay.exe",
+        "bytes": 1625088
+      }
+    ],
+    "evidence": {
+      "v": 1,
+      "id": "paper-lantern-bay",
+      "at": "2026-12-27T21:15:05.788Z",
+      "seconds": 170.3,
+      "game": "9c895aba2882b6dced222ad61ba8a9e2690e0687a896593f3a6e81a2cdb0b79f",
+      "runtime": "2-10b4ae173626",
+      "player": 1,
+      "browser": "159.0.8154.113",
+      "holds": true,
+      "faults": [],
+      "runs": true,
+      "playedItself": true,
+      "hands": 2800,
+      "devices": {
+        "phone": {
+          "rounds": 0,
+          "hands": 287,
+          "bestScore": 530,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 64,
+          "pictures": {
+            "count": 8311,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        },
+        "computer": {
+          "rounds": 0,
+          "hands": 290,
+          "bestScore": 530,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 59,
+          "pictures": {
+            "count": 8406,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        }
+      },
+      "idle": {
+        "clock": 12,
+        "score": 40,
+        "played": 200,
+        "won": false
+      },
+      "levels": {
+        "of": 6,
+        "tried": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "won": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "goals": [
+        {
+          "stat": "home",
+          "count": 3,
+          "of": 3
+        },
+        {
+          "stat": "glint",
+          "count": 4,
+          "of": 20
+        },
+        {
+          "stat": "duo",
+          "count": 0,
+          "of": 5
+        },
+        {
+          "stat": "snuff",
+          "count": 0,
+          "of": 6
+        },
+        {
+          "stat": "clean",
+          "count": 0,
+          "of": 4
+        },
+        {
+          "stat": "liner",
+          "count": 0,
+          "of": 1
+        }
+      ],
+      "playedByPerson": false
+    },
+    "made": {
+      "v": 1,
+      "runtime": "2-10b4ae173626",
+      "game": "9c895aba2882b6dced222ad61ba8a9e2690e0687a896593f3a6e81a2cdb0b79f",
+      "files": {
+        "html": {
+          "sha256": "65bb5821018b633e321b9549ce37c7048ca2d8ad6df7821fc7c88ed7895f336b",
+          "bytes": 1614696
+        },
+        "exe": {
+          "sha256": "d607309e4e76a49fb5b0a94ebb78715ccd1616f68bd560ad8bd813f13e93dc0b",
+          "bytes": 1625088
+        },
+        "apk": {
+          "sha256": "b195cb1521f5c3d8c5bf8e6f28f934f41bba2e407f584fb888d05d34d5183951",
+          "bytes": 438872
+        },
+        "aab": {
+          "sha256": "e164df4bb2f80a32c95546ed5f4cc9fa56ffd99fd97376177b01d75df34dd804",
+          "bytes": 435817
+        }
+      }
+    },
+    "cards": [
+      {
+        "step": "ask",
+        "tool": "claude",
+        "seconds": 4,
+        "ok": true,
+        "said": "4 questions"
+      },
+      {
+        "step": "write",
+        "tool": "claude",
+        "seconds": 411,
+        "ok": true,
+        "said": "Paper Lantern Bay: Lighthouse steering puzzle"
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 169,
+        "ok": true,
+        "said": "Best score 530, 40 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 6 levels won. Its own player did this with 2814 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "look",
+        "tool": "claude",
+        "seconds": 215,
+        "ok": true,
+        "said": "Polished. Best score 530, 40 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 6 levels won. Its own player did this with 2800 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 7,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "log": [
+      {
+        "second": 4,
+        "line": "ask by claude: asks what is open"
+      },
+      {
+        "second": 8,
+        "line": "ask by claude: 4 questions"
+      },
+      {
+        "second": 10,
+        "line": "write by claude: writes the game"
+      },
+      {
+        "second": 276,
+        "line": "write by claude: Writes the game"
+      },
+      {
+        "second": 420,
+        "line": "try by zoawu: plays it on a phone and a computer"
+      },
+      {
+        "second": 422,
+        "line": "try by zoawu: phone: score 10, level 1"
+      },
+      {
+        "second": 424,
+        "line": "try by zoawu: phone: score 30, level 1"
+      },
+      {
+        "second": 428,
+        "line": "try by zoawu: phone: score 50, level 1"
+      },
+      {
+        "second": 430,
+        "line": "try by zoawu: phone: score 160, level 1"
+      },
+      {
+        "second": 432,
+        "line": "try by zoawu: phone: score 180, level 1"
+      },
+      {
+        "second": 434,
+        "line": "try by zoawu: phone: score 200, level 1"
+      },
+      {
+        "second": 436,
+        "line": "try by zoawu: phone: score 310, level 1"
+      },
+      {
+        "second": 444,
+        "line": "try by zoawu: phone: score 420, level 1"
+      },
+      {
+        "second": 446,
+        "line": "try by zoawu: computer: score 420, level 1"
+      },
+      {
+        "second": 450,
+        "line": "try by zoawu: phone: score 530, level 1"
+      },
+      {
+        "second": 495,
+        "line": "try by zoawu: level 2: won"
+      },
+      {
+        "second": 531,
+        "line": "try by zoawu: level 3: won"
+      },
+      {
+        "second": 539,
+        "line": "try by zoawu: level 4: won"
+      },
+      {
+        "second": 573,
+        "line": "try by zoawu: level 5: won"
+      },
+      {
+        "second": 589,
+        "line": "look by claude: looks at the pictures as a player"
+      },
+      {
+        "second": 628,
+        "line": "look by claude: Looks at the pictures"
+      },
+      {
+        "second": 636,
+        "line": "look by claude: phone: score 10, level 1"
+      },
+      {
+        "second": 638,
+        "line": "look by claude: phone: score 30, level 1"
+      },
+      {
+        "second": 640,
+        "line": "look by claude: phone: score 50, level 1"
+      },
+      {
+        "second": 644,
+        "line": "look by claude: computer: score 160, level 1"
+      },
+      {
+        "second": 646,
+        "line": "look by claude: computer: score 180, level 1"
+      },
+      {
+        "second": 648,
+        "line": "look by claude: computer: score 200, level 1"
+      },
+      {
+        "second": 650,
+        "line": "look by claude: computer: score 310, level 1"
+      },
+      {
+        "second": 654,
+        "line": "look by claude: phone: score 310, level 1"
+      },
+      {
+        "second": 658,
+        "line": "look by claude: phone: score 420, level 1"
+      },
+      {
+        "second": 662,
+        "line": "look by claude: computer: score 420, level 1"
+      },
+      {
+        "second": 664,
+        "line": "look by claude: computer: score 530, level 1"
+      },
+      {
+        "second": 708,
+        "line": "look by claude: level 2: won"
+      },
+      {
+        "second": 747,
+        "line": "look by claude: level 3: won"
+      },
+      {
+        "second": 753,
+        "line": "look by claude: level 4: won"
+      },
+      {
+        "second": 787,
+        "line": "look by claude: level 5: won"
+      },
+      {
+        "second": 803,
+        "line": "export by zoawu: Builds the unsigned Windows game"
+      },
+      {
+        "second": 805,
+        "line": "export by zoawu: Builds and signs the Android app and Play Store bundle"
+      },
+      {
+        "second": 811,
+        "line": "export by zoawu: Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ]
+  },
+  "check": {
+    "what": "check",
+    "at": "2026-12-27T21:18:46.659Z",
+    "runtime": "2-10b4ae173626",
+    "files": {
+      "html": {
+        "bytes": 1614696,
+        "sha256": "65bb5821018b633e321b9549ce37c7048ca2d8ad6df7821fc7c88ed7895f336b",
+        "asWrittenDown": true
+      },
+      "exe": {
+        "bytes": 1625088,
+        "sha256": "d607309e4e76a49fb5b0a94ebb78715ccd1616f68bd560ad8bd813f13e93dc0b",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "apk": {
+        "bytes": 438872,
+        "sha256": "b195cb1521f5c3d8c5bf8e6f28f934f41bba2e407f584fb888d05d34d5183951",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "aab": {
+        "bytes": 435817,
+        "sha256": "e164df4bb2f80a32c95546ed5f4cc9fa56ffd99fd97376177b01d75df34dd804",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      }
+    },
+    "fromDisk": {
+      "round": {
+        "phase": "over",
+        "won": true,
+        "stage": 1,
+        "score": 865,
+        "hands": 334,
+        "seconds": 34
+      },
+      "faults": [],
+      "askedFromTheNetwork": [],
+      "kept": [
+        "paper-lantern-bay.stats",
+        "paper-lantern-bay.best",
+        "paper-lantern-bay.stars"
+      ],
+      "theSameAfterOpeningAgain": true
+    }
+  },
+  "preview": {
+    "what": "preview",
+    "at": "2026-12-27T21:18:58.797Z",
+    "runtime": "2-10b4ae173626",
+    "begun": true,
+    "score": "0",
+    "errors": [],
+    "askedFromOutside": []
+  }
+}

@@ -7,7 +7,7 @@ import { webGame } from "@zoawu/engine-adapters";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { BotRoom, Hands, openAlone, takeControl, type Look } from "../../services/local-daemon/src/arcade/player.js";
-import { openBrowser, tryArcade } from "../../services/local-daemon/src/arcade/tester.js";
+import { openBrowser, PHONE, tryArcade } from "../../services/local-daemon/src/arcade/tester.js";
 import { design, FLAT } from "../support/arcade.js";
 
 /*
@@ -63,6 +63,14 @@ describe.skipIf(!there)("a light game and its player, kept apart", () => {
   };
   /** Tries every line, and tells what came of each: a value, or the name of what stopped it. */
   const TRIES = (lines: Record<string, string>) => `const tries = { ${Object.entries(lines).map(([name, line]) => `${JSON.stringify(name)}: () => { ${line} }`).join(", ")} }, tried = {}; for (const name in tries) try { tried[name] = String(tries[name]()); } catch (e) { tried[name] = "stopped: " + e.name; }`;
+
+  it("the phone of a trial shows the game as large as its page", async () => {
+    const { name: _, ...device } = PHONE, page = await (await browser.newContext(device)).newPage();
+    await openAlone(page, await webGame(design(), game(""), cache));
+    await takeControl(page);
+    const size = () => [innerWidth, innerHeight];
+    expect(await page.frames()[1]!.evaluate(size)).toEqual(await page.evaluate(size));
+  });
 
   it("the script of a game finds no controls, no page around it, no disk and no network", async () => {
     const { page, asked, inside, look } = await started(game(TRIES({

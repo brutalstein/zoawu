@@ -11,6 +11,7 @@ import { MINDS, type Tool } from "@zoawu/engine-adapters";
 import { startLocalDaemon, type StartedDaemon } from "@zoawu/local-daemon";
 import { MindProvider } from "@zoawu/providers";
 import type { ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
+import { skillTools } from "../../services/local-daemon/src/arcade/skills.js";
 import { design, FLAT, PROOF } from "../support/arcade.js";
 import { atoll } from "../support/atoll.js";
 import { fakeEditor, testServices } from "../support/doubles.js";
@@ -85,7 +86,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     home = mkdtempSync(path.join(os.tmpdir(), "zoawu-browser-"));
     engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: false });
     const ready = (id: string, name: string, group: Tool["group"]): Tool => ({ id, name, group, does: "Works.", get: "https://example.com", ...(group === "mind" && { sends: "Your words." }), probe: async () => ({ state: "ready" }) });
-    const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("web", "Light games", "engine"), ready("metahuman", "MetaHuman", "people")]);
+    const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("web", "Light games", "engine"), ready("metahuman", "MetaHuman", "people"), ...skillTools()]);
     services.prepareProject = async (project) => writeFileSync(path.join(engine.getProjectPathBroker(project.project_id).canonicalRoot, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
     services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? READING : /Ask up to 4 questions/.test(prompt) ? { questions: OPEN } : atoll()))));
     daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT, make } });
@@ -425,6 +426,10 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
   }, SLOW);
 
   it("makes a light game from one sentence, and plays it in a closed frame", async () => {
+    await room("tools");
+    await page.getByRole("switch", { name: "Use Camera", checked: true }).click();
+    await page.getByRole("switch", { name: "Use Camera", checked: false }).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/skills.png`, fullPage: true });
     await room("new");
     await page.getByLabel("Describe the game").fill("A 2D one-tap game: a bird through gaps in walls.");
     await page.getByRole("radio", { name: "Light: 2D, casual, mobile" }).check({ force: true });
@@ -440,6 +445,8 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     expect(await page.locator("iframe").getAttribute("sandbox")).toBe("allow-scripts");
     expect(await frame.locator("#stage iframe").getAttribute("sandbox")).toBe("allow-scripts");
     await page.getByRole("button", { name: /Web page/ }).waitFor();
+    // The page of the game names the skills that went into it, and no other.
+    await page.getByText("With these skills: Game feel, Level design,").waitFor();
     // What the game says past its shell is heard by nobody.
     expect(await page.getByText("forged").count()).toBe(0);
     expect(await page.getByRole("list", { name: "Attached files" }).count()).toBe(0);

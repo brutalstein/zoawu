@@ -2,12 +2,12 @@ import { z } from "zod";
 import { SafeIdSchema } from "./common.js";
 
 /** What a tool is there for. The Studio shows them in this order. */
-export const ToolGroupSchema = z.enum(["mind", "engine", "make", "library", "voice", "music", "film", "ship"]);
+export const ToolGroupSchema = z.enum(["mind", "skill", "engine", "make", "library", "voice", "music", "film", "ship"]);
 export type ToolGroup = z.infer<typeof ToolGroupSchema>;
 
 /**
  * `off` is a tool that works but sends something away from this computer, and that nobody has
- * allowed yet. `sign_in` waits for the owner's own login in the tool itself.
+ * allowed yet, or a skill that its owner turned off. `sign_in` waits for the owner's own login in the tool itself.
  */
 export const ToolStateSchema = z.enum(["ready", "off", "sign_in", "stopped", "missing"]);
 export type ToolState = z.infer<typeof ToolStateSchema>;

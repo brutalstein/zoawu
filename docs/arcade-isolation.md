@@ -114,4 +114,5 @@ That honest games in 2D and 3D pass is tested in the same file (one tap, exporte
 - **WebRTC.** No rule of a page switches it off in Chrome 159. During a trial the browser is started so that it finds no way out. In an exported game a script could open such a connection. It can reach nothing there but the game's own data.
 - **Time.** A script can keep its own frame busy. The shell stays awake where the browser gives the frame a process of its own (measured in Chrome 159 on Windows); on a device that does not, the page stands still with it.
 - The border is as good as the sandbox of the browser. No outside review has looked at it.
+- The phone of a trial has a screen of single density. Chrome only plays at a dense one, and drew the closed frame at half its size there; with a true density of two it was seen to be whole.
 - Not tried on a real phone. The page was tried from the disk in Chrome or Edge; inside the Android app only the packing is tested.

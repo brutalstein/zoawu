@@ -12,7 +12,9 @@ import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-
 import { Line } from "../../services/local-daemon/src/runtime/line.js";
 import { RECIPES, recipesFor } from "../../services/local-daemon/src/arcade/recipes.js";
 import { bestAt, judged, tryArcade, type ArcadeTrial, type Idle, type Played } from "../../services/local-daemon/src/arcade/tester.js";
-import { codeProblems, edited, type ArcadeGame } from "../../services/local-daemon/src/arcade/writer.js";
+import { SKILLS } from "../../services/local-daemon/src/arcade/skills.js";
+import { changeArcade, codeProblems, edited, writeArcade, type ArcadeGame } from "../../services/local-daemon/src/arcade/writer.js";
+import * as minds from "../../services/local-daemon/src/runtime/minds.js";
 import { design, FLAT, PROOF } from "../support/arcade.js";
 
 let home: string;
@@ -197,6 +199,26 @@ describe("the way of a light game", () => {
     expect(arcade.pictures("p")).toContain(`${further}.jpg`);
     expect(arcade.picture("p", `${further}.jpg`).bytes).toEqual(Buffer.from([8]));
     expect(hands.change.mock.calls[0]![2]).toContain(further);
+  });
+
+  it("keeps which skills went into a game, and puts faults right without them", async () => {
+    let on = SKILLS.slice(0, 2), tries = 0;
+    const { arcade, hands } = make({
+      ask: vi.fn(async () => []), skills: () => on, play: vi.fn(async () => (++tries === 1 ? breaks("On a phone: it fell") : holds)),
+      change: vi.fn<ArcadeHands["change"]>(async (_, old, why) => (/it fell|bigger/.test(why) ? say(why.slice(-9)) : old)),
+    });
+    await arcade.wish("p", { ask: "A jumper", mind });
+    expect(hands.write).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ skills: on }));
+    expect(hands.change.mock.calls[0]![3].skills).toBeUndefined();
+    expect(arcade.state("p").skills).toEqual(["Game feel", "Camera"]);
+
+    on = [SKILLS[2]!];
+    await arcade.wish("p", { ask: "Make it bigger", mind });
+    expect(arcade.state("p").skills).toEqual(["Game feel", "Camera", "Level design"]);
+    // A look that changes nothing adds nothing.
+    on = [SKILLS[3]!];
+    await arcade.again("p", "look");
+    expect(arcade.state("p").skills).toEqual(["Game feel", "Camera", "Level design"]);
   });
 
   it("has faults put right until it holds, and says so when it does not", async () => {
@@ -1180,5 +1202,22 @@ describe("the script of a light game", () => {
     expect(first("Yılan oyunu yap")).toBe("snake, grow and eat");
     expect(recipesFor("Something quiet")).toEqual([]);
     expect(recipesFor(RECIPES.map((r) => r.kind).join(" ")).length).toBe(2);
+  });
+  it("is told the skills that are on, and these speak only of what the shell has", async () => {
+    const asked: string[] = [];
+    const ask = vi.spyOn(minds, "askJson").mockImplementation(async (_services, _mind, { prompt }) => (asked.push(prompt), Promise.reject(new Error("enough"))));
+    const input = { project: {} as never, signal: new AbortController().signal, tell: () => undefined };
+    try {
+      for (const skills of [[], SKILLS.slice(0, 1), SKILLS]) {
+        await expect(writeArcade({} as never, mind, "A jumper", { ...input, skills })).rejects.toThrow("enough");
+        await expect(changeArcade({} as never, mind, game, "Bigger", { ...input, skills })).rejects.toThrow("enough");
+      }
+    } finally {
+      ask.mockRestore();
+    }
+    const told = asked.map((prompt) => SKILLS.filter(({ text }) => prompt.includes(text)).length);
+    expect(told).toEqual([0, 0, 1, 1, SKILLS.length, SKILLS.length]);
+    const known = new Set(asked[0]!.match(/\bZ\.\w+/g));
+    expect(SKILLS.flatMap(({ text }) => text.match(/\bZ\.\w+/g) ?? []).filter((name) => !known.has(name))).toEqual([]);
   });
 });

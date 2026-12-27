@@ -680,6 +680,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     write: ({ ask, mind }, input) => writeArcade(services, mind, ask, input),
     change: ({ mind }, game, why, input, pictures) => changeArcade(services, mind, game, why, input, pictures),
     play: tryArcade,
+    skills: () => services.tools.skills(),
     makeSounds,
     ...programs.arcade,
   }, line);

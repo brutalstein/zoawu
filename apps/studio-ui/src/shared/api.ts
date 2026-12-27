@@ -548,6 +548,8 @@ export interface ArcadeState extends Omit<PlayState, "now" | "went" | "doing"> {
   /** Whether this very game held in a trial. */
   tested: boolean;
   sounds?: { kit: boolean; made: string[] };
+  /** The skills that were told to whoever wrote it. */
+  skills?: string[];
 }
 const arcadeRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/arcade${action}`;
 export const arcadeApi = {
