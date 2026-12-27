@@ -1,6 +1,6 @@
 # Gallery
 
-Pictures and films taken while Zoawu was tested, 23 to 25 December 2026. Nothing is retouched; they are only made smaller. The numbers are in [mission-ways.json](../mission-ways.json), [packed-mission.json](../packed-mission.json) and [one-description-mission.json](../one-description-mission.json).
+Pictures and films taken while Zoawu was tested, 23 to 27 December 2026. Nothing is retouched; they are only made smaller. The numbers are in [mission-ways.json](../mission-ways.json), [packed-mission.json](../packed-mission.json) and [one-description-mission.json](../one-description-mission.json) and [light-games.json](../light-games.json).
 
 ## A mission that plays itself
 
@@ -55,6 +55,12 @@ A helmet from words, made on 27 December: 295,744 triangles, nearly 14 minutes. 
 
 The chest was first made at 512, in under three minutes. Since 27 December models are made at 1024, which the lower row shows: the shape is much finer, the grain of the wood a little softer. That took 9 minutes.
 
+![A chest that ChatGPT drew, and its model from four sides](studio/create-chest-subscription.webp)
+
+Drawn by ChatGPT through the subscription in 41 seconds, then shaped on the laptop at the highest detail in 32 minutes: 263,942 triangles and a texture of 4096. The first picture is the drawing. The lock is on the front only and the back is plausible. A few rivets are orange or missing, and the grain is softer than drawn.
+
+A cartoon car from a picture of the internet came out worse, and is not shown because the figure belongs to somebody else. It stood tilted in the picture; the model has no front wheels, and its lettering cannot be read.
+
 ## Other lands
 
 Rendered to look at the place. No mission was played to its end there.
@@ -68,7 +74,21 @@ Rendered to look at the place. No mission was played to its end there.
 
 ## Light games
 
-The small games that the automated tests play, on a phone and on a computer, and the painted backdrops. They are test pieces, not finished games, and no model wrote them.
+Two whole games, each made from one description on 27 December through the same way that the Studio takes. Nothing in them was changed by hand.
+
+![Fox in Bloom: title, phone, and levels 3, 6, 8 and 10](light/fox-in-bloom.webp)
+
+*Fox in Bloom*, 2D, written by Claude. Ten levels; its own player wins each at the first try.
+
+![Cloudglass: title, phone and later levels](light/cloudglass.webp)
+
+*Cloudglass*, 3D, written by Codex. Eight levels. The first version could not be won in its later levels. The trial found that, Codex repaired it, and now its own player wins each at the first try. The levels differ in their track, but look much alike.
+
+![Title, settings, levels, win and pause on a phone and on a computer](light/menu.webp)
+
+The screens that every light game has, from the browser test.
+
+The small games that the automated tests play, on a phone and on a computer, and the painted backdrops. These are test pieces, not finished games, and no model wrote them.
 
 ![Test games in 2D and 3D](light/fixtures-2d-3d.webp)
 ![Six backdrops](light/backdrops.webp)

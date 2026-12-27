@@ -14,7 +14,7 @@ import {
   writeFileAtomicSync,
   type ZoawuEngine,
 } from "@zoawu/core";
-import { runSystemDoctor } from "@zoawu/engine-adapters";
+import { runSystemDoctor, type drawnBy } from "@zoawu/engine-adapters";
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
 import { ZodError } from "zod";
 import { drawPerson } from "../cast/person.js";
@@ -44,7 +44,7 @@ import type { MindChoice } from "../runtime/minds.js";
 import { readBrief } from "../plan/read.js";
 import { Maker, type RunProgram } from "../library/maker.js";
 import { Designs } from "../library/designs.js";
-import { phraseBy } from "../library/phrase.js";
+import { artistBy, phraseBy } from "../library/phrase.js";
 import { Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
@@ -77,7 +77,7 @@ export interface DaemonOptions {
   port?: number;
   bearerToken?: string;
   /** The programs of this computer that rooms run. Tests put their own in place. */
-  programs?: { openEditor?: OpenEditor; record?: Recorder; library?: Library; bringPlayer?: () => void; arcade?: Partial<ArcadeHands>; make?: RunProgram };
+  programs?: { openEditor?: OpenEditor; record?: Recorder; library?: Library; bringPlayer?: () => void; arcade?: Partial<ArcadeHands>; make?: RunProgram; artist?: typeof drawnBy };
 }
 
 export interface StartedDaemon {
@@ -695,7 +695,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     crowdRoute(new Crowds(options.homeDir, cast)),
     playRoute(plays, inBackground),
     arcadeRoute(arcade, inBackground),
-    designRoute(designs, (id) => engine.getProject(id), (mind, project) => phraseBy(services, mind, project)),
+    designRoute(designs, (id) => engine.getProject(id), (mind, project) => phraseBy(services, mind, project), (tool, project) => artistBy(services, tool, project, programs.artist)),
   ];
 
   await new Promise<void>((resolve, reject) => {

@@ -2,7 +2,7 @@ import { ArrowsClockwise, Cube, DownloadSimple, Eraser, MagicWand, MapPin, Paint
 import { useCallback, useEffect, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from "react";
 import type { WorldPiece } from "@zoawu/contracts";
 import { designActs } from "../shared/acts";
-import { designApi, worldApi, type Design as DesignCard, type Designs, type OwnModel, type WorldList } from "../shared/api";
+import { designApi, worldApi, type Design as DesignCard, type Designs, type Detail, type OwnModel, type WorldList } from "../shared/api";
 import { freeName } from "../shared/eyeline";
 import { complain, discard, menu } from "../shared/Menu";
 import { AttachButton, PaperShelf, usePapers } from "../shared/papers";
@@ -12,19 +12,23 @@ import { usePicture } from "../shared/useRecipe";
 import { Viewer } from "../shared/Viewer";
 import { askOf, useMind, type Mind } from "../shared/words";
 import { Backdrop, Workspace } from "../shared/Workspace";
+import { Making } from "./Making";
 import { base64 } from "./Models";
 import { Fact, LookTools, saveAs, useLook, VIEW_MODES } from "./stage";
 
 const LOOK_AGAIN_MS = 1500;
+const HERE = "pictures";
+const [ARTIST, DETAIL] = ["zoawu.create.artist", "zoawu.create.detail"];
 /** The programs that draw work on a square of this many points. */
 const SIDE = 1024;
-const DOING = { waits: "Waits for the computer", words: "Finds the best words", picture: "Draws the picture", shape: "Shapes the model. This takes about ten minutes" };
 const SIDES = ["Width", "Depth", "Height"] as const;
 const sameSize = (a: readonly number[], b: readonly number[]) => a.every((n, i) => n === b[i]);
 
 export interface DesignProps {
   projectId: string;
   minds: readonly Mind[];
+  /** The subscriptions that draw, by id and name. */
+  artists: ReadonlyArray<readonly [id: string, name: string]>;
   /** The mind of this game's tool set. */
   picked: string | undefined;
   /** What stands above everything in the settings. */
@@ -51,10 +55,10 @@ function useDesigns(projectId: string) {
 }
 
 /**
- * Any thing, from words to a model in the game. First a picture, because that takes seconds: it is changed until it is
- * right, by words and only where somebody paints if they like. Then it becomes a model, which takes minutes.
+ * Any thing, from words to a model in the game, in one go. Who wants to have a say in between takes the picture first,
+ * because that takes seconds: it is changed until it is right, by words and only where somebody paints if they like.
  */
-export function Design({ projectId, minds, picked, head, open, notify }: DesignProps) {
+export function Design({ projectId, minds, artists, picked, head, open, notify }: DesignProps) {
   const { all, setAll, look: lookAgain } = useDesigns(projectId);
   const [own, setOwn] = useState<OwnModel[]>([]);
   const loadOwn = useCallback(() => worldApi.models(projectId).then((r) => setOwn(r.models), complain), [projectId]);
@@ -65,10 +69,20 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
   const [chosen, setChosen] = useState<string | null>();
   const [pickedStep, setStep] = useState<number>();
   const [pickedModel, setModel] = useState<string>();
-  const [view, setView] = useState<"picture" | "model">("picture");
+  const [view, setView] = useState<"picture" | "model" | "making">("picture");
   const [busy, setBusy] = useState(false);
   const { mind, setMind } = useMind(minds, picked);
   const by = mind ? askOf(mind) : {};
+  const [drawer, setDrawer] = useState(() => localStorage.getItem(ARTIST));
+  const drawers = [...artists, ...(all?.can.draw ? [[HERE, "This computer"] as const] : [])];
+  // A subscription draws while nobody says otherwise: it leaves the graphics card to the model.
+  const draws = drawers.find(([id]) => id === drawer)?.[0] ?? drawers[0]?.[0];
+  const artist = draws === HERE ? undefined : draws;
+  const [detail, setDetailNow] = useState<Detail>(() => (localStorage.getItem(DETAIL) === "best" ? "best" : "high"));
+  const setDetail = (next: Detail) => {
+    localStorage.setItem(DETAIL, next);
+    setDetailNow(next);
+  };
   const paint = useRef<PaintHandle>(null);
   const [painting, setPainting] = useState(false);
   const [painted, setPainted] = useState(false);
@@ -81,8 +95,8 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
   const step = design?.steps.find((s) => s.n === pickedStep) ?? design?.steps.at(-1);
   const models = step?.models.flatMap((id) => own.find((m) => m.id === id) ?? []) ?? [];
   const model = models.find((m) => m.id === pickedModel) ?? models.at(-1);
-  const shown = view === "model" && model ? "model" : "picture";
   const works = design?.work && !design.work.problem;
+  const shown = works && (view === "making" || !step) ? "making" : view === "model" && model ? "model" : "picture";
 
   // What has just been made is what somebody waits to see.
   const before = useRef<{ id: string; steps: number; models: number }>(undefined);
@@ -97,12 +111,15 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
       setView(design!.steps.at(-1)?.models.length ? "model" : "picture");
     } else if (count.steps > was.steps) {
       setStep(undefined);
-      setView("picture");
+      if (!works) setView("picture");
     } else if (count.models > was.models) {
       setModel(undefined);
       void loadOwn().then(() => setView("model"));
     }
   }, [count?.id, count?.steps, count?.models]);
+  useEffect(() => {
+    if (works) setView("making");
+  }, [design?.id, works]);
   useEffect(() => {
     paint.current?.clear();
     setPainting(false);
@@ -120,11 +137,26 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
       setBusy(false);
     }
   };
+  const stop = () => design && designApi.stop(projectId, design.id).then(setAll, complain);
   const off = busy || Boolean(works);
   const can = all?.can;
   const helper = minds.length > 1 && mind && (
     <SignPicker bare label="Who puts it into words" options={minds.map(([id, name]) => ({ id, name }))} value={mind[0]} onChange={setMind} />
   );
+
+  const drawnBy = drawers.length > 1 && draws && (
+    <SignPicker
+      bare
+      label="Who draws it"
+      options={drawers.map(([id, name]) => ({ id, name }))}
+      value={draws}
+      onChange={(id) => {
+        localStorage.setItem(ARTIST, id);
+        setDrawer(id);
+      }}
+    />
+  );
+  const fine = <DetailField detail={detail} setDetail={setDetail} />;
 
   const settings = (
     <>
@@ -133,12 +165,15 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
         can && (
           <NewDesign
             key="new"
-            can={can}
+            can={{ ...can, draw: draws !== undefined }}
             helper={helper}
+            drawnBy={drawnBy}
+            online={artist !== undefined}
+            fine={fine}
             off={busy}
             begin={(wish) =>
               ask(async () => {
-                const made = await designApi.create(projectId, { ...wish, ...by });
+                const made = await designApi.create(projectId, { ...wish, ...by, artist, detail });
                 setChosen(made.id);
                 return made;
               })
@@ -171,9 +206,15 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
                   ))}
                 </ul>
               )}
-              <button type="button" className="btn" disabled={off || !can.draw} onClick={() => void ask(() => designApi.draw(projectId, design.id, by))}>
+              <button type="button" className="btn" disabled={off || !draws} onClick={() => void ask(() => designApi.draw(projectId, design.id, { ...by, artist }))}>
                 <ArrowsClockwise aria-hidden /> Draw another one
               </button>
+              {drawnBy && (
+                <div className="row">
+                  <span>Drawn by</span>
+                  {drawnBy}
+                </div>
+              )}
             </section>
             {step && (
               <Change
@@ -204,7 +245,14 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
             <p className="hint">Its models stay in the game. What you remove can be brought back in Library.</p>
           </div>
           {step && (
-            <Shape key={design.id} design={design} again={models.length > 0} off={off || !can.shape} missing={!can.shape} shape={(size) => void ask(() => designApi.shape(projectId, design.id, { from: step.n, size }))} />
+            <Shape
+              key={design.id}
+              design={design}
+              photo={step.own && step.from === undefined && can.change}
+              fine={fine}
+              again={models.length > 0} off={off || !can.shape} missing={!can.shape}
+              shape={(size, clear) => void ask(() => designApi.shape(projectId, design.id, { from: step.n, size, clear, detail }))}
+            />
           )}
         </>
       )}
@@ -231,9 +279,11 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
           <dl>
             <Fact label="Size" value={`${model.size.join(" × ")} cm`} />
             {triangles !== undefined && <Fact label="Triangles" value={triangles.toLocaleString("en-US")} />}
-            <Fact label="Release" value={step.own ? "Check first" : "Allowed"} />
+            <Fact label="Release" value={step.free ? "Allowed" : "Check first"} />
+            {step.by.length > 0 && <Fact label="Picture by" value={[...new Set(step.by)].join(", ")} />}
           </dl>
           {step.own && <p className="hint warn">It began with a picture of yours. Zoawu does not know whose that is, so a release asks for a cleared one.</p>}
+          {!step.own && !step.free && <p className="hint warn">A subscription drew the picture. Zoawu does not know what its maker allows with it, so a release asks for a cleared one. What this computer draws is allowed.</p>}
           <Sides
             key={model.id}
             size={model.size}
@@ -270,7 +320,7 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
           </button>
         </>
       ) : (
-        <p className="hint">{design ? "When the picture is right, make the model of it. Its size, and the way into a place of your game, are here then." : "First comes a picture. Change it until it is right, then it becomes a model that stands in your game."}</p>
+        <p className="hint">{design ? "When the picture is right, make the model of it. Its size, and the way into a place of your game, are here then." : "Say what it is, and the model of it stands here minutes later. With Draw it you see the picture first and can change it before the model is made."}</p>
       )}
     </div>
   );
@@ -305,8 +355,10 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
         )
       }
     >
-      <section className="stage" aria-label={shown === "model" ? "3D view" : "Picture"}>
-        {shown === "model" && model ? (
+      <section className="stage" aria-label={shown === "model" ? "3D view" : shown === "making" ? "Being made" : "Picture"}>
+        {shown === "making" && design?.work ? (
+          <Making projectId={projectId} design={design.id} n={step?.n} work={design.work} stop={() => void stop()} />
+        ) : shown === "model" && model ? (
           <Backdrop>
             <Viewer
               modelKey={model.id}
@@ -333,17 +385,17 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
         </header>
         {step && (
           <div className="stage-bar glass">
-            <Segments label="What is shown" options={model ? [["picture", "Picture"], ["model", "Model"]] : [["picture", "Picture"]]} value={shown} onChange={setView} />
+            <Segments label="What is shown" options={[...(works ? [["making", "Being made"]] as const : []), ["picture", "Picture"], ...(model ? [["model", "Model"]] as const : [])]} value={shown} onChange={setView} />
             {shown === "model" && <Segments label="Surface view" options={VIEW_MODES} value={look.mode} onChange={look.setMode} />}
           </div>
         )}
         {shown === "model" && model && <LookTools look={look} name={model.id.slice(4)} notify={notify} />}
-        <Island busy={Boolean(works)} tone={design?.work?.problem ? "bad" : undefined}>
-          {design?.work && (
+        <Island tone="bad">
+          {design?.work?.problem && (
             <>
-              <span>{design.work.problem ?? DOING[design.work.now]}</span>
-              <button type="button" className="btn" onClick={() => void designApi.stop(projectId, design.id).then(setAll, complain)}>
-                {design.work.problem ? "Put away" : "Stop"}
+              <span>{design.work.problem}</span>
+              <button type="button" className="btn" onClick={() => void stop()}>
+                Put away
               </button>
             </>
           )}
@@ -353,21 +405,31 @@ export function Design({ projectId, minds, picked, head, open, notify }: DesignP
   );
 }
 
-function NewDesign({ can, helper, off, begin }: { can: Designs["can"]; helper: ReactNode; off: boolean; begin: (wish: { words: string; size: number; picture?: string }) => Promise<boolean> }) {
+interface NewDesignProps {
+  can: Designs["can"];
+  helper: ReactNode;
+  drawnBy: ReactNode;
+  /** A subscription draws. */
+  online: boolean;
+  fine: ReactNode;
+  off: boolean;
+  begin: (wish: { words: string; size: number; picture?: string; make: boolean }) => Promise<boolean>;
+}
+function NewDesign({ can, helper, drawnBy, online, fine, off, begin }: NewDesignProps) {
   const [words, setWords] = useState("");
   const [size, setSize] = useState(100);
   const papers = usePapers();
   const picture = papers.papers.find((p) => p.url);
   const ready = words.trim().length > 1 && size >= 1 && !papers.reading && (picture !== undefined || can.draw);
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: FormEvent, make: boolean) => {
     event.preventDefault();
-    if (!ready || off) return;
+    if (!ready || off || (make && !can.shape)) return;
     const given = picture && (await squared(picture.data));
-    if (await begin({ words: words.trim(), size, ...(given && { picture: given }) })) papers.clear();
+    if (await begin({ words: words.trim(), size, make, ...(given && { picture: given }) })) papers.clear();
   };
   return (
     <>
-      <form id="design" className="scroll" {...papers.takes} onSubmit={(e) => void submit(e)}>
+      <form id="design" className="scroll" {...papers.takes} onSubmit={(e) => void submit(e, can.shape)}>
         <label className="field">
           <span>What it is</span>
           <textarea
@@ -381,10 +443,17 @@ function NewDesign({ can, helper, off, begin }: { can: Designs["can"]; helper: R
         </label>
         <PaperShelf from={papers} />
         <div className="row">
-          <span>{picture ? "Begins with your picture" : "Or begin with a picture"}</span>
+          <span>{picture ? "Made from your picture" : "A photo of it, if you have one"}</span>
           <AttachButton from={papers} disabled={off} />
         </div>
         <SizeField size={size} setSize={setSize} />
+        {fine}
+        {drawnBy && !picture && (
+          <div className="row">
+            <span>Drawn by</span>
+            {drawnBy}
+          </div>
+        )}
         {helper && (
           <div className="row">
             <span>Put into words by</span>
@@ -393,14 +462,29 @@ function NewDesign({ can, helper, off, begin }: { can: Designs["can"]; helper: R
         )}
       </form>
       <div className="sheet-foot">
-        <button type="submit" form="design" className="btn primary big" disabled={!ready || off}>
+        <button type="submit" form="design" className="btn primary big" disabled={!ready || off || !can.shape}>
+          <Cube weight="fill" aria-hidden /> Make the model
+        </button>
+        <button type="button" className="btn" disabled={!ready || off} onClick={(e) => void submit(e, false)}>
           {picture ? "Begin with it" : "Draw it"}
         </button>
         <p className="hint">
-          {can.draw && can.shape ? "Drawn and shaped on this computer. Free." : <>Install {can.draw ? "Shapes" : can.shape ? "Pictures" : "Pictures and Shapes"} under <a href="#/tools">Tools</a> first. Both are free and work on this computer.</>}
+          {can.draw && can.shape ? (online ? "Your subscription draws the picture, this computer makes the model of it." : "Drawn and shaped on this computer. Free.") : <>Install {can.draw ? "Shapes" : can.shape ? "Pictures" : "Pictures and Shapes"} under <a href="#/tools">Tools</a> first. Both are free and work on this computer.</>}
         </p>
       </div>
     </>
+  );
+}
+
+function DetailField({ detail, setDetail }: { detail: Detail; setDetail: (detail: Detail) => void }) {
+  return (
+    <label className="row">
+      <span>Detail</span>
+      <select name="detail" value={detail} onChange={(e) => setDetail(e.target.value as Detail)}>
+        <option value="high">High, about 10 minutes</option>
+        <option value="best">Highest, about 30 minutes</option>
+      </select>
+    </label>
   );
 }
 
@@ -461,17 +545,35 @@ function Change(props: {
   );
 }
 
-function Shape({ design, again, off, missing, shape }: { design: DesignCard; again: boolean; off: boolean; missing: boolean; shape: (size: number) => void }) {
+interface ShapeProps {
+  design: DesignCard;
+  /** Nobody took the thing out of its background yet. */
+  photo: boolean;
+  fine: ReactNode;
+  again: boolean;
+  off: boolean;
+  missing: boolean;
+  shape: (size: number, clear: boolean) => void;
+}
+function Shape({ design, photo, fine, again, off, missing, shape }: ShapeProps) {
   const [size, setSize] = useState(design.size);
+  const [clear, setClear] = useState(true);
   return (
     <form
       className="sheet-foot"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!off && size >= 1) shape(size);
+        if (!off && size >= 1) shape(size, photo && clear);
       }}
     >
       <SizeField size={size} setSize={setSize} />
+      {fine}
+      {photo && (
+        <label className="row">
+          <span>Take the background away first</span>
+          <input type="checkbox" name="clear" checked={clear} onChange={(e) => setClear(e.target.checked)} />
+        </label>
+      )}
       <button type="submit" className="btn primary big" disabled={off || size < 1}>
         <Cube weight="fill" aria-hidden /> {again ? "Try the model again" : "Make the model"}
       </button>

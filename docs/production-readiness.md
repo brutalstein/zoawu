@@ -1,6 +1,6 @@
 # Production readiness
 
-State of 26 December 2026, branch `feat/production-grade-studio`. A status says what was proven and nothing more.
+State of 27 December 2026, branch `feat/production-grade-studio`. A status says what was proven and nothing more.
 
 | Status | Meaning |
 | --- | --- |
@@ -12,7 +12,7 @@ State of 26 December 2026, branch `feat/production-grade-studio`. A status says 
 | RELEASE VERIFIED | A finished game passed it as it is handed on. **Nothing has this status yet** |
 | BLOCKED | It waits for something outside the code |
 
-**Zoawu is not production ready as a whole.** What was verified live is one kind of cinematic mission (third-person stealth on a tropical island) and one closed first-person room.
+**Zoawu is not production ready as a whole.** What was verified live is one kind of cinematic mission (third-person stealth on a tropical island), one closed first-person room, and two light games (2D and 3D).
 
 ## Scorecard
 
@@ -23,11 +23,11 @@ State of 26 December 2026, branch `feat/production-grade-studio`. A status says 
 | 3 | Maintainability | Types, lint and all tests clean | AUTOMATED TEST VERIFIED | `pnpm check`, CI on Windows and Linux; routes in `routes/`, the self-player in `play/trial.ts` | The class of missions in `play.ts` is still 650 lines |
 | 4 | Production reliability | A stop, a crash or a broken file loses no work | AUTOMATED TEST VERIFIED | `plays.test.ts`, `orchestrator-durability.test.ts`, `removal.test.ts`, `security-and-storage.test.ts` (a newer database is refused, an older one is copied before it changes) | A full graphics card was tried with stand-in messages only, never by really filling it |
 | 5 | Reproducibility | What a trial depended on is recorded, and unchanged work is not repeated | AUTOMATED TEST VERIFIED | `play/record.ts`, `plays.test.ts` | A model is known by its file name, not by its content; lines recorded before 2026-12-25 name no model |
-| 6 | AI efficiency | Only decisions cost tokens; a repair sends differences | AUTOMATED TEST VERIFIED | `writer.test.ts`, `talk.test.ts` | Every question is counted from 2026-12-25 on; no whole game was made since, so there is no figure yet |
+| 6 | AI efficiency | Only decisions cost tokens; a repair sends differences | AUTOMATED TEST VERIFIED | `writer.test.ts`, `talk.test.ts` | Every question is counted from 2026-12-25 on; no whole game was made since, so there is no figure for a mission yet |
 | 7 | Provider independence | Every provider keeps the same rules; never local to paid in silence | AUTOMATED TEST VERIFIED | `conformance.test.ts` runs over all that the daemon registers, `tools.test.ts` | The paid services were never used with a real account |
 | 8 | Gameplay flexibility | What is asked for is made or named as missing before work begins | PARTIAL | `features.test.ts`, [ADR-0011](adr/ADR-0011-capabilities-before-ranking.md) | One cinematic genre. No vehicles, melee, building or saving in missions |
 | 9 | World generation | Different lands, each played to its end | PARTIAL | `site.test.ts`, [gallery](evidence/gallery/README.md) | Three coasts by the sea; only the tropical one was played |
-| 10 | Asset quality | Right size, right place, known license | PARTIAL | `site.test.ts`, `forge.test.ts`, `designs.test.ts`; [three models made with the true programs](evidence/gallery/README.md#create-by-words) | Models by words (Create, *Your words*) were judged by eye on three objects only, two of them at the present fineness of 1024, and none has stood in an Unreal mission. The sides that a picture does not show are made up, and coloured glass turned black |
+| 10 | Asset quality | Right size, right place, known license | PARTIAL | `site.test.ts`, `forge.test.ts`, `designs.test.ts`; [models made with the true programs](evidence/gallery/README.md#create-by-words) | Models by words (Create, *Your words*) were judged by eye on five objects only, one of which failed (a tilted car), and none has stood in an Unreal mission. The sides that a picture does not show are made up, and coloured glass turned black |
 | 11 | Character consistency | One identity in every scene and outfit | LIVE VERIFIED | `dress.test.ts`, [gallery](evidence/gallery/README.md) | Heads and haircuts repeat in a crowd, clothes are few |
 | 12 | Animation quality | Feet stand, hands hold; limits measured in each trial | LIVE VERIFIED | `handling.test.ts`, [mission-ways.json](evidence/mission-ways.json) | No independent person has judged it |
 | 13 | Cinematic quality | Path of the camera measured, no blank picture | PARTIAL | `camera.test.ts`, `film-service.test.ts` | No finished film is kept as evidence; the camera of play gets too close in narrow rooms |
@@ -37,7 +37,7 @@ State of 26 December 2026, branch `feat/production-grade-studio`. A status says 
 | 17 | User experience | Every state shown is real; the way of making a game works in a browser test | AUTOMATED TEST VERIFIED | `studio-in-browser.test.ts` | No outside user has tried it |
 | 18 | Privacy and safety | Loopback only, a token, the page only for an admitted browser, writing only in the project | AUTOMATED TEST VERIFIED | `security-and-storage.test.ts`, `phase1-adapters-and-planner.test.ts`; `pnpm audit` finds nothing and runs in CI | No outside security review |
 | 19 | Licensing and provenance | Unknown rights block a release | AUTOMATED TEST VERIFIED | `release-and-sound.test.ts`, `plays.test.ts` | A mission without all rights gets only a private test build with a log; that was not yet tried with the real packer |
-| 20 | Test coverage and evidence | Tests, live records and pictures for each claim | AUTOMATED TEST VERIFIED | 618 tests pass; they reach 92 % of the lines and 80 % of the branches, and CI stops below 85 % and 75 %; [evidence](evidence) | The pages of the Studio run in a browser and are not counted |
+| 20 | Test coverage and evidence | Tests, live records and pictures for each claim | AUTOMATED TEST VERIFIED | 637 tests pass; they reach 92 % of the lines and 80 % of the branches, and CI stops below 85 % and 75 %; [evidence](evidence) | The pages of the Studio run in a browser and are not counted |
 | 21 | Native project ownership | The project opens and builds without Zoawu | PARTIAL | [phase-1-t2-evidence.json](evidence/phase-1-t2-evidence.json) (Unity) | Not checked for an Unreal mission on a clean computer |
 | 22 | Packaging and release | A build runs on another computer, with a report of rights | PARTIAL | [packed-mission.json](evidence/packed-mission.json), `downloads.test.ts` | Builds ran only on the computer that made them, unsigned |
 
@@ -48,7 +48,7 @@ State of 26 December 2026, branch `feat/production-grade-studio`. A status says 
 | Cinematic stealth mission | Live. First run needed repairs of Zoawu itself; later runs went through alone |
 | Closed first-person room (Signal Below) | Live, `pnpm t2:signal-below` |
 | Other land than the island | Built and looked at, not played |
-| 2D and light 3D game | Automated tests with small test games; no game written by a model was judged |
+| 2D and light 3D game | Live: two games written by models, every level won by their own players, packed for web, Windows and Android ([record](evidence/light-games.json)). Not run on a real phone, not judged by an outside player |
 | Editing one part and making only that again | Automated tests |
 | Going on after a stop | Automated tests |
 | Work without any online model | Automated tests |

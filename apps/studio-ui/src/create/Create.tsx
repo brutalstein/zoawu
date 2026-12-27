@@ -48,7 +48,7 @@ interface CreateProps {
 const WAY = "zoawu.create.way";
 
 /** Two ways to a thing for the game: any thing from words, or a kit with its settings. */
-export function Create({ minds, picked, open, ...props }: CreateProps & Pick<DesignProps, "minds" | "picked" | "open">) {
+export function Create({ minds, artists, picked, open, ...props }: CreateProps & Pick<DesignProps, "minds" | "artists" | "picked" | "open">) {
   const [way, setWay] = useState(() => (localStorage.getItem(WAY) === "kits" ? "kits" : "words"));
   const choose = (next: string) => {
     localStorage.setItem(WAY, next);
@@ -58,7 +58,7 @@ export function Create({ minds, picked, open, ...props }: CreateProps & Pick<Des
   // Somebody who opens a prop wants its kit.
   const kits = way === "kits" || props.selectedId !== undefined;
   const head = <Segments label="Make it from" options={[["words", "Your words"], ["kits", "A kit"]]} value={kits ? "kits" : "words"} onChange={choose} />;
-  return kits ? <Kits {...props} head={head} /> : <Design projectId={props.projectId} notify={props.notify} minds={minds} picked={picked} open={open} head={head} />;
+  return kits ? <Kits {...props} head={head} /> : <Design projectId={props.projectId} notify={props.notify} minds={minds} artists={artists} picked={picked} open={open} head={head} />;
 }
 
 function Kits({ projectId, kits, assets, tasks, selectedId, onSelect, refresh, notify, head }: CreateProps & { head: ReactNode }) {

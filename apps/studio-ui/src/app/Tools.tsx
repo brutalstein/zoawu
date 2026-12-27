@@ -93,6 +93,10 @@ export const mindsOf = (tools: readonly ToolStatus[] | undefined, models: readon
   ...models.filter((m) => m.license !== "unknown").map((m) => [`ollama/${m.name}`, `${m.name}, on this computer`] as const),
 ];
 
+/** Subscriptions that draw, and that are turned on. A game that is to stay on this computer has none. */
+export const artistsOf = (tools: readonly ToolStatus[] | undefined, privacy: string) =>
+  privacy === "local-only" ? [] : (tools ?? []).filter((t) => (t.id === "codex" || t.id === "agy") && t.state === "ready").map((t) => [t.id, t.name] as const);
+
 /** The one next step that brings a tool to work, or nothing when it does. */
 function Bring({ tool, desk }: { tool: ToolStatus; desk: ToolDesk }) {
   const busy = desk.busy === tool.id;

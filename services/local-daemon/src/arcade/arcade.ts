@@ -453,7 +453,7 @@ export class Arcade {
         return trial.told;
       },
       look: async (tell) => {
-        const good = game!, names = this.pictures(projectId).filter((n) => /play/.test(n)).filter((n) => /-[24]-/.test(n)).slice(0, 4);
+        const good = game!, names = this.pictures(projectId).filter((n) => /play/.test(n)).filter((n) => /-[246]-/.test(n)).slice(0, 5);
         let better: ArcadeGame;
         try {
           better = await this.hands.change(state.wish!, good, LOOK(names), input(tell), names.map((n) => this.picture(projectId, n).bytes));

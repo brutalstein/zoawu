@@ -16,8 +16,10 @@ What each department uses, checked on 2026-12-23. Everything here costs nothing;
 | Voices | An older voice program on the computer | **Non-commercial** | For trials only: the release check refuses it |
 | Music | ACE-Step 1.5 on the computer | **MIT** (code and turbo model) | Instrumental mission cues. For setup and release rights, see [ADR-0010](adr/ADR-0010-mission-music.md) |
 | Music | Made by Zoawu itself | Own work | The weakest part |
-| Objects from a sentence or a picture | Z-Image Turbo draws, FLUX.2 klein 4B changes the drawing, TRELLIS.2 shapes it, all on the computer (kits *Pictures* and *Shapes*) | Apache-2.0, Apache-2.0 and MIT | Tried on 26 and 27 December on a laptop with 8 GB of graphics memory: a drawing takes 24 seconds, a change 18, a model nine to fourteen minutes |
+| Objects from a sentence or a picture | Z-Image Turbo draws, FLUX.2 klein 4B changes the drawing, TRELLIS.2 shapes it, all on the computer (kits *Pictures* and *Shapes*) | Apache-2.0, Apache-2.0 and MIT | Tried on 26 and 27 December on a laptop with 8 GB of graphics memory: a drawing takes 24 seconds, a change 18, a model eight to fourteen minutes, or 32 at the highest detail |
 | Objects from a sentence | Meshy, with the user's key | By plan | Never tried on a real account |
+
+A subscription can draw as well: with *ChatGPT* (Codex) or *Antigravity* picked in Create, the drawing comes from there and only the model is made on the computer. Tried on 27 December: ChatGPT took 41 seconds, Antigravity 92 seconds at the third try, after its servers were full once. Who holds the rights in such a picture depends on the terms of the plan, which Zoawu cannot read. So a model made from one counts as `unknown` and the release check refuses it until somebody has settled its rights.
 
 ## Looked at and left out
 

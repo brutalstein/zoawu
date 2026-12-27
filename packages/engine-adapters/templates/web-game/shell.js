@@ -19,6 +19,7 @@
   const wantK = () => clamp(Math.ceil(fit() * (devicePixelRatio || 1) * 4) / 4, 1, maxK);
   const K = wantK();
   if (D.pixel) root.classList?.add("pixel");
+  if (!tall) root.classList?.add("wide");
   for (const [name, value] of Object.entries({ back: D.colors.back, ink: D.colors.ink, accent: D.colors.accent, "on-accent": D.colors.onAccent })) root.style.setProperty(`--${name}`, value);
   root.style.setProperty("--type", D.font || "ui-rounded, 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif");
   document.title = D.title;
@@ -57,23 +58,24 @@
   const safely = (work) => { try { return work(); } catch (error) { fault(error); } };
 
   /* ---------- sound ---------- */
-  let audio, master, musicBus, tune, heat = 0, began = 0, quiet = store.get("quiet") === true;
+  let audio, master, musicBus, tune, heat = 0, began = 0, quiet = store.get("quiet") === true, fxBus;
+  const wishes = { music: 100, effects: 100, vibration: true, calm: matchMedia("(prefers-reduced-motion: reduce)").matches, ...store.get("settings") };
   const MAX_VOICES = 12, voices = [];
   const wake = () => {
     if (document.hidden) return;
-    if (!audio) safely(() => { audio = new (window.AudioContext || window.webkitAudioContext)(); master = audio.createDynamicsCompressor(); const out = audio.createGain(); out.gain.value = quiet ? 0 : 0.8; master.connect(out).connect(audio.destination); master.out = out; });
+    if (!audio) safely(() => { audio = new (window.AudioContext || window.webkitAudioContext)(); master = audio.createDynamicsCompressor(); const out = audio.createGain(); out.gain.value = quiet ? 0 : 0.8; master.connect(out).connect(audio.destination); master.out = out; fxBus = audio.createGain(); fxBus.gain.value = wishes.effects / 100; fxBus.connect(master); });
     if (audio?.state === "suspended") void audio.resume?.().catch(() => {});
     if (audio && phase === "play" && !tune && !quiet) music(true);
   };
   const hushAudio = () => { music(false); if (audio?.state === "running") void audio.suspend?.().catch(() => {}); };
-  const note = (at, from, to, long, loud, kind = "sine", into = master) => {
+  const note = (at, from, to, long, loud, kind = "sine", into = fxBus) => {
     const o = audio.createOscillator(), g = audio.createGain();
     o.type = kind; o.frequency.setValueAtTime(Math.max(20, from), at); if (to !== from) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), at + long);
     g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(loud, at + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, at + long);
     o.connect(g).connect(into); o.start(at); o.stop(at + long + 0.02);
   };
   let hiss;
-  const noise = (at, long, loud, tone, into = master) => {
+  const noise = (at, long, loud, tone, into = fxBus) => {
     if (!hiss) { hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
     const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
     s.buffer = hiss; f.type = "bandpass"; f.frequency.setValueAtTime(tone, at); f.frequency.exponentialRampToValueAtTime(Math.max(60, tone / 4), at + long);
@@ -138,7 +140,7 @@
       safely(() => {
         if (!buffer) return SOUNDS[ready](now, playRate);
         const source = audio.createBufferSource();
-        source.buffer = buffer; source.playbackRate.value = playRate; source.connect(master); source.start();
+        source.buffer = buffer; source.playbackRate.value = playRate; source.connect(fxBus); source.start();
       });
     });
   };
@@ -154,7 +156,7 @@
     musicBus?.disconnect?.(); musicBus = undefined;
     if (!on || !audio || !D.music || quiet || document.hidden) return;
     musicBus = audio.createGain();
-    musicBus.gain.value = 1;
+    musicBus.gain.value = wishes.music / 100;
     musicBus.connect(master);
     const into = musicBus;
     const { chords, lead, swing } = MOODS[D.music.mood] ?? MOODS.happy, beat = 60 / clamp(D.music.bpm, 60, 180) / 2, base = 130.81 * 2 ** (root0 / 12);
@@ -239,11 +241,12 @@
   addEventListener("keydown", (e) => {
     if (e.code === "Escape" && marking) { marking = false; root.classList?.remove("mark"); if (parent !== window) parent.postMessage({ zoawu: "mark", on: false }, "*"); return; }
     wake();
+    if (e.code === "Escape" && !$("panel").hidden) return closePanel();
     if (e.code === "Escape" || e.code === "KeyP") return void (e.repeat || (phase === "play" ? pause() : phase === "paused" && resume()));
     if (e.code === "KeyM" && !e.repeat) return hush();
     const name = KEYS[e.code]; if (!name) return;
     if ((e.code === "Enter" || e.code === "Space") && e.target?.tagName === "BUTTON" && !e.target.dataset.key) return;
-    if (phase !== "play") { if (name === "action" && !e.repeat && performance.now() - ended > 450 && document.activeElement?.tagName !== "BUTTON") { e.preventDefault(); go(); } return; }
+    if (phase !== "play") { if (name === "action" && !e.repeat && performance.now() - ended > 450 && !/^(BUTTON|INPUT)$/.test(document.activeElement?.tagName ?? "")) { e.preventDefault(); go(); } return; }
     e.preventDefault(); if (!e.repeat) key(name, true, e.code);
   });
   addEventListener("keyup", (e) => KEYS[e.code] && key(KEYS[e.code], false, e.code));
@@ -258,7 +261,7 @@
   };
   addEventListener("blur", () => { letGo(true); $("finger")?.classList?.remove("near", "down"); });
 
-  $("ui").innerHTML = `<div id="bar"><div id="more"></div><div id="score" role="status"></div><div id="tools"><button type="button" id="hush"></button><button type="button" id="stop"></button></div></div><div id="streak"></div><div id="say" role="status"></div><div id="pad"></div><div id="flash"></div><div id="fault" role="alert" hidden></div><i id="finger"></i><section id="card" role="dialog" aria-labelledby="card-title"><h1 id="card-title"></h1><div class="big"></div><p></p><ul id="aims"></ul><button type="button" id="go"></button></section>`;
+  $("ui").innerHTML = `<div id="bar"><div id="more"></div><div id="score" role="status"></div><div id="tools"><button type="button" id="hush"></button><button type="button" id="stop"></button></div></div><div id="streak"></div><div id="say" role="status"></div><div id="pad"></div><div id="flash"></div><div id="fault" role="alert" hidden></div><i id="finger"></i><section id="card" role="dialog" aria-labelledby="card-title"><div id="crest" aria-hidden="true"></div><h1 id="card-title"></h1><div class="big"></div><div id="stars" role="img" hidden></div><p></p><ul id="aims"></ul><button type="button" id="go"></button><nav id="menu"></nav></section><section id="panel" role="dialog" aria-labelledby="panel-title" hidden><h2 id="panel-title"></h2><div id="inside"></div><button type="button" id="back"></button></section>`;
   if (host.includes("touch")) {
     root.classList.add("touch"); const f = $("finger");
     addEventListener("pointermove", (e) => { f.style.translate = `${e.clientX}px ${e.clientY}px`; f.classList.add("near"); });
@@ -299,14 +302,62 @@
   $("hush").onclick = hush; $("stop").onclick = () => (phase === "play" ? pause() : phase === "paused" && resume());
   const best = () => { const n = Number(store.get("best")); return Number.isFinite(n) && n > 0 ? n : 0; };
   let ended = -1e9;
+  /* Levels: each has 0 to 3 stars, and one that has a star opens the next. */
+  const LEVELS = D.levels ?? 0, savedStars = store.get("stars"), starsOf = Array.isArray(savedStars) ? savedStars.map((n) => clamp(Number(n) || 0, 0, 3)) : [];
+  const open = (n) => n === 1 || (starsOf[n - 2] ?? 0) > 0;
+  let chosen = 1; while (chosen < LEVELS && open(chosen + 1)) chosen++;
+  const el = (tag, more = {}, ...inner) => { const e = Object.assign(document.createElement(tag), more); e.append(...inner); return e; };
+  const starred = (n) => "★".repeat(n) + "☆".repeat(3 - n);
+  const menu = () => {
+    const button = (text, onclick) => el("button", { type: "button", textContent: text, onclick: () => { wake(); sound("tap"); onclick(); } });
+    $("menu").replaceChildren(...[
+      phase === "paused" && button(T.restart, begin),
+      phase !== "title" && button(T.home, home),
+      LEVELS && phase !== "paused" && button(T.levels, showLevels),
+      phase !== "over" && button(T.settings, showSettings),
+    ].filter(Boolean));
+  };
+  const panel = (title, ...inner) => {
+    $("panel-title").textContent = title; $("inside").replaceChildren(...inner); $("back").textContent = T.back;
+    $("panel").hidden = false; $("card").inert = true; $("back").focus?.({ preventScroll: true });
+  };
+  function closePanel() { $("panel").hidden = true; $("card").inert = false; $("go").focus?.({ preventScroll: true }); }
+  function showLevels() {
+    panel(T.levels, el("div", { className: "levels" }, ...Array.from({ length: LEVELS }, (_, i) => {
+      const n = i + 1, b = el("button", { type: "button", disabled: !open(n), onclick: () => { chosen = n; closePanel(); wake(); sound("tap"); begin(n); } }, el("b", { textContent: open(n) ? n : "" }), el("span", { textContent: open(n) ? starred(starsOf[i] ?? 0) : "🔒" }));
+      b.setAttribute("aria-label", `${T.level} ${n}, ${starsOf[i] ?? 0}/3`); return b;
+    })));
+  }
+  const wish = (name, value) => {
+    wishes[name] = value; store.set("settings", wishes);
+    if (fxBus) fxBus.gain.value = wishes.effects / 100;
+    if (musicBus) musicBus.gain.value = wishes.music / 100;
+  };
+  function showSettings() {
+    const slide = (name) => el("label", {}, el("span", { textContent: T[name] }), el("input", { type: "range", min: 0, max: 100, step: 5, value: wishes[name], oninput: (e) => wish(name, Number(e.target.value)), onchange: () => name === "effects" && sound("coin") }));
+    const tick = (text, on, set) => el("label", {}, el("span", { textContent: text }), el("input", { type: "checkbox", checked: on, onchange: (e) => set(e.target.checked) }));
+    panel(T.settings,
+      slide("music"), slide("effects"),
+      ...(coarse && navigator.vibrate ? [tick(T.vibration, wishes.vibration, (on) => wish("vibration", on))] : []),
+      tick(T.calm, wishes.calm, (on) => wish("calm", on)),
+      ...(document.fullscreenEnabled ? [tick(T.full, Boolean(document.fullscreenElement), (on) => void (on ? root.requestFullscreen() : document.exitFullscreen()).catch(() => {}))] : []),
+      el("small", { textContent: `${D.depth === "3d" ? "three.js" : "Phaser"}${D.physics === "solid" ? (D.depth === "3d" ? ", cannon-es" : ", Matter.js") : ""}${D.art.length ? ", Fluent Emoji" : ""} · MIT` }));
+  }
+  const crest = () => {
+    const shown = phase === "title" ? Object.values(window.ART ?? {}).slice(0, 3) : [];
+    $("crest").replaceChildren(...shown.map((svg) => el("img", { alt: "", src: `data:image/svg+xml,${encodeURIComponent(svg)}` })));
+  };
+  const front = () => { card(D.title, "", `${D.tagline}\n${D.controls}${best() && D.scored ? `\n${T.best}: ${best()}` : ""}`, T.play); $("card").querySelector("p").style.whiteSpace = "pre-line"; };
+  function home() { if (LEVELS && lastWon && phase === "over") chosen = Math.min(chosen + 1, LEVELS); letGo(true); resetClock(); phase = "title"; made?.hold(true); music(false); Object.assign(state, { score: 0, level: 0, lives: null }); front(); show(); }
   const card = (title, big, text, button) => {
     const c = $("card");
     c.querySelector("h1").textContent = title; c.querySelector(".big").textContent = big; c.querySelector("p").textContent = text;
-    $("go").textContent = button; aim(); c.hidden = false; c.inert = false;
+    $("go").textContent = button; aim(); menu(); crest(); $("stars").hidden = true; $("panel").hidden = true; c.dataset.of = phase; c.hidden = false; c.inert = false;
     if (document.hasFocus?.()) $("go").focus?.({ preventScroll: true });
   };
   function show() {
-    $("score").textContent = D.scored ? state.score : "";
+    root.classList?.toggle("front", phase === "title");
+    $("score").textContent = D.scored && phase !== "title" ? state.score : "";
     $("more").textContent = [state.level ? `${T.level} ${state.level}` : "", state.lives === null ? "" : "♥".repeat(clamp(state.lives, 0, 9))].filter(Boolean).join("  ");
     $("stop").style.visibility = phase === "play" || phase === "paused" ? "" : "hidden";
   }
@@ -351,23 +402,52 @@
   const pulse = () => { const beat = 60 / clamp(D.music?.bpm ?? 110, 60, 180), at = audio?.state === "running" && tune ? audio.currentTime - began : clock; return Math.exp(-5 * (((at / beat) % 1 + 1) % 1)); };
   let hushSay;
   const say = (text, seconds = 1.4) => { $("say").textContent = text; $("say").classList.add("on"); clearTimeout(hushSay); hushSay = setTimeout(() => $("say").classList.remove("on"), seconds * 1000); };
-  function go() { if (!made || !window.__zw.ready) return; if (phase === "paused") return resume(); wake(); sound("tap"); begin(); }
-  function begin() {
-    letGo(true); resetClock(); lastWon = false; ears = []; jobs = []; clock = flowFor = still = heat = streak = 0; flow = 1; $("streak").textContent = ""; const box = $("fault"); if (box) box.hidden = true; round++; Object.assign(state, { score: 0, level: 0, lives: null, peakScore: 0, peakLevel: 0 });
-    phase = "play"; $("card").hidden = true; $("card").inert = true; $("say").classList.remove("on"); $("go").blur(); show(); music(true); made?.again(); if (parent !== window) parent.postMessage({ zoawu: "play" }, "*");
+  function go() { if (!made || !window.__zw.ready || !$("panel").hidden) return; if (phase === "paused") return resume(); wake(); sound("tap"); begin(); }
+  function begin(level) {
+    // After a level that was won comes the next one.
+    if (LEVELS) chosen = Number.isInteger(level) ? level : lastWon && phase === "over" ? Math.min(chosen + 1, LEVELS) : chosen;
+    letGo(true); resetClock(); lastWon = false; ears = []; jobs = []; clock = flowFor = still = heat = streak = 0; flow = 1; $("streak").textContent = ""; const box = $("fault"); if (box) box.hidden = true; round++; Object.assign(state, { score: 0, level: LEVELS ? chosen : 0, lives: null, peakScore: 0, peakLevel: LEVELS ? chosen : 0 });
+    phase = "play"; $("panel").hidden = true; $("card").hidden = true; $("card").inert = true; $("say").classList.remove("on"); $("go").blur(); show(); music(true); made?.again(); if (parent !== window) parent.postMessage({ zoawu: "play" }, "*");
   }
   function pause() { if (phase !== "play") return; letGo(true); resetClock(); phase = "paused"; made?.hold(true); music(false); card(T.paused, "", D.controls, T.go); show(); }
-  function resume() { if (phase !== "paused" || document.hidden) return; wake(); resetClock(); phase = "play"; const box = $("fault"); if (box) box.hidden = true; $("card").hidden = true; $("card").inert = true; $("go").blur(); made?.hold(false); music(true); show(); }
-  function over(won) {
+  function resume() { if (phase !== "paused" || document.hidden) return; wake(); resetClock(); phase = "play"; const box = $("fault"); if (box) box.hidden = true; $("panel").hidden = true; $("card").hidden = true; $("card").inert = true; $("go").blur(); made?.hold(false); music(true); show(); }
+  function over(won, stars = 3) {
     if (phase !== "play") return;
     letGo(true);
     if (phase !== "play") return;
     resetClock(); lastWon = Boolean(won); phase = "over"; ended = performance.now(); music(false); sound(won ? "win" : "lose");
     const old = best(), record = D.scored && state.score > old; if (record) store.set("best", state.score);
-    store.set("stats", stats); show(); const at = round;
-    setTimeout(() => phase === "over" && round === at && (made?.hold(true), card(won ? T.won : T.lost, D.scored ? state.score : "", D.scored ? (record && old ? T.record : `${T.best}: ${best()}`) : "", T.again)), 650);
+    store.set("stats", stats); show(); const at = round, got = won ? clamp(Math.round(stars), 1, 3) : 0;
+    if (LEVELS && got > (starsOf[chosen - 1] ?? 0)) { for (let i = 0; i < chosen; i++) starsOf[i] ??= 0; starsOf[chosen - 1] = got; store.set("stars", starsOf); }
+    setTimeout(() => phase === "over" && round === at && (made?.hold(true), card(won ? T.won : T.lost, D.scored ? state.score : "", D.scored ? (record && old ? T.record : `${T.best}: ${best()}`) : "", LEVELS && won && chosen < LEVELS ? T.next : T.again), LEVELS && won && ($("stars").hidden = false, $("stars").textContent = starred(got), $("stars").setAttribute("aria-label", `${got}/3`))), 650);
   }
-  $("go").onclick = go;
+  $("go").onclick = go; $("back").onclick = closePanel;
+  /* A gamepad is a third pair of hands: it holds the same keys, and walks through the menus. */
+  const PADS = { 0: "action", 1: "other", 2: "other", 12: "up", 13: "down", 14: "left", 15: "right" };
+  let gripped = new Set(), padless = false;
+  const padsNow = () => { if (!padless) try { return navigator.getGamepads?.() ?? []; } catch { padless = true; } return []; }; // a frame may be forbidden to ask
+  const grip = () => {
+    const now = new Set();
+    for (const pad of padsNow()) {
+      if (!pad?.connected) continue;
+      pad.buttons.forEach((b, i) => b.pressed && now.add(i === 9 ? "start" : PADS[i]));
+      const [x = 0, y = 0] = pad.axes; if (Math.abs(x) > 0.45) now.add(x < 0 ? "left" : "right"); if (Math.abs(y) > 0.45) now.add(y < 0 ? "up" : "down");
+    }
+    now.delete(undefined);
+    const fresh = [...now].filter((name) => !gripped.has(name)), gone = [...gripped].filter((name) => !now.has(name)); gripped = now;
+    for (const name of gone) if (name !== "start") key(name, false, "gamepad");
+    if (fresh.length) wake();
+    for (const name of fresh) {
+      if (name === "start") { phase === "play" ? pause() : phase === "paused" ? resume() : go(); return; }
+      if (phase === "play") { key(name, true, "gamepad"); continue; }
+      if (performance.now() - ended < 700) continue;
+      const box = $("panel").hidden ? $("card") : $("panel"), all = [...box.querySelectorAll("button:not(:disabled), input")], at = all.indexOf(document.activeElement);
+      if (name === "action") (all[at] ?? $("go")).click();
+      else if (name === "other") { if (!$("panel").hidden) closePanel(); else if (phase === "paused") resume(); }
+      else if (all[at]?.type === "range" && (name === "left" || name === "right")) { all[at].value = Number(all[at].value) + (name === "left" ? -10 : 10); all[at].dispatchEvent(new Event("input")); }
+      else all[(at + (name === "up" || name === "left" ? -1 : 1) + all.length) % all.length]?.focus();
+    }
+  };
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { pendingTake.clear(); pause(); hushAudio(); resetClock(); }
     else resetClock();
@@ -405,8 +485,10 @@
       if (state.score > was) { const s = $("score"); s.classList.remove("up"); void s.offsetWidth; s.classList.add("up"); } show();
     },
     add: (points) => Z.tell({ score: state.score + points }),
-    win: () => over(true), lose: () => over(false), say, sound,
-    buzz: (ms = 20) => { try { navigator.vibrate?.(ms); } catch { /* not everywhere */ } },
+    /** The level that is played, from 1, in a game with levels. */
+    get stage() { return LEVELS ? chosen : 1; },
+    win: (stars) => over(true, Number.isFinite(stars) ? stars : 3), lose: () => over(false), say, sound,
+    buzz: (ms = 20) => { if (!wishes.vibration) return; try { navigator.vibrate?.(ms); } catch { /* not everywhere */ } },
     random: () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; },
     between: (a, b) => a + (b - a) * Z.random(), pick: (list) => list[Math.floor(Z.random() * list.length)],
     get time() { return clock; }, get pulse() { return pulse(); }, ramp, tone: (n) => sound("note", 2 ** (n / 5)),
@@ -421,7 +503,7 @@
     streak(more = 1) { streak = more ? streak + more : 0; const worth = 1 + Math.min(9, Math.floor(streak / 5)); const s = $("streak"); s.textContent = worth > 1 ? `×${worth}` : ""; s.classList.remove("up"); void s.offsetWidth; s.classList.add("up"); if (more) sound("coin", 2 ** (Math.min(streak - 1, 12) / 5)); return worth; },
     count,
     /** Never more than three in a second: quicker light harms some eyes. */
-    flash: (color = "#ffffff") => { if (performance.now() - flashed < 350) return; flashed = performance.now(); const f = $("flash"); f.style.background = D.colors[color] ?? color; f.classList.remove("on"); void f.offsetWidth; f.classList.add("on"); },
+    flash: (color = "#ffffff") => { if (wishes.calm || performance.now() - flashed < 350) return; flashed = performance.now(); const f = $("flash"); f.style.background = D.colors[color] ?? color; f.classList.remove("on"); void f.offsetWidth; f.classList.add("on"); },
     save: (key, value) => store.set(`own.${key}`, value), load: (key) => store.get(`own.${key}`),
     get best() { return best(); }, get playing() { return phase === "play"; },
     /** Buttons for thumbs, on a device without keys. */
@@ -454,6 +536,7 @@
     const ms = lastFrame === undefined ? 0 : now - lastFrame;
     lastFrame = now;
     if (phase === "play" && ms > 0) pushFrame(ms);
+    grip();
     play(now);
     return clamp(ms, 0, 50) / 1000;
   };
@@ -550,7 +633,7 @@
         const dot = () => Z.picture("zw-dot", 16, 16, (c) => { c.fillStyle = "#fff"; c.beginPath(); c.arc(8, 8, 8, 0, 7); c.fill(); });
         Z.burst = (x, y, color = D.colors.accent, count = 14) => { dot(); const p = this.add.particles(x, y, "zw-dot", { speed: { min: 80, max: 420 }, angle: { min: 0, max: 360 }, scale: { start: 1 / K, end: 0 }, lifespan: { min: 250, max: 600 }, gravityY: 500, tint: typeof color === "number" ? color : Z.color(color), emitting: false }).setDepth(900); p.explode(clamp(count, 1, 60)); this.time.delayedCall(700, () => p.destroy()); };
         Z.popup = (x, y, words, color = D.colors.ink) => { const t = this.add.text(x, y, words, { fontSize: "42px", fontStyle: "800", color, stroke: "#0008", strokeThickness: 6 }).setOrigin(0.5).setDepth(901); this.tweens.add({ targets: t, y: y - 90, alpha: 0, duration: 800, ease: "Cubic.out", onComplete: () => t.destroy() }); };
-        Z.shake = (strength = 1) => cam.shake(180, 0.006 * strength);
+        Z.shake = (strength = 1) => wishes.calm || cam.shake(180, 0.006 * strength);
         safely(() => def.create(this, Z));
       }
       update(now) {
@@ -643,6 +726,16 @@
       if (o.rotation) pose.mark(o.rotation, xyz, true);
     };
     const free = (scene) => scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); } if (o.isInstancedMesh) o.dispose(); });
+    /** What shines shows a sky. Without one, metal is black. */
+    const heaven = () => {
+      const ball = new THREE.SphereGeometry(10, 16, 12), at = ball.attributes.position, hues = [], high = new THREE.Color(0xffffff), back = new THREE.Color(D.colors.back).lerp(high, 0.75), low = back.clone().multiplyScalar(0.4);
+      for (let i = 0; i < at.count; i++) { const y = at.getY(i) / 10; hues.push(...back.clone().lerp(y < 0 ? low : high, Math.min(1, Math.abs(y) * 2))); }
+      ball.setAttribute("color", new THREE.Float32BufferAttribute(hues, 3));
+      const scene = new THREE.Scene(), maker = new THREE.PMREMGenerator(renderer), paint = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide });
+      scene.add(new THREE.Mesh(ball, paint)); const { texture } = maker.fromScene(scene, 0.03);
+      ball.dispose(); paint.dispose(); maker.dispose(); return texture;
+    };
+    const shine = safely(heaven);
     const build = () => {
       if (world) {
         free(world.scene);
@@ -651,8 +744,9 @@
         geos.clear(); mats.clear();
       }
       const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(tall ? 60 : 48, W / H, 0.1, 400), back = new THREE.Color(D.colors.back);
+      scene.environment = shine ?? null; scene.environmentIntensity = 0.8;
       scene.background = back; scene.fog = new THREE.Fog(back, 40, 140); camera.position.set(0, 8, 12); camera.lookAt(0, 0, 0);
-      const sky = new THREE.HemisphereLight(0xffffff, back, 1.6), sun = new THREE.DirectionalLight(0xffffff, 2.6);
+      const sky = new THREE.HemisphereLight(0xffffff, back, 1), sun = new THREE.DirectionalLight(0xffffff, 2.6);
       sun.position.set(8, 16, 8); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, far: 60 }); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
       scene.add(sky, sun, sun.target); world = { scene, camera, sun, sky, renderer, THREE }; bits = []; pairs = []; soft = [];
       if (solid) { const p = (world.physics = new CANNON.World({ gravity: new CANNON.Vec3(0, -(def.gravity ?? 20), 0), allowSleep: true })); p.broadphase = new CANNON.SAPBroadphase(p); p.defaultContactMaterial.contactEquationStiffness = 1e8; }
@@ -673,7 +767,7 @@
       /** Light and its shadow go along with whoever is followed. */
       Z.light = (x, y, z) => { sun.target.position.set(x, y, z); sun.position.set(x + 8, y + 16, z + 8); };
       Z.burst = (x, y, z, color = D.colors.accent, count = 14) => { const m = new THREE.InstancedMesh(once(geos, "zw-bit", () => new THREE.BoxGeometry(0.18, 0.18, 0.18)), once(mats, `bit-${color}`, () => new THREE.MeshBasicMaterial({ color })), clamp(count, 1, 60)); m.frustumCulled = false; scene.add(m); bits.push({ m, t: 0, v: Array.from({ length: m.count }, () => [(Math.random() - 0.5) * 9, Math.random() * 8 + 2, (Math.random() - 0.5) * 9]), at: [x, y, z] }); };
-      let shook = 0; Z.shake = (strength = 1) => (shook = 0.22 * strength); world.shook = (dt = STEP) => (shook *= 0.86 ** (dt / STEP));
+      let shook = 0; Z.shake = (strength = 1) => (shook = wishes.calm ? 0 : 0.22 * strength); world.shook = (dt = STEP) => (shook *= 0.86 ** (dt / STEP));
       const proj = new THREE.Vector3();
       Z.screen = (x, y, z) => { camera.updateWorldMatrix(true, false); proj.set(x, y, z).project(camera); return [(proj.x + 1) / 2 * W, (1 - proj.y) / 2 * H]; };
       Z.popup = (x, y, z, words) => say(words, 0.7);
@@ -710,7 +804,10 @@
       try {
         while (acc + ROUNDING >= STEP && phase === "play") {
           acc = Math.max(0, acc - STEP);
-          pose.clear(); world.scene.traverse(mark); mark(world.camera);
+          pose.clear(); world.scene.traverse(mark);
+          // A camera that carries something stands in the scene already. Marked twice it would drift away.
+          let top = world.camera; while (top.parent) top = top.parent;
+          if (top !== world.scene) mark(world.camera);
           const go = advance(STEP);
           if (go && phase === "play" && world.physics) { world.physics.step(1 / 90, go, 6); for (let i = 0; i < pairs.length; i++) { const p = pairs[i]; p[0].position.copy(p[1].interpolatedPosition); p[0].quaternion.copy(p[1].interpolatedQuaternion); } }
           if (go && phase === "play") def.update?.(world, Z, go);
@@ -745,6 +842,11 @@
   }
 
   window.Zoawu = { game: (what) => safely(() => { if (typeof what?.create !== "function") throw new Error("Zoawu.game needs create"); def = what; void drawn.then(() => safely(() => (D.depth === "3d" ? deep : flat)(what))); }) };
-  window.__zw = { ready: false, faults, begin, bot: (on) => (bot = on), seed: (n) => (seed = n), over: () => over(false), drawn: drawnNow, look: () => ({ phase, round, won: lastWon, ...state, things: made ? safely(() => made.things()) : 0, calls: made?.calls?.() ?? 0, W, H, K }), frames: takeFrames };
-  card(D.title, "", `${D.tagline}\n${D.controls}`, T.play); $("card").querySelector("p").style.whiteSpace = "pre-line"; show(); size();
+  /** The back button of a phone. It says whether there was somewhere to go back to. */
+  const back = () => {
+    if (!$("panel").hidden) closePanel(); else if (phase === "play") pause(); else if (phase === "title") return false; else home();
+    return true;
+  };
+  window.__zw = { ready: false, faults, back, begin, bot: (on) => (bot = on), seed: (n) => (seed = n), over: () => over(false), drawn: drawnNow, look: () => ({ phase, round, won: lastWon, ...state, things: made ? safely(() => made.things()) : 0, calls: made?.calls?.() ?? 0, W, H, K }), frames: takeFrames };
+  front(); show(); size();
 })();

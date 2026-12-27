@@ -655,6 +655,10 @@ export interface DesignStep {
   models: string[];
   /** It goes back to a picture of the person's own. */
   own: boolean;
+  /** A model of it may be released. */
+  free: boolean;
+  /** Every program that had a part in it. */
+  by: string[];
 }
 export interface Design {
   id: string;
@@ -663,23 +667,36 @@ export interface Design {
   /** The longest side in cm. */
   size: number;
   steps: DesignStep[];
-  work?: { now: "waits" | "words" | "picture" | "shape"; problem?: string };
+  work?: DesignWork;
 }
+export interface DesignWork {
+  now: "waits" | "words" | "picture" | "shape";
+  problem?: string;
+  /** What the program does, how far it is from 0 to 1, and the seconds that are left. */
+  part?: "loads" | "draws" | "saves" | "cuts" | "rough" | "fine" | "solid" | "paints" | "joins";
+  done?: number;
+  left?: number;
+  /** Which of how many things that are made one after another. */
+  turn?: [number, number];
+}
+export type Detail = "high" | "best";
 export interface Designs {
   can: { draw: boolean; change: boolean; shape: boolean };
   designs: Design[];
 }
 /** Who puts the words so that the program that draws understands them best. Nobody has to. */
 type Helper = { tool?: string; model?: string | undefined };
+/** The subscription that draws. Without one, this computer does. */
+type Artist = { artist?: string | undefined };
 const designRoute = (projectId: string, at = "") => `/v1/projects/${projectId}/designs${at}`;
 const designAsk = <T = Designs>(projectId: string, at: string, body: object) => request<T>(designRoute(projectId, at), { method: "POST", body: JSON.stringify(body) });
 export const designApi = {
   list: (projectId: string) => request<Designs>(designRoute(projectId)),
-  create: (projectId: string, wish: Helper & { words: string; size: number; picture?: string }) => designAsk<Designs & { id: string }>(projectId, "", wish),
-  draw: (projectId: string, id: string, by: Helper) => designAsk(projectId, `/${id}/draw`, by),
+  create: (projectId: string, wish: Helper & Artist & { words: string; size: number; picture?: string; /** The model follows right after the picture. */ make: boolean; detail: Detail }) => designAsk<Designs & { id: string }>(projectId, "", wish),
+  draw: (projectId: string, id: string, by: Helper & Artist) => designAsk(projectId, `/${id}/draw`, by),
   /** `mask`: a PNG in base64, white where it may change. */
   change: (projectId: string, id: string, ask: Helper & { from: number; words: string; mask?: string }) => designAsk(projectId, `/${id}/change`, ask),
-  shape: (projectId: string, id: string, ask: { from: number; size: number }) => designAsk(projectId, `/${id}/shape`, ask),
+  shape: (projectId: string, id: string, ask: { from: number; size: number; detail: Detail; clear: boolean }) => designAsk(projectId, `/${id}/shape`, ask),
   resize: (projectId: string, id: string, ask: { model: string; size: number[] }) => designAsk<Designs & { model: string }>(projectId, `/${id}/size`, ask),
   stop: (projectId: string, id: string) => designAsk(projectId, `/${id}/stop`, {}),
   picture: (projectId: string, id: string, n: number) => fileOf(designRoute(projectId, `/${id}/pictures/${n}`), id),

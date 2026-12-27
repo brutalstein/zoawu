@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { asksForRoom, chooseTools, readGame, ZoawuEngine } from "@zoawu/core";
 import { MINDS, withoutPaidKeys, type Mind, type TokenUse, type Tool } from "@zoawu/engine-adapters";
 import { freeFolder, startLocalDaemon } from "@zoawu/local-daemon";
-import { askMind, loadForgeKits, LocalLlmProvider, MindProvider } from "@zoawu/providers";
+import { allAsked, askMind, loadForgeKits, LocalLlmProvider, MindProvider, onlyGiven } from "@zoawu/providers";
 import { SitePlanSchema } from "@zoawu/contracts";
 import { askJson } from "../../services/local-daemon/src/runtime/minds.js";
 import { testServices } from "../support/doubles.js";
@@ -239,6 +239,26 @@ describe("connected tools", () => {
     cleanups.push(() => reopened.close());
     expect(reopened.listProjects().map((p) => p.project_id).sort()).toEqual([p1.project_id, "proj_legacy_2"].sort());
     expect(reopened.getProjectPathBroker("proj_legacy_2").canonicalRoot).toBe(reopened.getProjectPathBroker(p1.project_id).canonicalRoot);
+  });
+
+  it("asks a service that wants every field for null instead, and takes it out of the answer again", () => {
+    const text = { type: "string" }, number = { type: "number" };
+    const words = { type: "object", properties: { play: text, next: text }, required: ["play"], additionalProperties: false };
+    const schema = {
+      type: "object",
+      properties: {
+        title: text, levels: number, note: { anyOf: [text, { type: "null" }] },
+        design: { anyOf: [{ type: "object", properties: { words, required: text } }, { type: "null" }] },
+        sounds: { type: "array", items: { type: "object", properties: { id: text, seconds: number }, required: ["id"] } },
+      },
+      required: ["title", "note", "design"],
+    };
+    const missing = (at: unknown): boolean => typeof at === "object" && at !== null && (("properties" in at && Object.keys(at.properties as object).some((key) => !(at as { required?: string[] }).required?.includes(key))) || Object.values(at).some(missing));
+    expect(missing(schema)).toBe(true);
+    expect(missing(allAsked(schema))).toBe(false);
+    expect(onlyGiven({ title: "A", levels: null, note: null, design: { words: { play: "Go", next: null }, required: null }, sounds: [{ id: "a", seconds: null }, { id: "b", seconds: 1 }] }, schema))
+      .toEqual({ title: "A", note: null, design: { words: { play: "Go" } }, sounds: [{ id: "a" }, { id: "b", seconds: 1 }] });
+    expect(onlyGiven({ title: "A", note: "x", design: null }, schema)).toEqual({ title: "A", note: "x", design: null });
   });
 
   it("strips cloud-billing and custom base-URL env vars, requires a subscription on Claude, and blocks askMind when not signed in", async () => {

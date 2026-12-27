@@ -35,7 +35,7 @@ export const FEATURES: readonly Feature[] = [
   { id: "levels", label: "levels, skills and an inventory that grow over many hours", engines: ["web"], instead: "A mission is replayed in other ways", words: /\brpg\b|skill tree|level(l)?ing up|level up|yetenek agaci|seviye atla/ },
   { id: "cold", label: "snow, desert, city or forest as a whole land", engines: ["web"], instead: "Missions take place on tropical, northern or Mediterranean land by the sea", words: /\bsnow(y|storm)?\b|\bdesert\b|\b(city|cities|metropolis|town)\b|\bforest\b|\bkar(li|lar)?\b(?! ver)|\bcol(de|un)?\b|\bsehir\w*|\bkasaba\w*|\borman\w*/ },
   { id: "save", label: "saving in the middle of play", engines: ["web"], instead: "A mission is one sitting of ten to thirty minutes", words: /save.?(game|slot|point|anywhere)|checkpoint|kayit noktasi|oyunu kaydet/ },
-  { id: "pad", label: "a gamepad", engines: ["unreal"], instead: "Light games are played by finger, mouse and keys", words: /game.?pad|\bcontroller\b|oyun kolu/ },
+  { id: "pad", label: "a gamepad", engines: ["unreal", "web"], instead: "It is played by mouse and keys", words: /game.?pad|\bcontroller\b|oyun kolu/ },
 ];
 
 const BEFORE = /\b(no|not|without|never|non|don'?t want|isn'?t)( [\w'-]+){0,2} $/;

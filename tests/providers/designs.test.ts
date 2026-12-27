@@ -14,7 +14,7 @@ import { cubeGlb } from "../support/glb.js";
 const png = (mark: number) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(16, mark)]);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(16)]).toString("base64");
 
-let home: string, root: string, engine: ZoawuEngine, daemon: StartedDaemon, project: string, make: RunProgram, ran: string[][], thinks: (prompt: string) => string;
+let home: string, root: string, engine: ZoawuEngine, daemon: StartedDaemon, project: string, make: RunProgram, ran: string[][], thinks: (prompt: string) => string, artist: (prompt: string) => Promise<Buffer>;
 
 const ask = async (method: string, at: string, body?: object) => {
   const res = await fetch(`${daemon.url}/v1/projects/${project}${at}`, { method, headers: { authorization: `Bearer ${daemon.token}` }, ...(body && { body: JSON.stringify(body) }) });
@@ -36,7 +36,7 @@ beforeEach(async () => {
   mkdirSync(root);
   writeFileSync(path.join(root, "Game.uproject"), "{}");
   engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: false });
-  const services = testServices(engine, home, [{ id: "claude", name: "Claude", group: "mind", does: "Works.", get: "https://example.com", sends: "Your words.", probe: async () => ({ state: "ready" }) }]);
+  const services = testServices(engine, home, [{ id: "claude", name: "Claude", group: "mind", does: "Works.", get: "https://example.com", sends: "Your words.", probe: async () => ({ state: "ready" }) }, { id: "agy", name: "Antigravity", group: "make", does: "Draws.", get: "https://example.com", sends: "Your words.", probe: async () => ({ state: "ready" }) }]);
   thinks = () => "{}";
   services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt) => thinks(prompt)));
   ran = [];
@@ -46,7 +46,7 @@ beforeEach(async () => {
     if (exe.includes("pictures")) writeFileSync(after(args, "--output"), png(++pictures));
     else writeFileSync(args[1]!, cubeGlb());
   };
-  daemon = await startLocalDaemon({ homeDir: home, engine, services, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, make: (...all) => make(...all) } });
+  daemon = await startLocalDaemon({ homeDir: home, engine, services, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, make: (...all) => make(...all), artist: (_artist, prompt) => artist(prompt) } });
   project = engine.adoptProject({ name: "Designs", root_path: root, engine: { id: "unreal", version: "5.9" }, privacy: "hybrid-consent", budget: { currency: "USD", max_micros: 0 } }).project_id;
 });
 afterEach(async () => {
@@ -137,6 +137,92 @@ describe("a thing that is designed in Create", () => {
     await rests();
     expect(after(ran[1]!, "--prompt")).toMatch(/^An old iron lantern with four panes\./);
     expect((await design()).steps.at(-1).words).toBe("Eski bir fener");
+  });
+
+  const allow = (tool: string) => fetch(`${daemon.url}/v1/tools/${tool}/allow`, { method: "POST", headers: { authorization: `Bearer ${daemon.token}` }, body: JSON.stringify({ on: true }) });
+  const origin = (id: string) => JSON.parse(readFileSync(path.join(root, `Scans/${id}/source.json`), "utf8"));
+
+  it("becomes a model from words alone, in one go", async () => {
+    kit("pictures", "apache_2_0");
+    expect((await ask("POST", "/designs", { words: "A chest", size: 60, make: true })).json.error.message).toMatch(/Install Shapes/);
+    expect((await ask("GET", "/designs")).json.designs).toEqual([]);
+    kit("shapes", "mit");
+    const turns: unknown[] = [], plain = make;
+    make = async (...all) => {
+      turns.push((await design()).work.turn);
+      await plain(...all);
+    };
+    await ask("POST", "/designs", { words: "A chest", size: 60, make: true });
+    await rests();
+    expect(turns).toEqual([[1, 2], [2, 2]]);
+    expect((await design()).steps).toMatchObject([{ n: 1, free: true, by: ["pictures"], models: ["own_a-chest"] }]);
+    expect(after(ran[1]!, "--res")).toBe("1024");
+  });
+
+  it("lets a subscription draw only when it is on, and claims nothing for a release", async () => {
+    kit("shapes", "mit");
+    const asked: string[] = [];
+    artist = async (prompt) => (asked.push(prompt), png(7));
+    const wish = { words: "A chest", size: 60, make: true, artist: "agy" };
+    expect((await ask("POST", "/designs", wish)).json.error.code).toBe("TOOL_OFF");
+    expect((await ask("POST", "/designs", { ...wish, artist: "nobody" })).json.error.code).toBe("ARTIST_UNKNOWN");
+    expect(asked).toEqual([]);
+    await allow("agy");
+    await ask("POST", "/designs", wish);
+    await rests();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/run no commands[^]*A chest\. A single object/);
+    expect((await design()).steps).toMatchObject([{ own: false, free: false, by: ["Antigravity"], models: ["own_a-chest"] }]);
+    expect(origin("own_a-chest")).toMatchObject({ source: "own file", license: "unknown" });
+
+    // It has nothing left: this computer draws instead, when it can, and the picture says so.
+    artist = async () => { throw new Error("Antigravity did not draw it: its plan has no pictures left for now."); };
+    await ask("POST", "/designs/a-chest/draw", { artist: "agy" });
+    await expect.poll(async () => (await design()).work?.problem).toMatch(/no pictures left/);
+    kit("pictures", "apache_2_0");
+    await ask("POST", "/designs/a-chest/draw", { artist: "agy" });
+    await rests();
+    expect((await design()).steps.at(-1)).toMatchObject({ free: true, by: ["pictures"] });
+  });
+
+  it("never sends words away from a game that stays on this computer", async () => {
+    kit("shapes", "mit");
+    await allow("agy");
+    artist = async () => expect.unreachable();
+    const quiet = path.join(home, "quiet");
+    mkdirSync(quiet);
+    writeFileSync(path.join(quiet, "Quiet.uproject"), "{}");
+    project = engine.adoptProject({ name: "Quiet", root_path: quiet, engine: { id: "unreal", version: "5.9" }, privacy: "local-only", budget: { currency: "USD", max_micros: 0 } }).project_id;
+    expect((await ask("POST", "/designs", { words: "A chest", size: 60, artist: "agy" })).json.error.code).toBe("PROJECT_LOCAL");
+  });
+
+  it("takes a photo out of its background before the model, and keeps the photo", async () => {
+    kit("pictures", "apache_2_0", ["changes.gguf"]);
+    kit("shapes", "mit");
+    await ask("POST", "/designs", { words: "Car", size: 400, picture: JPEG, make: true });
+    await rests();
+    expect(after(ran[0]!, "--prompt")).toMatch(/^Show only the main object/);
+    expect((await design()).steps).toMatchObject([{ n: 1, own: true, models: [] }, { n: 2, from: 1, own: true, free: false, models: ["own_car"] }]);
+    // Whoever likes the photo as it is may say so.
+    await ask("POST", "/designs/car/shape", { from: 1, size: 400 });
+    await rests();
+    expect(ran).toHaveLength(3);
+  });
+
+  it("takes less detail when the card cannot hold the highest", async () => {
+    kit("shapes", "mit");
+    const plain = make;
+    make = async (exe, args, ...rest) => {
+      if (after(args, "--atlas") === "4096") {
+        ran.push(args);
+        throw new Error("out of memory");
+      }
+      await plain(exe, args, ...rest);
+    };
+    await ask("POST", "/designs", { words: "Vase", size: 30, picture: JPEG, make: true, detail: "best" });
+    await rests();
+    expect(ran.map((args) => after(args, "--atlas"))).toEqual(["4096", "2048"]);
+    expect((await design()).steps[0].models).toEqual(["own_vase"]);
   });
 
   it("says what stopped it, stops when asked, and does one thing at a time", async () => {

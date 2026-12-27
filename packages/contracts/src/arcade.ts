@@ -26,6 +26,8 @@ export const ArcadeDesignSchema = z.object({
   controls: z.string().trim().min(1).max(160),
   /** The score is what a round is about. A puzzle with levels may have none. */
   scored: z.boolean(),
+  /** So many levels one after another, each opened by the one before. Without it, every round is the same endless game. */
+  levels: z.number().int().min(2).max(60).optional(),
   /** Drawn in big square points. */
   pixel: z.boolean(),
   colors: z.object({ back: HexColorSchema, ink: HexColorSchema, accent: HexColorSchema, onAccent: HexColorSchema, main: HexColorSchema, second: HexColorSchema, good: HexColorSchema, bad: HexColorSchema }),
@@ -38,6 +40,10 @@ export const ArcadeDesignSchema = z.object({
   /** Small aims over many rounds: reached when `stat` was counted so often. */
   goals: z.array(z.object({ say: z.string().trim().min(1).max(60), stat: z.string().regex(/^[a-z][a-z0-9-]*$/), count: z.number().int().min(1).max(100_000) })).max(9),
   /** What the screens around the game say, in its language. */
-  words: z.object({ play: Word, again: Word, go: Word, paused: Word, won: Word, lost: Word, best: Word, record: Word, level: Word, sound: Word }),
+  words: z.object({ play: Word, again: Word, go: Word, paused: Word, won: Word, lost: Word, best: Word, record: Word, level: Word, sound: Word,
+    // Games that were written before the menu have none of these.
+    levels: Word.default("Levels"), next: Word.default("Next level"), restart: Word.default("Start over"), home: Word.default("Menu"), back: Word.default("Back"),
+    settings: Word.default("Settings"), music: Word.default("Music"), effects: Word.default("Sounds"), vibration: Word.default("Vibration"), calm: Word.default("Less shaking"), full: Word.default("Full screen"),
+  }),
 });
 export type ArcadeDesign = z.infer<typeof ArcadeDesignSchema>;

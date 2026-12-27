@@ -16,7 +16,7 @@ Bu tablo koddaki listenin aynısıdır (`features.ts`). "Evet" yalnızca o yolda
 | Yakın dövüş, yapı kurma, hayatta kalma, seviye atlama | hayır | basit | hayır |
 | Kar, çöl, şehir, orman | hayır (tropik, kuzey, Akdeniz kıyısı) | çizilmiş arka plan | hayır |
 | Oyunun ortasında kayıt | hayır | evet | hayır |
-| Oyun kolu | evet | hayır | hayır |
+| Oyun kolu | evet | evet | hayır |
 | Birlikte oynama, konsol, iOS uygulaması, sanal gerçeklik, satın alma | hayır | hayır | hayır |
 
 ## Sinematik, AAA'ya yakın oyun
@@ -29,7 +29,7 @@ Bu tablo koddaki listenin aynısıdır (`features.ts`). "Evet" yalnızca o yolda
 | Hareket | Epic örnekleri, ücretsiz paketler | Yürüme ve durma yeterli; konuşma jesti az |
 | Mekân | Ada; üç doğa: tropik, kuzey (köknar, çakıl), Akdeniz (zeytinlik, kiremit) | Kuzey ve Akdeniz kuruldu ve resimle bakıldı, görev denemesi yalnız tropikte yapıldı. Şehir, kar, çöl için paket ve tarif gerekir |
 | Eşya | Paketler, taramalar, Blender | Sık görülen şeyler için yeterli |
-| Özel 3D model (yazıdan ya da resimden) | Z-Image Turbo, FLUX.2 klein (resmi değiştirir) ve TRELLIS.2 bilgisayarda; Meshy kendi anahtarınla | Gerçek programlarla üç nesnede denendi, model başına 9 ile 14 dakika; Unreal görevinde henüz denenmedi. Meshy denenmedi |
+| Özel 3D model (yazıdan ya da resimden) | Z-Image Turbo, FLUX.2 klein (resmi değiştirir) ve TRELLIS.2 bilgisayarda; Meshy kendi anahtarınla | Gerçek programlarla beş nesnede denendi, dördü iyi çıktı; model başına 8 ile 14 dakika, en ince ayarda yaklaşık 32; Unreal görevinde henüz denenmedi. Meshy denenmedi |
 | Ses | VoxCPM2 (Apache-2.0, ticari yayına uygun) ya da eski ses programı (ticari değil) | VoxCPM2 yazıldı; gerçek programla **henüz denenmedi** |
 | Müzik | ACE-Step 1.5 (MIT) | Var; kalitesini kulakla değerlendiren olmadı |
 | Ses efekti | Hazır paketler (28 ses); tuzak ve şalterlere özel ses için MOSS-SoundEffect 2 | Üretici yazıldı; gerçek programla **henüz denenmedi** |
@@ -50,7 +50,7 @@ Bu tablo koddaki listenin aynısıdır (`features.ts`). "Evet" yalnızca o yolda
 
 ## Bu bilgisayar sınıfının sınırı
 
-TRELLIS.2'nin asıl sürümü 24 GB ekran belleği ister. Zoawu, 8 GB'lık kartlar için küçültülmüş sürümünü kullanır; bu bilgisayarda bir model ince ayarda (1024) 9 ile 14 dakika sürer ve yaklaşık 300 bin üçgen taşır. Step1X-3D (yaklaşık 27 GB) sığmaz, Hunyuan3D'nin lisansı bazı ülkeleri dışarıda bırakır. Yerel sonuç yetmezse yol, kendi anahtarınla kullanacağın ücretli bir servistir. Ayrıntı: [providers.md](../providers.md).
+TRELLIS.2'nin asıl sürümü 24 GB ekran belleği ister. Zoawu, 8 GB'lık kartlar için küçültülmüş sürümünü kullanır; bu bilgisayarda bir model 1024 ayarında 8 ile 14 dakika sürer ve yaklaşık 300 bin üçgen taşır; iki kat adım ve dört kat büyük dokuyla yaklaşık 32 dakika. 1536 ayarı bir saatte bitmedi, bu yüzden kullanılmıyor. Step1X-3D (yaklaşık 27 GB) sığmaz, Hunyuan3D'nin lisansı bazı ülkeleri dışarıda bırakır. Yerel sonuç yetmezse yol, kendi anahtarınla kullanacağın ücretli bir servistir. Ayrıntı: [providers.md](../providers.md).
 
 ## Neler eklenebilir?
 
@@ -69,10 +69,10 @@ Yeni araç eklemek iki kayıt ister: `packages/engine-adapters/src/tools.ts` iç
 - Kendi kendini oynayan oyuncu görevin **kazanılabildiğini** gösterir; eğlenceli ya da güzel olduğunu göstermez.
 - Paketlenmiş oyun yalnızca yapıldığı bilgisayarda ve yalnızca doğrudan yolla denendi.
 - Kare hızı 60'ı her an tutmaz. 1280×720 ve üç kat hızda son denemeler saniyede 63 ile 74 kare verdi, ama en yavaş yüz karede biri 23 ile 31 milisaniye sürdü. Gerçek hızda, Full HD ölçümü yazıldı, henüz çalıştırılmadı.
-- Hafif oyun yolunda bir modelin yazdığı oyun canlı denenmedi.
+- Hafif oyun yolunda bir modelin yazdığı iki oyun canlı denendi (2D ve 3D). İkisini de yalnızca kendi oyuncuları oynadı; Android dosyaları gerçek telefonda çalıştırılmadı.
 - VoxCPM2 ve MOSS-SoundEffect 2 ile konuşan kod yalnızca yerlerine geçen deneme programlarıyla sınandı. Üretilen sesler henüz dinlenmedi.
-- Sözle yapılan 3D modeller yalnızca üç nesnede, gözle değerlendirildi. Resimde görünmeyen yüzler uydurulur, renkli cam siyah çıkabilir.
+- Sözle yapılan 3D modeller yalnızca beş nesnede, gözle değerlendirildi. Resimde görünmeyen yüzler uydurulur, renkli cam siyah çıkabilir.
 
 ## Geliştirirken kullanılan, üründe olmayan araçlar
 
-Antigravity ve Ruflo, Zoawu'nun kendisi geliştirilirken kullanılır. Zoawu bir oyun yaparken bunları çağırmaz. Codex her iki yerde de vardır.
+Ruflo, Zoawu'nun kendisi geliştirilirken kullanılır. Zoawu bir oyun yaparken onu çağırmaz. Codex ve Antigravity her iki yerde de vardır: Tools odasında açılırlarsa Create için resim çizerler.

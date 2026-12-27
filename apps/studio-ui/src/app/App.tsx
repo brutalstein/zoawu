@@ -29,7 +29,7 @@ import { latestRevisions, useThumb } from "../shared/parts";
 import { SeasonPicker, useSeason, Weather } from "../season/Season";
 import { Start } from "./Start";
 import { Story } from "../game/Story";
-import { mindsOf, ToolsRoom, useTools } from "./Tools";
+import { artistsOf, mindsOf, ToolsRoom, useTools } from "./Tools";
 import { World } from "../world/World";
 import { Sign } from "../shared/Sign";
 
@@ -327,6 +327,7 @@ export function App() {
               refresh={refresh}
               notify={setNotice}
               minds={minds}
+              artists={artistsOf(desk.tools, ready.project.privacy)}
               picked={ready.toolset?.picks.writing}
               open={openIn}
             />

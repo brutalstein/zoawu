@@ -30,8 +30,8 @@ flowchart TD
 
 | Konu | Hazır gelen |
 |---|---|
-| Ekranlar | Başlık, puan, can, duraklatma, bitiş, en iyi puan |
-| Girdi | Dokunma, sürükleme, kaydırma, klavye, telefonda başparmak düğmeleri |
+| Ekranlar | Resimli giriş ekranı, bölüm seçimi (yıldız ve kilit), ayarlar (müzik, ses, titreşim, sarsıntı, tam ekran), duraklatma, bitiş, en iyi puan |
+| Girdi | Dokunma, sürükleme, kaydırma, klavye, fare, oyun kolu; telefonda başparmak düğmeleri ve geri tuşu |
 | 2D | Phaser 4; basit ya da gerçek fizik (Matter) |
 | 3D | three.js; hazır şekiller, gölge, gerçek fizik (cannon-es) |
 | Resim | Microsoft Fluent Emoji'den 1.584 adlandırılmış resim, dokuz tür katmanlı manzara |
@@ -49,6 +49,7 @@ Tür tarifleri tek dokunuş, sonsuz koşu, platform, eşleştirme, kule savunma,
 - Bitince sıfırdan başlıyor mu?
 - Kareler zamanında geliyor mu? Telefon denemesinde işlemci dört kat yavaşlatılır. Yirmi kareden biri telefonda 40, bilgisayarda 28 milisaniyeyi aşarsa hata sayılır.
 - Sahnede 2.500'den çok nesne birikiyor mu?
+- Bölümlü oyunda her bölüm kazanılabiliyor mu? Oyunun kendi oyuncusu bütün bölümleri oynar (12'den çoksa baştan sona yayılmış 12'sini). Kazanamadığı bölüm adıyla hata sayılır ve modele geri gider.
 
 ## Sanal telefon ve canlı değişiklik
 
@@ -61,6 +62,6 @@ Tür tarifleri tek dokunuş, sonsuz koşu, platform, eşleştirme, kule savunma,
 
 ## Ne kadar kanıtlı?
 
-Hafif oyunun yapamadığı bir şey istersen (birlikte oynama, reklam, satın alma, iPhone uygulaması, oyun kolu) sohbet bunu baştan söyler ve oyun onsuz yazılır.
+Hafif oyunun yapamadığı bir şey istersen (birlikte oynama, reklam, satın alma, iPhone uygulaması) sohbet bunu baştan söyler ve oyun onsuz yazılır.
 
-Bu yol, küçük örnek oyunlarla otomatik testlerden geçer; Android uygulaması testte gerçekten derlenir ve imzalanır. **Bir modelin bu yolla yazdığı oyun henüz canlı denenip değerlendirilmedi.**
+Bu yol, küçük örnek oyunlarla otomatik testlerden geçer; Android uygulaması testte gerçekten derlenir ve imzalanır. 27 Aralık 2026'da iki tam oyun birer cümleden canlı yapıldı: *Fox in Bloom* (2D platform, 10 bölüm, Claude yazdı) ve *Cloudglass* (3D bilye, 8 bölüm, Codex yazdı). İkisinde de oyunun kendi oyuncusu bütün bölümleri kazandı; web sayfası, Windows programı ve imzalı Android dosyaları çıktı. Kayıt: [light-games.json](../evidence/light-games.json), resimler: [galeri](../evidence/gallery/README.md#light-games). **Android dosyaları gerçek bir telefonda henüz çalıştırılmadı; oyunları kendi oyuncularından başka kimse sonuna kadar oynamadı.**

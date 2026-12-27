@@ -16,9 +16,12 @@ const REPAIRS = 2;
 
 const EditSchema = z.object({ find: z.string().min(1), put: z.string() });
 export type Edit = z.infer<typeof EditSchema>;
+/** The words that old games do without must come from whoever writes: a default would put English into a game of another language. */
+const { words } = ArcadeDesignSchema.shape;
+const DesignSchema = ArcadeDesignSchema.extend({ words: z.object(Object.fromEntries(Object.entries(words.shape).map(([key, word]) => [key, word instanceof z.ZodDefault ? word.unwrap() : word]))) as unknown as typeof words });
 const ChangeSchema = z.object({
   edits: z.array(EditSchema).max(40).describe("Replacements in the script, in order. `find` is copied from it letter by letter and stands in it exactly once."),
-  design: ArcadeDesignSchema.partial().nullable().describe("Only what changes in the design, or null"),
+  design: DesignSchema.partial().nullable().describe("Only what changes in the design, or null"),
 });
 
 export const LIGHT: Openness = {
@@ -30,7 +33,7 @@ export const LIGHT: Openness = {
 /** What the script has to work with. The shell keeps every promise made here: templates/web-game/shell.js. */
 const RULES = `You make small games that people cannot put down, at the level of the best studios for light games. You write one JavaScript file for a shell that is already there.
 
-THE SHELL gives: title screen, score, level, hearts, pause, end screen with best score, sound button, music, and any screen size. Never draw those yourself, and write no words that the shell already shows.
+THE SHELL gives: title screen with a menu, settings, choice of levels, score, level, hearts, pause, end screen with best score and stars, sound button, music, full screen, gamepad (it holds the same keys), and any screen size. Never draw those yourself, and write no words that the shell already shows.
 Your file calls Zoawu.game({ gravity, create, update, bot }) once. create(...) runs anew for every round, so set every variable of the round there. No import, no network, no files, no HTML, no localStorage, no timers of the browser: Z.every and Z.after do that.
 
 Z, for every game:
@@ -38,7 +41,8 @@ Z, for every game:
 - Z.colors.back/ink/accent/main/second/good/bad as "#rrggbb"; Z.color("accent") as a number.
 - Z.on("tap"|"press"|"release"|"move", (x,y)=>…), Z.on("drag", (dx,dy,x,y)=>…), Z.on("swipe", (dir)=>…) with "left" "right" "up" "down", Z.on("key"|"keyup", (name)=>…). Names of keys: left right up down action other (arrows or WASD, Space, X). Z.keys.left and so on while held. Z.pointer {x,y,down}. Z.pad(["left","right","action"]) shows thumb buttons on phones for them.
   EVERY game must work wholly by finger AND wholly by keys or mouse.
-- Z.add(points), Z.tell({score, level, lives}), Z.win(), Z.lose() end the round. Z.say(text) shows a short line. Z.best.
+- Z.add(points), Z.tell({score, level, lives}). Z.win(stars), Z.lose() end the round.
+- With "levels": n in the design, the game has n levels: Z.stage says which one is played (1 to n), Z.win(1 to 3 stars) opens the next. Lay out each level from Z.stage by hand or by a rule that never repeats itself: every one can be won in 30 to 90 seconds, each brings something the ones before had not, the last is the great one. Say in a word at the start what is new. Stars are for skill, never for luck. Z.say(text) shows a short line. Z.best.
 - Z.sound(name, pitch): ${ARCADE_READY_SOUNDS.join(" ")}. Z.tone(n) plays the n-th tone of the scale. Sounds and music share one key, so n counting up is a melody that fits. Music grows by itself with the round; Z.heat(0..1) lifts it at once for a big moment. Z.pulse goes from 1 to 0 with each beat: let scenery and pickups breathe with it.
   Optional design.sounds: up to six {id, caption (English), seconds (0.2–3), fallback (a ready name)}. Use Z.sound(id); the fallback plays until its take is made.
 - Z.streak() one more in a row: it sounds a tone higher each time, shows ×2, ×3… and answers what a point is worth now; Z.streak(0) breaks it.
@@ -46,7 +50,7 @@ Z, for every game:
 - Feel: Z.squash(thing, 0.25), Z.freeze(ms) for a blow, Z.slow(to, seconds) for a great moment, Z.flash(color), Z.shake(strength), Z.buzz(ms).
 - Z.count(stat, n) for the goals of the design. They last over rounds.
 - Z.random(),  Z.between(a,b), Z.pick(list), Z.save(key,value), Z.load(key).
-- bot(Z) is the game's own player and is asked twelve times a second. It returns what a hand would do now: {tap:[x,y]}, {press:[x,y]} to hold and move, {press:false} to let go, {move:[x,y]}, {drag:[x1,y1,x2,y2]}, {swipe:"left"}, {key:"action"}, {hold:["right"]}, or {}. It must play well enough to score within ten seconds and to come far in thirty. The game is tested with it.
+- bot(Z) is the game's own player and is asked twelve times a second. It returns what a hand would do now: {tap:[x,y]}, {press:[x,y]} to hold and move, {press:false} to let go, {move:[x,y]}, {drag:[x1,y1,x2,y2]}, {swipe:"left"}, {key:"action"}, {hold:["right"]}, or {}. It must play well enough to score within ten seconds and to come far in thirty. The game is tested with it, and with levels it must win every single one, so teach it whatever a later level brings.
 
 2d (Phaser 4, arcade physics): create(scene, Z), update(scene, Z, dt), dt in seconds. gravity is the pull downwards for bodies.
 - Z.picture(name, w, h, (c,w,h)=>…) paints a texture once with a canvas 2D context; then Z.image(x,y,name) or Z.body(x,y,name) (with physics) places it. They come with a scale of Z.k: for another size use setScale(Z.k * s), and in tweens scale: Z.k * s. Paint with form: rounded shapes, light from above, a darker rim, eyes that look. Never plain rectangles and circles alone.
@@ -65,7 +69,7 @@ WHAT MAKES IT GOOD, and what it is judged by:
 - The picture is composed: a background with depth in two or three layers that move or breathe, a clear difference between what helps, what harms and what is only scenery, never by colour alone. Nothing important under a finger or outside the picture.
 - Clean work: what left the picture is destroyed or used again; movement by dt, the same at 30 and 240 pictures a second; no endless loops.`;
 
-const DESIGN = `The design: colors that fit together with strong contrast between back and the things played with; ink readable on back, onAccent readable on accent. shape portrait for what one thumb plays, landscape for what needs width. words and all texts in the language of the wish. If the wish gives no title, find a short, original one; never the name or the figures of an existing game. art: names from Microsoft's Fluent emoji set in English with hyphens (fox, gem-stone, rocket, red-apple), only those that the script shows. goals: 3 to 6 small aims over many rounds, the first reached in the first round; the script counts them. Keep players by a good game, never by tricks: no fake timers, no guilt, no chance that is sold.`;
+const DESIGN = `The design: colors that fit together with strong contrast between back and the things played with; ink readable on back, onAccent readable on accent. shape portrait for what one thumb plays, landscape for what needs width. words and all texts in the language of the wish. If the wish gives no title, find a short, original one; never the name or the figures of an existing game. art: names from Microsoft's Fluent emoji set in English with hyphens (fox, gem-stone, rocket, red-apple), only those that the script shows. levels: 6 to 30 when the game is one of levels, stages, courses or puzzles, else leave it out; an endless game has none. The first three names in art stand large on the title screen: put the hero first or second. goals: 3 to 6 small aims over many rounds, the first reached in the first round; the script counts them. Keep players by a good game, never by tricks: no fake timers, no guilt, no chance that is sold.`;
 
 /** The script with its replacements, or what does not fit. */
 export function edited(code: string, edits: readonly Edit[]): { code: string; wrong: string[] } {
@@ -90,6 +94,7 @@ export async function codeProblems({ code, design }: ArcadeGame): Promise<string
     ...unknownArt(design.art),
     ...design.art.filter((name) => !code.includes(name)).map((name) => `"${name}" is in the art of the design, but the script never shows it.`),
     ...design.goals.filter(({ stat }) => !new RegExp(`Z\\.count\\(\\s*["'\`]${stat}["'\`]`).test(code)).map(({ stat }) => `The goal "${stat}" is never counted with Z.count("${stat}").`),
+    ...(design.levels && !/\bZ\s*\.\s*stage\b/.test(code) ? ["The design has levels, but the script never asks Z.stage which one is played."] : []),
     ...(/\bupdate\b/.test(code) ? [] : ["There is no update."]),
   ];
 }
@@ -111,7 +116,7 @@ const shown = ({ design, code }: ArcadeGame) => `The design:\n${JSON.stringify(d
 export async function writeArcade(services: LocalRuntimeServices, mind: MindChoice, wish: string, input: ArcadeAsk): Promise<ArcadeGame> {
   const ask = asker(services, mind, input);
   const known = recipesFor(wish);
-  const game = await ask(z.object({ design: ArcadeDesignSchema, code: z.string().min(200) }), `${DESIGN}\n\nThe wish:\n${wish}${leaveOut(wish, "web")}${known.length ? `\n\nWhat is known to work in such games. Take what fits the wish, and add one idea of your own that nobody has seen:\n${known.map((r) => `- ${r.kind}: ${r.how}`).join("\n")}` : ""}\n\nThink first about what makes exactly this game a pleasure, then write the design and the whole script.`, "Writes the game");
+  const game = await ask(z.object({ design: DesignSchema, code: z.string().min(200) }), `${DESIGN}\n\nThe wish:\n${wish}${leaveOut(wish, "web")}${known.length ? `\n\nWhat is known to work in such games. Take what fits the wish, and add one idea of your own that nobody has seen:\n${known.map((r) => `- ${r.kind}: ${r.how}`).join("\n")}` : ""}\n\nThink first about what makes exactly this game a pleasure, then write the design and the whole script.`, "Writes the game");
   return sound(ask, game, input);
 }
 

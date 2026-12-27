@@ -303,7 +303,7 @@ export function Arcade(props: ArcadeProps) {
         <div className="arcade-fit">
           <div className="arcade-device" data-on={shown} data-shape={design.shape}>
             {page ? (
-              <iframe key={`${preview?.version}-${round}-${shown}`} ref={frame} name={`zoawu:${[shown === "phone" && "touch", plays.current && "go"].filter(Boolean).join()}`} title={design.title} sandbox="allow-scripts" allow="autoplay; fullscreen" srcDoc={page} />
+              <iframe key={`${preview?.version}-${round}-${shown}`} ref={frame} name={`zoawu:${[shown === "phone" && "touch", plays.current && "go"].filter(Boolean).join()}`} title={design.title} sandbox="allow-scripts" allow="autoplay; fullscreen; gamepad" srcDoc={page} />
             ) : (
               <>
                 <span className="only-heard" role="status">Loading game preview</span>

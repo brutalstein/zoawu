@@ -59,9 +59,12 @@ const held = new Promise<void>((resolve) => (drawn = resolve));
 /** The programs of the kits: a picture that waits for the test, and a cube. */
 const masks: Buffer[] = [];
 let shape = cubeGlb();
-const make: RunProgram = async (exe, args) => {
+let shaped: Promise<void> | undefined;
+const make: RunProgram = async (exe, args, _signal, hear) => {
   if (args.includes("--mask")) masks.push(readFileSync(args[args.indexOf("--mask") + 1]!));
   if (exe.includes("pictures")) return held.then(() => writeFileSync(args.at(-1)!, picture));
+  for (const line of ["[3/6] sparse-structure flow + decode", "[4/7] shape SLAT flow", "quantized @res1024 -> quantized", "      [flow] [##########..........]  6/12   40.1s  ~40s left"]) hear?.(line);
+  await shaped;
   writeFileSync(args[1]!, shape);
 };
 
@@ -268,6 +271,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.getByLabel("What it is").fill("An old brass diving helmet, dented");
     await page.getByLabel("Longest side").fill("45");
     await shot("design-new");
+    expect(await page.getByRole("button", { name: "Make the model" }).isEnabled()).toBe(true);
     await page.getByRole("button", { name: "Draw it" }).click();
     const pictures = page.getByRole("list", { name: "Pictures" }).getByRole("listitem");
     await pictures.first().waitFor();
@@ -289,7 +293,20 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     expect(masks).toHaveLength(1);
     expect([masks[0]!.readUInt32BE(16), masks[0]!.readUInt32BE(20)]).toEqual([1024, 1024]);
 
+    // While it is made, the stage says what is done and how far it is, and the picture stays a click away.
+    let ready!: () => void;
+    shaped = new Promise((resolve) => (ready = resolve));
     await page.getByRole("button", { name: "Make the model" }).click();
+    await page.getByText("Works out the fine shape").waitFor();
+    const bar = page.getByRole("progressbar", { name: "How far it is" });
+    const percent = Number(await bar.getAttribute("aria-valuenow"));
+    expect(percent).toBeGreaterThan(10);
+    expect(percent).toBeLessThan(40);
+    if (process.env.ZOAWU_SHOTS) await page.waitForTimeout(2500);
+    await shot("design-making");
+    await page.getByRole("radio", { name: "Picture", exact: true }).check({ force: true });
+    await bar.waitFor({ state: "detached" });
+    ready();
     await page.getByRole("region", { name: "3D view" }).waitFor();
     await page.getByText(/^\d+ × \d+ × 45 cm$/).waitFor();
     await page.getByLabel("Keep its proportions").uncheck();

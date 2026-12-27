@@ -1,6 +1,6 @@
 import type { Project } from "@zoawu/contracts";
 import { SafeIdSchema } from "@zoawu/contracts";
-import { ChangeSchema, NewDesignSchema, ShapeSchema, SizeSchema, type Designs, type Phrase } from "../library/designs.js";
+import { ChangeSchema, NewDesignSchema, ShapeSchema, SizeSchema, type Designs, type Draws, type Phrase } from "../library/designs.js";
 import type { MindChoice } from "../runtime/minds.js";
 import { mindOf, readJsonBody, sendFile, sendJson } from "../server/http.js";
 import type { Route } from "./rooms.js";
@@ -11,7 +11,7 @@ const ADDRESS = /^\/v1\/projects\/([^/]+)\/designs(?:\/([a-z0-9-]{1,60})(?:\/([a
  * `/v1/projects/<project>/designs`: what is being designed, and a new one. Below one of them: `/draw` (another picture), `/change`
  * (one of its pictures), `/shape` (a model of a picture), `/size` (of a model), `/stop`, and `/pictures/<n>`.
  */
-export const designRoute = (designs: Designs, projectOf: (id: string) => Project, phrase: (mind: MindChoice, project: Project) => Phrase): Route => async (req, res, url) => {
+export const designRoute = (designs: Designs, projectOf: (id: string) => Project, phrase: (mind: MindChoice, project: Project) => Phrase, artistOf: (tool: string, project: Project) => Draws): Route => async (req, res, url) => {
   const [, projectId, id, action = "", n] = ADDRESS.exec(url.pathname) ?? [];
   if (!projectId) return false;
   SafeIdSchema.parse(projectId);
@@ -31,13 +31,15 @@ export const designRoute = (designs: Designs, projectOf: (id: string) => Project
   const body = await readJsonBody(req);
   // Nobody has to have a mind for it: without one the words go as they are.
   const words = body.tool === undefined ? undefined : phrase(mindOf(body), project);
+  // Without a name, this computer draws.
+  const artist = typeof body.artist === "string" && body.picture === undefined ? artistOf(body.artist, project) : undefined;
   if (!id) {
-    const made = designs.create(projectId, NewDesignSchema.parse(body), words);
+    const made = designs.create(projectId, NewDesignSchema.parse(body), words, artist);
     return answer(201, now(made));
   }
   switch (action) {
     case "draw":
-      designs.draw(projectId, id, words);
+      designs.draw(projectId, id, words, artist);
       return answer(202, now());
     case "change":
       designs.change(projectId, id, ChangeSchema.parse(body), words);

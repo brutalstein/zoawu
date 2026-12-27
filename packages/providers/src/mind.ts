@@ -12,6 +12,39 @@ import {
   type ProviderSubmitRequest,
 } from "@zoawu/provider-sdk";
 
+type Json = Record<string, unknown>;
+const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+const optional = (schema: Json, key: string) => !(Array.isArray(schema.required) && schema.required.includes(key));
+
+/** The schema with no field that may be missing: what was optional is null instead. */
+export function allAsked(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(allAsked);
+  if (!isJson(schema)) return schema;
+  const { properties, ...rest } = schema;
+  const out = Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, ["enum", "const", "default", "examples", "required"].includes(key) ? value : allAsked(value)]));
+  if (!isJson(properties)) return out;
+  const fields = Object.entries(properties).map(([key, field]) => [key, optional(schema, key) ? { anyOf: [allAsked(field), { type: "null" }] } : allAsked(field)]);
+  return { ...out, properties: Object.fromEntries(fields), required: Object.keys(properties) };
+}
+
+/** An answer to `allAsked(schema)` as one to `schema`: a null where a field may be missing means that it is. */
+export function onlyGiven(answer: unknown, ...schemas: unknown[]): unknown {
+  const ways: Json[] = [];
+  const open = (schema: unknown) => {
+    if (!isJson(schema)) return;
+    ways.push(schema);
+    for (const key of ["anyOf", "oneOf", "allOf"]) if (Array.isArray(schema[key])) schema[key].forEach(open);
+  };
+  schemas.forEach(open);
+  if (Array.isArray(answer)) return answer.map((item) => onlyGiven(item, ...ways.map((way) => way.items)));
+  if (!isJson(answer)) return answer;
+  return Object.fromEntries(Object.entries(answer).flatMap(([key, value]) => {
+    const owners = ways.filter((way) => isJson(way.properties) && key in way.properties);
+    if (value === null && owners.some((way) => optional(way, key))) return [];
+    return [[key, onlyGiven(value, ...owners.map((way) => (way.properties as Json)[key]))]];
+  }));
+}
+
 /** Asks one program one question. Tests answer in its place. */
 export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; used?: ((tokens: TokenUse) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
 
@@ -24,7 +57,7 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, used, sign
   }
   const folder = mkdtempSync(path.join(os.tmpdir(), "zoawu-mind-"));
   try {
-    const ask = { schema: JSON.stringify(schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick, pictures: pictures.map((_, i) => path.join(folder, `picture-${i + 1}.jpg`)) };
+    const ask = { schema: JSON.stringify(mind.wantsAll ? allAsked(schema) : schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick, pictures: pictures.map((_, i) => path.join(folder, `picture-${i + 1}.jpg`)) };
     writeFileSync(ask.schemaFile, ask.schema);
     pictures.forEach((bytes, i) => writeFileSync(ask.pictures[i]!, bytes));
     let [rest, soFar] = ["", ""];
@@ -43,7 +76,12 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, used, sign
       const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no use left for now" : /\b503\b|overloaded/i.test(err + out) ? "its service is busy" : ok ? "it gave no answer" : "it stopped";
       throw new ProviderAdapterError("transient", `${mind.tool} did not answer: ${reason}.`, true);
     }
-    return answer;
+    if (!mind.wantsAll) return answer;
+    try {
+      return JSON.stringify(onlyGiven(JSON.parse(answer), schema));
+    } catch {
+      return answer; // whoever asked says what is wrong with it
+    }
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); // a program that was stopped still holds it for a moment
   }
