@@ -59,8 +59,7 @@ TRELLIS.2'nin asıl sürümü 24 GB ekran belleği ister. Zoawu, 8 GB'lık kartl
 1. Şehir ve soğuk iklim için mekân tarifleri.
 2. Daha çok baş, saç ve kıyafet.
 3. Kavram çizimi ve doku üretimi.
-4. Hafif oyunlar için tarif edilen ses efekti.
-5. Araç sürme.
+4. Araç sürme.
 
 Yeni araç eklemek iki kayıt ister: `packages/engine-adapters/src/tools.ts` içinde aracın kendisi, `packages/core/src/orchestration/toolset.ts` içinde hangi işe ne kadar uyduğu. Seçim ve Araçlar odası gerisini kendisi yapar. Aracı işe bağlayan kod ayrıca yazılır.
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, type Stats } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { launch, MINDS, run, withoutPaidKeys } from "./tools.js";
@@ -77,14 +77,15 @@ export function pictureIn(folders: readonly string[], now = Date.now()): string 
     }
     const found = names
       .filter((name) => /\.(png|jpe?g)$/i.test(name))
-      .map((name) => ({ file: path.join(folder, name), ...pick(statSync(path.join(folder, name))) }))
+      .map((name) => ({ file: path.join(folder, name), ...pick(statSync(path.join(folder, name), { throwIfNoEntry: false })) }))
       .filter(({ size, at }) => size > 0 && now - at > 500)
       .sort((a, b) => b.at - a.at)[0];
     if (found) return found.file;
   }
   return undefined;
 }
-const pick = ({ size, mtimeMs }: { size: number; mtimeMs: number }) => ({ size, at: mtimeMs });
+/** One that went between the two looks counts as empty. */
+const pick = (info: Stats | undefined) => ({ size: info?.size ?? 0, at: info?.mtimeMs ?? 0 });
 
 const LOOK_MS = 1000;
 /** Has one picture drawn by a subscription. It runs in an empty folder of its own, and without the keys that would cost money. */
@@ -111,7 +112,7 @@ export async function drawnBy(artist: Artist, prompt: string, signal: AbortSigna
       await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
       signal.throwIfAborted();
     }
-    const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no pictures left for now" : full ? "its servers are full just now, try again later" : ok ? "no picture came" : "it stopped";
+    const reason = /(?:usage|rate|hit your|daily|weekly|plan)[\s\w-]{0,20}limit|limit (?:reached|exceeded)|quota|\b429\b/i.test(err + out) ? "its plan has no pictures left for now" : full ? "its servers are full just now, try again later" : ok ? "no picture came" : "it stopped";
     throw new Error(`${name} did not draw it: ${reason}.`);
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); // a program that was stopped still holds it for a moment

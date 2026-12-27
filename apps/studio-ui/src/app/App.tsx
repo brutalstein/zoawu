@@ -116,8 +116,11 @@ export function App() {
   }, [ollama]);
 
   const heard = useRef<{ id: string; events: JobEventItem[] }>({ id: "", events: [] });
+  const asked = useRef({ id: "", last: 0, shown: 0 });
   const refresh = useCallback(async () => {
     if (!projectId) return;
+    asked.current.id = projectId;
+    const mine = ++asked.current.last;
     // The history only grows, so only what is new is asked for.
     const before = heard.current.id === projectId ? heard.current.events : [];
     try {
@@ -128,6 +131,9 @@ export function App() {
         studioApi.listEvents(before.at(-1)?.cursor ?? 0, projectId),
         studioApi.listBible(projectId),
       ]);
+      // A slow answer must not take the place of a newer one, or of the game that was opened since.
+      if (asked.current.id !== projectId || mine < asked.current.shown) return;
+      asked.current.shown = mine;
       const all = [...before, ...events.events];
       heard.current = { id: projectId, events: all };
       setData({

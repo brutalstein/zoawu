@@ -189,6 +189,16 @@ describe("the way of a light game", () => {
     expect(() => arcade.picture("p", "../state.json")).toThrow("no such picture");
   });
 
+  it("shows the picture of a level further on, and has it looked at", async () => {
+    const further = "computer-6-play-level-8";
+    const { arcade, hands } = make({ play: vi.fn(async () => ({ ...holds, pictures: [...holds.pictures, { name: further, jpeg: Buffer.from([8]) }] })) });
+    await arcade.wish("p", { ask: "A frog that jumps", mind });
+    await arcade.answered("p", []);
+    expect(arcade.pictures("p")).toContain(`${further}.jpg`);
+    expect(arcade.picture("p", `${further}.jpg`).bytes).toEqual(Buffer.from([8]));
+    expect(hands.change.mock.calls[0]![2]).toContain(further);
+  });
+
   it("has faults put right until it holds, and says so when it does not", async () => {
     let tries = 0;
     const { arcade, hands } = make({ ask: vi.fn(async () => []), play: vi.fn(async () => (++tries < 3 ? breaks("On a phone: it fell") : holds)), change: vi.fn<ArcadeHands["change"]>(async (_, old, why) => why.includes("it fell") ? say(`${tries}`) : old) });
@@ -380,6 +390,20 @@ describe("the way of a light game", () => {
     expect(again.state("p")).toMatchObject({ design: made, problem: expect.stringContaining("cannot be read") });
     await again.tune("p", { title: "Still here" });
     expect(make().arcade.state("p").design?.title).toBe("Still here");
+  });
+
+  it("stays open and says so when nothing of the game can be read any more", async () => {
+    const { arcade } = make();
+    await arcade.wish("p", { ask: "A frog that jumps", mind });
+    await arcade.answered("p", []);
+    for (const file of ["game.json", "design.json"]) writeFileSync(path.join(root, "arcade", file), "{");
+    writeFileSync(path.join(root, "arcade", "state.json"), JSON.stringify({ state: {}, version: 3 }));
+    const { arcade: again } = make();
+    expect(again.state("p")).toMatchObject({ design: undefined, files: [], problem: expect.stringContaining("makes a new game in their place") });
+    await expect(again.page("p")).rejects.toThrow("no game here yet");
+    await again.wish("p", { ask: "A frog that jumps", mind });
+    await again.answered("p", []);
+    expect(again.state("p")).toMatchObject({ problem: null, design: { title: "Sky Hop" } });
   });
 
   it("refuses ephemeral or unlocked Android keystores and serializes first-time key creation", async () => {

@@ -158,7 +158,8 @@ function tryServeUiAsset(
   res.writeHead(200, {
     "content-type": mime,
     "content-length": bytes.byteLength,
-    "cache-control": "public, max-age=300",
+    // The name of a built file changes with what is in it.
+    "cache-control": pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=300",
     "x-content-type-options": "nosniff",
   });
   res.end(bytes);
@@ -191,9 +192,6 @@ const lives = (pid: number): boolean => {
   }
 };
 
-/**
- * Starts the authenticated 127.0.0.1 loopback daemon (zero public binding).
- */
 /** The address of a Studio of another process that works in this home already. Two would take the editor and the files from each other. */
 async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
   let url: string, pid: number;
@@ -212,6 +210,7 @@ async function alreadyOpen(endpointFile: string): Promise<string | undefined> {
 /** How a removed prop is called in the list: its files stay in the store, so it is only hidden. */
 const PROP = "prop-";
 
+/** Starts the authenticated 127.0.0.1 loopback daemon (zero public binding). */
 export async function startLocalDaemon(options: DaemonOptions): Promise<StartedDaemon> {
   const home = new SafePathBroker(options.homeDir), endpointFile = home.resolveRelative("run/endpoint.json");
   const open = await alreadyOpen(endpointFile);

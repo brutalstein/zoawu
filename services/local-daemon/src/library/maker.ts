@@ -47,6 +47,7 @@ export const runProgram: RunProgram = (exe, args, signal, hear) =>
     const { stdout, stderr } = execFile(exe, args, { cwd: path.dirname(exe), windowsHide: true, timeout: LONGEST_MS, maxBuffer: 64 * 1024 * 1024, signal }, (error, out, err) => {
       if (!error) resolve();
       else if (signal.aborted) reject(signal.reason);
+      else if (error.killed && error.signal) reject(new Error(`It was not done after ${LONGEST_MS / 60_000} minutes and was stopped. Try a lower detail.`));
       else reject(new Error(memoryFull(`${err}\n${out}`) ?? (`${err}\n${out}`.trim().split("\n").findLast((line) => /error|fail|memory/i.test(line))?.trim().slice(0, 300) || "The program stopped before it was done.")));
     });
     for (const from of hear ? [stdout, stderr] : []) {

@@ -792,7 +792,7 @@ export class ZoawuEngine {
         throw new OrchestratorError("INVALID_TRANSITION", `Cannot re-run task in state '${target.state}'.`);
       }
       const tasks = this.listTasks(target.project_id);
-      const affected = tasks.filter((t) => this.withDependents(tasks, [taskId]).has(t.task_id));
+      const later = this.withDependents(tasks, [taskId]), affected = tasks.filter((t) => later.has(t.task_id));
       if (affected.some((t) => t.state === "RUNNING")) {
         throw new OrchestratorError("INVALID_TRANSITION", "A later step is still running.");
       }

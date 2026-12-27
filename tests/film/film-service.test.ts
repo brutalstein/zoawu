@@ -225,6 +225,10 @@ describe("the scenes of a game", () => {
     symlinkSync(path.join(root, "Saved", "Film", "meeting"), path.join(home, "ui", "other"), "junction");
     expect((await fetch(`${daemon.url}/other/still.png`)).status).toBe(403);
     expect((await fetch(`${daemon.url}/assets/gone.js`)).status).toBe(404);
+    mkdirSync(path.join(home, "ui", "assets"), { recursive: true });
+    for (const file of ["icon.js", "assets/index-1a2b.js"]) writeFileSync(path.join(home, "ui", file), "1");
+    expect((await fetch(`${daemon.url}/assets/index-1a2b.js`)).headers.get("cache-control")).toContain("immutable");
+    expect((await fetch(`${daemon.url}/icon.js`)).headers.get("cache-control")).not.toContain("immutable");
     const reserved = path.join(root, ".zoawu-secrets");
     mkdirSync(reserved);
     writeFileSync(path.join(reserved, "example.png"), "fixture");

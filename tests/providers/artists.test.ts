@@ -62,6 +62,8 @@ describe("a subscription that draws", () => {
   it("says why there is none", async () => {
     await expect(drawnBy(stand("console.log('id=none')"), "a lamp", signal)).rejects.toThrow(/no picture came/);
     await expect(drawnBy(stand("console.error('quota exceeded'); process.exit(1)"), "a lamp", signal)).rejects.toThrow(/no pictures left/);
+    await expect(drawnBy(stand("console.error('You have hit your usage limit'); process.exit(1)"), "a lamp", signal)).rejects.toThrow(/no pictures left/);
+    await expect(drawnBy(stand("console.log('id=none a speed limit sign')"), "a speed limit sign", signal)).rejects.toThrow(/no picture came/);
     await expect(drawnBy(stand("console.log('id=none HTTP 503: No capacity available')", { lateMs: 60_000 }), "a lamp", signal)).rejects.toThrow(/servers are full/);
     await expect(drawnBy(stand("", { signedIn: async () => false }), "a lamp", signal)).rejects.toThrow(/not signed in/);
     await expect(drawnBy(stand("", { call: () => undefined }), "a lamp", signal)).rejects.toThrow(/not installed/);

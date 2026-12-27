@@ -98,7 +98,10 @@ export class Arcade {
     const root = this.root(projectId), kept = this.kept(root), game = this.game(root);
     const rawTalk = this.talks.get(projectId) ?? kept.state.talk;
     const state: ArcadeState = { ...kept.state, talk: rawTalk };
-    if (kept.lost) state.problem = "What was said about this game cannot be read any more. The game itself is still there.";
+    // Whoever asks for something now would lay a new game over these files.
+    const unreadable = !game && !state.asks && !this.busy(projectId) && existsSync(root.resolveRelative(`${HOME}/design.json`));
+    if (unreadable) state.problem ??= "The files of this game cannot be read any more. They lie in its folder under arcade. What you ask for now makes a new game in their place.";
+    if (kept.lost && !unreadable) state.problem = "What was said about this game cannot be read any more. The game itself is still there.";
     const queued = this.next.has(projectId, ID);
     if (state.now && !this.busy(projectId)) {
       const stopped = state.problem ?? "It was stopped before it was done.";
@@ -167,7 +170,7 @@ export class Arcade {
 
   pictures(projectId: string): string[] {
     const at = this.root(projectId).resolveRelative(`${HOME}/shots`);
-    return existsSync(at) ? readdirSync(at).filter((n) => /^[a-z]+-\d-[a-z]+\.jpg$/.test(n)).sort() : [];
+    return existsSync(at) ? readdirSync(at).filter((n) => /^[a-z]+-\d-[a-z]+(?:-level-\d+)?\.jpg$/.test(n)).sort() : [];
   }
   picture(projectId: string, name: string): { bytes: Buffer; type: string } {
     if (!this.pictures(projectId).includes(name)) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no such picture.");
@@ -268,7 +271,9 @@ export class Arcade {
     const file = root.resolveRelative(`${HOME}/state.json`), none = { state: { now: null, went: [], problem: null }, version: 0 };
     if (!existsSync(file)) return none;
     try {
-      return JSON.parse(readFileSync(file, "utf8")) as { state: ArcadeState; version: number };
+      const kept = JSON.parse(readFileSync(file, "utf8")) as { state: ArcadeState; version: number };
+      if (!Array.isArray(kept.state.went)) return { ...none, lost: true };
+      return kept;
     } catch {
       return { ...none, lost: true };
     }
@@ -289,7 +294,12 @@ export class Arcade {
       }
     }
     const [design, code] = ["design.json", "game.js"].map((name) => root.resolveRelative(`${HOME}/${name}`));
-    return existsSync(design!) && existsSync(code!) ? { design: ArcadeDesignSchema.parse(JSON.parse(readFileSync(design!, "utf8"))), code: readFileSync(code!, "utf8") } : undefined;
+    if (!existsSync(design!) || !existsSync(code!)) return undefined;
+    try {
+      return { design: ArcadeDesignSchema.parse(JSON.parse(readFileSync(design!, "utf8"))), code: readFileSync(code!, "utf8") };
+    } catch {
+      return undefined; // `state` says so
+    }
   }
   private keepGame(root: SafePathBroker, { design, code }: ArcadeGame): void {
     // Drop stale builds first so a crash mid-save never leaves old binaries beside a new game.
