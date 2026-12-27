@@ -267,4 +267,26 @@ describe("C06 & C07: Loopback Daemon API, Asset Validation (A03/A04) & Local CLI
     const audit = JSON.parse(exp.stdout) as { release_rights_passed: boolean };
     expect(audit.release_rights_passed).toBe(true);
   });
+
+  it("serve --open shows the Studio by its link, and only when asked", async () => {
+    const homeDir = makeTempDir("zoawu-cli-open-");
+    const shown: string[] = [];
+    const over = (flags: string[]) => runCli(["serve", "--home", homeDir, ...flags], testServices, (link) => shown.push(link));
+    const stop = async () => {
+      await expect.poll(async () => (await runCli(["studio", "--home", homeDir])).exitCode).toBe(0);
+      const { stdout } = await runCli(["studio", "--home", homeDir]);
+      await expect.poll(() => process.listenerCount("SIGTERM")).toBeGreaterThan(before);
+      process.emit("SIGTERM");
+      return stdout;
+    };
+    const before = process.listenerCount("SIGTERM");
+    const quiet = over([]);
+    await stop();
+    await quiet;
+    expect(shown).toEqual([]);
+    const open = over(["--open"]);
+    expect(await stop()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/open\//);
+    expect((await open).exitCode).toBe(0);
+    expect(shown).toHaveLength(1);
+  });
 });
