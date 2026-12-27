@@ -7,6 +7,7 @@
  *   pnpm t2:light-games <home> make <name>    a new game, from the words in WISHES
  *   pnpm t2:light-games <home> again <name>   an earlier game: played again, its player put right, its files made anew
  *   pnpm t2:light-games <home> check <name>   the finished files, without the daemon
+ *   pnpm t2:light-games <home> preview <name> the game as the Studio shows it
  *
  * Each writes <home>/<name>.<what>.json, without a key, a token or a folder of this computer.
  */
@@ -28,7 +29,7 @@ const WISHES: Record<string, { tool: string; view: string; kind: string; ask: st
 };
 
 const [homeGiven, what, name] = process.argv.slice(2);
-if (!homeGiven || !name || !["make", "again", "check"].includes(what ?? "")) throw new Error("Say a folder, one of make, again and check, and the name of a game.");
+if (!homeGiven || !name || !["make", "again", "check", "preview"].includes(what ?? "")) throw new Error("Say a folder, one of make, again, check and preview, and the name of a game.");
 const home = path.resolve(homeGiven), dir = path.join(home, name, "arcade");
 // Claude Code gives its own session to what it starts. The program of the subscription must begin one itself.
 for (const key of Object.keys(process.env)) if (/^(CLAUDE|ANTHROPIC|MCP_)/.test(key)) delete process.env[key];
@@ -39,10 +40,15 @@ const read = (file: string): unknown => (existsSync(file) ? JSON.parse(readFileS
 const plain = (text: string) => text.replaceAll(home, "<home>").replaceAll(home.replaceAll("\\", "/"), "<home>");
 const keep = (record: object) => writeFileSync(path.join(home, `${name}.${what}.json`), plain(JSON.stringify(record, null, 2)));
 
-async function byDaemon() {
+async function studio() {
   mkdirSync(home, { recursive: true });
   const engine = new ZoawuEngine({ dbPath: path.join(home, "zoawu.db"), artifactsDir: path.join(home, "artifacts"), offlineMode: false, vault: new WindowsDpapiVault(path.join(home, "vault")) });
   const daemon = await startLocalDaemon({ homeDir: home, engine, services: createLocalServices(engine, home), uiDistDir: path.resolve("apps/studio-ui/dist") } as never);
+  return { daemon, end: async () => { await daemon.close(); engine.close(); } };
+}
+
+async function byDaemon() {
+  const { daemon, end } = await studio();
   const call = async <T>(to: string, body?: object): Promise<T> => {
     const answer = await fetch(daemon.url + to, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${daemon.token}`, "content-type": "application/json" }, ...(body && { body: JSON.stringify(body) }) });
     if (!answer.ok) throw new Error(`${to}: ${answer.status} ${await answer.text()}`);
@@ -93,8 +99,30 @@ async function byDaemon() {
       return;
     }
   } finally {
-    await daemon.close();
-    engine.close();
+    await end();
+  }
+}
+
+/** Opens the Studio as a person does, presses play in its frame, and looks at it. */
+async function inStudio() {
+  const { daemon, end } = await studio(), browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [], asked: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (said) => said.type() === "error" && errors.push(said.text()));
+    page.on("request", (r) => !r.url().startsWith(daemon.url) && !/^(data|blob|about):/.test(r.url()) && asked.push(r.url()));
+    await page.goto(daemon.studio);
+    const game = page.locator("iframe").first().contentFrame();
+    await game.locator("#go").click({ timeout: 30_000 });
+    const level = game.locator("#panel button:not([disabled])").first();
+    await level.click({ timeout: 2000 }).catch(() => undefined); // a game without levels begins at once
+    await pause(3000);
+    await page.screenshot({ path: path.join(home, `${name}.preview.png`) });
+    keep({ what, at: new Date().toISOString(), runtime: arcadeRuntime(), plays: (await game.locator("#ui").getAttribute("class")) ?? "", score: await game.locator("#score").textContent(), errors, askedFromOutside: asked });
+    console.log(readFileSync(path.join(home, `${name}.preview.json`), "utf8"));
+  } finally {
+    await browser.close();
+    await end();
   }
 }
 
@@ -109,7 +137,7 @@ async function byHand() {
     if (kind === "apk" || kind === "aab") {
       const at = path.join(home, `${name}.${kind}.unpacked`), inside = kind === "apk" ? "assets/game.html" : "base/assets/game.html";
       mkdirSync(at, { recursive: true });
-      const { ok, err } = await run({ exe: "tar", args: [] }, ["-xf", file(kind), "-C", at, inside]);
+      const { ok, err } = await run({ exe: path.join(process.env.SystemRoot!, "System32", "tar.exe"), args: [] }, ["-xf", file(kind), "-C", at, inside]); // the tar of Windows reads zip files, that of Git does not
       if (!ok) throw new Error(err);
       carries = readFileSync(path.join(at, inside)).equals(html);
     }
@@ -153,4 +181,4 @@ async function byHand() {
   console.log(readFileSync(path.join(home, `${name}.check.json`), "utf8"));
 }
 
-await (what === "check" ? byHand() : byDaemon());
+await (what === "check" ? byHand() : what === "preview" ? inStudio() : byDaemon());

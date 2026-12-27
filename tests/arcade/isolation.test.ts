@@ -269,6 +269,20 @@ describe.skipIf(!there)("a light game and its player, kept apart", () => {
     expect(own.contexts()).toEqual([]);
   });
 
+  it.each([
+    ["in its game", "update() { if (window.Z.time > 1) for (;;); }", "observe() { return {}; }, bot({ W, H }) { return { tap: [W / 2, H / 2] }; }"],
+    ["where it is looked at", "", "observe() { if (window.Z.time > 1) for (;;); return {}; }, bot() { return {}; }"],
+  ])("a trial ends and closes everything when the script hangs %s", async (_, update, player) => {
+    let own!: Browser;
+    const code = game("window.Z = Z; Z.backdrop('hills');", player).replace(/update\(\) *\{ *\}/, update || "update() {}");
+    expect(code).toContain("for (;;)");
+    const { faults, proof } = await tryArcade({ html: await webGame(design(), code, cache), code }, design(), new AbortController().signal, () => {}, { plays: 6000, idles: 3000 }, async () => (own = await openBrowser()));
+    expect(faults.join()).toMatch(/froze/);
+    expect(proof).toBeUndefined();
+    expect(own.isConnected()).toBe(false);
+    expect(own.contexts()).toEqual([]);
+  }, 300_000);
+
   describe("a trial is not fooled by", () => {
     const trial = async (code: string, more: Partial<ArcadeDesign> = {}, plays = 6000) => { const kind = design(more); return tryArcade({ html: await webGame(kind, code, cache), code }, kind, new AbortController().signal, () => {}, { plays, idles: 4000 }); };
     const TAPS = "observe() { return {}; }, bot({ W, H }) { return { tap: [W / 2, H / 2] }; }";
@@ -290,5 +304,5 @@ describe.skipIf(!there)("a light game and its player, kept apart", () => {
       expect(faults.filter((f) => !/one picture in twenty/.test(f))).toEqual([]);
       expect(proof!.hands).toBeGreaterThan(0);
     });
-  });
+  }, 300_000); // without a graphics card a trial takes minutes instead of seconds
 });

@@ -52,6 +52,10 @@ The shell counts what hands do, and the game cannot raise that number. Beside ea
 - nine tenths of the player's points without a hand is a fault;
 - a game in which the player gets no point, level or end is a fault, and so is one that draws nothing, freezes, breaks or slows down.
 
+Two pages never run equally fast, least of all on a computer without a graphics card. So the two are compared at the same second of the game's own clock, not of the clock on the wall. When that clock hardly ran, nothing is known, and that is a fault too.
+
+A frozen game and a slow computer are told apart by what the game goes on saying: it reports with every few pictures. When an answer is late, the tester asks the shell twice whether it still hears the game, five seconds apart. Only silence is a freeze. Where the page took long to start, these seconds and the time for the whole trial become longer, up to five times. A phone is a computer slowed four times, and less where the computer is slow itself.
+
 The untouched game is asked for `observe(Z)` as well, or a script could tell from that question whether it is being played. There is no shortest time: a puzzle that one right tap solves passes.
 
 `ArcadeTrial.proof` keeps four things apart:
@@ -59,9 +63,24 @@ The untouched game is asked for `observe(Z)` as well, or a script could tell fro
 | Field | Says |
 |---|---|
 | `runs` | it started, drew and did not break on a phone and a computer, however it was played |
-| `playedItself`, `hands`, `best` | its own player reached with so many moves what doing nothing did not reach |
+| `playedItself`, `hands`, `devices`, `idle` | its own player reached with so many moves what doing nothing did not reach |
 | `levels`, `goals` | the levels that were won and not won by themselves, and how far the goals came as the game counts them |
 | `playedByPerson` | always `false`. Whether a person can play it and likes it is not found out here |
+
+### What is written down
+
+After a trial `arcade/evidence.json` in the folder of the project holds all of that, with the faults, the pace on each device, the version of the browser and the time (`ArcadeEvidenceSchema`, version 1). It names the game by a hash of its design and script, and the page by `arcadeRuntime()`. It counts only while both are the same. After a change of one letter or one colour, or after an update of the page, the game was not tried: the Studio says so, and nothing is packed before it was played again.
+
+## Files that were taken along
+
+`arcadeRuntime()` is a number that is raised by hand and a hash of the files of the page and the versions of the engines. It stands in each page as `<meta name="zoawu-runtime">`. `arcade/out/made.json` (`ArcadeExportsSchema`) names the runtime, the game and the hash of each file.
+
+- A file that is not in that list, or that belongs to another game or runtime, is not given out. The answer is `ARCADE_OUTDATED`, and the Studio offers to make the files again. That holds for everything from before the closed frame.
+- *Make the files again* plays the game first if its trial does not count any more. If its player is of the old kind, the model rewrites it now. When that does not hold, the game and the old files stay as they were.
+- Old files are deleted only after the new ones are there.
+- What a person reached stays. It hangs on the `id` of the design, which no change touches, and on the address of the page: the same file name, the same profile of the Windows game, the same package and key of the Android app.
+
+These two files lie in the folder of the project. They show an honest mistake, such as an old file or a change by hand. They are not signed: whoever can write there can also write a new list.
 
 ## Games from before
 
@@ -80,6 +99,8 @@ A game that is already made still opens, plays and exports: `Z` and `Zoawu.game`
 | forged messages, to the shell and past it to the Studio | *messages that the game sends past its port change nothing*, `tests/studio/studio-in-browser.test.ts`, and *gives a game back what it kept …* in `arcade.test.ts` |
 | made-up touches, keys and numbers | *hands are counted by the shell …* |
 | a flood of messages, another page in the frame | *a game that never stops talking …*, *a game that loads something else …* |
+| a script that hangs in its game or in `observe(Z)` | *a trial ends and closes everything when the script hangs …* |
+| evidence and files of another game, runtime or version | *files and trials of another time* in `arcade.test.ts`, `downloads.test.ts` |
 | wins and points without play, a win when it is watched, spoiled answers | *a trial is not fooled by …* |
 | something left running or growing | *stopping a trial ends every page, frame and worker of it*, *rounds and players leave nothing behind …* |
 
@@ -88,6 +109,7 @@ That honest games in 2D and 3D pass is tested in the same file (one tap, exporte
 ## What stays open
 
 - **A cunning script can still fool a trial.** One that counts touches and wins after ten of them looks like a very easy game. The tester sees that hands were needed, not that they were needed for something sensible.
+- **The clock of the game runs in its frame.** The runtime keeps it out of reach of the script, but both stand in the same frame.
 - **Pace and number of things are the game's own words.** A script could make them look better. The pictures and the check that something is drawn come from the browser.
 - **WebRTC.** No rule of a page switches it off in Chrome 159. During a trial the browser is started so that it finds no way out. In an exported game a script could open such a connection. It can reach nothing there but the game's own data.
 - **Time.** A script can keep its own frame busy. The shell stays awake where the browser gives the frame a process of its own (measured in Chrome 159 on Windows); on a device that does not, the page stands still with it.

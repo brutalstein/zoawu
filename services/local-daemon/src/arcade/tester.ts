@@ -36,7 +36,9 @@ const SLOWEST = 3;
 /** So long a question may stay without an answer. A computer that needs long to start the game needs long for everything, and gets as much more. */
 const HANGS_MS = 10_000;
 const STARTS_MS = 2_000;
-/** A phone of the middle class next to a computer. */
+/** Not without end, or a game that starts slowly on purpose could hold up the computer. */
+const MOST_SLOWNESS = 5;
+/** A phone of the middle class next to a computer that keeps up. One that does not is slowed so much less. */
 const PHONE_SLOWNESS = 4;
 const MOST_THINGS = 2_500;
 
@@ -128,22 +130,36 @@ export async function tryArcade(
     await browser.close().catch(() => undefined);
     signal.throwIfAborted();
   }
-  const limit = spans.limit ?? spans.plays * 5 + 40_000;
+  // Everything below ends by itself. This is for what nobody thought of, and a slow computer must not reach it.
+  const limit = spans.limit ?? (spans.plays * 5 + 40_000) * MOST_SLOWNESS;
   let hangMs = Math.min(HANGS_MS, limit);
   const deadline = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined, slowness = 1;
   const within = (ms: number) => {
     clearTimeout(timer);
-    timer = setTimeout(() => deadline.abort(new Error("The game froze.")), ms).unref();
+    timer = setTimeout(() => deadline.abort(new Error("The game froze, or was so slow that its trial did not come to an end.")), ms).unref();
   };
   within(limit);
   const stop = () => void browser.close().catch(() => undefined);
   signal.addEventListener("abort", stop, { once: true });
   deadline.signal.addEventListener("abort", stop, { once: true });
-  // A frozen game never answers its shell, so any single question that hangs past hangMs fails fast.
-  const watch = <T>(work: Promise<T>): Promise<T> => {
-    const hang = setTimeout(() => deadline.abort(new Error("The game froze.")), hangMs).unref();
-    return work.finally(() => clearTimeout(hang));
+  /**
+   * A frozen game never answers its shell. A slow one does not for a long time either, but goes on saying how many pictures
+   * it drew. So one that owes an answer is asked twice whether it still does, and only silence is a freeze.
+   */
+  const watch = <T>(work: Promise<T>, control?: JSHandle<Control>): Promise<T> => {
+    let over = false, beats = -1, next: ReturnType<typeof setTimeout>;
+    const later = <R>(ms: number, then: () => R) => (next = setTimeout(then, ms).unref());
+    const look = async () => {
+      const now = await Promise.race([control?.evaluate((c) => c.beats()).catch(() => undefined), new Promise<undefined>((none) => later(hangMs / 2, () => none(undefined)))]);
+      clearTimeout(next);
+      if (over) return;
+      if (now === undefined || now === beats) return deadline.abort(new Error("The game froze and stopped answering (possible infinite loop in create, update, or observe)."));
+      beats = now;
+      later(hangMs / 2, () => void look());
+    };
+    later(control ? hangMs / 2 : hangMs, () => void look());
+    return work.finally(() => { over = true; clearTimeout(next); });
   };
   const faults: string[] = [], pictures: ArcadeTrial["pictures"] = [];
   let room: Promise<BotRoom> | undefined;
@@ -156,24 +172,23 @@ export async function tryArcade(
     let late: ReturnType<typeof setTimeout> | undefined;
     const ready = await Promise.race([control.evaluate((c) => c.started()), new Promise<false>((no) => (late = setTimeout(no, Math.min(30_000, limit), false)))]);
     clearTimeout(late);
-    const slow = (Date.now() - opened) / STARTS_MS;
+    const slow = Math.min(MOST_SLOWNESS, (Date.now() - opened) / STARTS_MS);
     if (ready && slow > slowness) {
       [slowness, hangMs] = [slow, Math.min(HANGS_MS * slow, limit)];
-      within(limit * slow);
     }
-    if (ready) await watch(control.evaluate((c, n) => c.seed(n), seed));
+    if (ready) await watch(control.evaluate((c, n) => c.seed(n), seed), control);
     else faults.push(`On a ${name}, the game never started. ${(await page.locator("#fault").textContent({ timeout: 1000 }).catch(() => "")) ?? ""}`.trim());
     return { page, control, ready };
   };
   /** A finger on a button of the shell. */
   const press = (page: Page) => page.locator("#go").click({ timeout: 4000 * slowness }).then(() => true, () => false);
-  const picture = async (page: Page, name: string) => void pictures.push({ name, jpeg: await watch(page.screenshot({ type: "jpeg", quality: 82 })) });
-  const look = (control: JSHandle<Control>) => watch(control.evaluate((c) => c.look()));
-  const frames = (control: JSHandle<Control>) => watch(control.evaluate((c) => c.frames()));
+  const picture = async (page: Page, control: JSHandle<Control>, name: string) => void pictures.push({ name, jpeg: await watch(page.screenshot({ type: "jpeg", quality: 82 }), control) });
+  const look = (control: JSHandle<Control>) => watch(control.evaluate((c) => c.look()), control);
+  const frames = (control: JSHandle<Control>) => watch(control.evaluate((c) => c.frames()), control);
   /** Whether there is anything to see, from outside: what the browser shows, without the screens of the shell. */
   const draws = async (page: Page, control: JSHandle<Control>) => {
-    const shot = await watch(page.screenshot({ type: "jpeg", quality: 60, scale: "css", style: "#ui{visibility:hidden!important}" }));
-    return watch(control.evaluate((c, jpeg) => c.drawn(jpeg), shot.toString("base64")));
+    const shot = await watch(page.screenshot({ type: "jpeg", quality: 60, scale: "css", style: "#ui{visibility:hidden!important}" }), control);
+    return watch(control.evaluate((c, jpeg) => c.drawn(jpeg), shot.toString("base64")), control);
   };
   /** Its own player takes the game into its hands. */
   const handOver = async (page: Page, control: JSHandle<Control>, name: string, touch: boolean) => {
@@ -186,7 +201,7 @@ export async function tryArcade(
     const { page, control, ready } = await openPage(device, 7);
     if (!ready) return void (await page.context().close());
     await page.waitForTimeout(500);
-    await picture(page, `${device.name}-1-title`);
+    await picture(page, control, `${device.name}-1-title`);
     // A person begins with the button. That it can be reached is a part of the trial.
     const first = (await press(page)) ? await look(control) : undefined;
     if (!first || first.round < 1 || first.phase === "title") {
@@ -197,7 +212,7 @@ export async function tryArcade(
     // The frame of the game may run in a process of its own, which is slowed by itself.
     if (phone) for (const where of [page, ...page.frames().slice(1)]) {
       const slow = await page.context().newCDPSession(where).catch(() => undefined);
-      await slow?.send("Emulation.setCPUThrottlingRate", { rate: PHONE_SLOWNESS });
+      await slow?.send("Emulation.setCPUThrottlingRate", { rate: Math.max(1, PHONE_SLOWNESS / slowness) });
     }
     const handsOff = await handOver(page, control, device.name, phone);
     await frames(control);
@@ -220,7 +235,7 @@ export async function tryArcade(
         await frames(control);
       }
       if (shot < 4 && Date.now() > started + step * (shot + 0.6) && now.phase === "play") {
-        await picture(page, `${device.name}-${++shot + 1}-play`);
+        await picture(page, control, `${device.name}-${++shot + 1}-play`);
         // Discard the compositor stall caused by taking a screenshot.
         await frames(control);
       }
@@ -239,10 +254,10 @@ export async function tryArcade(
         }
         if (seen.rounds === 1) {
           await page.waitForTimeout(900);
-          await picture(page, `${device.name}-9-over`);
+          await picture(page, control, `${device.name}-9-over`);
           if (!(await press(page))) faults.push(`On a ${device.name}, the button to play again cannot be pressed.`);
         } else {
-          await watch(control.evaluate((c) => c.begin()));
+          await watch(control.evaluate((c) => c.begin()), control);
         }
         await frames(control);
         if ((await look(control)).round <= now.round) faults.push("After a round ends, a new one does not begin.");
@@ -259,11 +274,11 @@ export async function tryArcade(
     if (!ready) return void (await page.context().close());
     let wins: Lasted[] | undefined;
     void others.then((all) => (wins = all.flatMap((p) => p?.wonIn ?? [])), () => (wins = []));
-    await watch(control.evaluate((c) => c.begin()));
+    await watch(control.evaluate((c) => c.begin()), control);
     const started = Date.now(), clock = spans.idles / 1000, idle: Idle = { score: 0, level: 0, won: false, seconds: 0 }, course: Array<Course[number]> = [];
     for (;;) {
       // It is asked what it shows as well, or a game could tell by that question whether somebody plays.
-      const now = await watch(control.evaluate((c) => c.see())), over = now.phase === "over";
+      const now = await watch(control.evaluate((c) => c.see()), control), over = now.phase === "over";
       Object.assign(idle, { won: now.won, seconds: now.seconds });
       if ((course.at(-1)?.[0] ?? 0) < clock) {
         course.push([now.time, now.peakScore]);
@@ -286,21 +301,21 @@ export async function tryArcade(
   const levelled = async (levels: number) => {
     const count = Math.min(levels, MOST_LEVELS), left = Array.from({ length: count }, (_, i) => 1 + Math.round((i * (levels - 1)) / (count - 1)));
     const most = spans.level ?? LEVEL_MS;
-    within(Math.ceil(count / LEVELS_AT_ONCE) * (longer(most / 1000) * 1000 * SLOWEST + 30_000 * slowness));
+    within(Math.ceil(count / LEVELS_AT_ONCE) * (longer(most / 1000) * 1000 * SLOWEST + 30_000) * MOST_SLOWNESS);
     const play = async (level: number) => {
       levelsTried.push(level);
       const [{ page, control, ready }, alone] = await Promise.all([openPage(DESK, 7), openPage(DESK, 7)]);
-      const begin = () => watch(control.evaluate((c, n) => c.begin(n), level));
+      const begin = () => watch(control.evaluate((c, n) => c.begin(n), level), control);
       let won = false, wonBy = 0, wonIn: Lasted = { time: 0, seconds: 0 }, clock = 0, played = 0, lost = 0, score = 0, broken: string[] = [], shown = level < levels;
       if (ready && alone.ready) {
-        await Promise.all([begin(), watch(alone.control.evaluate((c, n) => c.begin(n), level))]);
+        await Promise.all([begin(), watch(alone.control.evaluate((c, n) => c.begin(n), level), alone.control)]);
         const until = Date.now() + most, last = until + most * (SLOWEST - 1), handsOff = await handOver(page, control, `computer in level ${level}`, false), known = faults.length;
         while (!won && !broken.length && faults.length === known && lost < 3 && (Date.now() < until || (clock < most / 1000 && Date.now() < last))) {
           await page.waitForTimeout(400);
           const now = await look(control);
           score = Math.max(score, now.peakScore);
           broken = now.faults;
-          if (!shown && now.phase === "play" && until - Date.now() < most * 0.9) shown = (await picture(page, `computer-6-play-level-${level}`), true);
+          if (!shown && now.phase === "play" && until - Date.now() < most * 0.9) shown = (await picture(page, control, `computer-6-play-level-${level}`), true);
           clock = played + now.time;
           if (now.phase === "paused" && !broken.length) await press(page);
           if (now.phase !== "over") continue;
@@ -314,10 +329,10 @@ export async function tryArcade(
         await handsOff();
         for (const text of broken) faults.push(`In level ${level}: ${text}`);
         if (!won && !broken.length) faults.push(`Level ${level}: the game's own player lost ${lost} times and never won it in ${Math.round(most / 1000)} seconds, with ${score} points at best. Either the level cannot be won in 30 to 90 seconds, or bot(look, memory) gets stuck in what is new there, or observe(Z) does not show it.`);
-        let nobody = await watch(alone.control.evaluate((c) => c.see()));
+        let nobody = await watch(alone.control.evaluate((c) => c.see()), alone.control);
         while (won && nobody.phase === "play" && !waited(nobody, wonIn)) {
           await alone.page.waitForTimeout(400);
-          nobody = await watch(alone.control.evaluate((c) => c.see()));
+          nobody = await watch(alone.control.evaluate((c) => c.see()), alone.control);
         }
         if (won && !wonBy) faults.push(`Level ${level} says that it was won before any hand had touched it. Z.win may only follow from what the player does.`);
         else if (won && nobody.won) faults.push(`Level ${level}: whoever does nothing wins it after ${Math.round(nobody.seconds)} seconds. A level must be won by what the person does.`);
@@ -372,7 +387,7 @@ export async function tryArcade(
     signal.throwIfAborted();
     if (deadline.signal.aborted) {
       return {
-        faults: [...new Set([...faults, "The game froze and stopped answering (possible infinite loop in create, update, or observe)."])].slice(0, 10),
+        faults: [...new Set([...faults, (deadline.signal.reason as Error).message])].slice(0, 10),
         told: "The game froze",
         pictures: pictures.sort((a, b) => a.name.localeCompare(b.name)),
       };

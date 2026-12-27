@@ -35,6 +35,8 @@ export interface Control {
   look(): Promise<Look>;
   see(): Promise<Seen>;
   frames(): number[];
+  /** So often the game said something. */
+  beats(): number;
   /** Whether a picture of the browser (JPEG, base64) shows more than one color where the game stands. */
   drawn(jpeg: string): Promise<boolean>;
 }
