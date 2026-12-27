@@ -12,7 +12,7 @@ State of 27 December 2026, branch `feat/production-grade-studio`. A status says 
 | RELEASE VERIFIED | A finished game passed it as it is handed on. **Nothing has this status yet** |
 | BLOCKED | It waits for something outside the code |
 
-**Zoawu is not production ready as a whole.** What was verified live is one kind of cinematic mission (third-person stealth on a tropical island), one closed first-person room, and two light games (2D and 3D).
+**Zoawu is not production ready as a whole.** What was verified live is one kind of cinematic mission (third-person stealth on a tropical island), one closed first-person room, and four light games (2D and 3D).
 
 ## Scorecard
 
@@ -48,7 +48,7 @@ State of 27 December 2026, branch `feat/production-grade-studio`. A status says 
 | Cinematic stealth mission | Live. First run needed repairs of Zoawu itself; later runs went through alone |
 | Closed first-person room (Signal Below) | Live, `pnpm t2:signal-below` |
 | Other land than the island | Built and looked at, not played |
-| 2D and light 3D game | Live: two games written by models, every level won by their own players (the older kind, inside the game; none was written for the isolated player yet), packed for web, Windows and Android ([record](evidence/light-games.json)). Not run on a real phone, not judged by an outside player |
+| 2D and light 3D game | Live: four games written by models, two of them new for the closed frame and two brought over from before it with their saves. Every level was won by their own players from outside, and all were packed for web, Windows and Android ([record](evidence/light-games-isolated/README.md)). Not run on a real phone, not judged by an outside player |
 | Editing one part and making only that again | Automated tests |
 | Going on after a stop | Automated tests |
 | Work without any online model | Automated tests |

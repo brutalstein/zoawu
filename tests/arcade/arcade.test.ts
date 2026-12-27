@@ -661,6 +661,7 @@ describe("the way of a light game", () => {
     const closeFrozen = vi.fn(async () => undefined);
     const hungPage = {
       on: () => undefined,
+      setDefaultTimeout: () => undefined,
       goto: async () => undefined,
       evaluateHandle: async () => ({ evaluate: () => new Promise<never>(() => undefined) }),
       context: () => ({ route: async () => undefined, close: async () => undefined, newCDPSession: async () => ({ send: async () => undefined }) }),

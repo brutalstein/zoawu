@@ -1,0 +1,1000 @@
+{
+  "migrated": {
+    "what": "again",
+    "at": "2026-12-27T19:01:06.323Z",
+    "seconds": 348,
+    "asked": "A 3D game for phone and PC, level by level: roll a glass marble over floating tracks high in the clouds, with ramps, narrow bridges, moving platforms and coins, and reach the golden gate before the time runs out. 8 levels, each with something new. Drag or tilt keys to steer.\n\nSettled with the person:\n- What happens when the marble falls? Restart from a checkpoint\n- What are coins for? Boost your score\n- How should the game fit phone screens? Landscape\n- How challenging should the levels be? Relaxed and forgiving",
+    "by": {
+      "tool": "codex"
+    },
+    "answers": [],
+    "before": {
+      "design": "cloudglass",
+      "files": [],
+      "outdated": [
+        "html",
+        "apk",
+        "aab",
+        "exe"
+      ],
+      "tested": false,
+      "script": "970cab4bf4492c22ec5efac7c3ebb75d0742fe5b2480fafeec658412bb80102d"
+    },
+    "runtime": "2-ad3e100b8fea",
+    "problem": null,
+    "steps": [
+      {
+        "step": "write",
+        "seconds": 152,
+        "said": "Cloudglass: Marble rolling"
+      },
+      {
+        "step": "try",
+        "seconds": 2377,
+        "said": "Best score 3440 in 2 rounds, 303 pictures a second on a slowed phone, all 8 levels won"
+      },
+      {
+        "step": "look",
+        "seconds": 95,
+        "said": "It looks right as it is"
+      },
+      {
+        "step": "export",
+        "seconds": 344,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "design": {
+      "id": "cloudglass",
+      "title": "Cloudglass",
+      "tagline": "Roll through the clouds and reach the golden gate.",
+      "kind": "Marble rolling",
+      "language": "en",
+      "depth": "3d",
+      "shape": "landscape",
+      "controls": "Drag anywhere to tilt the track, or steer with the arrow keys or WASD. Release to slow down. Collect coins and cross the golden gate before time runs out.",
+      "scored": true,
+      "levels": 8,
+      "pixel": false,
+      "colors": {
+        "back": "#89cef2",
+        "ink": "#102e51",
+        "accent": "#ffce49",
+        "onAccent": "#382509",
+        "main": "#24afc9",
+        "second": "#8976db",
+        "good": "#35dba4",
+        "bad": "#f26470"
+      },
+      "music": {
+        "mood": "calm",
+        "bpm": 104,
+        "key": 2
+      },
+      "physics": "solid",
+      "art": [
+        "crystal-ball",
+        "coin",
+        "cloud",
+        "triangular-flag"
+      ],
+      "goals": [
+        {
+          "say": "Collect 10 coins",
+          "stat": "coins",
+          "count": 10
+        },
+        {
+          "say": "Reach 12 checkpoints",
+          "stat": "flags",
+          "count": 12
+        },
+        {
+          "say": "Collect 150 coins",
+          "stat": "coins",
+          "count": 150
+        },
+        {
+          "say": "Finish 3 courses without falling",
+          "stat": "clean",
+          "count": 3
+        },
+        {
+          "say": "Cross all 8 golden gates",
+          "stat": "gates",
+          "count": 8
+        }
+      ],
+      "words": {
+        "play": "Play",
+        "again": "Try again",
+        "go": "Go!",
+        "paused": "Paused",
+        "won": "Through the gate!",
+        "lost": "Time's up",
+        "best": "Best",
+        "record": "New best!",
+        "level": "Level",
+        "sound": "Sound",
+        "levels": "Courses",
+        "next": "Next course",
+        "restart": "Restart",
+        "home": "Home",
+        "back": "Back",
+        "settings": "Settings",
+        "music": "Music",
+        "effects": "Effects",
+        "vibration": "Vibration",
+        "calm": "Calm",
+        "full": "Full"
+      }
+    },
+    "script": {
+      "lines": 149,
+      "sha256": "6c2dc2302a6c58134f72d07cdc29653b7898d001dc0461a54b6f68b4a34bf400"
+    },
+    "tested": true,
+    "outdated": [],
+    "files": [
+      {
+        "kind": "html",
+        "name": "cloudglass.html",
+        "bytes": 1032622
+      },
+      {
+        "kind": "apk",
+        "name": "cloudglass.apk",
+        "bytes": 287320
+      },
+      {
+        "kind": "aab",
+        "name": "cloudglass.aab",
+        "bytes": 282635
+      },
+      {
+        "kind": "exe",
+        "name": "cloudglass.exe",
+        "bytes": 1042944
+      }
+    ],
+    "evidence": {
+      "v": 1,
+      "id": "cloudglass",
+      "at": "2026-12-27T19:02:03.038Z",
+      "seconds": 277.1,
+      "game": "cf89cf1a52c19c733f789c133c98b348d19e9032fc1e60f00525c6df85d9495c",
+      "runtime": "2-ad3e100b8fea",
+      "player": 1,
+      "browser": "159.0.8154.113",
+      "holds": true,
+      "faults": [],
+      "runs": true,
+      "playedItself": true,
+      "hands": 507,
+      "devices": {
+        "phone": {
+          "rounds": 0,
+          "hands": 1,
+          "bestScore": 3440,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 319,
+          "pictures": {
+            "count": 6201,
+            "median": 3.399999999999636,
+            "slow": 10
+          }
+        },
+        "computer": {
+          "rounds": 0,
+          "hands": 1,
+          "bestScore": 3340,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 319,
+          "pictures": {
+            "count": 8412,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        }
+      },
+      "idle": {
+        "clock": 12,
+        "score": 0,
+        "played": 674,
+        "won": false
+      },
+      "levels": {
+        "of": 8,
+        "tried": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "won": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
+      },
+      "goals": [
+        {
+          "stat": "coins",
+          "count": 10,
+          "of": 10
+        },
+        {
+          "stat": "flags",
+          "count": 4,
+          "of": 12
+        },
+        {
+          "stat": "coins",
+          "count": 53,
+          "of": 150
+        },
+        {
+          "stat": "clean",
+          "count": 0,
+          "of": 3
+        },
+        {
+          "stat": "gates",
+          "count": 0,
+          "of": 8
+        }
+      ],
+      "playedByPerson": false
+    },
+    "made": {
+      "v": 1,
+      "runtime": "2-ad3e100b8fea",
+      "game": "cf89cf1a52c19c733f789c133c98b348d19e9032fc1e60f00525c6df85d9495c",
+      "files": {
+        "html": {
+          "sha256": "121c30d3e78dfab00876f38c96a2d39bd8ab80e56480e2affa5f55499948cbeb",
+          "bytes": 1032622
+        },
+        "exe": {
+          "sha256": "9a9bb59eb444804d28b89436a7cd3aeca77f907afa592f683a13be04a995d2d3",
+          "bytes": 1042944
+        },
+        "apk": {
+          "sha256": "2257a3199ea5e3f8404affa058d3ce5b117b68409974f17d74d0214c6c2dd08e",
+          "bytes": 287320
+        },
+        "aab": {
+          "sha256": "a870af79b6998442f7b21dd335ecbd921e3aa0b1d187572f85972803ae368fe3",
+          "bytes": 282635
+        }
+      }
+    },
+    "cards": [
+      {
+        "step": "ask",
+        "tool": "codex",
+        "seconds": 10,
+        "ok": true,
+        "said": "4 questions"
+      },
+      {
+        "step": "write",
+        "tool": "codex",
+        "seconds": 151,
+        "ok": true,
+        "said": "Cloudglass: Marble rolling"
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 2958,
+        "ok": true,
+        "said": "Best score 3440 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "look",
+        "tool": "codex",
+        "seconds": 69,
+        "ok": true,
+        "said": "Polished. Best score 3440 in 2 rounds, 294 pictures a second on a slowed phone"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 0,
+        "ok": false,
+        "said": "Android signing needs a persistent vault on this computer so the key password is not lost on restart."
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 2377,
+        "ok": true,
+        "said": "Best score 3440 in 2 rounds, 303 pictures a second on a slowed phone, all 8 levels won"
+      },
+      {
+        "step": "look",
+        "tool": "codex",
+        "seconds": 95,
+        "ok": true,
+        "said": "It looks right as it is"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 5,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 344,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "log": [
+      {
+        "second": 5,
+        "line": "export by zoawu: Plays it first: this game was not tried yet as it is now"
+      },
+      {
+        "second": 9,
+        "line": "export by zoawu: phone: score 0, level 1"
+      },
+      {
+        "second": 22,
+        "line": "export by zoawu: Puts right: On a computer: The game has no observe(Z), so its player sees nothing. bot(look, memory) runs outside the game and knows"
+      },
+      {
+        "second": 62,
+        "line": "export by zoawu: phone: score 30, level 1"
+      },
+      {
+        "second": 64,
+        "line": "export by zoawu: computer: score 100, level 1"
+      },
+      {
+        "second": 66,
+        "line": "export by zoawu: computer: score 200, level 1"
+      },
+      {
+        "second": 68,
+        "line": "export by zoawu: computer: score 380, level 1"
+      },
+      {
+        "second": 70,
+        "line": "export by zoawu: computer: score 540, level 1"
+      },
+      {
+        "second": 72,
+        "line": "export by zoawu: phone: score 740, level 1"
+      },
+      {
+        "second": 74,
+        "line": "export by zoawu: phone: score 1020, level 1"
+      },
+      {
+        "second": 76,
+        "line": "export by zoawu: computer: score 1210, level 1"
+      },
+      {
+        "second": 78,
+        "line": "export by zoawu: computer: score 1490, level 1"
+      },
+      {
+        "second": 80,
+        "line": "export by zoawu: phone: score 1860, level 1"
+      },
+      {
+        "second": 82,
+        "line": "export by zoawu: phone: score 2210, level 1"
+      },
+      {
+        "second": 84,
+        "line": "export by zoawu: computer: score 2590, level 1"
+      },
+      {
+        "second": 86,
+        "line": "export by zoawu: computer: score 3040, level 1"
+      },
+      {
+        "second": 88,
+        "line": "export by zoawu: phone: score 3440, level 1"
+      },
+      {
+        "second": 130,
+        "line": "export by zoawu: level 1: won"
+      },
+      {
+        "second": 139,
+        "line": "export by zoawu: level 2: won"
+      },
+      {
+        "second": 181,
+        "line": "export by zoawu: level 3: won"
+      },
+      {
+        "second": 196,
+        "line": "export by zoawu: level 4: won"
+      },
+      {
+        "second": 238,
+        "line": "export by zoawu: level 5: won"
+      },
+      {
+        "second": 261,
+        "line": "export by zoawu: level 6: won"
+      },
+      {
+        "second": 304,
+        "line": "export by zoawu: level 7: won"
+      },
+      {
+        "second": 334,
+        "line": "export by zoawu: Builds the unsigned Windows game"
+      },
+      {
+        "second": 336,
+        "line": "export by zoawu: Builds and signs the Android app and Play Store bundle"
+      },
+      {
+        "second": 348,
+        "line": "export by zoawu: Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ]
+  },
+  "again": {
+    "what": "again",
+    "at": "2026-12-27T19:47:42.649Z",
+    "seconds": 286,
+    "asked": "A 3D game for phone and PC, level by level: roll a glass marble over floating tracks high in the clouds, with ramps, narrow bridges, moving platforms and coins, and reach the golden gate before the time runs out. 8 levels, each with something new. Drag or tilt keys to steer.\n\nSettled with the person:\n- What happens when the marble falls? Restart from a checkpoint\n- What are coins for? Boost your score\n- How should the game fit phone screens? Landscape\n- How challenging should the levels be? Relaxed and forgiving",
+    "by": {
+      "tool": "codex"
+    },
+    "answers": [],
+    "before": {
+      "design": "cloudglass",
+      "files": [],
+      "outdated": [
+        "html",
+        "apk",
+        "aab",
+        "exe"
+      ],
+      "tested": false,
+      "script": "6c2dc2302a6c58134f72d07cdc29653b7898d001dc0461a54b6f68b4a34bf400"
+    },
+    "runtime": "2-10b4ae173626",
+    "problem": null,
+    "steps": [
+      {
+        "step": "write",
+        "seconds": 152,
+        "said": "Cloudglass: Marble rolling"
+      },
+      {
+        "step": "try",
+        "seconds": 2377,
+        "said": "Best score 3440 in 2 rounds, 303 pictures a second on a slowed phone, all 8 levels won"
+      },
+      {
+        "step": "look",
+        "seconds": 95,
+        "said": "It looks right as it is"
+      },
+      {
+        "step": "export",
+        "seconds": 282,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "design": {
+      "id": "cloudglass",
+      "title": "Cloudglass",
+      "tagline": "Roll through the clouds and reach the golden gate.",
+      "kind": "Marble rolling",
+      "language": "en",
+      "depth": "3d",
+      "shape": "landscape",
+      "controls": "Drag anywhere to tilt the track, or steer with the arrow keys or WASD. Release to slow down. Collect coins and cross the golden gate before time runs out.",
+      "scored": true,
+      "levels": 8,
+      "pixel": false,
+      "colors": {
+        "back": "#89cef2",
+        "ink": "#102e51",
+        "accent": "#ffce49",
+        "onAccent": "#382509",
+        "main": "#24afc9",
+        "second": "#8976db",
+        "good": "#35dba4",
+        "bad": "#f26470"
+      },
+      "music": {
+        "mood": "calm",
+        "bpm": 104,
+        "key": 2
+      },
+      "physics": "solid",
+      "art": [
+        "crystal-ball",
+        "coin",
+        "cloud",
+        "triangular-flag"
+      ],
+      "goals": [
+        {
+          "say": "Collect 10 coins",
+          "stat": "coins",
+          "count": 10
+        },
+        {
+          "say": "Reach 12 checkpoints",
+          "stat": "flags",
+          "count": 12
+        },
+        {
+          "say": "Collect 150 coins",
+          "stat": "coins",
+          "count": 150
+        },
+        {
+          "say": "Finish 3 courses without falling",
+          "stat": "clean",
+          "count": 3
+        },
+        {
+          "say": "Cross all 8 golden gates",
+          "stat": "gates",
+          "count": 8
+        }
+      ],
+      "words": {
+        "play": "Play",
+        "again": "Try again",
+        "go": "Go!",
+        "paused": "Paused",
+        "won": "Through the gate!",
+        "lost": "Time's up",
+        "best": "Best",
+        "record": "New best!",
+        "level": "Level",
+        "sound": "Sound",
+        "levels": "Courses",
+        "next": "Next course",
+        "restart": "Restart",
+        "home": "Home",
+        "back": "Back",
+        "settings": "Settings",
+        "music": "Music",
+        "effects": "Effects",
+        "vibration": "Vibration",
+        "calm": "Calm",
+        "full": "Full"
+      }
+    },
+    "script": {
+      "lines": 149,
+      "sha256": "6c2dc2302a6c58134f72d07cdc29653b7898d001dc0461a54b6f68b4a34bf400"
+    },
+    "tested": true,
+    "outdated": [],
+    "files": [
+      {
+        "kind": "html",
+        "name": "cloudglass.html",
+        "bytes": 1032454
+      },
+      {
+        "kind": "apk",
+        "name": "cloudglass.apk",
+        "bytes": 287320
+      },
+      {
+        "kind": "aab",
+        "name": "cloudglass.aab",
+        "bytes": 282555
+      },
+      {
+        "kind": "exe",
+        "name": "cloudglass.exe",
+        "bytes": 1042944
+      }
+    ],
+    "evidence": {
+      "v": 1,
+      "id": "cloudglass",
+      "at": "2026-12-27T19:47:45.350Z",
+      "seconds": 273.7,
+      "game": "cf89cf1a52c19c733f789c133c98b348d19e9032fc1e60f00525c6df85d9495c",
+      "runtime": "2-10b4ae173626",
+      "player": 1,
+      "browser": "159.0.8154.113",
+      "holds": true,
+      "faults": [],
+      "runs": true,
+      "playedItself": true,
+      "hands": 476,
+      "devices": {
+        "phone": {
+          "rounds": 0,
+          "hands": 1,
+          "bestScore": 3440,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 319,
+          "pictures": {
+            "count": 5171,
+            "median": 6.599999999998545,
+            "slow": 10
+          }
+        },
+        "computer": {
+          "rounds": 0,
+          "hands": 1,
+          "bestScore": 3340,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 319,
+          "pictures": {
+            "count": 8421,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        }
+      },
+      "idle": {
+        "clock": 12,
+        "score": 0,
+        "played": 680,
+        "won": false
+      },
+      "levels": {
+        "of": 8,
+        "tried": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "won": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ]
+      },
+      "goals": [
+        {
+          "stat": "coins",
+          "count": 10,
+          "of": 10
+        },
+        {
+          "stat": "flags",
+          "count": 4,
+          "of": 12
+        },
+        {
+          "stat": "coins",
+          "count": 53,
+          "of": 150
+        },
+        {
+          "stat": "clean",
+          "count": 0,
+          "of": 3
+        },
+        {
+          "stat": "gates",
+          "count": 0,
+          "of": 8
+        }
+      ],
+      "playedByPerson": false
+    },
+    "made": {
+      "v": 1,
+      "runtime": "2-10b4ae173626",
+      "game": "cf89cf1a52c19c733f789c133c98b348d19e9032fc1e60f00525c6df85d9495c",
+      "files": {
+        "html": {
+          "sha256": "892d138b7cd9b6fdc6db315887cac7428ba4203958831dd29263fc9749b0c3b9",
+          "bytes": 1032454
+        },
+        "exe": {
+          "sha256": "267c65c2a22727f9d5c08b364879dc11f47b43888c87cb73c24c02045e9dd829",
+          "bytes": 1042944
+        },
+        "apk": {
+          "sha256": "c68ee078111a94c0adee9371dee1f2840f5870f2d89b553c01e039ad0c77369c",
+          "bytes": 287320
+        },
+        "aab": {
+          "sha256": "60c8cb791539b9737c67837902d6c69196ef910b7a4f79bb6e00bac6a28594ea",
+          "bytes": 282555
+        }
+      }
+    },
+    "cards": [
+      {
+        "step": "ask",
+        "tool": "codex",
+        "seconds": 10,
+        "ok": true,
+        "said": "4 questions"
+      },
+      {
+        "step": "write",
+        "tool": "codex",
+        "seconds": 151,
+        "ok": true,
+        "said": "Cloudglass: Marble rolling"
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 2958,
+        "ok": true,
+        "said": "Best score 3440 in 2 rounds, 303 pictures a second on a slowed phone"
+      },
+      {
+        "step": "look",
+        "tool": "codex",
+        "seconds": 69,
+        "ok": true,
+        "said": "Polished. Best score 3440 in 2 rounds, 294 pictures a second on a slowed phone"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 0,
+        "ok": false,
+        "said": "Android signing needs a persistent vault on this computer so the key password is not lost on restart."
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 2377,
+        "ok": true,
+        "said": "Best score 3440 in 2 rounds, 303 pictures a second on a slowed phone, all 8 levels won"
+      },
+      {
+        "step": "look",
+        "tool": "codex",
+        "seconds": 95,
+        "ok": true,
+        "said": "It looks right as it is"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 5,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 344,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 282,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "log": [
+      {
+        "second": 5,
+        "line": "export by zoawu: Plays it first: this game was not tried yet as it is now"
+      },
+      {
+        "second": 9,
+        "line": "export by zoawu: phone: score 30, level 1"
+      },
+      {
+        "second": 11,
+        "line": "export by zoawu: phone: score 100, level 1"
+      },
+      {
+        "second": 13,
+        "line": "export by zoawu: phone: score 200, level 1"
+      },
+      {
+        "second": 15,
+        "line": "export by zoawu: computer: score 380, level 1"
+      },
+      {
+        "second": 17,
+        "line": "export by zoawu: computer: score 540, level 1"
+      },
+      {
+        "second": 19,
+        "line": "export by zoawu: computer: score 740, level 1"
+      },
+      {
+        "second": 21,
+        "line": "export by zoawu: computer: score 1020, level 1"
+      },
+      {
+        "second": 23,
+        "line": "export by zoawu: computer: score 1280, level 1"
+      },
+      {
+        "second": 25,
+        "line": "export by zoawu: computer: score 1570, level 1"
+      },
+      {
+        "second": 27,
+        "line": "export by zoawu: computer: score 1940, level 1"
+      },
+      {
+        "second": 29,
+        "line": "export by zoawu: computer: score 2210, level 1"
+      },
+      {
+        "second": 31,
+        "line": "export by zoawu: phone: score 2590, level 1"
+      },
+      {
+        "second": 33,
+        "line": "export by zoawu: computer: score 3040, level 1"
+      },
+      {
+        "second": 35,
+        "line": "export by zoawu: phone: score 3440, level 1"
+      },
+      {
+        "second": 77,
+        "line": "export by zoawu: level 1: won"
+      },
+      {
+        "second": 86,
+        "line": "export by zoawu: level 2: won"
+      },
+      {
+        "second": 128,
+        "line": "export by zoawu: level 3: won"
+      },
+      {
+        "second": 142,
+        "line": "export by zoawu: level 4: won"
+      },
+      {
+        "second": 183,
+        "line": "export by zoawu: level 5: won"
+      },
+      {
+        "second": 207,
+        "line": "export by zoawu: level 6: won"
+      },
+      {
+        "second": 250,
+        "line": "export by zoawu: level 7: won"
+      },
+      {
+        "second": 276,
+        "line": "export by zoawu: level 8: won"
+      },
+      {
+        "second": 278,
+        "line": "export by zoawu: Builds and signs the Android app and Play Store bundle"
+      },
+      {
+        "second": 286,
+        "line": "export by zoawu: Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ]
+  },
+  "check": {
+    "what": "check",
+    "at": "2026-12-27T19:53:17.331Z",
+    "runtime": "2-10b4ae173626",
+    "files": {
+      "html": {
+        "bytes": 1032454,
+        "sha256": "892d138b7cd9b6fdc6db315887cac7428ba4203958831dd29263fc9749b0c3b9",
+        "asWrittenDown": true
+      },
+      "exe": {
+        "bytes": 1042944,
+        "sha256": "267c65c2a22727f9d5c08b364879dc11f47b43888c87cb73c24c02045e9dd829",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "apk": {
+        "bytes": 287320,
+        "sha256": "c68ee078111a94c0adee9371dee1f2840f5870f2d89b553c01e039ad0c77369c",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "aab": {
+        "bytes": 282555,
+        "sha256": "60c8cb791539b9737c67837902d6c69196ef910b7a4f79bb6e00bac6a28594ea",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      }
+    },
+    "fromDisk": {
+      "round": {
+        "phase": "over",
+        "won": true,
+        "stage": 2,
+        "score": 5405,
+        "hands": 37,
+        "seconds": 39
+      },
+      "faults": [],
+      "askedFromTheNetwork": [],
+      "kept": [
+        "cloudglass.stars",
+        "cloudglass.stats",
+        "cloudglass.best"
+      ],
+      "theSameAfterOpeningAgain": true
+    }
+  },
+  "preview": {
+    "what": "preview",
+    "at": "2026-12-27T19:53:33.964Z",
+    "runtime": "2-10b4ae173626",
+    "begun": true,
+    "score": "0",
+    "errors": [],
+    "askedFromOutside": []
+  },
+  "filesBefore": {
+    "game.js": "970cab4bf4492c22ec5efac7c3ebb75d0742fe5b2480fafeec658412bb80102d",
+    "cloudglass.aab": "b3c7ef62b7f768c73efecb37acef241ec38048081dbe2e22d5d7ec992bafd92e",
+    "cloudglass.apk": "02555fc4ba5fb505acb73825286ee41ed04e4534e49d24d653d8e4fd6524dc8e",
+    "cloudglass.exe": "b77ea39e864bd692b574d7bb48a2bee9f67647314846846d5eaf57d118dcd373",
+    "cloudglass.html": "21adef97b7da8368a5fefb377e098681304bbfa60d65c12df05fc6eab432cc28"
+  },
+  "saves": {
+    "levelsWonInTheOldFile": [
+      1,
+      2
+    ],
+    "before": {
+      "cloudglass.best": "5505",
+      "cloudglass.stars": "[3,3]",
+      "cloudglass.stats": "{\"coins\":132,\"flags\":10,\"gates\":2,\"clean\":2}"
+    },
+    "after": {
+      "cloudglass.best": "5505",
+      "cloudglass.stars": "[3,3]",
+      "cloudglass.stats": "{\"coins\":132,\"flags\":10,\"gates\":2,\"clean\":2}"
+    },
+    "lost": []
+  }
+}

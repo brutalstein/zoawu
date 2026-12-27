@@ -1,0 +1,904 @@
+{
+  "make": {
+    "what": "make",
+    "at": "2026-12-27T18:38:01.969Z",
+    "seconds": 621,
+    "asked": "A 3D game for phone and PC, level by level: a snowplough clears a winding mountain road, pushes snow over the edge, picks up stranded skiers and must not slide off the bends. 5 levels, each with something new. Steer with a finger or the arrow keys.\n\nSettled with the person:\n- How should the snowplough drive? Auto-drive, steer only\n- What must you do to finish each level? Clear road, rescue everyone\n- Which screen orientation do you prefer? Landscape\n- What should the mountains look and feel like? Bright low-poly winter",
+    "by": {
+      "tool": "codex"
+    },
+    "answers": [
+      {
+        "ask": "How should the snowplough drive?",
+        "answer": "Auto-drive, steer only"
+      },
+      {
+        "ask": "What must you do to finish each level?",
+        "answer": "Clear road, rescue everyone"
+      },
+      {
+        "ask": "Which screen orientation do you prefer?",
+        "answer": "Landscape"
+      },
+      {
+        "ask": "What should the mountains look and feel like?",
+        "answer": "Bright low-poly winter"
+      }
+    ],
+    "runtime": "2-10b4ae173626",
+    "problem": null,
+    "steps": [
+      {
+        "step": "write",
+        "seconds": 135,
+        "said": "Powder Pass: Mountain driving and rescue"
+      },
+      {
+        "step": "try",
+        "seconds": 202,
+        "said": "Best score 1950, 0 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 5 levels won. Its own player did this with 1510 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "look",
+        "seconds": 259,
+        "said": "Polished. Best score 1950, 0 without a hand in 2 rounds, 152 pictures a second on a slowed phone, all 5 levels won. Its own player did this with 1485 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "export",
+        "seconds": 10,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "design": {
+      "id": "powder-pass",
+      "title": "Powder Pass",
+      "tagline": "Carve a path through the snow and bring every skier home.",
+      "kind": "Mountain driving and rescue",
+      "language": "en",
+      "depth": "3d",
+      "shape": "landscape",
+      "controls": "Hold the left or right side of the screen, or use the arrow keys. Line up the blade with every snowbank and stranded skier. The plough drives automatically.",
+      "scored": true,
+      "levels": 5,
+      "pixel": false,
+      "colors": {
+        "back": "#87CFF1",
+        "ink": "#123652",
+        "accent": "#FFD34D",
+        "onAccent": "#332609",
+        "main": "#F45B32",
+        "second": "#317DA5",
+        "good": "#087C63",
+        "bad": "#D63446"
+      },
+      "music": {
+        "mood": "happy",
+        "bpm": 112,
+        "key": 2
+      },
+      "physics": "simple",
+      "art": [
+        "tractor",
+        "skier",
+        "snowflake"
+      ],
+      "goals": [
+        {
+          "say": "Clear 5 snowbanks",
+          "stat": "banks",
+          "count": 5
+        },
+        {
+          "say": "Rescue 15 skiers",
+          "stat": "rescues",
+          "count": 15
+        },
+        {
+          "say": "Make 30 perfectly centered passes",
+          "stat": "perfect",
+          "count": 30
+        },
+        {
+          "say": "Finish 5 mountain routes",
+          "stat": "routes",
+          "count": 5
+        }
+      ],
+      "words": {
+        "play": "Drive",
+        "again": "Try again",
+        "go": "Go!",
+        "paused": "Paused",
+        "won": "Pass cleared!",
+        "lost": "Off the road!",
+        "best": "Best",
+        "record": "New record!",
+        "level": "Route",
+        "sound": "Sound",
+        "levels": "Routes",
+        "next": "Next route",
+        "restart": "Restart",
+        "home": "Home",
+        "back": "Back",
+        "settings": "Settings",
+        "music": "Music",
+        "effects": "Effects",
+        "vibration": "Vibration",
+        "calm": "Reduced motion",
+        "full": "Full screen"
+      }
+    },
+    "script": {
+      "lines": 109,
+      "sha256": "47222a873ad6435acc0075ee214490d267a817954b388bd845ec96a44e893753"
+    },
+    "tested": true,
+    "outdated": [],
+    "files": [
+      {
+        "kind": "html",
+        "name": "powder-pass.html",
+        "bytes": 957700
+      },
+      {
+        "kind": "apk",
+        "name": "powder-pass.apk",
+        "bytes": 258648
+      },
+      {
+        "kind": "aab",
+        "name": "powder-pass.aab",
+        "bytes": 252665
+      },
+      {
+        "kind": "exe",
+        "name": "powder-pass.exe",
+        "bytes": 968192
+      }
+    ],
+    "evidence": {
+      "v": 1,
+      "id": "powder-pass",
+      "at": "2026-12-27T18:44:35.552Z",
+      "seconds": 217,
+      "game": "e12f631d36ef9feab14d59b2b46b2f291120b1dae9dd9d3339faf7ebd238fc76",
+      "runtime": "2-10b4ae173626",
+      "player": 1,
+      "browser": "159.0.8154.113",
+      "holds": true,
+      "faults": [],
+      "runs": true,
+      "playedItself": true,
+      "hands": 1485,
+      "devices": {
+        "phone": {
+          "rounds": 0,
+          "hands": 130,
+          "bestScore": 1950,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 180,
+          "pictures": {
+            "count": 4075,
+            "median": 6.600000000002183,
+            "slow": 13.400000000001455
+          }
+        },
+        "computer": {
+          "rounds": 0,
+          "hands": 133,
+          "bestScore": 1950,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 180,
+          "pictures": {
+            "count": 8273,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        }
+      },
+      "idle": {
+        "clock": 12,
+        "score": 0,
+        "played": 600,
+        "won": false
+      },
+      "levels": {
+        "of": 5,
+        "tried": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "won": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      },
+      "goals": [
+        {
+          "stat": "banks",
+          "count": 5,
+          "of": 5
+        },
+        {
+          "stat": "rescues",
+          "count": 2,
+          "of": 15
+        },
+        {
+          "stat": "perfect",
+          "count": 7,
+          "of": 30
+        },
+        {
+          "stat": "routes",
+          "count": 0,
+          "of": 5
+        }
+      ],
+      "playedByPerson": false
+    },
+    "made": {
+      "v": 1,
+      "runtime": "2-10b4ae173626",
+      "game": "e12f631d36ef9feab14d59b2b46b2f291120b1dae9dd9d3339faf7ebd238fc76",
+      "files": {
+        "html": {
+          "sha256": "325e83ac337c19b6e21a9935e30ad57764a97d0161a230f63e9b76f80f45aea4",
+          "bytes": 957700
+        },
+        "exe": {
+          "sha256": "c9322b8874eb35086aaebb05011182ecf88dd795047944cfcc931c11d0ef890d",
+          "bytes": 968192
+        },
+        "apk": {
+          "sha256": "1833411f147142bdbedee998b3770b6d533a3721a2d7c71f5db63da0b66aea4c",
+          "bytes": 258648
+        },
+        "aab": {
+          "sha256": "2991515dfc743ba34fb3342fc495edfc8961c97f46c5ef8fe9d2cb7f44ed5a2a",
+          "bytes": 252665
+        }
+      }
+    },
+    "cards": [
+      {
+        "step": "ask",
+        "tool": "codex",
+        "seconds": 11,
+        "ok": true,
+        "said": "4 questions"
+      },
+      {
+        "step": "write",
+        "tool": "codex",
+        "seconds": 135,
+        "ok": true,
+        "said": "Powder Pass: Mountain driving and rescue"
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 202,
+        "ok": true,
+        "said": "Best score 1950, 0 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 5 levels won. Its own player did this with 1510 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "look",
+        "tool": "codex",
+        "seconds": 259,
+        "ok": true,
+        "said": "Polished. Best score 1950, 0 without a hand in 2 rounds, 152 pictures a second on a slowed phone, all 5 levels won. Its own player did this with 1485 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 10,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "log": [
+      {
+        "second": 4,
+        "line": "ask by codex: asks what is open"
+      },
+      {
+        "second": 14,
+        "line": "ask by codex: 4 questions"
+      },
+      {
+        "second": 16,
+        "line": "write by codex: writes the game"
+      },
+      {
+        "second": 131,
+        "line": "write by codex: Puts 4 things right"
+      },
+      {
+        "second": 151,
+        "line": "try by zoawu: plays it on a phone and a computer"
+      },
+      {
+        "second": 155,
+        "line": "try by zoawu: computer: score 0, level 1"
+      },
+      {
+        "second": 157,
+        "line": "try by zoawu: phone: score 150, level 1"
+      },
+      {
+        "second": 161,
+        "line": "try by zoawu: phone: score 300, level 1"
+      },
+      {
+        "second": 165,
+        "line": "try by zoawu: phone: score 600, level 1"
+      },
+      {
+        "second": 169,
+        "line": "try by zoawu: computer: score 750, level 1"
+      },
+      {
+        "second": 173,
+        "line": "try by zoawu: computer: score 1050, level 1"
+      },
+      {
+        "second": 177,
+        "line": "try by zoawu: phone: score 1650, level 1"
+      },
+      {
+        "second": 181,
+        "line": "try by zoawu: computer: score 1950, level 1"
+      },
+      {
+        "second": 234,
+        "line": "try by zoawu: level 1: won"
+      },
+      {
+        "second": 238,
+        "line": "try by zoawu: level 2: won"
+      },
+      {
+        "second": 290,
+        "line": "try by zoawu: level 3: won"
+      },
+      {
+        "second": 296,
+        "line": "try by zoawu: level 4: won"
+      },
+      {
+        "second": 353,
+        "line": "look by codex: looks at the pictures as a player"
+      },
+      {
+        "second": 399,
+        "line": "look by codex: phone: score 0, level 1"
+      },
+      {
+        "second": 401,
+        "line": "look by codex: computer: score 150, level 1"
+      },
+      {
+        "second": 403,
+        "line": "look by codex: phone: score 150, level 1"
+      },
+      {
+        "second": 405,
+        "line": "look by codex: phone: score 300, level 1"
+      },
+      {
+        "second": 409,
+        "line": "look by codex: computer: score 600, level 1"
+      },
+      {
+        "second": 413,
+        "line": "look by codex: computer: score 750, level 1"
+      },
+      {
+        "second": 417,
+        "line": "look by codex: computer: score 1050, level 1"
+      },
+      {
+        "second": 421,
+        "line": "look by codex: computer: score 1650, level 1"
+      },
+      {
+        "second": 423,
+        "line": "look by codex: phone: score 1650, level 1"
+      },
+      {
+        "second": 425,
+        "line": "look by codex: phone: score 1950, level 1"
+      },
+      {
+        "second": 481,
+        "line": "look by codex: level 1: won"
+      },
+      {
+        "second": 483,
+        "line": "look by codex: level 2: won"
+      },
+      {
+        "second": 547,
+        "line": "look by codex: level 4: won"
+      },
+      {
+        "second": 578,
+        "line": "look by codex: level 3: won"
+      },
+      {
+        "second": 611,
+        "line": "export by zoawu: Builds the unsigned Windows game"
+      },
+      {
+        "second": 613,
+        "line": "export by zoawu: Builds and signs the Android app and Play Store bundle"
+      },
+      {
+        "second": 621,
+        "line": "export by zoawu: Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ]
+  },
+  "again": {
+    "what": "again",
+    "at": "2026-12-27T19:42:51.298Z",
+    "seconds": 221,
+    "asked": "A 3D game for phone and PC, level by level: a snowplough clears a winding mountain road, pushes snow over the edge, picks up stranded skiers and must not slide off the bends. 5 levels, each with something new. Steer with a finger or the arrow keys.\n\nSettled with the person:\n- How should the snowplough drive? Auto-drive, steer only\n- What must you do to finish each level? Clear road, rescue everyone\n- Which screen orientation do you prefer? Landscape\n- What should the mountains look and feel like? Bright low-poly winter",
+    "by": {
+      "tool": "codex"
+    },
+    "answers": [],
+    "before": {
+      "design": "powder-pass",
+      "files": [],
+      "outdated": [
+        "html",
+        "apk",
+        "aab",
+        "exe"
+      ],
+      "tested": false,
+      "script": "47222a873ad6435acc0075ee214490d267a817954b388bd845ec96a44e893753"
+    },
+    "runtime": "2-10b4ae173626",
+    "problem": null,
+    "steps": [
+      {
+        "step": "write",
+        "seconds": 135,
+        "said": "Powder Pass: Mountain driving and rescue"
+      },
+      {
+        "step": "try",
+        "seconds": 202,
+        "said": "Best score 1950, 0 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 5 levels won. Its own player did this with 1510 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "look",
+        "seconds": 259,
+        "said": "Polished. Best score 1950, 0 without a hand in 2 rounds, 152 pictures a second on a slowed phone, all 5 levels won. Its own player did this with 1485 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "export",
+        "seconds": 215,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "design": {
+      "id": "powder-pass",
+      "title": "Powder Pass",
+      "tagline": "Carve a path through the snow and bring every skier home.",
+      "kind": "Mountain driving and rescue",
+      "language": "en",
+      "depth": "3d",
+      "shape": "landscape",
+      "controls": "Hold the left or right side of the screen, or use the arrow keys. Line up the blade with every snowbank and stranded skier. The plough drives automatically.",
+      "scored": true,
+      "levels": 5,
+      "pixel": false,
+      "colors": {
+        "back": "#87CFF1",
+        "ink": "#123652",
+        "accent": "#FFD34D",
+        "onAccent": "#332609",
+        "main": "#F45B32",
+        "second": "#317DA5",
+        "good": "#087C63",
+        "bad": "#D63446"
+      },
+      "music": {
+        "mood": "happy",
+        "bpm": 112,
+        "key": 2
+      },
+      "physics": "simple",
+      "art": [
+        "tractor",
+        "skier",
+        "snowflake"
+      ],
+      "goals": [
+        {
+          "say": "Clear 5 snowbanks",
+          "stat": "banks",
+          "count": 5
+        },
+        {
+          "say": "Rescue 15 skiers",
+          "stat": "rescues",
+          "count": 15
+        },
+        {
+          "say": "Make 30 perfectly centered passes",
+          "stat": "perfect",
+          "count": 30
+        },
+        {
+          "say": "Finish 5 mountain routes",
+          "stat": "routes",
+          "count": 5
+        }
+      ],
+      "words": {
+        "play": "Drive",
+        "again": "Try again",
+        "go": "Go!",
+        "paused": "Paused",
+        "won": "Pass cleared!",
+        "lost": "Off the road!",
+        "best": "Best",
+        "record": "New record!",
+        "level": "Route",
+        "sound": "Sound",
+        "levels": "Routes",
+        "next": "Next route",
+        "restart": "Restart",
+        "home": "Home",
+        "back": "Back",
+        "settings": "Settings",
+        "music": "Music",
+        "effects": "Effects",
+        "vibration": "Vibration",
+        "calm": "Reduced motion",
+        "full": "Full screen"
+      }
+    },
+    "script": {
+      "lines": 109,
+      "sha256": "47222a873ad6435acc0075ee214490d267a817954b388bd845ec96a44e893753"
+    },
+    "tested": true,
+    "outdated": [],
+    "files": [
+      {
+        "kind": "html",
+        "name": "powder-pass.html",
+        "bytes": 957700
+      },
+      {
+        "kind": "apk",
+        "name": "powder-pass.apk",
+        "bytes": 258648
+      },
+      {
+        "kind": "aab",
+        "name": "powder-pass.aab",
+        "bytes": 252667
+      },
+      {
+        "kind": "exe",
+        "name": "powder-pass.exe",
+        "bytes": 968192
+      }
+    ],
+    "evidence": {
+      "v": 1,
+      "id": "powder-pass",
+      "at": "2026-12-27T19:42:55.359Z",
+      "seconds": 205.5,
+      "game": "e12f631d36ef9feab14d59b2b46b2f291120b1dae9dd9d3339faf7ebd238fc76",
+      "runtime": "2-10b4ae173626",
+      "player": 1,
+      "browser": "159.0.8154.113",
+      "holds": true,
+      "faults": [],
+      "runs": true,
+      "playedItself": true,
+      "hands": 1420,
+      "devices": {
+        "phone": {
+          "rounds": 0,
+          "hands": 132,
+          "bestScore": 1950,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 180,
+          "pictures": {
+            "count": 4221,
+            "median": 6.69999999999709,
+            "slow": 10.100000000000364
+          }
+        },
+        "computer": {
+          "rounds": 0,
+          "hands": 164,
+          "bestScore": 1950,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 180,
+          "pictures": {
+            "count": 8445,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        }
+      },
+      "idle": {
+        "clock": 12,
+        "score": 0,
+        "played": 600,
+        "won": false
+      },
+      "levels": {
+        "of": 5,
+        "tried": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "won": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      },
+      "goals": [
+        {
+          "stat": "banks",
+          "count": 5,
+          "of": 5
+        },
+        {
+          "stat": "rescues",
+          "count": 2,
+          "of": 15
+        },
+        {
+          "stat": "perfect",
+          "count": 7,
+          "of": 30
+        },
+        {
+          "stat": "routes",
+          "count": 0,
+          "of": 5
+        }
+      ],
+      "playedByPerson": false
+    },
+    "made": {
+      "v": 1,
+      "runtime": "2-10b4ae173626",
+      "game": "e12f631d36ef9feab14d59b2b46b2f291120b1dae9dd9d3339faf7ebd238fc76",
+      "files": {
+        "html": {
+          "sha256": "325e83ac337c19b6e21a9935e30ad57764a97d0161a230f63e9b76f80f45aea4",
+          "bytes": 957700
+        },
+        "exe": {
+          "sha256": "56a75b38ee8d35991232605b07e8dba344b222d0367c700acebe8cbc47f88bd0",
+          "bytes": 968192
+        },
+        "apk": {
+          "sha256": "545795163ff560c064e43477a54cecdfa15f42e0d646b71044f4a1933ea682a3",
+          "bytes": 258648
+        },
+        "aab": {
+          "sha256": "e47e45ea14efdccc7c8cd7ce70ec30effd7418accb56fe1376c887c1e57d7857",
+          "bytes": 252667
+        }
+      }
+    },
+    "cards": [
+      {
+        "step": "ask",
+        "tool": "codex",
+        "seconds": 11,
+        "ok": true,
+        "said": "4 questions"
+      },
+      {
+        "step": "write",
+        "tool": "codex",
+        "seconds": 135,
+        "ok": true,
+        "said": "Powder Pass: Mountain driving and rescue"
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 202,
+        "ok": true,
+        "said": "Best score 1950, 0 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 5 levels won. Its own player did this with 1510 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "look",
+        "tool": "codex",
+        "seconds": 259,
+        "ok": true,
+        "said": "Polished. Best score 1950, 0 without a hand in 2 rounds, 152 pictures a second on a slowed phone, all 5 levels won. Its own player did this with 1485 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 10,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "ok": false,
+        "said": "It was stopped before it was done."
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 225,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 215,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "log": [
+      {
+        "second": 6,
+        "line": "export by zoawu: Plays it first: this game was not tried yet as it is now"
+      },
+      {
+        "second": 10,
+        "line": "export by zoawu: phone: score 0, level 1"
+      },
+      {
+        "second": 12,
+        "line": "export by zoawu: phone: score 150, level 1"
+      },
+      {
+        "second": 16,
+        "line": "export by zoawu: phone: score 300, level 1"
+      },
+      {
+        "second": 18,
+        "line": "export by zoawu: computer: score 300, level 1"
+      },
+      {
+        "second": 20,
+        "line": "export by zoawu: computer: score 600, level 1"
+      },
+      {
+        "second": 22,
+        "line": "export by zoawu: phone: score 600, level 1"
+      },
+      {
+        "second": 24,
+        "line": "export by zoawu: phone: score 750, level 1"
+      },
+      {
+        "second": 28,
+        "line": "export by zoawu: phone: score 1050, level 1"
+      },
+      {
+        "second": 32,
+        "line": "export by zoawu: computer: score 1650, level 1"
+      },
+      {
+        "second": 36,
+        "line": "export by zoawu: computer: score 1950, level 1"
+      },
+      {
+        "second": 89,
+        "line": "export by zoawu: level 1: won"
+      },
+      {
+        "second": 93,
+        "line": "export by zoawu: level 2: won"
+      },
+      {
+        "second": 148,
+        "line": "export by zoawu: level 3: won"
+      },
+      {
+        "second": 154,
+        "line": "export by zoawu: level 4: won"
+      },
+      {
+        "second": 211,
+        "line": "export by zoawu: Builds and signs the Android app and Play Store bundle"
+      },
+      {
+        "second": 221,
+        "line": "export by zoawu: Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ]
+  },
+  "check": {
+    "what": "check",
+    "at": "2026-12-27T19:47:24.435Z",
+    "runtime": "2-10b4ae173626",
+    "files": {
+      "html": {
+        "bytes": 957700,
+        "sha256": "325e83ac337c19b6e21a9935e30ad57764a97d0161a230f63e9b76f80f45aea4",
+        "asWrittenDown": true
+      },
+      "exe": {
+        "bytes": 968192,
+        "sha256": "56a75b38ee8d35991232605b07e8dba344b222d0367c700acebe8cbc47f88bd0",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "apk": {
+        "bytes": 258648,
+        "sha256": "545795163ff560c064e43477a54cecdfa15f42e0d646b71044f4a1933ea682a3",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "aab": {
+        "bytes": 252667,
+        "sha256": "e47e45ea14efdccc7c8cd7ce70ec30effd7418accb56fe1376c887c1e57d7857",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      }
+    },
+    "fromDisk": {
+      "round": {
+        "phase": "over",
+        "won": true,
+        "stage": 2,
+        "score": 4800,
+        "hands": 259,
+        "seconds": 44
+      },
+      "faults": [],
+      "askedFromTheNetwork": [],
+      "kept": [
+        "powder-pass.best",
+        "powder-pass.stars",
+        "powder-pass.stats"
+      ],
+      "theSameAfterOpeningAgain": true
+    }
+  },
+  "preview": {
+    "what": "preview",
+    "at": "2026-12-27T19:47:38.821Z",
+    "runtime": "2-10b4ae173626",
+    "begun": true,
+    "score": "0",
+    "errors": [],
+    "askedFromOutside": []
+  }
+}

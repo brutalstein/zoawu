@@ -1,0 +1,591 @@
+{
+  "make": {
+    "what": "make",
+    "at": "2026-12-27T18:38:01.965Z",
+    "seconds": 914,
+    "asked": "A 2D game for phone and PC, level by level: a lighthouse keeper at night turns the beam to guide small boats through rocks into the harbour before the fog closes in. 6 levels, each with something new. One finger or the arrow keys are enough.\n\nSettled with the person:\n- How do the boats react to the beam? They follow the light\n- When is a level lost? Too few boats get home\n- How should the screen be held? Upright\n- Which look and mood do you want? Calm, painterly moonlit night",
+    "by": {
+      "tool": "claude"
+    },
+    "answers": [
+      {
+        "ask": "How do the boats react to the beam?",
+        "answer": "They follow the light"
+      },
+      {
+        "ask": "When is a level lost?",
+        "answer": "Too few boats get home"
+      },
+      {
+        "ask": "How should the screen be held?",
+        "answer": "Upright"
+      },
+      {
+        "ask": "Which look and mood do you want?",
+        "answer": "Calm, painterly moonlit night"
+      }
+    ],
+    "runtime": "2-10b4ae173626",
+    "problem": null,
+    "steps": [
+      {
+        "step": "write",
+        "seconds": 358,
+        "said": "Last Light Home: calm guiding game in levels"
+      },
+      {
+        "step": "try",
+        "seconds": 237,
+        "said": "Best score 69, 5 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 6 levels won. Its own player did this with 820 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "look",
+        "seconds": 302,
+        "said": "Polished. Best score 69, 5 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 6 levels won. Its own player did this with 892 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "export",
+        "seconds": 7,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "design": {
+      "id": "last-light-home",
+      "title": "Last Light Home",
+      "tagline": "Your beam is the only road through the rocks.",
+      "kind": "calm guiding game in levels",
+      "language": "en",
+      "depth": "2d",
+      "shape": "portrait",
+      "controls": "Move a finger or the mouse, or use the arrow keys, to aim the beam. Boats sail to the light.",
+      "scored": true,
+      "levels": 6,
+      "pixel": false,
+      "colors": {
+        "back": "#12264a",
+        "ink": "#f4efdc",
+        "accent": "#ffd27a",
+        "onAccent": "#2a1c08",
+        "main": "#8fb8e8",
+        "second": "#5f7fc0",
+        "good": "#8ff0c0",
+        "bad": "#ff7d9a"
+      },
+      "music": {
+        "mood": "calm",
+        "bpm": 76,
+        "key": 2
+      },
+      "sounds": [
+        {
+          "id": "bell",
+          "caption": "small warm brass harbour bell, one soft ring at night",
+          "seconds": 1.4,
+          "fallback": "good"
+        },
+        {
+          "id": "crunch",
+          "caption": "wooden boat hull bumping on a rock, short soft crunch with splash",
+          "seconds": 0.7,
+          "fallback": "hit"
+        },
+        {
+          "id": "sink",
+          "caption": "gentle bubbling as a little boat goes under, soft and sad",
+          "seconds": 1.2,
+          "fallback": "bad"
+        },
+        {
+          "id": "whale",
+          "caption": "friendly whale call, low and short, with a water spout",
+          "seconds": 1.5,
+          "fallback": "wobble"
+        },
+        {
+          "id": "hiss",
+          "caption": "small flame put out by water, short soft hiss",
+          "seconds": 0.7,
+          "fallback": "whoosh"
+        }
+      ],
+      "physics": "simple",
+      "art": [
+        "sailboat",
+        "spouting-whale",
+        "glowing-star",
+        "speedboat",
+        "ferry",
+        "ring-buoy"
+      ],
+      "goals": [
+        {
+          "say": "Bring 3 boats home",
+          "stat": "home",
+          "count": 3
+        },
+        {
+          "say": "Pick up 10 fallen stars",
+          "stat": "stars",
+          "count": 10
+        },
+        {
+          "say": "Bring 12 boats home close together",
+          "stat": "convoy",
+          "count": 12
+        },
+        {
+          "say": "Finish 3 nights without losing a boat",
+          "stat": "clean",
+          "count": 3
+        },
+        {
+          "say": "Put out 5 false lights",
+          "stat": "doused",
+          "count": 5
+        },
+        {
+          "say": "Bring the great ship home",
+          "stat": "great",
+          "count": 1
+        }
+      ],
+      "words": {
+        "play": "Play",
+        "again": "Once more",
+        "go": "Go",
+        "paused": "Paused",
+        "won": "Safe in harbour",
+        "lost": "The fog was faster",
+        "best": "Best",
+        "record": "New best",
+        "level": "Night",
+        "sound": "Sound",
+        "levels": "Nights",
+        "next": "Next night",
+        "restart": "Start again",
+        "home": "Menu",
+        "back": "Back",
+        "settings": "Settings",
+        "music": "Music",
+        "effects": "Effects",
+        "vibration": "Vibration",
+        "calm": "Less motion",
+        "full": "Full screen"
+      }
+    },
+    "script": {
+      "lines": 742,
+      "sha256": "d71806d65f0c059a9486ce56ca4a134fce305e35996a63511b15161eb3a0c645"
+    },
+    "tested": true,
+    "outdated": [],
+    "files": [
+      {
+        "kind": "html",
+        "name": "last-light-home.html",
+        "bytes": 1702217
+      },
+      {
+        "kind": "apk",
+        "name": "last-light-home.apk",
+        "bytes": 451160
+      },
+      {
+        "kind": "aab",
+        "name": "last-light-home.aab",
+        "bytes": 447860
+      },
+      {
+        "kind": "exe",
+        "name": "last-light-home.exe",
+        "bytes": 1712640
+      }
+    ],
+    "evidence": {
+      "v": 1,
+      "id": "last-light-home",
+      "at": "2026-12-27T18:48:41.963Z",
+      "seconds": 265.5,
+      "game": "0025e21f773c24380a82f21eb283b89526ffdeb753c76fb684b905de70d479b4",
+      "runtime": "2-10b4ae173626",
+      "player": 1,
+      "browser": "159.0.8154.113",
+      "holds": true,
+      "faults": [],
+      "runs": true,
+      "playedItself": true,
+      "hands": 892,
+      "devices": {
+        "phone": {
+          "rounds": 0,
+          "hands": 91,
+          "bestScore": 69,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 84,
+          "pictures": {
+            "count": 7615,
+            "median": 3.3000000000010914,
+            "slow": 6.600000000000364
+          }
+        },
+        "computer": {
+          "rounds": 0,
+          "hands": 66,
+          "bestScore": 69,
+          "bestLevel": 1,
+          "won": false,
+          "refused": 0,
+          "things": 83,
+          "pictures": {
+            "count": 8349,
+            "median": 3.3000000000010914,
+            "slow": 3.400000000001455
+          }
+        }
+      },
+      "idle": {
+        "clock": 12,
+        "score": 5,
+        "played": 27,
+        "won": false
+      },
+      "levels": {
+        "of": 6,
+        "tried": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "won": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "goals": [
+        {
+          "stat": "home",
+          "count": 3,
+          "of": 3
+        },
+        {
+          "stat": "stars",
+          "count": 1,
+          "of": 10
+        },
+        {
+          "stat": "convoy",
+          "count": 0,
+          "of": 12
+        },
+        {
+          "stat": "clean",
+          "count": 0,
+          "of": 3
+        },
+        {
+          "stat": "doused",
+          "count": 0,
+          "of": 5
+        },
+        {
+          "stat": "great",
+          "count": 0,
+          "of": 1
+        }
+      ],
+      "playedByPerson": false
+    },
+    "made": {
+      "v": 1,
+      "runtime": "2-10b4ae173626",
+      "game": "0025e21f773c24380a82f21eb283b89526ffdeb753c76fb684b905de70d479b4",
+      "files": {
+        "html": {
+          "sha256": "ddf2c8567f9d8d09e5bafc97bb100c27b0a60e56a2fa4c7594b654b22846881e",
+          "bytes": 1702217
+        },
+        "exe": {
+          "sha256": "a7c5e5f3638eb58702274f3dc9cf394b94f438221d59216f95d242dfb2f92a58",
+          "bytes": 1712640
+        },
+        "apk": {
+          "sha256": "317aa6a0d122490f079729290c2ad7b76655a026bcbfd53a9800ea580479c01e",
+          "bytes": 451160
+        },
+        "aab": {
+          "sha256": "c203c08f4ecf8097f4e3a176e4fba0499d86280344c5924a34259b3254bb4d1f",
+          "bytes": 447860
+        }
+      }
+    },
+    "cards": [
+      {
+        "step": "ask",
+        "tool": "claude",
+        "seconds": 5,
+        "ok": true,
+        "said": "4 questions"
+      },
+      {
+        "step": "write",
+        "tool": "claude",
+        "seconds": 358,
+        "ok": true,
+        "said": "Last Light Home: calm guiding game in levels"
+      },
+      {
+        "step": "try",
+        "tool": "zoawu",
+        "seconds": 237,
+        "ok": true,
+        "said": "Best score 69, 5 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 6 levels won. Its own player did this with 820 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "look",
+        "tool": "claude",
+        "seconds": 302,
+        "ok": true,
+        "said": "Polished. Best score 69, 5 without a hand in 2 rounds, 303 pictures a second on a slowed phone, all 6 levels won. Its own player did this with 892 moves; whether it is fun, only a person can say"
+      },
+      {
+        "step": "export",
+        "tool": "zoawu",
+        "seconds": 7,
+        "ok": true,
+        "said": "Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ],
+    "log": [
+      {
+        "second": 4,
+        "line": "ask by claude: asks what is open"
+      },
+      {
+        "second": 8,
+        "line": "ask by claude: 4 questions"
+      },
+      {
+        "second": 10,
+        "line": "write by claude: writes the game"
+      },
+      {
+        "second": 205,
+        "line": "write by claude: Writes the game"
+      },
+      {
+        "second": 367,
+        "line": "try by zoawu: plays it on a phone and a computer"
+      },
+      {
+        "second": 371,
+        "line": "try by zoawu: phone: score 1, level 1"
+      },
+      {
+        "second": 373,
+        "line": "try by zoawu: phone: score 6, level 1"
+      },
+      {
+        "second": 377,
+        "line": "try by zoawu: computer: score 6, level 1"
+      },
+      {
+        "second": 379,
+        "line": "try by zoawu: phone: score 26, level 1"
+      },
+      {
+        "second": 381,
+        "line": "try by zoawu: phone: score 27, level 1"
+      },
+      {
+        "second": 389,
+        "line": "try by zoawu: phone: score 48, level 1"
+      },
+      {
+        "second": 393,
+        "line": "try by zoawu: computer: score 48, level 1"
+      },
+      {
+        "second": 397,
+        "line": "try by zoawu: computer: score 69, level 1"
+      },
+      {
+        "second": 399,
+        "line": "try by zoawu: phone: score 69, level 1"
+      },
+      {
+        "second": 443,
+        "line": "try by zoawu: level 1: won"
+      },
+      {
+        "second": 486,
+        "line": "try by zoawu: level 2: won"
+      },
+      {
+        "second": 490,
+        "line": "try by zoawu: level 3: won"
+      },
+      {
+        "second": 541,
+        "line": "try by zoawu: level 5: won"
+      },
+      {
+        "second": 599,
+        "line": "try by zoawu: level 4: won"
+      },
+      {
+        "second": 603,
+        "line": "try by zoawu: level 6: won"
+      },
+      {
+        "second": 605,
+        "line": "look by claude: looks at the pictures as a player"
+      },
+      {
+        "second": 635,
+        "line": "look by claude: Looks at the pictures"
+      },
+      {
+        "second": 645,
+        "line": "look by claude: phone: score 1, level 1"
+      },
+      {
+        "second": 647,
+        "line": "look by claude: computer: score 6, level 1"
+      },
+      {
+        "second": 651,
+        "line": "look by claude: computer: score 26, level 1"
+      },
+      {
+        "second": 653,
+        "line": "look by claude: computer: score 27, level 1"
+      },
+      {
+        "second": 655,
+        "line": "look by claude: phone: score 27, level 1"
+      },
+      {
+        "second": 657,
+        "line": "look by claude: computer: score 27, level 1"
+      },
+      {
+        "second": 661,
+        "line": "look by claude: phone: score 27, level 1"
+      },
+      {
+        "second": 663,
+        "line": "look by claude: phone: score 48, level 1"
+      },
+      {
+        "second": 667,
+        "line": "look by claude: computer: score 48, level 1"
+      },
+      {
+        "second": 671,
+        "line": "look by claude: computer: score 69, level 1"
+      },
+      {
+        "second": 673,
+        "line": "look by claude: phone: score 69, level 1"
+      },
+      {
+        "second": 718,
+        "line": "look by claude: level 1: won"
+      },
+      {
+        "second": 759,
+        "line": "look by claude: level 2: won"
+      },
+      {
+        "second": 765,
+        "line": "look by claude: level 3: won"
+      },
+      {
+        "second": 821,
+        "line": "look by claude: level 5: won"
+      },
+      {
+        "second": 872,
+        "line": "look by claude: level 4: won"
+      },
+      {
+        "second": 906,
+        "line": "export by zoawu: Builds the unsigned Windows game"
+      },
+      {
+        "second": 908,
+        "line": "export by zoawu: Builds and signs the Android app and Play Store bundle"
+      },
+      {
+        "second": 914,
+        "line": "export by zoawu: Web page for every phone and computer. Windows game (unsigned). Android app and Play Store bundle (signed with your Android key)"
+      }
+    ]
+  },
+  "check": {
+    "what": "check",
+    "at": "2026-12-27T19:42:31.939Z",
+    "runtime": "2-10b4ae173626",
+    "files": {
+      "html": {
+        "bytes": 1702217,
+        "sha256": "ddf2c8567f9d8d09e5bafc97bb100c27b0a60e56a2fa4c7594b654b22846881e",
+        "asWrittenDown": true
+      },
+      "exe": {
+        "bytes": 1712640,
+        "sha256": "a7c5e5f3638eb58702274f3dc9cf394b94f438221d59216f95d242dfb2f92a58",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "apk": {
+        "bytes": 451160,
+        "sha256": "317aa6a0d122490f079729290c2ad7b76655a026bcbfd53a9800ea580479c01e",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      },
+      "aab": {
+        "bytes": 447860,
+        "sha256": "c203c08f4ecf8097f4e3a176e4fba0499d86280344c5924a34259b3254bb4d1f",
+        "asWrittenDown": true,
+        "carriesThePage": true
+      }
+    },
+    "fromDisk": {
+      "round": {
+        "phase": "over",
+        "won": true,
+        "stage": 1,
+        "score": 115,
+        "hands": 87,
+        "seconds": 34
+      },
+      "faults": [],
+      "askedFromTheNetwork": [],
+      "kept": [
+        "last-light-home.stars",
+        "last-light-home.stats",
+        "last-light-home.best"
+      ],
+      "theSameAfterOpeningAgain": true
+    }
+  },
+  "preview": {
+    "what": "preview",
+    "at": "2026-12-27T19:42:46.404Z",
+    "runtime": "2-10b4ae173626",
+    "begun": true,
+    "score": "5",
+    "errors": [],
+    "askedFromOutside": []
+  }
+}
