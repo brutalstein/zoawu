@@ -1,5 +1,6 @@
+import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ARCADE_EVIDENCE_VERSION, ARCADE_FILES, ARCADE_PLAYER_VERSION, ArcadeDesignSchema, ArcadeEvidenceSchema, ArcadeExportsSchema, type ArcadeDesign, type ArcadeEvidence, type ArcadeExports, type Project } from "@zoawu/contracts";
@@ -15,7 +16,7 @@ import type { Foley } from "../play/things.js";
 import type { Line } from "../runtime/line.js";
 import { Runs } from "../runtime/runs.js";
 import { program } from "../runtime/tools.js";
-import { copied, goodsOf, type GameModels } from "./models.js";
+import { copied, goodsOf, smaller, type GameModels } from "./models.js";
 import { SCANS, type Skill } from "./skills.js";
 import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
@@ -36,6 +37,10 @@ const read = <T>(file: string, shape: z.ZodType<T>): T | undefined => {
   }
 };
 
+/** What lies in the folder for the person, of which game, the file to open first. */
+const PackedSchema = z.strictObject({ runtime: z.string(), game: z.string(), names: z.array(z.string()).min(1) });
+const CoverSchema = z.strictObject({ of: z.string(), picture: z.string().startsWith("data:image/") });
+
 /** The way from a wish to a light game that is known to work, on a phone and on a computer. */
 export const ARCADE_STEPS = ["write", "try", "look", "export"] as const;
 export type ArcadeStep = (typeof ARCADE_STEPS)[number];
@@ -43,7 +48,7 @@ const HANDS: Record<ArcadeStep, readonly [tool: string, command: string]> = {
   write: ["", "writes the game"],
   try: ["zoawu", "plays it on a phone and a computer"],
   look: ["", "looks at the pictures as a player"],
-  export: ["zoawu", "web page, Windows game, Android app and Play Store bundle"],
+  export: ["zoawu", "gets the game ready to play here"],
 };
 type FileKind = (typeof ARCADE_FILES)[number];
 export interface ArcadeState {
@@ -64,6 +69,8 @@ export interface ArcadeView extends ArcadeState {
   files: Array<{ kind: FileKind; name: string; bytes: number }>;
   /** Files that lie there from an earlier game or an earlier runtime. They are not given out, and are made anew at a word. */
   outdated: FileKind[];
+  /** The finished game as it lies ready in a folder of its own, the file to open first. */
+  packed?: { folder: string; names: string[] };
   /** Whether this very game held in a trial with this very runtime. */
   tested: boolean;
   sounds?: { kit: boolean; made: string[] };
@@ -83,11 +90,26 @@ export interface ArcadeHands {
   pack?: typeof packAndroid;
   windows?: typeof findWindows;
   packWindows?: typeof packWindows;
+  shrink?: typeof smaller;
+  /** Shows a file in its folder, on the screen of this computer. */
+  show?(file: string): void;
+  /** A picture from words. Nobody who draws is there: nothing. */
+  draw?(project: Project, words: string, signal: AbortSignal): Promise<Buffer> | undefined;
 }
 
 const { colors, music, title } = ArcadeDesignSchema.shape;
 const TuneSchema = z.strictObject({ colors: colors.partial(), music: music.partial(), title }).partial();
 const HOME = "arcade";
+/** In the folder of the project, where the person finds it. */
+const PACKAGE = "Package";
+/** What a game is called on the disk. */
+const fileName = ({ title, id }: ArcadeDesign) => title.replace(/[<>:"/\\|?*\p{Cc}]/gu, "").replace(/[. ]+$/, "").trim().replace(/^(con|prn|aux|nul|com\d|lpt\d)$/i, "") || id;
+/** The file that somebody who wants to play opens first. */
+const firstOf = ({ only, shape }: ArcadeDesign): FileKind[] => (only || shape === "landscape" ? ["exe", "apk", "html", "aab"] : ["apk", "exe", "html", "aab"]);
+const showFile = (file: string) => {
+  const [exe, args] = process.platform === "win32" ? ["explorer.exe", [`/select,"${file}"`]] as const : process.platform === "darwin" ? ["open", ["-R", file]] as const : ["xdg-open", [path.dirname(file)]] as const;
+  spawn(exe, args, { detached: true, stdio: "ignore", windowsVerbatimArguments: true }).on("error", () => undefined).unref();
+};
 const ID = "game";
 const REPAIRS = 3;
 const STOP_MS = 5_000;
@@ -137,7 +159,8 @@ export class Arcade {
     const design = game?.design;
     const effects = this.effects(design);
     const sounds = design?.sounds?.length ? { kit: Boolean(effects), made: arcadeSounds(root, design, effects).map(({ id }) => id) } : undefined;
-    return { ...state, version: kept.version, design, ...(game ? this.out(root, game) : { files: [], outdated: [] }), tested: Boolean(game && this.tested(root, game)), ...(sounds && { sounds }) };
+    const packed = game && this.packed(root, game);
+    return { ...state, version: kept.version, design, ...(game ? this.out(root, game) : { files: [], outdated: [] }), ...(packed && { packed }), tested: Boolean(game && this.tested(root, game)), ...(sounds && { sounds }) };
   }
 
   /** The game as the page shows it: it is played there in a closed frame. */
@@ -245,7 +268,7 @@ export class Arcade {
     const last = talk?.findLast((s) => s.who === "tool");
     if (!from && design && last?.who === "tool" && last.step === "sounds" && last.ok !== true && this.effects(design) && this.hands.makeSounds) return this.soundsAgain(projectId, false);
     if (!wish) throw new OrchestratorError("PLAY_NO_WISH", "Nothing was asked for yet.");
-    await this.run(projectId, (signal) => this.make(projectId, (retryWrite ? "write" : from) ?? ARCADE_STEPS.find((s) => !went.some((w) => w.step === s)) ?? "try", undefined, signal));
+    await this.run(projectId, (signal) => this.make(projectId, (retryWrite ? "write" : from) ?? ARCADE_STEPS.find((s) => !went.some((w) => w.step === s)) ?? "try", undefined, signal, from === "export"));
   }
 
   async stop(projectId?: string): Promise<void> {
@@ -263,7 +286,7 @@ export class Arcade {
   private effects = (design?: ArcadeDesign) => design?.sounds?.length && this.hands.makeSounds ? program(this.home, "effects") : null;
   private html = async (projectId: string, game: ArcadeGame, release = false) => {
     const root = this.root(projectId);
-    return webGame(game.design, game.code, path.join(this.home, "tools", "web"), soundsForPage(arcadeSounds(root, game.design, this.effects(game.design)), release), await this.hands.models?.copies(root, projectId, game.design));
+    return webGame(game.design, game.code, path.join(this.home, "tools", "web"), soundsForPage(arcadeSounds(root, game.design, this.effects(game.design)), release), { ...await this.hands.models?.copies(root, projectId, game.design), cover: this.cover(root, game.design) });
   };
   private talk(projectId: string): Said[] {
     const talk = this.talks.get(projectId) ?? this.state(projectId).talk ?? [];
@@ -324,6 +347,60 @@ export class Arcade {
     const bytes = Buffer.from(html), page = { sha256: sha256(bytes), bytes: bytes.length }, before = this.made(root), same = before?.files.html?.sha256 === page.sha256;
     writeFileAtomicSync(root.resolveRelative(`${HOME}/out/${game.design.id}.html`), html);
     this.keepMade(root, { v: 1, runtime: arcadeRuntime(), game: hashOf(root, game), files: { ...(same && before.files), html: page } });
+  }
+  /** The picture behind the title, or nothing as long as nobody drew it. */
+  private cover(root: SafePathBroker, { cover }: ArcadeDesign): string | undefined {
+    const kept = cover && read(root.resolveRelative(`${HOME}/cover.json`), CoverSchema);
+    return kept && kept.of === cover ? kept.picture : undefined;
+  }
+  private async drawCover(projectId: string, root: SafePathBroker, design: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<void> {
+    if (!design.cover || this.cover(root, design)) return;
+    try {
+      const drawing = this.hands.draw?.(this.engine.getProject(projectId), `Key art for the title screen of a game, painted as a large studio would commission it: ${design.cover} The picture is ${design.shape === "portrait" ? "tall, 9 to 16" : "wide, 16 to 9"}, and all that matters stands near its middle. ${design.front === "cinema" ? "The left third is dark and calm" : "The upper third is calm"}, for a title that is laid over it later. No words, no letters, no logo, no frame.`, signal);
+      if (!drawing) return;
+      tell("Draws the cover");
+      const picture = await (this.hands.shrink ?? smaller)(await drawing, 1920);
+      writeFileAtomicSync(root.resolveRelative(`${HOME}/cover.json`), JSON.stringify({ of: design.cover, picture }));
+    } catch (error) {
+      signal.throwIfAborted();
+      tell(`Goes on without a cover: ${this.plain(root, error)}`);
+    }
+  }
+  /** Lays the finished game into a folder of its own, under its title. */
+  private lay(root: SafePathBroker, game: ArcadeGame): string[] {
+    const { files } = this.out(root, game), kept = root.resolveRelative(`${HOME}/packed.json`), name = fileName(game.design);
+    const names = firstOf(game.design).filter((kind) => files.some((f) => f.kind === kind)).map((kind) => `${name}.${kind}`);
+    mkdirSync(root.resolveRelative(PACKAGE), { recursive: true });
+    for (const old of read(kept, PackedSchema)?.names ?? []) if (!names.includes(old)) rmSync(root.resolveRelative(`${PACKAGE}/${old}`), { force: true });
+    for (const one of names) copyFileSync(root.resolveRelative(`${HOME}/out/${game.design.id}${path.extname(one)}`), root.resolveRelative(`${PACKAGE}/${one}`));
+    writeFileAtomicSync(kept, JSON.stringify({ runtime: arcadeRuntime(), game: hashOf(root, game), names }));
+    return names;
+  }
+  private packed(root: SafePathBroker, game: ArcadeGame): ArcadeView["packed"] {
+    const packed = read(root.resolveRelative(`${HOME}/packed.json`), PackedSchema);
+    if (packed?.game !== hashOf(root, game) || packed.runtime !== arcadeRuntime() || !packed.names.every((name) => existsSync(root.resolveRelative(`${PACKAGE}/${name}`)))) return undefined;
+    return { folder: root.resolveRelative(PACKAGE), names: packed.names };
+  }
+  show(projectId: string): void {
+    const root = this.root(projectId), game = this.game(root), packed = game && this.packed(root, game);
+    if (!packed) throw new OrchestratorError("ARCADE_NOT_FOUND", "This game was not packed yet.");
+    (this.hands.show ?? showFile)(path.join(packed.folder, packed.names[0]!));
+  }
+  /** The icon on the desktop. It is drawn once and stays; whoever wants another one puts it in its place. */
+  private async icon(projectId: string, root: SafePathBroker, { kind, tagline }: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<Buffer | undefined> {
+    const file = root.resolveRelative(`${HOME}/icon.png`);
+    if (existsSync(file)) return readFileSync(file);
+    try {
+      const drawing = this.hands.draw?.(this.engine.getProject(projectId), `The app icon of a computer game: ${kind}. ${tagline} One strong subject, large and in the middle, readable at the size of a fingernail, filling the square to its edges. No words, no letters, no frame.`, signal);
+      if (!drawing) return undefined;
+      tell("Draws the icon");
+      const picture = await drawing;
+      writeFileAtomicSync(file, picture);
+      return picture;
+    } catch {
+      signal.throwIfAborted();
+      return undefined; // then it has the mark
+    }
   }
   private keepApp(root: SafePathBroker, { id }: ArcadeDesign, kind: FileKind): void {
     const file = root.resolveRelative(`${HOME}/out/${id}.${kind}`), made = this.made(root);
@@ -414,7 +491,8 @@ export class Arcade {
     return pictures;
   }
 
-  private async make(projectId: string, from: ArcadeStep, wish: Wish | undefined, signal: AbortSignal): Promise<void> {
+  /** `pack`: the person says that the game is done. Then the programs are made as well, and it is laid ready. */
+  private async make(projectId: string, from: ArcadeStep, wish: Wish | undefined, signal: AbortSignal, pack = false): Promise<void> {
     const root = this.root(projectId), project = this.engine.getProject(projectId), before = this.kept(root).state, first = ARCADE_STEPS.indexOf(from);
     const state: ArcadeState = { now: from, went: before.went.filter((w) => ARCADE_STEPS.indexOf(w.step) < first), problem: null, wish: wish ?? before.wish, talk: this.talk(projectId), skills: before.skills };
     if (!state.wish) throw new OrchestratorError("PLAY_NO_WISH", "Nothing was asked for yet.");
@@ -479,6 +557,7 @@ export class Arcade {
         return `${next.design.title}: ${next.design.kind}`;
       },
       try: async (tell) => {
+        await this.drawCover(projectId, root, game!.design, signal, tell);
         const trial = await holds(tell, heldDraft);
         if (heldDraft) {
           take(game!);
@@ -515,6 +594,7 @@ export class Arcade {
       export: async (tell) => {
         told = []; // what a look brought that was not kept
         if (!this.tested(root, game!)) {
+          await this.drawCover(projectId, root, game!.design, signal, tell);
           tell("Plays it first: this game was not tried yet as it is now");
           const before = game!;
           await holds(tell, true);
@@ -530,18 +610,21 @@ export class Arcade {
         }
         if (design.models?.length) tell("Your own models go along: give the game to others only when they are yours to give");
         const html = await this.html(projectId, game!, true);
+        const laid = (made: readonly string[]) => (signal.throwIfAborted(), [...made, `It lies ready: open ${this.lay(root, game!)[0]}`].join(". "));
         const target = (kind: FileKind) => root.resolveRelative(`${HOME}/out/${design.id}.${kind}`);
         this.keepPage(root, game!, html);
-        const made = ["Web page for every phone and computer"];
+        if (!pack) return "It can be played here now. When you are content with it, pack it: then it becomes a program of its own";
+        const made = [design.only ? "Web page for every computer" : "Web page for every phone and computer"];
         const csc = (this.hands.windows ?? findWindows)();
         if (typeof csc === "string") {
           tell("Builds the unsigned Windows game");
-          await (this.hands.packWindows ?? packWindows)({ csc, design, projectId, html, out: target("exe"), signal });
+          await (this.hands.packWindows ?? packWindows)({ csc, design, projectId, html, icon: await this.icon(projectId, root, design, signal, tell), out: target("exe"), signal });
           this.keepApp(root, design, "exe");
           made.push("Windows game (unsigned)");
         } else made.push(`A Windows game needs ${csc.missing}`);
+        if (design.only) return laid(made);
         const kit = (this.hands.android ?? findAndroid)();
-        if ("missing" in kit) return [...made, `An Android app and Play Store bundle need ${kit.missing}`].join(". ");
+        if ("missing" in kit) return laid([...made, `An Android app and Play Store bundle need ${kit.missing}`]);
         tell("Builds and signs the Android app and Play Store bundle");
         const { vault } = this.engine, name = "android.key";
         const keyFile = path.join(this.home, "keys", "android.p12");
@@ -572,7 +655,7 @@ export class Arcade {
         } else {
           await runPack();
         }
-        return [...made, "Android app and Play Store bundle (signed with your Android key)"].join(". ");
+        return laid([...made, "Android app and Play Store bundle (signed with your Android key)"]);
       },
     };
 
@@ -587,12 +670,12 @@ export class Arcade {
         if (step !== "write" && !game) throw new OrchestratorError("ARCADE_NOT_FOUND", "There is no game here yet.");
         by = tool || [state.wish.mind.tool, state.wish.mind.model].filter(Boolean).join(" ");
         close = this.runs.begin(projectId, ID, step, ARCADE_STEPS[ARCADE_STEPS.indexOf(step) - 1]);
-        const said = await this.card(root, state, step, tool || state.wish.mind.tool, step === "write" && game ? "changes the game" : command, async (tell) => {
+        const said = await this.card(root, state, step, tool || state.wish.mind.tool, step === "write" && game ? "changes the game" : pack ? "packs the game" : command, async (tell) => {
           const said = await steps[step](tell);
           return [said, said];
         }, signal);
         // Only now, when the new ones are there. What could not be made again here would be from the old runtime.
-        if (step === "export") for (const kind of this.out(root, game!).outdated) rmSync(root.resolveRelative(`${HOME}/out/${game!.design.id}.${kind}`), { force: true });
+        if (pack) for (const kind of this.out(root, game!).outdated) rmSync(root.resolveRelative(`${HOME}/out/${game!.design.id}.${kind}`), { force: true });
         state.went.push({ step, seconds: Math.round((Date.now() - began) / 1000), said });
         close({ state: "SUCCEEDED", said, by });
         close = undefined;

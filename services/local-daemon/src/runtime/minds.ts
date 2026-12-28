@@ -5,7 +5,7 @@ import { mindProviderId } from "@zoawu/providers";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "./executor.js";
 
-/** Who reads: a subscription (`claude`), or `ollama` with one of its models. */
+/** Who reads: a subscription (`claude`), with one of its models or the usual one, or `ollama` with one of its models. */
 export interface MindChoice {
   tool: string;
   model?: string | undefined;

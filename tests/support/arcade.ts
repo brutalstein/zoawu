@@ -7,7 +7,7 @@ export const design = (more: Partial<ArcadeDesign> = {}): ArcadeDesign => ({
   colors: { back: "#1b2a49", ink: "#ffffff", accent: "#ffc145", onAccent: "#1b2a49", main: "#5bc0eb", second: "#9bc53d", good: "#9bc53d", bad: "#e55934" },
   physics: "simple", art: [], goals: [],
   music: { mood: "happy", bpm: 118, key: 0 },
-  words: { play: "Play", again: "Again", go: "Go on", paused: "Paused", won: "You did it", lost: "Oh no", best: "Best", record: "New best", level: "Level", sound: "Sound", levels: "Levels", next: "Next level", restart: "Start over", home: "Menu", back: "Back", settings: "Settings", music: "Music", effects: "Sounds", vibration: "Vibration", calm: "Less shaking", full: "Full screen" },
+  words: { play: "Play", again: "Again", go: "Go on", paused: "Paused", won: "You did it", lost: "Oh no", best: "Best", record: "New best", level: "Level", sound: "Sound", levels: "Levels", next: "Next level", restart: "Start over", home: "Menu", back: "Back", settings: "Settings", music: "Music", effects: "Sounds", vibration: "Vibration", calm: "Less shaking", full: "Full screen", look: "Mouse speed", quit: "Quit", press: "Press any key" },
   ...more,
 });
 

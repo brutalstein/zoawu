@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
@@ -178,7 +178,7 @@ describe("the way of a light game", () => {
     expect(runs).toEqual([["arcade.write", "SUCCEEDED", mind.tool], ["arcade.try", "SUCCEEDED", "zoawu"], ["arcade.look", "SUCCEEDED", mind.tool], ["arcade.export", "SUCCEEDED", "zoawu"]]);
     expect(state).toMatchObject({ now: null, problem: null, design: { title: "Sky Hop" }, files: [{ kind: "html", name: "sky-hop.html" }] });
     expect(state.talk!.filter((s) => s.who === "tool").map((s) => s.who === "tool" && [s.step, s.ok])).toEqual([["write", true], ["try", true], ["look", true], ["export", true]]);
-    expect(state.went.at(-1)!.said).toContain("Android SDK");
+    expect(state.packed).toBeUndefined(); // only the person knows when it is done
     // The look is given what a player sees, not the title alone.
     expect(hands.change.mock.calls[0]).toHaveLength(5);
     expect((await arcade.page("p")).toString()).toContain("Sky Hop");
@@ -384,12 +384,38 @@ describe("the way of a light game", () => {
     expect(arcade.state("p")).toMatchObject({ now: null, problem: expect.stringContaining("stopped") });
     await arcade.again("p");
     await arcade.again("p", "export");
+    await arcade.again("p", "export");
     expect(keys[0]!.length).toBeGreaterThan(20);
     expect(keys[1]).toBe(keys[0]);
     expect(arcade.state("p").files.map((f) => f.kind)).toEqual(["html", "apk", "aab", "exe"]);
     expect(arcade.state("p").went.at(-1)?.said).toContain("Windows game (unsigned)");
     expect(JSON.stringify(arcade.state("p"))).not.toContain(keys[0]);
     expect(existsSync(path.join(root, "arcade", "out", "sky-hop.apk"))).toBe(true);
+  });
+
+  it("draws the cover once, and lays the game that the person calls finished into a folder of its own", async () => {
+    const looks = design({ title: 'Kule: "Son" Çıkış?', shape: "landscape", cover: "A tower in the rain" }), shown: string[] = [];
+    const draw = vi.fn(async () => Buffer.from("png")), { arcade } = make({
+      write: vi.fn(async () => ({ design: looks, code: FLAT })), change: vi.fn(async (_: unknown, was: ArcadeGame) => was), draw, shrink: async () => "data:image/webp;base64,AAAA", show: (file) => void shown.push(file),
+      android: () => ({ tools: "", platform: "", level: 36, java: () => "" }), windows: () => "csc.exe",
+      pack: async ({ out, bundle }) => (writeFileSync(out, "apk"), writeFileSync(bundle!, "aab")), packWindows: async ({ out }) => writeFileSync(out, "exe"),
+    }, persistentVault());
+    await arcade.wish("p", { ask: "A tower", mind });
+    expect(arcade.state("p")).toMatchObject({ problem: null, files: [{ kind: "html" }] });
+    expect((await arcade.page("p")).toString()).toContain('window.COVER="data:image/webp;base64,AAAA"');
+    expect(() => arcade.show("p")).toThrow("not packed");
+    await arcade.again("p", "export");
+    const folder = path.join(root, "Package"), names = ["Kule Son Çıkış.exe", "Kule Son Çıkış.apk", "Kule Son Çıkış.html", "Kule Son Çıkış.aab"];
+    expect(arcade.state("p").packed).toEqual({ folder: realpathSync.native(folder), names });
+    expect(readFileSync(path.join(folder, names[0]!), "utf8")).toBe("exe");
+    arcade.show("p");
+    expect(shown.map((file) => path.basename(file))).toEqual([names[0]]);
+    expect(draw.mock.calls.filter((call) => String((call as unknown[])[1]).startsWith("Key art"))).toHaveLength(1);
+    // Another game than the one that was packed is not called packed, and packing it leaves no file of the old name.
+    await arcade.tune("p", { title: "Kule" });
+    expect(arcade.state("p").packed).toBeUndefined();
+    await arcade.again("p", "export");
+    expect(readdirSync(folder).sort()).toEqual(["Kule.aab", "Kule.apk", "Kule.exe", "Kule.html"]);
   });
 
   describe("files and trials of another time", () => {
@@ -429,6 +455,7 @@ describe("the way of a light game", () => {
     it("keeps the old files back and in place when the new ones fail, and drops those that cannot be made here", async () => {
       const kits = packs(), { arcade, hands } = make({ ask: async () => [], ...kits }, persistentVault());
       await arcade.wish("p", { ask: "A jumper", mind });
+      await arcade.again("p", "export");
       rmSync(at("out", "made.json"));
       hands.packWindows.mockRejectedValueOnce(new Error("csc fell"));
       await arcade.again("p", "export");
@@ -443,6 +470,7 @@ describe("the way of a light game", () => {
     it("gives out no file that somebody laid in the place of the one that was made", async () => {
       const { arcade } = make({ ask: async () => [], ...packs() }, persistentVault());
       await arcade.wish("p", { ask: "A jumper", mind });
+      await arcade.again("p", "export");
       const same = readFileSync(at("out", "sky-hop.exe"));
       writeFileSync(at("out", "sky-hop.exe"), Buffer.alloc(same.length, 1));
       expect(() => arcade.file("p", "exe")).toThrow("not the one that was made");
@@ -533,6 +561,7 @@ describe("the way of a light game", () => {
     const packEphemeral = vi.fn(async () => undefined);
     const ephemeral = make({ ask: async () => [], android: () => kit, pack: packEphemeral });
     await ephemeral.arcade.wish("p", { ask: "A jumper", mind });
+    await ephemeral.arcade.again("p", "export");
     expect(ephemeral.arcade.state("p").problem).toMatch(/persistent vault/i);
     expect(packEphemeral).not.toHaveBeenCalled();
     expect(existsSync(keyFile)).toBe(false);

@@ -90,6 +90,13 @@ function artOf(art: readonly string[], cache: string): Record<string, string> {
   return Object.fromEntries(art.filter((name) => existsSync(file(name))).map((name) => [name, readFileSync(file(name), "utf8")]));
 }
 
+const LETTERS = path.join(TEMPLATE, "../../vendor/letters");
+function lettersOf({ letters }: ArcadeDesign): string {
+  if (!letters) return "";
+  const face = (name: string, more = "") => `@font-face{font-family:Title;src:url(data:font/woff2;base64,${readFileSync(path.join(LETTERS, `${name}.woff2`)).toString("base64")})${more}}`;
+  return `${face(letters)}${face(`${letters}-ext`, ";unicode-range:U+100-2BA,U+1E00-1EFF,U+20A0-20C0")}:root{--title:Title}`;
+}
+
 /** Nothing in a script may end the element that it stands in. */
 const inside = (script: string) => script.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
 
@@ -114,7 +121,7 @@ export async function misspelt(code: string): Promise<string | undefined> {
 }
 
 /** The page forbids itself every connection. The frame of the game stands under the same rule. The engines are WebAssembly: a page with one of them may start it, which lets no text run as a script. */
-const CLOSED = (wasm: boolean) => `default-src 'none'; script-src 'unsafe-inline'${wasm ? " 'wasm-unsafe-eval'" : ""}; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'`;
+const CLOSED = (wasm: boolean) => `default-src 'none'; script-src 'unsafe-inline'${wasm ? " 'wasm-unsafe-eval'" : ""}; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'`;
 const template = (name: string) => readFileSync(path.join(TEMPLATE, name), "utf8");
 
 /**
@@ -129,7 +136,7 @@ export const botScript = (code: string): string => `${template("bot.js")}\n(()=>
  * A light game as one page that needs nothing else: no server, no network, no other file. The shell is the page itself.
  * What a mind wrote lies in it as text and runs only in a closed frame, where it can draw and hear hands, and nothing more.
  */
-export async function webGame(design: ArcadeDesign, code: string, cache: string, takes: Record<string, WebSound> = {}, { models = {}, surfaces = {}, sky }: { models?: Record<string, LightModel>; surfaces?: Record<string, LightSurface>; sky?: LightSky } = {}): Promise<string> {
+export async function webGame(design: ArcadeDesign, code: string, cache: string, takes: Record<string, WebSound> = {}, { models = {}, surfaces = {}, sky, cover }: { models?: Record<string, LightModel>; surfaces?: Record<string, LightSurface>; sky?: LightSky; /** An address of data. */ cover?: string | undefined } = {}): Promise<string> {
   const [css, shell, drawn] = [template("shell.css"), template("shell.js"), await engine(design, code, cache)];
   // They stand with the engines, in the frame: the shell has no use for them.
   const own = design.depth === "3d" && (Object.keys(models).length || sky) ? `\nwindow.GOODS=${data({ models, surfaces, sky })};\n${template("models.js")}` : "";
@@ -141,8 +148,8 @@ export async function webGame(design: ArcadeDesign, code: string, cache: string,
 <meta http-equiv="Content-Security-Policy" content="${CLOSED(enginesOf(design).length > 0)}">
 <meta name="zoawu-runtime" content="${arcadeRuntime()}">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="${design.colors.back}">
-<style>${css}</style></head><body><div id="stage"></div><div id="ui"></div>
-<script>window.DESIGN=${data(design)};window.ART=${data(artOf(design.art, cache))};${recordings}</script>
+<style>${lettersOf(design)}${css}</style></head><body><div id="stage"></div><div id="ui"></div>
+<script>window.DESIGN=${data(design)};window.ART=${data(artOf(design.art, cache))};${recordings}${cover ? `window.COVER=${data(cover)};` : ""}</script>
 <script type="text/plain" id="engine-code">${inside(drawn + own)}</script>
 <script type="text/plain" id="runtime-code">${inside(template("runtime.js"))}</script>
 <script type="text/plain" id="game-code">${inside(code)}</script>

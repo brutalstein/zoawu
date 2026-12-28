@@ -8,7 +8,9 @@
   const D = window.DESIGN, $ = (id) => document.getElementById(id), root = document.documentElement;
   // The Studio says by the name of its frame how the game is shown there: `touch` for a finger, `go` to begin at once.
   const host = parent !== window && window.name.startsWith("zoawu:") ? window.name.slice(6).split(",") : [], coarse = host.includes("touch") || matchMedia("(pointer: coarse)").matches;
-  const tall = D.shape === "portrait";
+  const tall = D.shape === "portrait", FIRST = D.view === "first";
+  // Only the Windows app of the game gives its page this. It hears three words: see windows.ts.
+  const app = window.chrome?.webview;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const vw = () => window.visualViewport?.width || innerWidth || (tall ? 412 : 1280);
   const vh = () => window.visualViewport?.height || innerHeight || (tall ? 892 : 720);
@@ -21,6 +23,13 @@
   const K = wantK();
   if (D.pixel) root.classList?.add("pixel");
   if (!tall) root.classList?.add("wide");
+  const CINEMA = D.front === "cinema", FRONT = Boolean(D.front);
+  if (FRONT) root.classList?.add(D.front);
+  if (window.COVER) {
+    root.style.setProperty("--cover", `url("${window.COVER}")`);
+    // A deep game that shows its living world behind the menu needs the cover only before it.
+    if (!(D.depth === "3d" && /\bfront\s*\(/.test($("game-code").textContent))) root.classList?.add("covered");
+  }
   for (const [name, value] of Object.entries({ back: D.colors.back, ink: D.colors.ink, accent: D.colors.accent, "on-accent": D.colors.onAccent })) root.style.setProperty(`--${name}`, value);
   root.style.setProperty("--type", D.font || "ui-rounded, 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif");
   document.title = D.title;
@@ -53,7 +62,7 @@
     const box = $("fault");
     if (box) { box.textContent = `The game stopped: ${text.split("\n")[0]}`; box.hidden = false; }
     if (phase === "play") {
-      phase = "paused"; played += performance.now() - since; letGo(true); order("hold"); music(false);
+      phase = "paused"; letMouse(); played += performance.now() - since; letGo(true); order("hold"); music(false);
       card(T.paused, "", D.controls, T.go); show();
     }
   };
@@ -63,7 +72,7 @@
 
   /* ---------- sound ---------- */
   let audio, master, musicBus, tune, heat = 0, quiet = store.get("quiet") === true, fxBus;
-  const wishes = { music: 100, effects: 100, vibration: true, calm: matchMedia("(prefers-reduced-motion: reduce)").matches, ...store.get("settings") };
+  const wishes = { music: 100, effects: 100, look: 100, full: true, vibration: true, calm: matchMedia("(prefers-reduced-motion: reduce)").matches, ...store.get("settings") };
   const MAX_VOICES = 12, voices = [];
   const wake = () => {
     if (document.hidden) return;
@@ -203,7 +212,7 @@
   const number = (v) => typeof v === "number" && Number.isFinite(v), text = (v, most) => typeof v === "string" && v.length <= most;
   /** What the game may say, each with what it must look like. Everything else is refused and counted. */
   const HEARD = {
-    ready: () => { if (ready) return; ready = true; started(true); if (parent !== window) parent.postMessage({ zoawu: "ready" }, "*"); host.includes("go") ? begin() : setTimeout(() => phase === "title" && order("hold"), 400); },
+    ready: () => { if (ready) return; ready = true; started(true); if (parent !== window) parent.postMessage({ zoawu: "ready" }, "*"); host.includes("go") ? begin() : (FRONT ? risen() : setTimeout(() => phase === "title" && order("hold"), 400)); },
     fault: (m) => text(m.text, 1200) && (fault(m.text), true),
     news(m) {
       if (!Array.isArray(m.frames) || m.frames.length > 1000 || !m.frames.every(number) || !number(m.things) || !number(m.calls) || !number(m.heat)) return false;
@@ -251,18 +260,30 @@
   };
 
   /* ---------- fingers, mouse and keys ---------- */
-  const KEYS = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", Space: "action", Enter: "action", KeyJ: "action", KeyK: "other", ShiftLeft: "other", KeyX: "other" };
-  const keys = { left: false, right: false, up: false, down: false, action: false, other: false };
-  const heldBy = { left: new Set(), right: new Set(), up: new Set(), down: new Set(), action: new Set(), other: new Set() };
+  const KEYS = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", Space: "action", Enter: "action", KeyJ: "action", KeyK: "other", ShiftLeft: "other", KeyX: "other",
+    // Ctrl with W closes a page in a browser, so there only C ducks.
+    ...(FIRST && { ShiftLeft: "run", ShiftRight: "run", KeyE: "use", KeyF: "use", KeyC: "low", ...(app && { ControlLeft: "low" }) }) };
+  const keys = { left: false, right: false, up: false, down: false, action: false, other: false, run: false, low: false, use: false };
+  const heldBy = { left: new Set(), right: new Set(), up: new Set(), down: new Set(), action: new Set(), other: new Set(), run: new Set(), low: new Set(), use: new Set() };
   let activePointer = null, canvasRect = null;
   const refreshRect = () => { const c = stage.firstElementChild; canvasRect = c?.getBoundingClientRect ? c.getBoundingClientRect() : null; };
   const placeX = (e) => { if (!canvasRect || !canvasRect.width) refreshRect(); return canvasRect && canvasRect.width ? clamp(((e.clientX - canvasRect.left) / canvasRect.width) * W, 0, W) : 0; };
   const placeY = (e) => { if (!canvasRect || !canvasRect.height) refreshRect(); return canvasRect && canvasRect.height ? clamp(((e.clientY - canvasRect.top) / canvasRect.height) * H, 0, H) : 0; };
   // What the hands do goes to the game over the port, and is counted: whoever judges a round knows from it whether anybody played.
-  let at = { x: W / 2, y: H / 2, down: false }, hands = 0;
+  let at = { x: W / 2, y: H / 2, down: false }, hands = 0, from;
   const press = (x, y) => { hands++; at = { x, y, down: true }; order("press", { x, y }); };
   const move = (x, y) => { if (x === at.x && y === at.y) return; hands++; at.x = x; at.y = y; order("move", { x, y }); };
   const release = (x, y, cancel = false) => { if (!at.down) return; at = { x, y, down: false }; activePointer = null; order("release", { x, y, cancel }); };
+  /* First person: the mouse is held and turns the head. Where it cannot be held, and for a finger, a stroke over the picture does. */
+  const held = () => document.pointerLockElement === stage, letMouse = () => held() && document.exitPointerLock();
+  let stroked = 0, pausedAt = 0; // Escape lets go of the mouse, which pauses, and may then come as a key as well
+  const holdMouse = (again = true) => {
+    if (!FIRST || coarse || held()) return;
+    // Right after Escape a browser refuses it for a moment.
+    try { stage.requestPointerLock?.()?.catch?.(() => again && setTimeout(() => phase === "play" && holdMouse(false), 1300)); } catch { /* then by strokes */ }
+  };
+  const turn = (x, y) => { if (!x && !y) return; hands++; order("look", { x: (x * wishes.look) / 100, y: (y * wishes.look) / 100 }); };
+  document.addEventListener("pointerlockchange", () => { if (!held() && phase === "play") pause(); });
   const key = (name, down, source = "default") => {
     const set = heldBy[name]; if (!set) return;
     if (down) set.add(source); else set.delete(source);
@@ -277,15 +298,22 @@
     if (phase !== "play" || activePointer !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
     refreshRect();
     activePointer = e.pointerId;
+    if (FIRST) { holdMouse(); stroked = 0; press(W / 2, H / 2); from = { x: placeX(e), y: placeY(e) }; return; }
     try { stage.setPointerCapture?.(e.pointerId); } catch { /* ended or synthetic pointer */ }
     press(placeX(e), placeY(e));
   });
   stage.addEventListener("pointermove", (e) => {
     if (phase !== "play") return;
+    if (FIRST) {
+      if (held()) return turn(clamp(e.movementX, -400, 400) * 0.0022, clamp(e.movementY, -400, 400) * 0.0022);
+      if (e.pointerId !== activePointer || !from) return;
+      const x = placeX(e), y = placeY(e); stroked += Math.hypot(x - from.x, y - from.y); turn((x - from.x) * 0.005, (y - from.y) * 0.005); from = { x, y }; return;
+    }
     if (activePointer !== null ? e.pointerId === activePointer : e.isPrimary) move(placeX(e), placeY(e));
   });
   stage.addEventListener("pointerup", (e) => {
     if (e.pointerId !== activePointer) return;
+    if (FIRST) return release(W / 2, H / 2, stroked > 20);
     const x = placeX(e), y = placeY(e);
     release(x, y, !canvasRect || e.clientX < canvasRect.left || e.clientX > canvasRect.left + canvasRect.width || e.clientY < canvasRect.top || e.clientY > canvasRect.top + canvasRect.height);
   });
@@ -294,8 +322,10 @@
   addEventListener("keydown", (e) => {
     if (e.code === "Escape" && marking) { marking = false; root.classList?.remove("mark"); if (parent !== window) parent.postMessage({ zoawu: "mark", on: false }, "*"); return; }
     wake();
+    if (opening) { e.preventDefault(); return void (e.repeat || /^(Alt|Meta|Control|Shift)/.test(e.code) || enter()); }
+    if (app && !e.repeat && (e.code === "F11" || (e.code === "Enter" && e.altKey))) { e.preventDefault(); return wish("full", !wishes.full); }
     if (e.code === "Escape" && !$("panel").hidden) return closePanel();
-    if (e.code === "Escape" || e.code === "KeyP") return void (e.repeat || (phase === "play" ? pause() : phase === "paused" && resume()));
+    if (e.code === "Escape" || e.code === "KeyP") return void (e.repeat || (phase === "play" ? pause() : phase === "paused" && performance.now() - pausedAt > 300 && resume()));
     if (e.code === "KeyM" && !e.repeat) return hush();
     const name = KEYS[e.code]; if (!name) return;
     if ((e.code === "Enter" || e.code === "Space") && e.target?.tagName === "BUTTON" && !e.target.dataset.key) return;
@@ -356,10 +386,12 @@
   const menu = () => {
     const button = (text, onclick) => el("button", { type: "button", textContent: text, onclick: () => { wake(); sound("tap"); onclick(); } });
     $("menu").replaceChildren(...[
-      phase === "paused" && button(T.restart, begin),
+      phase === "paused" && button(T.restart, () => begin()),
+      CINEMA && phase === "title" && LEVELS && (chosen > 1 || starsOf[0]) && button(T.restart, () => begin(1)),
       phase !== "title" && button(T.home, home),
       LEVELS && phase !== "paused" && button(T.levels, showLevels),
       phase !== "over" && button(T.settings, showSettings),
+      app && button(T.quit, () => app.postMessage("quit")),
     ].filter(Boolean));
   };
   const panel = (title, ...inner) => {
@@ -374,26 +406,26 @@
     })));
   }
   const wish = (name, value) => {
-    wishes[name] = value; store.set("settings", wishes); if (name === "calm") order("calm", { on: value });
+    wishes[name] = value; store.set("settings", wishes); if (name === "calm") order("calm", { on: value }); if (name === "full") app?.postMessage(value ? "full" : "window");
     if (fxBus) fxBus.gain.value = wishes.effects / 100;
     if (musicBus) musicBus.gain.value = wishes.music / 100;
   };
   function showSettings() {
-    const slide = (name) => el("label", {}, el("span", { textContent: T[name] }), el("input", { type: "range", min: 0, max: 100, step: 5, value: wishes[name], oninput: (e) => wish(name, Number(e.target.value)), onchange: () => name === "effects" && sound("coin") }));
+    const slide = (name, min = 0, max = 100) => el("label", {}, el("span", { textContent: T[name] }), el("input", { type: "range", min, max, step: 5, value: wishes[name], oninput: (e) => wish(name, Number(e.target.value)), onchange: () => name === "effects" && sound("coin") }));
     const tick = (text, on, set) => el("label", {}, el("span", { textContent: text }), el("input", { type: "checkbox", checked: on, onchange: (e) => set(e.target.checked) }));
     panel(T.settings,
-      slide("music"), slide("effects"),
+      slide("music"), slide("effects"), ...(FIRST ? [slide("look", 20, 300)] : []),
       ...(coarse && navigator.vibrate ? [tick(T.vibration, wishes.vibration, (on) => wish("vibration", on))] : []),
       tick(T.calm, wishes.calm, (on) => wish("calm", on)),
-      ...(document.fullscreenEnabled ? [tick(T.full, Boolean(document.fullscreenElement), (on) => void (on ? root.requestFullscreen() : document.exitFullscreen()).catch(() => {}))] : []),
+      ...(app ? [tick(T.full, wishes.full, (on) => wish("full", on))] : document.fullscreenEnabled ? [tick(T.full, Boolean(document.fullscreenElement), (on) => void (on ? root.requestFullscreen() : document.exitFullscreen()).catch(() => {}))] : []),
       el("small", { textContent: `${D.depth === "3d" ? "three.js" : "Phaser"}${D.physics === "solid" && !D.engines?.includes("jolt") ? (D.depth === "3d" ? ", cannon-es" : ", Matter.js") : ""}${D.depth === "3d" ? (D.engines ?? []).map((name) => `, ${{ jolt: "Jolt Physics", recast: "Recast Navigation", effekseer: "Effekseer" }[name]}`).join("") : ""}${D.art.length ? ", Fluent Emoji" : ""} · MIT` }));
   }
   const crest = () => {
     const shown = phase === "title" ? Object.values(window.ART ?? {}).slice(0, 3) : [];
     $("crest").replaceChildren(...shown.map((svg) => el("img", { alt: "", src: `data:image/svg+xml,${encodeURIComponent(svg)}` })));
   };
-  const front = () => { card(D.title, "", `${D.tagline}\n${D.controls}${best() && D.scored ? `\n${T.best}: ${best()}` : ""}`, T.play); $("card").querySelector("p").style.whiteSpace = "pre-line"; };
-  function home() { if (LEVELS && lastWon && phase === "over") chosen = Math.min(chosen + 1, LEVELS); letGo(true); phase = "title"; order("hold"); music(false); Object.assign(state, { score: 0, level: 0, lives: null }); front(); show(); }
+  const front = () => { if (CINEMA) return card(D.title, "", D.tagline, chosen > 1 || starsOf[0] ? T.go : T.play); card(D.title, "", `${D.tagline}\n${D.controls}${best() && D.scored ? `\n${T.best}: ${best()}` : ""}`, T.play); $("card").querySelector("p").style.whiteSpace = "pre-line"; };
+  function home() { if (LEVELS && lastWon && phase === "over") chosen = Math.min(chosen + 1, LEVELS); letGo(true); phase = "title"; letMouse(); order(CINEMA ? "front" : "hold"); music(CINEMA); Object.assign(state, { score: 0, level: 0, lives: null }); front(); show(); }
   const card = (title, big, text, button) => {
     const c = $("card");
     c.querySelector("h1").textContent = title; c.querySelector(".big").textContent = big; c.querySelector("p").textContent = text;
@@ -418,24 +450,35 @@
     // After a level that was won comes the next one.
     if (LEVELS) chosen = Number.isInteger(level) ? level : lastWon && phase === "over" ? Math.min(chosen + 1, LEVELS) : chosen;
     letGo(true); lastWon = false; heat = hands = 0; wonBy = null; $("streak").textContent = ""; const box = $("fault"); if (box) box.hidden = true; round++; since = performance.now(); played = 0; Object.assign(state, { score: 0, level: LEVELS ? chosen : 0, lives: null, peakScore: 0, peakLevel: LEVELS ? chosen : 0 });
-    phase = "play"; $("panel").hidden = true; $("card").hidden = true; $("card").inert = true; $("say").classList.remove("on"); $("go").blur(); show(); order("begin", { round, stage: LEVELS ? chosen : 1, level: LEVELS ? chosen : 0, best: best() }); music(true); if (parent !== window) parent.postMessage({ zoawu: "play" }, "*");
+    phase = "play"; $("panel").hidden = true; $("card").hidden = true; $("card").inert = true; $("say").classList.remove("on"); $("go").blur(); show(); order("begin", { round, stage: LEVELS ? chosen : 1, level: LEVELS ? chosen : 0, best: best() }); if (opening) shut(); chapter(); music(true); holdMouse(); if (parent !== window) parent.postMessage({ zoawu: "play" }, "*");
   }
-  function pause() { if (phase !== "play") return; letGo(true); played += performance.now() - since; phase = "paused"; order("hold"); music(false); card(T.paused, "", D.controls, T.go); show(); }
-  function resume() { if (phase !== "paused" || document.hidden) return; wake(); phase = "play"; since = performance.now(); const box = $("fault"); if (box) box.hidden = true; $("panel").hidden = true; $("card").hidden = true; $("card").inert = true; $("go").blur(); order("go"); music(true); show(); }
+  function pause() { if (phase !== "play") return; letGo(true); played += performance.now() - since; phase = "paused"; pausedAt = performance.now(); letMouse(); order("hold"); music(false); card(T.paused, "", D.controls, T.go); show(); }
+  function resume() { if (phase !== "paused" || document.hidden) return; wake(); phase = "play"; since = performance.now(); const box = $("fault"); if (box) box.hidden = true; $("panel").hidden = true; $("card").hidden = true; $("card").inert = true; $("go").blur(); order("go"); music(true); show(); holdMouse(); }
   function over(won, stars = 3) {
     if (phase !== "play" && phase !== "paused") return; // it may have ended just before it heard of the pause
     if (phase === "play") played += performance.now() - since;
     letGo(true); wonBy = hands;
-    lastWon = Boolean(won); phase = "over"; ended = performance.now(); music(false); sound(won ? "win" : "lose");
+    lastWon = Boolean(won); phase = "over"; letMouse(); ended = performance.now(); music(false); sound(won ? "win" : "lose");
     const old = best(), record = D.scored && state.score > old; if (record) store.set("best", state.score);
     store.set("stats", stats); show(); const at = round, got = won ? clamp(Math.round(stars), 1, 3) : 0;
     if (LEVELS && got > (starsOf[chosen - 1] ?? 0)) { for (let i = 0; i < chosen; i++) starsOf[i] ??= 0; starsOf[chosen - 1] = got; store.set("stars", starsOf); }
     setTimeout(() => phase === "over" && round === at && (order("hold"), card(won ? T.won : T.lost, D.scored ? state.score : "", D.scored ? (record && old ? T.record : `${T.best}: ${best()}`) : "", LEVELS && won && chosen < LEVELS ? T.next : T.again), LEVELS && won && ($("stars").hidden = false, $("stars").textContent = starred(got), $("stars").setAttribute("aria-label", `${got}/3`))), 650);
   }
   $("go").onclick = go; $("back").onclick = closePanel;
+  /* As the large games open: dark while the world loads, then its title, and with any key the menu before that world. */
+  let opening = null, mayEnter = false;
+  if (FRONT) {
+    opening = el("div", { id: "opening" }, el("small", { textContent: "Zoawu" }), el("h1", { textContent: D.title }), el("i"), ...(CINEMA ? [el("b", { textContent: T.press })] : []));
+    document.body.append(opening); $("card").inert = true;
+    opening.addEventListener("pointerdown", () => { wake(); enter(); });
+  }
+  function risen() { setTimeout(() => { mayEnter = true; opening?.classList.add("ready"); if (!CINEMA) enter(); }, window.COVER ? 3800 : 2600); }
+  function enter() { if (!opening || !mayEnter) return; if (CINEMA) { sound("tap"); music(true); } shut(); $("card").inert = false; $("go").focus?.({ preventScroll: true }); }
+  function shut() { const old = opening; opening = null; old?.classList.add("gone"); setTimeout(() => old?.remove(), 900); }
+  const chapter = () => { if (!CINEMA) return; $("chapter")?.remove(); const e = el("div", { id: "chapter" }, el("b", { textContent: LEVELS ? `${T.level} ${chosen}` : D.title }), el("small", { textContent: D.controls })); document.body.append(e); setTimeout(() => e.remove(), 3400); };
   /* A gamepad is a third pair of hands: it holds the same keys, and walks through the menus. */
-  const PADS = { 0: "action", 1: "other", 2: "other", 12: "up", 13: "down", 14: "left", 15: "right" };
-  let gripped = new Set(), padless = false;
+  const PADS = { 0: "action", 1: FIRST ? "low" : "other", 2: FIRST ? "use" : "other", ...(FIRST && { 3: "other", 10: "run" }), 12: "up", 13: "down", 14: "left", 15: "right" };
+  let gripped = new Set(), padless = false, grippedAt = 0;
   const padsNow = () => { if (!padless) try { return navigator.getGamepads?.() ?? []; } catch { padless = true; } return []; }; // a frame may be forbidden to ask
   const grip = () => {
     const now = new Set();
@@ -445,16 +488,22 @@
       const [x = 0, y = 0] = pad.axes; if (Math.abs(x) > 0.45) now.add(x < 0 ? "left" : "right"); if (Math.abs(y) > 0.45) now.add(y < 0 ? "up" : "down");
     }
     now.delete(undefined);
+    const gripAt = performance.now(), dt = Math.min(0.05, (gripAt - grippedAt) / 1000); grippedAt = gripAt;
+    if (FIRST && phase === "play") for (const pad of padsNow()) {
+      const [, , x = 0, y = 0] = pad?.connected ? pad.axes : [], eased = (v) => (Math.abs(v) < 0.12 ? 0 : v * Math.abs(v) * 3.4 * dt);
+      turn(eased(x), eased(y) * 0.7);
+    }
     const fresh = [...now].filter((name) => !gripped.has(name)), gone = [...gripped].filter((name) => !now.has(name)); gripped = now;
     for (const name of gone) if (name !== "start") key(name, false, "gamepad");
     if (fresh.length) wake();
+    if (opening) return void (fresh.length && enter());
     for (const name of fresh) {
       if (name === "start") { phase === "play" ? pause() : phase === "paused" ? resume() : go(); return; }
       if (phase === "play") { key(name, true, "gamepad"); continue; }
       if (performance.now() - ended < 700) continue;
       const box = $("panel").hidden ? $("card") : $("panel"), all = [...box.querySelectorAll("button:not(:disabled), input")], at = all.indexOf(document.activeElement);
       if (name === "action") (all[at] ?? $("go")).click();
-      else if (name === "other") { if (!$("panel").hidden) closePanel(); else if (phase === "paused") resume(); }
+      else if (name === "other" || name === "low") { if (!$("panel").hidden) closePanel(); else if (phase === "paused") resume(); }
       else if (all[at]?.type === "range" && (name === "left" || name === "right")) { all[at].value = Number(all[at].value) + (name === "left" ? -10 : 10); all[at].dispatchEvent(new Event("input")); }
       else all[(at + (name === "up" || name === "left" ? -1 : 1) + all.length) % all.length]?.focus();
     }
@@ -484,8 +533,8 @@
   /** Buttons for thumbs, on a device without keys. */
   function pad(names) {
     const pad = $("pad"); if (!coarse) return;
-    const face = { left: "◀", right: "▶", up: "▲", down: "▼", action: "A", other: "B" }, button = (n) => names.includes(n) ? `<button type="button" class="${n}" data-key="${n}" aria-label="${n}">${face[n]}</button>` : "";
-    pad.innerHTML = `<div class="way">${["up", "left", "right", "down"].map(button).join("")}</div><div>${button("other")}${button("action")}</div>`; pad.classList.add("on");
+    const face = { left: "◀", right: "▶", up: "▲", down: "▼", action: "A", other: "B", run: "»", low: "▁", use: "✋" }, button = (n) => names.includes(n) ? `<button type="button" class="${n}" data-key="${n}" aria-label="${n}">${face[n]}</button>` : "";
+    pad.innerHTML = `<div class="way">${["up", "left", "right", "down"].map(button).join("")}</div><div>${["run", "low", "use", "other", "action"].map(button).join("")}</div>`; pad.classList.add("on");
     for (const b of pad.querySelectorAll("button")) {
       const ids = new Set();
       const drop = (e) => { if (!ids.delete(e.pointerId)) return; if (!ids.size) b.classList.remove("on"); key(b.dataset.key, false, `pad:${e.pointerId}`); };
@@ -523,5 +572,7 @@
   addEventListener("zoawu:try", (e) => e.detail(control));
 
   stage.append(frame);
+  if (window.COVER) stage.after(el("div", { id: "cover" }));
+  if (!wishes.full) app?.postMessage("window");
   front(); show(); size(); requestAnimationFrame(eachFrame);
 })();

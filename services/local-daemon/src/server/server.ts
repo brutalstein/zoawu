@@ -4,7 +4,7 @@ import http, { type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ToolsetSchema, type PlanIdea } from "@zoawu/contracts";
+import { ToolsetSchema, type PlanIdea, type Project } from "@zoawu/contracts";
 import {
   OrchestratorError,
   PolicyViolationError,
@@ -687,6 +687,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     (projectId, { ask, mind }, papers, signal) => notePapers(services, mind, { project: engine.getProject(projectId), ask, papers, signal }), line);
   const maker = new Maker(models, (kind) => program(options.homeDir, kind), line, programs.make);
   const designs = new Designs(engine, models, (kind) => program(options.homeDir, kind), line, programs.make);
+  const draw = (project: Project, words: string, signal: AbortSignal) => exampleBy(services, project, words, signal, { program: () => program(options.homeDir, "pictures"), line, run: programs.make, drawn: programs.artist });
   const arcade = new Arcade(engine, options.homeDir, {
     read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: "this light game" }),
     write: ({ ask, mind }, input) => writeArcade(services, mind, ask, input),
@@ -695,6 +696,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     skills: () => services.tools.skills(),
     models: new GameModels(engine, library),
     makeSounds,
+    draw,
     ...programs.arcade,
   }, line);
   const around = { engine, services, easel, world, cast, briefIn, sketch };
@@ -704,7 +706,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   const talks = new Talks(engine, {
     think: (project, { mind }, prompt, signal) => sayIn(services, mind, project, prompt, signal),
     read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: "this game" }),
-    draw: (project, words, signal) => exampleBy(services, project, words, signal, { program: () => program(options.homeDir, "pictures"), line, run: programs.make, drawn: programs.artist }),
+    draw,
     box: hands.box,
     begin: (projectId, title, steps, wish) => makings.begin(projectId, title, steps, wish),
   });

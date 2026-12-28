@@ -7,6 +7,7 @@ The script of a light game is written by a model. So is the player that tries it
 | Part | Code | Where it runs | Trusted |
 |---|---|---|:--:|
 | Shell: screens, hands, sound, score, storage, end of a round | `templates/web-game/shell.js` | the page of the game | yes |
+| The mouse of a game in first person | `shell.js`; the Studio gives `allow-pointer-lock` to the page of such a game alone, and never to the frame of the script | the page of the game | yes |
 | Runtime and the script of the game, with Phaser or three.js | `templates/web-game/runtime.js`, `game.js` | `<iframe sandbox="allow-scripts">` in that page: an origin of its own that nobody shares | no |
 | Room of the player | `templates/web-game/bot-room.js` | an empty page in another browser context, open only during a trial | yes |
 | Player: `bot(look, memory)` | `templates/web-game/bot.js` and the script again | a worker in that room, one for each game that is played | no |
@@ -75,10 +76,11 @@ After a trial `arcade/evidence.json` in the folder of the project holds all of t
 
 `arcadeRuntime()` is a number that is raised by hand and a hash of the files of the page and the versions of the engines. It stands in each page as `<meta name="zoawu-runtime">`. `arcade/out/made.json` (`ArcadeExportsSchema`) names the runtime, the game and the hash of each file.
 
-- A file that is not in that list, or that belongs to another game or runtime, is not given out. The answer is `ARCADE_OUTDATED`, and the Studio offers to make the files again. That holds for everything from before the closed frame.
-- *Make the files again* plays the game first if its trial does not count any more. If its player is of the old kind, the model rewrites it now. When that does not hold, the game and the old files stay as they were.
+- A file that is not in that list, or that belongs to another game or runtime, is not given out. The answer is `ARCADE_OUTDATED`, and the Studio offers to pack the game again. That holds for everything from before the closed frame.
+- *Pack the game* plays the game first if its trial does not count any more. If its player is of the old kind, the model rewrites it now. When that does not hold, the game and the old files stay as they were.
 - Old files are deleted only after the new ones are there.
-- What a person reached stays. It hangs on the `id` of the design, which no change touches, and on the address of the page: the same file name, the same profile of the Windows game, the same package and key of the Android app.
+- What a person reached stays. It hangs on the `id` of the design, which no change touches, and on the address of the page: the same file name, the same profile of the Windows game, the same package and key of the Android app. The Windows programs from before 28 December 2026 opened the browser: what was reached there is not in the new window.
+- The Windows program gives the shell one way out of the page, for three words: `quit`, `full` and `window`. Frames are not listened to, the page cannot leave its address, and downloads, new windows and permissions are refused.
 
 These two files lie in the folder of the project. They show an honest mistake, such as an old file or a change by hand. They are not signed: whoever can write there can also write a new list.
 

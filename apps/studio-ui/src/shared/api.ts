@@ -594,6 +594,8 @@ export interface ArcadeState extends Omit<PlayState, "now" | "went" | "doing"> {
   files: Array<{ kind: ArcadeFileKind; name: string; bytes: number }>;
   /** Files from an earlier version, which are not given out. */
   outdated: ArcadeFileKind[];
+  /** The finished game in a folder of its own, the file to open first. */
+  packed?: { folder: string; names: string[] };
   /** Whether this very game held in a trial. */
   tested: boolean;
   sounds?: { kit: boolean; made: string[] };
@@ -611,6 +613,8 @@ export const arcadeApi = {
   soundsAgain: (projectId: string) => request<ArcadeState>(arcadeRoute(projectId, "/sounds"), { method: "POST" }),
   wish: (projectId: string, wish: Wish) => request<ArcadeState>(arcadeRoute(projectId, "/wish"), { method: "POST", body: JSON.stringify(wish) }),
   make: (projectId: string, how: { from?: ArcadeStep }) => request<ArcadeState>(arcadeRoute(projectId, "/make"), { method: "POST", body: JSON.stringify(how) }),
+  /** Opens the folder of the packed game on this computer. */
+  show: (projectId: string) => request<ArcadeState>(arcadeRoute(projectId, "/show"), { method: "POST" }),
   /** Seen at once, and it costs nothing. */
   tune: (projectId: string, change: { colors?: Partial<ArcadeDesign["colors"]>; music?: Partial<ArcadeDesign["music"]>; title?: string }) => request<ArcadeState>(arcadeRoute(projectId, "/design"), { method: "PUT", body: JSON.stringify(change) }),
   bring: (projectId: string, name: string, data: Blob) =>

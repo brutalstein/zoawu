@@ -13,6 +13,8 @@ const OwnSound = z.object({
   fallback: z.enum(ARCADE_READY_SOUNDS),
 });
 
+/** Letters for titles, each a file of its name under vendor/letters of the engine adapters. */
+export const ARCADE_LETTERS = ["round", "heavy", "narrow", "serif", "tech", "hand", "worn", "pixel"] as const;
 /** Engines that a deep game can take along: true bodies and somebody who walks, ways over the ground, and light and smoke. */
 export const ARCADE_ENGINES = ["jolt", "recast", "effekseer"] as const;
 export type ArcadeEngine = (typeof ARCADE_ENGINES)[number];
@@ -27,12 +29,24 @@ export const ArcadeDesignSchema = z.object({
   language: z.string().regex(/^[a-z]{2}$/),
   depth: z.enum(["2d", "3d"]),
   shape: z.enum(["portrait", "landscape"]),
+  /** Seen through the eyes of whoever is played: the mouse looks round, and there are keys to run, to duck and to use. */
+  view: z.literal("first").optional(),
+  /** The way in, after the name of the studio and the title out of the dark. `cinema`: any key, then a menu at the left before the living world of the game. `poster`: the title over its cover and one large button. */
+  front: z.enum(["cinema", "poster"]).optional(),
+  /** What the cover shows, in English. Whoever draws here draws it once; it stands behind the title. */
+  cover: z.string().trim().min(1).max(500).optional(),
+  /** The letters of the title. */
+  letters: z.enum(ARCADE_LETTERS).optional(),
+  /** Made for a computer with keys and mouse, and for no phone. */
+  only: z.literal("computer").optional(),
   /** How it is played, for a finger and for keys, in one or two short sentences. */
   controls: z.string().trim().min(1).max(160),
   /** The score is what a round is about. A puzzle with levels may have none. */
   scored: z.boolean(),
   /** So many levels one after another, each opened by the one before. Without it, every round is the same endless game. */
   levels: z.number().int().min(2).max(60).optional(),
+  /** So many seconds a good hand that knows a level needs for it. Without it, about a minute. */
+  levelSeconds: z.number().int().min(20).max(600).optional(),
   /** Drawn in big square points. */
   pixel: z.boolean(),
   colors: z.object({ back: HexColorSchema, ink: HexColorSchema, accent: HexColorSchema, onAccent: HexColorSchema, main: HexColorSchema, second: HexColorSchema, good: HexColorSchema, bad: HexColorSchema }),
@@ -58,14 +72,14 @@ export const ArcadeDesignSchema = z.object({
   words: z.object({ play: Word, again: Word, go: Word, paused: Word, won: Word, lost: Word, best: Word, record: Word, level: Word, sound: Word,
     // Games that were written before the menu have none of these.
     levels: Word.default("Levels"), next: Word.default("Next level"), restart: Word.default("Start over"), home: Word.default("Menu"), back: Word.default("Back"),
-    settings: Word.default("Settings"), music: Word.default("Music"), effects: Word.default("Sounds"), vibration: Word.default("Vibration"), calm: Word.default("Less shaking"), full: Word.default("Full screen"),
+    settings: Word.default("Settings"), music: Word.default("Music"), effects: Word.default("Sounds"), vibration: Word.default("Vibration"), calm: Word.default("Less shaking"), full: Word.default("Full screen"), look: Word.default("Mouse speed"), quit: Word.default("Quit"), press: Word.default("Press any key"),
   }),
 });
 export type ArcadeDesign = z.infer<typeof ArcadeDesignSchema>;
 
 /** Raised when what the player of a light game sees or may answer changes its meaning. */
 export const ARCADE_PLAYER_VERSION = 1;
-export const ARCADE_KEYS = ["left", "right", "up", "down", "action", "other"] as const;
+export const ARCADE_KEYS = ["left", "right", "up", "down", "action", "other", "run", "low", "use"] as const;
 const Key = z.enum(ARCADE_KEYS);
 const Point = z.tuple([z.number(), z.number()]);
 const Whole = z.number().int();
@@ -90,6 +104,8 @@ export type BotObservation = z.infer<typeof BotObservationSchema>;
 export const BotActionSchema = z.strictObject({
   tap: Point, press: z.union([Point, z.literal(false)]), move: Point, drag: z.tuple([z.number(), z.number(), z.number(), z.number()]),
   swipe: z.enum(["left", "right", "up", "down"]), key: Key, hold: z.array(Key).max(ARCADE_KEYS.length),
+  /** Turns the head, in first person: so far to the right and down, in radians. */
+  look: Point,
 }).partial();
 export type BotAction = z.infer<typeof BotActionSchema>;
 

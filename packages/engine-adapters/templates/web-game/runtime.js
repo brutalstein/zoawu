@@ -35,7 +35,7 @@ addEventListener("message", function open(first) {
   const safely = (work) => { try { return work(); } catch (error) { fault(error); } };
 
   /* ---------- what the hands do, as the shell tells it ---------- */
-  const keys = { left: false, right: false, up: false, down: false, action: false, other: false };
+  const keys = { left: false, right: false, up: false, down: false, action: false, other: false, run: false, low: false, use: false };
   const pointer = { x: W / 2, y: H / 2, down: false };
   let ears = [], from;
   const call = (kind, a, b, c, d) => {
@@ -414,6 +414,7 @@ addEventListener("message", function open(first) {
           }
           pose.finish();
         }
+        if (phase === "title" && raw > 0) { def.front?.(world, Z, raw); makes?.step(raw); }
       } catch (error) { fault(error); }
       if (stands) return;
       for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t += raw; if (b.t < 0.7) { const s = Math.max(0.001, 1 - b.t / 0.7), t = b.t, tt = 9 * t * t; for (let j = 0; j < b.v.length; j++) { const v = b.v[j]; at.makeScale(s, s, s).setPosition(b.at[0] + v[0] * t, b.at[1] + v[1] * t - tt, b.at[2] + v[2] * t); b.m.setMatrixAt(j, at); } b.m.instanceMatrix.needsUpdate = true; } else { world.scene.remove(b.m); b.m.dispose(); bits.splice(i, 1); } }
@@ -445,10 +446,13 @@ addEventListener("message", function open(first) {
       pointer.down = false; from = undefined; resetClock(); ears = []; jobs = []; clock = flowFor = still = heat = streak = 0; flow = 1; Object.assign(state, { score: 0, level: m.level, lives: null });
       phase = "play"; made?.again();
     },
+    /** Back before the first screen, with the world as it stands at the beginning. */
+    front() { letGo(); phase = "title"; resetClock(); ears = []; jobs = []; made?.again(); },
     hold() { if (phase === "play") { letGo(); phase = "paused"; } resetClock(); made?.hold(true); },
     go() { if (phase === "paused") { resetClock(); phase = "play"; made?.hold(false); } },
     press: (m) => phase === "play" && press(m.x, m.y),
     move: (m) => phase === "play" && move(m.x, m.y),
+    look: (m) => call("look", m.x, m.y),
     release: (m) => release(m.x, m.y, m.cancel),
     key: (m) => key(m.name, m.down),
     seed(m) { seed = m.n; },

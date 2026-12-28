@@ -99,8 +99,10 @@ export class Player {
   close = (): Promise<void> => this.room.evaluate((room) => room.close());
 }
 
-const CODES = { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown", action: "Space", other: "KeyX" } as const;
+const CODES = { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown", action: "Space", other: "KeyX", run: "ShiftLeft", low: "KeyC", use: "KeyE" } as const;
 type KeyName = keyof typeof CODES;
+/** So far a stroke over the picture turns the head in first person, for each of its points: see the shell. */
+const PER_POINT = 0.005;
 
 /**
  * Does with the browser what a hand does with the device: the same mouse, touch and key events reach the page as from a
@@ -141,6 +143,10 @@ export class Hands {
     if (act.swipe) {
       const [dx, dy] = ({ left: [-90, 0], right: [90, 0], up: [0, -90], down: [0, 90] } as const)[act.swipe];
       await this.along(look, [[W / 2, H / 2], [W / 2 + dx, H / 2 + dy]]);
+    }
+    if (act.look) {
+      const [x, y] = act.look.map((radians, i) => Math.min(0.45, Math.max(-0.45, radians / PER_POINT / [W, H][i]!)) * [W, H][i]!) as [number, number];
+      await this.along(look, Array.from({ length: 5 }, (_, i) => [W / 2 + x * (i / 4 - 0.5), H / 2 + y * (i / 4 - 0.5)] as const));
     }
     if (act.drag) {
       const [a, b, c, d] = act.drag;

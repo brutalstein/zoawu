@@ -1,4 +1,4 @@
-import { ArrowClockwise, ArrowsOut, Crosshair, DownloadSimple, Wrench } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowsOut, Crosshair, DownloadSimple, FolderOpen, Package, Wrench } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArcadeDesign } from "@zoawu/contracts";
 import { Chat, type ChatAbout, type Mark } from "../play/Chat";
@@ -16,10 +16,10 @@ import { Workspace } from "../shared/Workspace";
 import { Loading } from "../shared/Wait";
 
 const LOOK_MS = 1200;
-const STEPS = [["write", "Game"], ["try", "Play test"], ["look", "Polish"], ["export", "Files"]] as const;
+const STEPS = [["write", "Game"], ["try", "Play test"], ["look", "Polish"], ["export", "Ready"]] as const;
 /** Seconds that a step takes as a rule, for how far the whole is. */
 const USUAL = { write: 420, try: 60, look: 240, export: 90 } as const;
-const DOES = { write: "Writes the game", try: "Plays it by itself", look: "Polishes it", export: "Packs the files" } as const;
+const DOES = { write: "Writes the game", try: "Plays it by itself", look: "Polishes it", export: "Gets it ready to play" } as const;
 const ABOUT: ChatAbout = {
   labels: { ...Object.fromEntries(STEPS), sounds: "Sound effects" },
   hello: "Say it once. I ask what is still open, write the game, play it on a phone and a computer, and put right what I find.",
@@ -39,7 +39,15 @@ const FILES: Record<ArcadeFileKind, readonly [string, string]> = {
   html: ["Web page", "One file for every browser, phone and computer"],
   apk: ["Android app", "For phones and tablets (.apk)"],
   aab: ["Play Store bundle", "For uploading to Google Play (.aab)"],
-  exe: ["Windows game", "Double-click to play (.exe, unsigned)"],
+  exe: ["Windows game", "A program with a window of its own. Double-click to play (.exe, unsigned)"],
+};
+
+/** How each file is started by somebody who has never done it. */
+const OPENS: Record<string, string> = {
+  exe: "Double-click it. If Windows warns of an unknown publisher, choose More info, then Run anyway.",
+  apk: "Copy it to an Android phone and tap it there. Allow the installation when the phone asks.",
+  html: "Double-click it. It opens in the browser.",
+  aab: "For uploading to Google Play. It cannot be opened by itself.",
 };
 
 const COLORS = [["back", "Behind"], ["main", "Main"], ["second", "Second"], ["accent", "Accent"], ["good", "Helps"], ["bad", "Harms"], ["ink", "Words"]] as const;
@@ -126,7 +134,7 @@ export function Arcade(props: ArcadeProps) {
     return retryLoad(() => arcadeApi.page(projectId), (html) => setPreview({ projectId, version, html }), LOOK_MS);
   }, [projectId, version]);
 
-  const shown = design ? (device ?? (design.shape === "portrait" ? "phone" : "computer")) : undefined;
+  const shown = design ? (design.only ?? device ?? (design.shape === "portrait" ? "phone" : "computer")) : undefined;
   useEffect(() => {
     setFault(undefined);
     setFrameReady(false);
@@ -257,7 +265,22 @@ export function Arcade(props: ArcadeProps) {
         <p className="hint">{design.controls}</p>
       </header>
       <section>
-        <h2>Take it along</h2>
+        <h2>{state.packed ? "Your game is packed" : "Finished?"}</h2>
+        {state.packed ? (
+          <div className="arcade-packed">
+            <p>To play, open <strong>{state.packed.names[0]}</strong></p>
+            <p className="hint">{OPENS[state.packed.names[0]!.split(".").at(-1)!]}</p>
+            <code>{state.packed.folder}</code>
+            <button type="button" className="btn primary" disabled={pending} onClick={() => void act(() => arcadeApi.show(projectId))}><FolderOpen aria-hidden /> Open the folder</button>
+            {state.packed.names.length > 1 && <p className="hint">Also there: {state.packed.names.slice(1).join(", ")}</p>}
+          </div>
+        ) : !now && state.went.some((w) => w.step === "try") && (
+          <div className="arcade-packed">
+            <p className="hint">Play it, and ask for changes as long as you like. When you are content, pack it: then it is a {design.only ? "Windows program" : design.shape === "portrait" ? "phone app and a Windows program" : "Windows program and a phone app"} of its own, and you see its folder and the file to open.</p>
+            <button type="button" className="btn primary" disabled={pending} onClick={() => void act(() => arcadeApi.make(projectId, { from: "export" }))}><Package aria-hidden /> Pack the game</button>
+          </div>
+        )}
+        {state.files.length > 0 && <h3>Download</h3>}
         {state.files.map((f) => (
           <button type="button" key={f.kind} className="btn arcade-file" onClick={() => void save(f.kind, f.name)}>
             <DownloadSimple aria-hidden />
@@ -268,16 +291,7 @@ export function Arcade(props: ArcadeProps) {
             <small>{size(f.bytes)}</small>
           </button>
         ))}
-        {state.outdated.length > 0 && <p className="hint">The files that were made before are from an earlier version of Zoawu and are kept back. Make them again: the game is played first, and whoever has it keeps what they reached.</p>}
-        {!now && (state.outdated.length > 0 || (state.files.length > 0 && state.files.length < Object.keys(FILES).length)) && state.went.some((w) => w.step === "try") && (
-          <button type="button" className="btn arcade-file" disabled={pending} onClick={() => void act(() => arcadeApi.make(projectId, { from: "export" }))}>
-            <DownloadSimple aria-hidden />
-            <span>
-              <strong>{state.outdated.length ? "Make the files again" : "Make the app files"}</strong>
-              <small>{state.tested ? "From the game as it is now" : "Plays the game as it is now first"}</small>
-            </span>
-          </button>
-        )}
+        {state.outdated.length > 0 && <p className="hint">The files that were packed before are of an earlier version and are kept back. Pack it again: whoever has it keeps what they reached.</p>}
         {!state.files.length && !state.outdated.length && <p className="hint">The files come when the game holds.</p>}
       </section>
       <Look key={projectId} design={design} disabled={Boolean(now)} tune={async (change) => take(await arcadeApi.tune(projectId, change))} failed={say}>
@@ -318,7 +332,7 @@ export function Arcade(props: ArcadeProps) {
     <Workspace name="arcade" sheets={[{ id: "chat", label: "Chat", side: "left", width: 384, children: chat }, { id: "about", label: "Game", side: "right", width: 320, children: sheet }]}>
       <section className="stage dark arcade" aria-label="The game">
         <div className="arcade-bar glass" role="toolbar" aria-label="Game preview">
-          <Segments label="Shown on" options={DEVICES} value={shown} onChange={setDevice} />
+          {!design.only && <Segments label="Shown on" options={DEVICES} value={shown} onChange={setDevice} />}
           <button type="button" className="btn" aria-pressed={marking} disabled={!frameReady} title="Point at a place and say what should change there" onClick={() => (frame.current?.contentWindow?.postMessage({ zoawu: "mark", on: !marking }, "*"), setMarking(!marking))}>
             <Crosshair aria-hidden /> {marking ? "Press on the place" : "Point"}
           </button>
@@ -332,7 +346,7 @@ export function Arcade(props: ArcadeProps) {
         <div className="arcade-fit">
           <div className="arcade-device" data-on={shown} data-shape={design.shape}>
             {page ? (
-              <iframe key={`${preview?.version}-${round}-${shown}`} ref={frame} name={`zoawu:${[shown === "phone" && "touch", plays.current && "go"].filter(Boolean).join()}`} title={design.title} sandbox="allow-scripts" allow="autoplay; fullscreen; gamepad" srcDoc={page} />
+              <iframe key={`${preview?.version}-${round}-${shown}`} ref={frame} name={`zoawu:${[shown === "phone" && "touch", plays.current && "go"].filter(Boolean).join()}`} title={design.title} sandbox={design.view ? "allow-scripts allow-pointer-lock" : "allow-scripts"} allow="autoplay; fullscreen; gamepad" srcDoc={page} />
             ) : (
               <>
                 <span className="only-heard" role="status">Loading game preview</span>

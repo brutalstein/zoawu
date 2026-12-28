@@ -20,9 +20,11 @@ flowchart TD
   T -->|Tamam| L[3. Polish: model oyun karelerine bakar,<br>en çok 5 şeyi güzelleştirir]
   L --> T2{Hâlâ sağlam mı?}
   T2 -->|Hayır| K[Önceki sağlam hali kalır]
-  T2 -->|Evet| X[4. Files]
-  K --> X
+  T2 -->|Evet| O[4. Ready: Stüdyo'da oynanır]
+  K --> O
+  O -->|"Bitti" dersin: Pack the game| X[Package klasörü]
   X --> H[Tek HTML dosyası]
+  X --> E[Kendi penceresi olan Windows programı]
   X --> P[İmzalı Android uygulaması]
 ```
 
@@ -31,6 +33,8 @@ flowchart TD
 | Konu | Hazır gelen |
 |---|---|
 | Ekranlar | Resimli giriş ekranı, bölüm seçimi (yıldız ve kilit), ayarlar (müzik, ses, titreşim, sarsıntı, tam ekran), duraklatma, bitiş, en iyi puan |
+| Açılış | Stüdyo adı, bir kez çizilen kapak resmi, oyuna uygun yazı tipiyle başlık. Büyük PC oyunlarında "bir tuşa bas", solda menü ve arkada yaşayan sahne |
+| Birinci şahıs | Fareyle bakış, koşma, eğilme, kullanma tuşları; oyun kolunun sağ çubuğu |
 | Girdi | Dokunma, sürükleme, kaydırma, klavye, fare, oyun kolu; telefonda başparmak düğmeleri ve geri tuşu |
 | 2D | Phaser 4; basit ya da gerçek fizik (Matter) |
 | 3D | three.js; gölge; modelin oyuna göre seçtikleri: taranmış gerçek eşyalar, Jolt fiziği, Recast ile yol bulma, Effekseer efektleri. Hareketli her 3B oyunda ilk önerilen Jolt'tur |

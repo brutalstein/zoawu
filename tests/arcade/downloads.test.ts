@@ -73,7 +73,7 @@ it.skipIf(!existsSync(path.join(dist, "index.html")))("downloads the new files f
       expect(readFileSync((await download.path())!, "utf8")).toBe(kind);
     }
     await page.getByText("are kept back").waitFor();
-    await page.getByRole("button", { name: /Make the files again/ }).waitFor();
+    await page.getByRole("button", { name: /Pack the game/ }).waitFor();
     expect(await page.getByRole("button", { name: /Android/ }).count()).toBe(0);
   } finally {
     await browser.close();
