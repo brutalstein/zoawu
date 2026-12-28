@@ -36,13 +36,27 @@ The following open-source projects were audited during Phase -1 (see docs/eviden
 6. Claude Code Game Studios (https://github.com/Donchitos/Claude-Code-Game-Studios)
    - Pinned audit revision: abc0de79d6ceb0b5d7aa693945849b3937afbe6a
    - License: MIT
-   - Referenced patterns: what its economy and systems designers look after, for the skill "Balance and rewards". No code or text is included.
+   - Referenced patterns: what its economy and systems designers look after, for the skill "Balance and rewards".
+   - Vendored unchanged under `services/local-daemon/vendor/game-studios`: its sheets of genres and 18 of its specialists, given to the model that writes a light game.
+
+7. Mesh2Motion (https://github.com/Mesh2Motion/mesh2motion-app)
+   - Pinned revision: 342da14956893dab0d2a4687588c2ce09f423e01
+   - License: MIT (program), CC0 (models and animations)
+   - Vendored under `packages/engine-adapters/vendor/mesh2motion`: nine bodies with their bones and moves, in a choice and under names of our own. The fitting of the bones (`src/skeleton.ts`) is written by the Zoawu contributors.
+
+8. Effekseer for WebGL (https://github.com/effekseer/EffekseerForWebGL)
+   - Pinned revision: accb827e32e60d3986fe9924237ebe81d98b55f0
+   - License: MIT
+   - Vendored under `packages/engine-adapters/vendor/effekseer`: the player as published (1.70e) and sample effects of Effekseer.
 
 Bundled or Referenced Dependencies
 ==================================
 - three.js (MIT), bundled in the Studio UI.
 - Phaser (MIT) and three.js (MIT), written into the page of every light game that uses them.
-- cannon-es (MIT), written into light 3D games with true bodies.
+- cannon-es (MIT), written into light 3D games with true bodies that do without Jolt.
+- Jolt Physics through jolt-physics (MIT), Recast Navigation through recast-navigation (zlib and MIT) and Effekseer (MIT), written into light 3D games that use them.
+- meshoptimizer (MIT), makes the light copies of models and scans.
+- Scans of things, ground and skies by Poly Haven and ambientCG (both CC0), fetched when a 3D game or a place asks for them, not vendored.
 - Fluent Emoji by Microsoft, through @iconify-json/fluent-emoji (MIT). The pictures that a light game names are written into its page.
 - esbuild (MIT), puts the scripts of a light game together and checks them.
 - Playwright, playwright-core (Apache-2.0), plays light games in the Chrome or Edge of the computer.

@@ -1,0 +1,237 @@
+{
+ "laser": {
+  "file": "samples/Laser01.efk",
+  "needs": [
+   "Texture/LaserMain01.png",
+   "Texture/Particle01.png",
+   "Texture/Particle02.png"
+  ]
+ },
+ "bolt": {
+  "file": "samples/Laser02.efk",
+  "needs": [
+   "Texture/Burst01.png",
+   "Texture/LaserMain02.png",
+   "Texture/Particle01.png",
+   "Texture/Particle02.png",
+   "Texture/Thunder01.png"
+  ]
+ },
+ "slash": {
+  "file": "samples/Simple_Ribbon_Sword.efk",
+  "needs": [
+   "Texture/SwordLine01.png"
+  ]
+ },
+ "shockwave": {
+  "file": "samples/Simple_Ring_Shape1.efk",
+  "needs": []
+ },
+ "aurora": {
+  "file": "samples/Simple_Sprite_FixedYAxis.efk",
+  "needs": [
+   "Texture/Particle01.png"
+  ]
+ },
+ "streaks": {
+  "file": "samples/Simple_Track1.efk",
+  "needs": []
+ },
+ "fire": {
+  "file": "materials/ef_fire01.efkefc",
+  "needs": [
+   "Materials/mt_dissolve02.efkmat",
+   "Textures/tx_fire_flipbook01_1024.png",
+   "Textures/tx_glow02_128.png",
+   "Textures/tx_noise01_256.png"
+  ]
+ },
+ "ice": {
+  "file": "materials/ef_ice01.efkefc",
+  "needs": [
+   "Materials/mt_ice01.efkmat",
+   "Meshes/ms_ice01.efkmodel",
+   "Textures/tx_debris01_128.png",
+   "Textures/tx_glow02_128.png",
+   "Textures/tx_ice01_256.png",
+   "Textures/tx_normal04_256.png",
+   "Textures/tx_smoke02_256.png",
+   "Textures/tx_star01_256.png"
+  ]
+ },
+ "lightning": {
+  "file": "materials/ef_lightning01.efkefc",
+  "needs": [
+   "Materials/mt_lightning01.efkmat",
+   "Materials/mt_lightning02.efkmat",
+   "Materials/mt_wind03_groundAura.efkmat",
+   "Meshes/ms_lightning01.efkmodel",
+   "Meshes/ms_lightning02.efkmodel",
+   "Textures/tx_directional_aura01_256.png",
+   "Textures/tx_glow02_128.png",
+   "Textures/tx_lightning01_256.png",
+   "Textures/tx_noise01_256.png",
+   "Textures/tx_noise05_256.png",
+   "Textures/tx_noise08_256.png",
+   "Textures/tx_smoke02_256.png"
+  ]
+ },
+ "holy": {
+  "file": "materials/ef_holy01.efkefc",
+  "needs": [
+   "Textures/tx_glow01_128.png",
+   "Textures/tx_glow02_128.png",
+   "Textures/tx_glow03_128.png",
+   "Textures/tx_prism_aura01.png",
+   "Textures/tx_trail02_256_90.png"
+  ]
+ },
+ "wind": {
+  "file": "materials/ef_wind01.efkefc",
+  "needs": [
+   "Materials/mt_slash01.efkmat",
+   "Meshes/ms_slash02.efkmodel",
+   "Textures/tx_glow02_128.png",
+   "Textures/tx_normal05_256.png",
+   "Textures/tx_slash01_256.png"
+  ]
+ },
+ "inferno": {
+  "file": "materials/ef_fire02.efkefc",
+  "needs": [
+   "Materials/mt_dissolve02.efkmat",
+   "Meshes/ms_slash01.efkmodel",
+   "Textures/tx_aura07_256.png",
+   "Textures/tx_glow01_128.png",
+   "Textures/tx_glow02_128.png",
+   "Textures/tx_noise01_256.png",
+   "Textures/tx_noise03_256.png",
+   "Textures/tx_shape01_128.png",
+   "Textures/tx_shockring01_256.png",
+   "Textures/tx_smoke01_256.png",
+   "Textures/tx_star01_256.png",
+   "Textures/tx_white01_8.png"
+  ]
+ },
+ "frost": {
+  "file": "materials/ef_ice02.efkefc",
+  "needs": [
+   "Materials/mt_ice01.efkmat",
+   "Meshes/ms_ice02.efkmodel",
+   "Textures/tx_debris01_128.png",
+   "Textures/tx_glow02_128.png",
+   "Textures/tx_ice01_256.png",
+   "Textures/tx_normal04_256.png",
+   "Textures/tx_smoke02_256.png",
+   "Textures/tx_star02_256.png"
+  ]
+ },
+ "thunder": {
+  "file": "materials/ef_lightning02.efkefc",
+  "needs": [
+   "Materials/mt_dissolve02.efkmat",
+   "Materials/mt_lightning01.efkmat",
+   "Materials/mt_lightning02.efkmat",
+   "Materials/mt_lightning03.efkmat",
+   "Materials/mt_wind03_groundCrack.efkmat",
+   "Meshes/ms_lightning02.efkmodel",
+   "Meshes/ms_lightning03_01.efkmodel",
+   "Meshes/ms_lightning03_02.efkmodel",
+   "Meshes/ms_lightning03_03.efkmodel",
+   "Meshes/ms_rock01.efkmodel",
+   "Textures/tx_crack03_256.png",
+   "Textures/tx_directional_aura02_256.png",
+   "Textures/tx_glow02_128.png",
+   "Textures/tx_lightning01_256.png",
+   "Textures/tx_lightning04_128x256.png",
+   "Textures/tx_noise01_256.png",
+   "Textures/tx_noise05_256.png",
+   "Textures/tx_noise08_256.png",
+   "Textures/tx_normal04_256.png",
+   "Textures/tx_white01_8.png"
+  ]
+ },
+ "gust": {
+  "file": "materials/ef_wind02.efkefc",
+  "needs": [
+   "Materials/mt_wind02.efkmat",
+   "Meshes/ms_wind01.efkmodel",
+   "Meshes/ms_wind02.efkmodel",
+   "Textures/tx_debris01_128.png",
+   "Textures/tx_noise04_256.png",
+   "Textures/tx_noise07_256.png",
+   "Textures/tx_normal04_256.png",
+   "Textures/tx_smoke02_256.png"
+  ]
+ },
+ "arrow": {
+  "file": "tests/Arrow1.efkefc",
+  "needs": [
+   "Texture/Line01.png",
+   "Texture/Particle01.png"
+  ]
+ },
+ "blow": {
+  "file": "tests/Blow1.efkefc",
+  "needs": [
+   "Texture/Particle01.png"
+  ]
+ },
+ "heal": {
+  "file": "tests/Cure1.efkefc",
+  "needs": [
+   "Texture/Particle02.png",
+   "Texture/star.png"
+  ]
+ },
+ "pillar": {
+  "file": "tests/Light.efkefc",
+  "needs": [
+   "Parts/Aura.png",
+   "Parts/AuraTube.efkmat",
+   "Parts/AuraTubeModel.efkmodel",
+   "Parts/ColorNoise.png",
+   "Parts/Gradient__1.png",
+   "Parts/Gradient__3.png",
+   "Parts/Noise2.png",
+   "Parts/Null.png",
+   "Parts/Particle1.png",
+   "Parts/ParticleCore.png",
+   "Parts/RadiarNoise.efkmat",
+   "Parts/Ring2.png"
+  ]
+ },
+ "hit": {
+  "file": "tests/ToonHit.efkefc",
+  "needs": [
+   "Parts/Aura.png",
+   "Parts/ColorNoise.png",
+   "Parts/Gradient_2.png",
+   "Parts/Noise2.png",
+   "Parts/Particle1.png",
+   "Parts/Ring.png",
+   "Parts/Round.efkmodel",
+   "Parts/ToonBase.efkmat",
+   "Parts/ToonImpact.efkmat"
+  ]
+ },
+ "splash": {
+  "file": "tests/ToonWater.efkefc",
+  "needs": [
+   "Parts/Aura_2.png",
+   "Parts/ColorNoise.png",
+   "Parts/Gradient_2.png",
+   "Parts/Impact.efkmodel",
+   "Parts/Noise2.png",
+   "Parts/Noise3.png",
+   "Parts/Noise4.png",
+   "Parts/Null.png",
+   "Parts/Particle1.png",
+   "Parts/ParticleCore.png",
+   "Parts/Round.efkmodel",
+   "Parts/ToonImpact.efkmat",
+   "Parts/ToonWater.efkmat",
+   "Parts/ToonWaterTube.efkmat"
+  ]
+ }
+}

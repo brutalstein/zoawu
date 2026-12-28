@@ -54,6 +54,7 @@ import { earProgram, musicProgram, program, voiceProgram } from "../runtime/tool
 import { castRoute } from "../routes/cast.js";
 import { arcadeRoute } from "../routes/arcade.js";
 import { Arcade, type ArcadeHands } from "../arcade/arcade.js";
+import { GameModels } from "../arcade/models.js";
 import { tryArcade } from "../arcade/tester.js";
 import { changeArcade, LIGHT, writeArcade } from "../arcade/writer.js";
 import { crowdRoute } from "../routes/crowd.js";
@@ -681,6 +682,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     change: ({ mind }, game, why, input, pictures) => changeArcade(services, mind, game, why, input, pictures),
     play: tryArcade,
     skills: () => services.tools.skills(),
+    models: new GameModels(engine, library),
     makeSounds,
     ...programs.arcade,
   }, line);

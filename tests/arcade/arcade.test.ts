@@ -1203,9 +1203,29 @@ describe("the script of a light game", () => {
     expect(recipesFor("Something quiet")).toEqual([]);
     expect(recipesFor(RECIPES.map((r) => r.kind).join(" ")).length).toBe(2);
   });
+  it("has Jolt in every new deep game while that is on", async () => {
+    const asked: string[] = [], deep = design({ depth: "3d" }), bare = `${FLAT}\n`;
+    const ask = vi.spyOn(minds, "askJson").mockImplementation(async (_services, _mind, { prompt }) => {
+      asked.push(prompt);
+      return (asked.length === 1 ? { design: deep, code: bare } : { edits: [], design: { engines: ["jolt"] } }) as never;
+    });
+    const input = { project: {} as never, signal: new AbortController().signal, tell: () => undefined }, jolt = SKILLS.filter(({ engine }) => engine === "jolt");
+    try {
+      expect((await writeArcade({} as never, mind, "A tower", { ...input, skills: jolt })).design.engines).toEqual(["jolt"]);
+      expect(asked[1]).toContain("wants Jolt in every deep game");
+      asked.length = 0;
+      expect((await writeArcade({} as never, mind, "A tower", input)).design.engines).toBeUndefined();
+    } finally {
+      ask.mockRestore();
+    }
+  });
   it("is told the skills that are on, and these speak only of what the shell has", async () => {
     const asked: string[] = [];
-    const ask = vi.spyOn(minds, "askJson").mockImplementation(async (_services, _mind, { prompt }) => (asked.push(prompt), Promise.reject(new Error("enough"))));
+    const ask = vi.spyOn(minds, "askJson").mockImplementation(async (_services, _mind, { prompt }) => {
+      if (prompt.startsWith("Somebody wishes")) throw new Error("nobody there"); // the game is written without the studio then
+      asked.push(prompt);
+      throw new Error("enough");
+    });
     const input = { project: {} as never, signal: new AbortController().signal, tell: () => undefined };
     try {
       for (const skills of [[], SKILLS.slice(0, 1), SKILLS]) {
@@ -1215,9 +1235,10 @@ describe("the script of a light game", () => {
     } finally {
       ask.mockRestore();
     }
-    const told = asked.map((prompt) => SKILLS.filter(({ text }) => prompt.includes(text)).length);
-    expect(told).toEqual([0, 0, 1, 1, SKILLS.length, SKILLS.length]);
-    const known = new Set(asked[0]!.match(/\bZ\.\w+/g));
+    const said = SKILLS.filter(({ text }) => text);
+    const told = asked.map((prompt) => said.filter(({ text }) => prompt.includes(text)).length);
+    expect(told).toEqual([0, 0, 1, 1, said.length, said.length]);
+    const known = new Set([...asked[0]!.match(/\bZ\.\w+/g)!, ...["walker", "joint", "ray", "ways", "path", "mover", "somewhere", "effect"].map((name) => `Z.${name}`)]);
     expect(SKILLS.flatMap(({ text }) => text.match(/\bZ\.\w+/g) ?? []).filter((name) => !known.has(name))).toEqual([]);
   });
 });

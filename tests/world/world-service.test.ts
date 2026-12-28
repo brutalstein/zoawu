@@ -570,7 +570,7 @@ describe("the live picture", () => {
     const glb = twoCubes();
     const { model } = (await bring("My_Taxi.glb", glb)).json;
     // Two bodies that stand apart are one thing: it is one file of one person.
-    expect(model).toEqual({ id: "own_my-taxi", name: "My Taxi", size: [400, 100, 100], picture: false });
+    expect(model).toEqual({ id: "own_my-taxi", name: "My Taxi", size: [400, 100, 100], picture: false, body: null, moves: [] });
     expect((await bring("other name", glb)).json.model.id).toBe("own_other-name");
     expect((await bring("My Taxi", glb)).json.model.id).toBe("own_my-taxi");
     expect(JSON.parse(readFileSync(path.join(root, "Scans/own_my-taxi/own_my-taxi.gltf"), "utf8")).buffers[0].uri).toBe("own_my-taxi.bin");
@@ -625,7 +625,7 @@ describe("a model from words or a picture", () => {
     await none();
     expect(ran.map((r) => [r[0], r[r.indexOf("--res") + 1]])).toEqual([["pictures", "pictures"], ["shapes", "1024"]]);
     expect(ran[0]![ran[0]!.indexOf("--prompt") + 1]).toMatch(/^A red hydrant, rusty\. A single object/);
-    expect((await knock("GET")).json.models).toEqual([{ id: "own_a-red-hydrant", name: "A red hydrant", size: [80, 20, 20], picture: true }]);
+    expect((await knock("GET")).json.models).toEqual([{ id: "own_a-red-hydrant", name: "A red hydrant", size: [80, 20, 20], picture: true, body: null, moves: [] }]);
 
     await call("POST", "", { id: "alley", name: "Alley" });
     const { recipe, revision } = (await call("GET", "/alley")).json;

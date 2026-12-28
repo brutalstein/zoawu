@@ -321,3 +321,51 @@
   width: 72px;
   height: 72px;
 }
+
+/* ---------- your models ---------- */
+.own-bring input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.own-bring {
+  position: relative;
+}
+.own-bring:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.own-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.own-moves button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.own-moves button:hover {
+  background: var(--fill-2);
+  color: var(--text);
+}
+.own-moves button[aria-pressed="true"] {
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.own-none {
+  position: absolute;
+  inset: 0;
+  width: 96px;
+  height: 96px;
+  margin: auto;
+  color: var(--muted);
+  opacity: 0.4;
+}

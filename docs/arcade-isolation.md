@@ -14,7 +14,7 @@ The script of a light game is written by a model. So is the player that tries it
 
 The templates are in `packages/engine-adapters`. An exported game holds the first two parts. The player's room is never in it.
 
-The browser itself holds the border between the shell and the game: their origins differ, so the script cannot read the page, its storage or its variables, cannot send it events and cannot leave for another address. The content security policy forbids connections and `eval` on top of that. It is a second lock and not the border.
+The browser itself holds the border between the shell and the game: their origins differ, so the script cannot read the page, its storage or its variables, cannot send it events and cannot leave for another address. The content security policy forbids connections and `eval` on top of that. A 3D game that names Jolt, Recast or Effekseer may also start WebAssembly (`'wasm-unsafe-eval'`), and its code lies in the page; `eval` of a script stays forbidden, and a page without these engines does not have that right. It is a second lock and not the border.
 
 ## Between the shell and the game
 

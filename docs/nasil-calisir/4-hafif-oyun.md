@@ -33,7 +33,9 @@ flowchart TD
 | Ekranlar | Resimli giriş ekranı, bölüm seçimi (yıldız ve kilit), ayarlar (müzik, ses, titreşim, sarsıntı, tam ekran), duraklatma, bitiş, en iyi puan |
 | Girdi | Dokunma, sürükleme, kaydırma, klavye, fare, oyun kolu; telefonda başparmak düğmeleri ve geri tuşu |
 | 2D | Phaser 4; basit ya da gerçek fizik (Matter) |
-| 3D | three.js; hazır şekiller, gölge, gerçek fizik (cannon-es) |
+| 3D | three.js; taranmış gerçek eşyalar, gölge; her yeni oyunda Jolt fiziği, isteğe göre Recast ile yol bulma ve Effekseer efektleri |
+| Kendi modellerin | Create'te yaptığın ya da getirdiğin modeller; iskelet verilen kendi başına yürür, koşar, vurur. |
+| Dünya | Hazır, gerçekçi taramalar zorunlu: Poly Haven ve ambientCG'den eşya, kaya, ağaç, zemin, duvar ve gökyüzü. Uzaktaki az üçgenle çizilir, görünmeyen hiç çizilmez |
 | Resim | Microsoft Fluent Emoji'den 1.584 adlandırılmış resim, dokuz tür katmanlı manzara |
 | Ses | Müzik ve bütün küçük sesler aynı tonda; seri yapınca ses bir basamak yükselir |
 | His | Ezilme, sarsıntı, donma anı, ağır çekim, parçacık, iz, titreşim |

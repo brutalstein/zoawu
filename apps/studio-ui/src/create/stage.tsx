@@ -62,3 +62,12 @@ export function LookTools({ look, name, notify }: { look: ReturnType<typeof useL
     </div>
   );
 }
+
+/** Counted from the file itself. */
+export function trianglesOf(glb: ArrayBuffer): number {
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, new DataView(glb).getUint32(12, true)))) as {
+    accessors: Array<{ count: number }>;
+    meshes: Array<{ primitives: Array<{ indices?: number; attributes: { POSITION: number } }> }>;
+  };
+  return json.meshes.flatMap((m) => m.primitives).reduce((sum, p) => sum + Math.floor(json.accessors[p.indices ?? p.attributes.POSITION]!.count / 3), 0);
+}

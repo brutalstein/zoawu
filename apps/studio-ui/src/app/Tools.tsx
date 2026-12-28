@@ -11,7 +11,7 @@ import { Sign, SignPicker } from "../shared/Sign";
 
 const GROUPS: Record<ToolGroup, [name: string, icon: Icon]> = {
   mind: ["Reading and writing", PenNib],
-  skill: ["Skills for light games", GraduationCap],
+  skill: ["Skills and engines for light games", GraduationCap],
   engine: ["Engines", Engine],
   make: ["People and objects", UsersThree],
   library: ["Libraries", Books],

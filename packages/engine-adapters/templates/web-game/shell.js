@@ -386,7 +386,7 @@
       ...(coarse && navigator.vibrate ? [tick(T.vibration, wishes.vibration, (on) => wish("vibration", on))] : []),
       tick(T.calm, wishes.calm, (on) => wish("calm", on)),
       ...(document.fullscreenEnabled ? [tick(T.full, Boolean(document.fullscreenElement), (on) => void (on ? root.requestFullscreen() : document.exitFullscreen()).catch(() => {}))] : []),
-      el("small", { textContent: `${D.depth === "3d" ? "three.js" : "Phaser"}${D.physics === "solid" ? (D.depth === "3d" ? ", cannon-es" : ", Matter.js") : ""}${D.art.length ? ", Fluent Emoji" : ""} · MIT` }));
+      el("small", { textContent: `${D.depth === "3d" ? "three.js" : "Phaser"}${D.physics === "solid" && !D.engines?.includes("jolt") ? (D.depth === "3d" ? ", cannon-es" : ", Matter.js") : ""}${D.depth === "3d" ? (D.engines ?? []).map((name) => `, ${{ jolt: "Jolt Physics", recast: "Recast Navigation", effekseer: "Effekseer" }[name]}`).join("") : ""}${D.art.length ? ", Fluent Emoji" : ""} · MIT` }));
   }
   const crest = () => {
     const shown = phase === "title" ? Object.values(window.ART ?? {}).slice(0, 3) : [];

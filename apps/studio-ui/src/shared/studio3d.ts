@@ -4,7 +4,7 @@ export type ViewMode = "textured" | "clay" | "wire" | "normals";
 export type ModelAsk =
   | { is: "enter"; canvas: OffscreenCanvas }
   | { is: "size"; width: number; height: number; sharp: number }
-  | { is: "look"; mode: ViewMode; spin: boolean; grid: boolean; stretch: [number, number, number] }
+  | { is: "look"; mode: ViewMode; spin: boolean; grid: boolean; stretch: [number, number, number]; move?: string | undefined }
   /** What a hand does on the canvas, as the event has it. */
   | { is: "hand"; type: string; at: Record<string, unknown> }
   /** Radians around the model and over it, and how many times as far away. */

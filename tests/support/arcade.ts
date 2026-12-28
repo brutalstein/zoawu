@@ -83,3 +83,34 @@ Zoawu.game({ gravity: 22,
   observe() { return {}; },
   bot() { return { tap: [300, 500] }; },
 });`;
+
+/** All three engines in one world: a walker, crates, a wall to walk around, somebody who follows, and an effect on every bump. */
+export const ENGINES = `
+let hero, chaser, crate, ball, bumps, seen, door;
+Zoawu.game({
+  gravity: 20,
+  create(world, Z) {
+    const { THREE, scene, camera } = world; bumps = []; seen = {};
+    camera.position.set(0, 13, 13); camera.lookAt(0, 0, 0);
+    const slab = (w, h, d, x, y, z, color) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), Z.mat(color)); m.position.set(x, y, z); m.receiveShadow = m.castShadow = true; scene.add(m); Z.solid(m, { still: true }); return m; };
+    slab(20, 1, 20, 0, -0.5, 0, "second"); slab(10, 2, 0.6, 0, 1, 0, "main"); slab(3, 0.3, 3, 6, 0.15, 4, "accent");
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.3, 8, 24), Z.mat("bad")); arch.position.set(-7, 1.2, -5); scene.add(arch); Z.solid(arch, { still: true, shape: "mesh" });
+    const person = (x, z, color) => { const p = Z.toy("person", color); p.position.set(x, 0, z); scene.add(p); return p; };
+    hero = Z.walker(person(0, 5, "accent"), { hit: (other) => bumps.push(other.userData.kind || "ground") });
+    crate = Z.toy("crate"); crate.position.set(3, 0.01, 5); scene.add(crate); Z.solid(crate, { weight: 20, hit: (o, speed) => { seen.landed = speed; } });
+    ball = Z.toy("ball", "bad"); ball.position.set(-3, 6, 4); scene.add(ball); Z.solid(ball, { weight: 2, bounce: 0.6, hit: () => { Z.effect("shockwave", ...ball.position, { size: 0.5, color: Z.colors.bad }); } });
+    const post = Z.toy("box"), swing = Z.toy("gem"); post.position.set(-6, 4, 3); swing.position.set(-4, 4, 3); scene.add(post, swing); Z.solid(post, { still: true }); Z.solid(swing); Z.joint(post, swing, { kind: "point", at: [-6, 4.5, 3] }); seen.swing = swing;
+    Z.ways();
+    seen.path = Z.path([0, 0, -5], [0, 0, 5]); seen.ray = Z.ray([0, 5, 0], [0, -1, 0]); seen.place = Z.somewhere();
+    chaser = Z.mover(person(0, -5, "bad"), { speed: 5, hit: (other) => bumps.push("chaser:" + (other.userData.kind || "ground")) });
+    Z.effect("fire", 0, 1, 3, { size: 0.8 }); Z.effect("laser", 5, 1, -4, { size: 0.5 });
+    Z.on("key", (k) => { if (k === "action") seen.jumped = hero.jump(8); });
+  },
+  update(world, Z) {
+    hero.go(Z.keys.right ? 4 : Z.keys.left ? -4 : 0, 0); chaser.go(...hero.thing.position);
+    if (Z.time > 1 && !seen.fire) { seen.fire = true; Z.effect("bolt", 0, 1, 5, { size: 0.4, follow: hero.thing }); }
+    seen.top = Math.max(seen.top || 0, hero.position.y);
+  },
+  observe() { const p = (t) => [t.position.x, t.position.y, t.position.z]; return { hero: p(hero.thing), ground: hero.ground, chaser: p(chaser.thing), there: chaser.there, crate: p(crate), ball: p(ball), swing: p(seen.swing), bumps, top: seen.top, jumped: seen.jumped, landed: seen.landed, path: seen.path, place: seen.place, ray: seen.ray && { at: seen.ray.at, far: seen.ray.far, thing: !!seen.ray.thing } }; },
+  bot() { return {}; },
+});`;

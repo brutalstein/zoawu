@@ -1,9 +1,13 @@
 import type { ZoawuEngine } from "@zoawu/core";
+import { BODIES } from "@zoawu/engine-adapters";
+import { z } from "zod";
 import type { Library } from "../library/library.js";
 import { type Maker, MakeSchema } from "../library/maker.js";
 import { MAX_MODEL_BYTES, MAX_PICTURE_BYTES, type Models } from "../library/models.js";
 import { readBytes, readJsonBody, sendFile, sendJson } from "../server/http.js";
 import type { Route } from "./rooms.js";
+
+const SkeletonSchema = z.object({ body: z.enum(BODIES).nullable() });
 
 /** `/v1/library`: the free scans. `/v1/projects/<project>/models`: the models that a game has of its own, and `/make`, which makes one at once. */
 export const modelsRoute = (engine: ZoawuEngine, library: Library, models: Models, maker: Maker): Route => async (req, res, url) => {
@@ -30,7 +34,7 @@ export const modelsRoute = (engine: ZoawuEngine, library: Library, models: Model
     }
   }
 
-  const modelMatch = /^\/v1\/projects\/([^/]+)\/models(?:\/([^/]+)\/(picture|glb))?$/.exec(url.pathname);
+  const modelMatch = /^\/v1\/projects\/([^/]+)\/models(?:\/([^/]+)\/(picture|glb|moving))?$/.exec(url.pathname);
   if (modelMatch?.[1]) {
     const [, projectId, id, file] = modelMatch;
     if (!id && method === "GET") {
@@ -41,6 +45,15 @@ export const modelsRoute = (engine: ZoawuEngine, library: Library, models: Model
       return true;
     } else if (id && file === "glb" && method === "GET") {
       sendFile(res, { bytes: models.glb(projectId, id), type: "model/gltf-binary" });
+      return true;
+    } else if (id && file === "moving" && method === "GET") {
+      const glb = models.moving(projectId, id);
+      if (!glb) return false;
+      sendFile(res, { bytes: glb, type: "model/gltf-binary" });
+      return true;
+    } else if (id && file === "moving" && method === "PUT") {
+      await models.move(projectId, id, SkeletonSchema.parse(await readJsonBody(req)).body);
+      sendJson(res, 200, { models: models.list(projectId) });
       return true;
     } else if (id && file === "picture" && method === "GET") {
       sendFile(res, models.picture(projectId, id));

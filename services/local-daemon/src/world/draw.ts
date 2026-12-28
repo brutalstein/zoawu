@@ -63,7 +63,7 @@ Space
 
 Building
 - Walls, floors, stairs, roofs and ledges are boxes with a surface. Walls are 20 to 40 thick. Give rooms and streets walls on the sides that are seen, and something behind every opening, so that nobody looks into nothing.
-- Use ready scans for props and ready engine shapes for structure. Give each fixture, door and corridor a name that says what it is. Leave actual gaps in walls for doors and make a clear path from the start. Put props together around a use.
+- Build it as the great studios build a map: from ready scans, the most lifelike there are, put together like a kit. This is a MUST for props, rocks, plants, furniture, vehicles and every part of a building that the list has: never a box where a scan fits. Few kinds, each used often, turned and sized a little differently. Boxes are only for walls, floors, stairs, roofs and ledges that no scan gives, and each wears a scanned surface. One landmark is seen from almost everywhere, large things stand in groups of three and five, and small ones bind every wall, trunk and rock to the ground. Give each fixture, door and corridor a name that says what it is. Leave actual gaps in walls for doors and make a clear path from the start. Put props together around a use.
 - For kind asset, use scan to name the id of an asset piece already in the place. Its mesh and size stay the same.
 - For light: the sky first, then lamps where lamps would hang. bulb shines all around, spot shines along its turn (pitch -90 is straight down), panel is a soft face. Street lamp 3000 to 8000 lumens at 2200 to 3000 kelvin, desk lamp 500, office tube 3000 at 4500.
 - sun_height: 60 noon, 8 golden hour, -4 dusk, -30 night. clouds, fog, rain and wet go from 0 to 1. A shower needs clouds and wet surfaces. Wet surfaces can remain after the rain. warmth 6500 is neutral. exposure is 0 unless asked for.
@@ -86,7 +86,7 @@ const isNew = (world: WorldRecipe) => world.pieces.every((p) => p.id === "ground
 /** A place from words, or a change of one: the answer of the mind as a recipe that the editor can build. */
 /** How many of a library whose names say nothing are told of: the best liked, each with what it shows. */
 const TOLD = 160;
-function surfacesFor(cards: readonly ScanCard[]): string {
+export function surfacesFor(cards: readonly ScanCard[]): string {
   const fit = cards.filter((c) => !c.tags.some((t) => t === "aerial" || t === "moon"));
   const [mute, speaking] = [fit.filter((c) => c.id.startsWith("acg-")), fit.filter((c) => !c.id.startsWith("acg-"))];
   return [...speaking.map((c) => c.id), ...mute.slice(0, TOLD).map((c) => `${c.id}(${c.tags.slice(0, 4).join(",")})`)].join(" ");

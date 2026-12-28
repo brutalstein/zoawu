@@ -107,8 +107,8 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
   it("goes from one sentence to a mission that is laid out, and says what stops it", async () => {
     // A mind that sends words away is asked only after the person turned it on.
     await room("tools");
-    await page.getByRole("switch", { name: "Use Claude" }).click();
-    await page.getByRole("switch", { name: "Use Claude", checked: true }).waitFor();
+    await page.getByRole("switch", { name: "Use Claude", exact: true }).click();
+    await page.getByRole("switch", { name: "Use Claude", exact: true, checked: true }).waitFor();
     await room("new");
     await page.getByLabel("Describe the game").fill(WISH);
     // The files go along: a text as it is, a picture made small.
@@ -385,6 +385,21 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await props.first().waitFor({ state: "detached" });
     await page.locator(".removed li", { hasText: "Prop, removed" }).getByRole("button", { name: "Bring back" }).click();
     await props.first().waitFor();
+  }, SLOW);
+
+  it("gives a model of one's own bones, and shows what it can do", async () => {
+    await room("create");
+    await page.getByRole("radio", { name: "Your models" }).check({ force: true });
+    await page.locator("input[name=model]").setInputFiles({ name: "Red fox.glb", mimeType: "model/gltf-binary", buffer: readFileSync("packages/engine-adapters/vendor/mesh2motion/fox/model.glb") });
+    await page.getByRole("heading", { name: "Red fox" }).waitFor();
+    await page.getByLabel("Built like").selectOption("fox");
+    await page.getByRole("button", { name: "Give it a skeleton" }).click();
+    const moves = page.getByRole("group", { name: "Its moves" });
+    await moves.getByRole("button", { name: "run" }).click();
+    expect(await moves.getByRole("button", { name: "run" }).getAttribute("aria-pressed")).toBe("true");
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/own.png` });
+    await page.getByRole("button", { name: "Take the skeleton away" }).click();
+    await moves.waitFor({ state: "detached" });
   }, SLOW);
 
   it("takes a mission out of the game and brings it back with everything", async () => {

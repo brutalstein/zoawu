@@ -25,7 +25,11 @@ const overrides: Partial<Record<ViewMode, THREE.Material>> = {
   normals: new THREE.MeshNormalMaterial(),
 };
 
-const parse = async (glb: ArrayBuffer) => (await new GLTFLoader().parseAsync(glb, "")).scene;
+const parse = async (glb: ArrayBuffer) => {
+  const { scene, animations } = await new GLTFLoader().parseAsync(glb, "");
+  scene.animations = animations;
+  return scene;
+};
 
 function disposeModel(model: THREE.Group) {
   model.traverse((node) => {
@@ -48,6 +52,8 @@ class Studio {
   private readonly floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.42 }));
   private readonly grid = new THREE.GridHelper(1, 20, "#6d757a", "#3f464a");
   private model: THREE.Group | undefined;
+  private mixer: THREE.AnimationMixer | undefined;
+  private move: string | undefined;
   private mode: ViewMode = "textured";
   private stretch: [number, number, number] = [1, 1, 1];
   /** Only the model that was asked for last is shown. */
@@ -97,6 +103,7 @@ class Studio {
         controls.autoRotate = ask.spin;
         this.grid.visible = ask.grid;
         this.dress();
+        if (this.move !== ask.move) this.play(ask.move);
         return;
       case "hand":
         hand.dispatchEvent(Object.assign(new Event(ask.type), ask.at));
@@ -128,6 +135,7 @@ class Studio {
       if (!(node instanceof THREE.Mesh)) return;
       node.userData.original = node.material;
       node.castShadow = node.receiveShadow = true;
+      node.frustumCulled = false; // bones carry it out of the box it rests in
     });
     if (mine !== this.wanted) return disposeModel(model);
     this.clear();
@@ -135,6 +143,7 @@ class Studio {
     this.scene.add(model);
     this.dress();
     this.stand();
+    this.play(this.move);
   }
 
   snapshot(): Promise<Blob> {
@@ -143,7 +152,17 @@ class Studio {
     return this.canvas.convertToBlob({ type: "image/png" });
   }
 
+  private play(name: string | undefined) {
+    this.move = name;
+    this.mixer?.stopAllAction();
+    const clip = this.model?.animations.find((one) => one.name === name);
+    this.mixer = this.model && clip && new THREE.AnimationMixer(this.model);
+    this.mixer?.clipAction(clip!).play();
+    this.touch(true);
+  }
+
   private clear() {
+    this.mixer = undefined;
     if (!this.model) return;
     this.scene.remove(this.model);
     disposeModel(this.model);
@@ -207,13 +226,17 @@ class Studio {
   private readonly draw = (now: number) => {
     this.frame = 0;
     const { autoRotate } = this.controls;
-    if (autoRotate && !this.changed && now - this.last < SPIN_BEAT) return void (this.frame = requestAnimationFrame(this.draw));
+    if ((autoRotate || this.mixer) && !this.changed && now - this.last < SPIN_BEAT) return void (this.frame = requestAnimationFrame(this.draw));
     const seconds = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.changed = false;
+    if (this.mixer) {
+      this.mixer.update(seconds);
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     this.controls.update(seconds); // says `change` when the camera still glides, and that asks for the next one
     this.renderer.render(this.scene, this.camera);
-    if (autoRotate) this.frame ||= requestAnimationFrame(this.draw);
+    if (autoRotate || this.mixer) this.frame ||= requestAnimationFrame(this.draw);
   };
 }
 
