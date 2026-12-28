@@ -19,7 +19,7 @@ flowchart LR
 ## B. "Telefon için tek dokunuşluk kuş oyunu"
 
 - "Telefon için" sözü oyunu hafif sayar. **Light games** seçilir; Unreal hiç açılmaz.
-- Model "tek dokunuşla tırmanma" tarifini alır, kendi fikrini ekler ve betiği yazar.
+- Model sohbetten sonra "tek dokunuşla tırmanma" tarifini seçer, senin onayladığın oyunun betiğini yazar.
 - Oyun yavaş telefon ve bilgisayar olarak oynanır, hata varsa düzeltilir, resimlerine bakılıp güzelleştirilir.
 - **Elinde kalan:** her tarayıcıda açılan tek HTML dosyası ve Android SDK varsa telefona kurulabilen `.apk`.
 

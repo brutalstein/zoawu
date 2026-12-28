@@ -10,7 +10,7 @@ Bu yolda model oyunun betiğini yazar. Ama boş sayfadan başlamaz: ekranlar, do
 
 ```mermaid
 flowchart TD
-  A[Cümle ve cevaplar] --> R[18 tür tarifinden uygun olanlar seçilir]
+  A[Cümle ve cevaplar] --> R[Model, sohbette onayladığın plandaki<br>becerileri ve tür tariflerini alır]
   R --> W[1. Game: model tasarımı ve betiği yazar]
   W --> C{Betik okunuyor mu?<br>Resim adları, hedefler doğru mu?}
   C -->|Hayır, en çok 2 kez| W
@@ -33,9 +33,9 @@ flowchart TD
 | Ekranlar | Resimli giriş ekranı, bölüm seçimi (yıldız ve kilit), ayarlar (müzik, ses, titreşim, sarsıntı, tam ekran), duraklatma, bitiş, en iyi puan |
 | Girdi | Dokunma, sürükleme, kaydırma, klavye, fare, oyun kolu; telefonda başparmak düğmeleri ve geri tuşu |
 | 2D | Phaser 4; basit ya da gerçek fizik (Matter) |
-| 3D | three.js; taranmış gerçek eşyalar, gölge; her yeni oyunda Jolt fiziği, isteğe göre Recast ile yol bulma ve Effekseer efektleri |
+| 3D | three.js; gölge; modelin oyuna göre seçtikleri: taranmış gerçek eşyalar, Jolt fiziği, Recast ile yol bulma, Effekseer efektleri. Hareketli her 3B oyunda ilk önerilen Jolt'tur |
 | Kendi modellerin | Create'te yaptığın ya da getirdiğin modeller; iskelet verilen kendi başına yürür, koşar, vurur. |
-| Dünya | Hazır, gerçekçi taramalar zorunlu: Poly Haven ve ambientCG'den eşya, kaya, ağaç, zemin, duvar ve gökyüzü. Uzaktaki az üçgenle çizilir, görünmeyen hiç çizilmez |
+| Dünya | Gerçekçi görünecek 3B dünyalarda ilk önerilen, hazır taramalardır: Poly Haven ve ambientCG'den eşya, kaya, ağaç, zemin, duvar ve gökyüzü. Uzaktaki az üçgenle çizilir, görünmeyen hiç çizilmez |
 | Resim | Microsoft Fluent Emoji'den 1.584 adlandırılmış resim, dokuz tür katmanlı manzara |
 | Ses | Müzik ve bütün küçük sesler aynı tonda; seri yapınca ses bir basamak yükselir |
 | His | Ezilme, sarsıntı, donma anı, ağır çekim, parçacık, iz, titreşim |

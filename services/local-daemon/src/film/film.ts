@@ -135,6 +135,7 @@ export class Films extends Rooms<FilmRecipe, FilmDesk> {
   }
 
   isRecording = (projectId: string, id: string): boolean => this.recordings.of(this.recipeFile(this.root(projectId), id)).running;
+  recording = (projectId: string, id: string) => this.recordings.of(this.recipeFile(this.root(projectId), id));
   stopRecording = (projectId: string, id: string): void => this.recordings.stop(this.recipeFile(this.root(projectId), id));
 
   override status(projectId: string, id: string) {

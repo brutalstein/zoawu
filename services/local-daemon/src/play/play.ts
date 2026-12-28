@@ -56,6 +56,8 @@ export interface Wish {
   papers?: string[] | undefined;
   /** It was talked over, and the person said yes: nothing is asked any more. */
   agreed?: boolean | undefined;
+  /** What the plan takes along for a light game, by id. Without a plan everything is offered, and nothing is asked for. */
+  takes?: readonly string[] | undefined;
 }
 const mindName = (wish: Wish | undefined) => (wish ? [wish.mind.tool, wish.mind.model].filter(Boolean).join(" ") : "by hand");
 /** Writes a plan, or changes the one there is. */

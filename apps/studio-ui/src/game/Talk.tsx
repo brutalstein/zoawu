@@ -1,4 +1,4 @@
-import { ArrowUp, Check, CircleNotch, Stop } from "@phosphor-icons/react";
+import { ArrowUp, Check, CircleNotch, Stop, X } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { retryLoad, talkApi, type TalkExample, type TalkState } from "../shared/api";
 import { PaperNames } from "../shared/papers";
@@ -8,16 +8,20 @@ import { nameOfTool, type Mind } from "../shared/words";
 const LOOK_MS = 1000;
 type Given = Array<string | undefined>;
 
+type Goes = Awaited<ReturnType<typeof talkApi.yes>>["goes"];
+
 interface TalkProps {
   projectId: string;
   minds: readonly Mind[];
   notify: (message: string) => void;
-  /** The person said yes, and the game is begun. */
-  agreed: (route: "light" | "mission" | "story") => unknown;
+  /** The person said yes, and the work has begun: in one room, or in several. */
+  agreed: (goes: Goes) => unknown;
+  /** Back to the game as it is. */
+  left: () => unknown;
 }
 
 /** The talk before a game: it asks, says how it understood the wish, and makes nothing before the yes. */
-export function Talk({ projectId, minds, notify, agreed }: TalkProps) {
+export function Talk({ projectId, minds, notify, agreed, left }: TalkProps) {
   const [state, setState] = useState<TalkState>();
   const [given, setGiven] = useState<Given>([]);
   const [text, setText] = useState("");
@@ -84,11 +88,19 @@ export function Talk({ projectId, minds, notify, agreed }: TalkProps) {
     if (pending) return;
     setPending(true);
     try {
-      const { route } = await talkApi.yes(projectId);
-      await agreed(route);
+      const { goes } = await talkApi.yes(projectId);
+      await agreed(goes);
     } catch (error) {
       say(error);
       setPending(false);
+    }
+  };
+  const leave = async () => {
+    try {
+      await talkApi.leave(projectId);
+      await left();
+    } catch (error) {
+      say(error);
     }
   };
   const status = now ? `${name} ${now === "reads" ? "reads your files" : "thinks about what you said"}` : problem ? "Needs you" : understood ? "Waits for your yes" : "Waits for your answer";
@@ -105,6 +117,9 @@ export function Talk({ projectId, minds, notify, agreed }: TalkProps) {
               <Stop aria-hidden weight="fill" />
             </button>
           )}
+          <button type="button" className="btn icon" aria-label="Leave the talk" title="Leave the talk. Nothing is made" onClick={() => void leave()}>
+            <X aria-hidden />
+          </button>
         </header>
         <div ref={list} className="chat-log" role="log" aria-label="Chat" tabIndex={0}>
           {said.map((line, i) => (
@@ -170,6 +185,15 @@ export function Talk({ projectId, minds, notify, agreed }: TalkProps) {
                   <ul>{understood.mine.map((p) => <li key={p}>{p}</li>)}</ul>
                 </>
               )}
+              <h3>My plan, and what I take for it:</h3>
+              <ol className="talk-plan">
+                {understood.steps.map((s) => (
+                  <li key={s.id}>
+                    <strong>{s.name}</strong> <small>{s.does}</small>
+                    <span>{s.why}</span>
+                  </li>
+                ))}
+              </ol>
               <button type="button" className="btn primary big" disabled={pending} onClick={() => void yes()}>
                 {pending ? <CircleNotch className="spin" aria-hidden /> : <Check aria-hidden weight="bold" />} Yes, make it like this
               </button>

@@ -27,6 +27,8 @@ export interface Making {
   name: string;
   now: "waits" | "picture" | "shape";
   problem?: string;
+  /** The model that came out. */
+  made?: string;
 }
 export type Kind = "pictures" | "shapes";
 /** Runs a program to its end, and passes on the lines that it writes. Tests put their own in place. */
@@ -190,10 +192,10 @@ export class Maker {
           signal.throwIfAborted();
           // From words alone, everything in it comes from these two programs, and their licenses let it be sold.
           const by = pictures ? [pictures, shapes] : [];
-          this.models.bring(projectId, making.name, readFileSync(glb), {
+          making.made = this.models.bring(projectId, making.name, readFileSync(glb), {
             size: wish.size, picture: readFileSync(picture),
             ...(free(by) && { made: { license: by[0]!.license, by: by.map(({ name }) => name), words: wish.words } }),
-          });
+          }).id;
         } finally {
           await rm(folder, { recursive: true, force: true }).catch(() => undefined); // a stopped program may still hold a file
         }
@@ -206,6 +208,18 @@ export class Maker {
         },
       );
     return this.list(projectId).find((m) => m.id === making.id)!;
+  }
+
+  /** Makes a model and answers with its id. */
+  async make(projectId: string, wish: Make, signal: AbortSignal): Promise<string> {
+    const { id } = this.begin(projectId, wish), making = this.makings.get(projectId)!.get(id)!;
+    const stop = () => this.drop(projectId, id);
+    signal.addEventListener("abort", stop, { once: true });
+    await making.over;
+    signal.removeEventListener("abort", stop);
+    signal.throwIfAborted();
+    if (!making.made) throw new Error(making.problem ?? "Stopped.");
+    return making.made;
   }
 
   /** Stops it, or puts away what went wrong. */

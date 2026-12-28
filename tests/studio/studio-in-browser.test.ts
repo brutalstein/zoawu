@@ -33,7 +33,7 @@ const talkOf = (prompt: string) => {
       : [{ ask: "When does it take place?", options: [{ text: "Midday", picture: "an island at noon" }, { text: "Night", picture: "an island at night" }] }, { ask: "Who is the target?", options: [plain("A broker"), plain("A film star")] }, { ask: "How tense is it?", options: [plain("Calm"), plain("Tense")] }] };
   }
   const shutters = prompt.includes("Person: The shutters are blue.");
-  return { say: "", questions: [], understood: { title: light ? "Hop" : "Low Tide", route: light ? "light" : "mission", summary: light ? "A bird flies through gaps, by one tap." : "You reach the island and get to one target.", points: [light ? "Nobody else is in it" : `The shutters are ${shutters ? "blue" : "red"}`], mine: ["No film scenes"], picture: "" } };
+  return { say: "", questions: [], understood: { title: light ? "Hop" : "Low Tide", summary: light ? "A bird flies through gaps, by one tap." : "You reach the island and get to one target.", points: [light ? "Nobody else is in it" : `The shutters are ${shutters ? "blue" : "red"}`], mine: ["No film scenes"], picture: "", steps: [{ id: "game", tool: light ? "light-game" : "mission", of: light ? "game" : "mission", name: light ? "Hop" : "Low Tide", ask: "All of it, as it was settled", takes: light ? ["skill-game-feel", "skill-level-design"] : [], after: [], why: "It brings all of it." }] } };
 };
 const NOTES = "Red shutters, evening light.";
 /** Epic's player says it when its own keep-alive finds the stream closed. */
@@ -100,7 +100,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const ready = (id: string, name: string, group: Tool["group"]): Tool => ({ id, name, group, does: "Works.", get: "https://example.com", ...(group === "mind" && { sends: "Your words." }), probe: async () => ({ state: "ready" }) });
     const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("web", "Light games", "engine"), ready("metahuman", "MetaHuman", "people"), ...skillTools()]);
     services.prepareProject = async (project) => writeFileSync(path.join(engine.getProjectPathBroker(project.project_id).canonicalRoot, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
-    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? READING : prompt.startsWith("You talk with a person") ? talkOf(prompt) : atoll()))));
+    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? { ...READING, engine: prompt.includes("one-tap") ? "web" : "unreal" } : prompt.startsWith("You talk with a person") ? talkOf(prompt) : atoll()))));
     daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT, make } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -151,6 +151,8 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.getByLabel("Your words").fill("The shutters are blue.");
     await page.getByLabel("Your words").press("Enter");
     await page.getByText("The shutters are blue", { exact: true }).waitFor();
+    // The plan is shown with it: the tool that is taken, and why.
+    expect(await page.locator(".talk-plan li").allInnerTexts()).toEqual([expect.stringMatching(/Low Tide\s+Mission\s+It brings all of it\./)]);
     if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/understood.png` });
     expect(existsSync(path.join(home, "low-tide", "play", "mission.json"))).toBe(false);
     await page.getByRole("button", { name: "Yes, make it like this" }).click();
@@ -163,13 +165,16 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     // The chat shows each tool that worked, and what went wrong, and none of it asked a mind.
     await page.locator(".chat-work[data-is=done]", { hasText: "Layout" }).waitFor();
     await page.locator(".chat-work[data-is=bad]").waitFor();
-    expect(prompts).toHaveLength(5);
-    expect(prompts[0]).toContain("The villa has red shutters.");
-    expect(seen).toEqual([1, 0, 0, 0, 0]);
-    expect(prompts[2]).toContain("You: When does it take place?\nPerson: Night\nYou: Who is the target?\nPerson: A retired judge");
-    expect(prompts[2]).toContain("Ask nothing more");
-    expect(prompts[4]).toContain(NOTES);
-    expect(prompts[4]).toContain("Settled:\n- The shutters are blue");
+    expect(prompts).toHaveLength(6);
+    // Whoever reads the brief says what the game is made with, of what is there.
+    expect(prompts[0]).toMatch(/- unreal: [^]*- web: /);
+    expect(prompts[0]).not.toContain("- unity: ");
+    expect(prompts[1]).toContain("The villa has red shutters.");
+    expect(seen).toEqual([0, 1, 0, 0, 0, 0]);
+    expect(prompts[3]).toContain("You: When does it take place?\nPerson: Night\nYou: Who is the target?\nPerson: A retired judge");
+    expect(prompts[3]).toContain("Ask nothing more");
+    expect(prompts[5]).toContain(NOTES);
+    expect(prompts[5]).toContain("Settled:\n- The shutters are blue");
     if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/work.png` });
   }, SLOW);
 
@@ -452,6 +457,20 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.waitForFunction(() => document.title.includes("High Tide"));
   }, SLOW);
 
+  it("talks about another mission as well before it makes one, and can be left", async () => {
+    await room("play");
+    await page.getByRole("button", { name: "New mission" }).first().click();
+    const words = page.locator(".chat-write textarea"), before = prompts.length;
+    await words.fill("At the lighthouse, by day.");
+    await words.press("Enter");
+    await page.getByRole("heading", { name: "When does it take place?" }).waitFor();
+    expect(prompts.at(-1)).toMatch(/- missions: mission[^]*What was agreed to about this game in earlier talks[^]*The shutters are blue[^]*One more mission for this game: At the lighthouse/);
+    await page.getByRole("button", { name: "Leave the talk" }).click();
+    await page.locator(".play-steps").waitFor();
+    expect(prompts.length).toBe(before + 1);
+    expect(existsSync(path.join(home, "low-tide", "Saved", "Play", "mission-2.json"))).toBe(false);
+  }, SLOW);
+
   it("can be used with the keys alone", async () => {
     await room("library");
     await page.reload();
@@ -487,7 +506,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     expect(await frame.locator("#stage iframe").getAttribute("sandbox")).toBe("allow-scripts");
     await page.getByRole("button", { name: /Web page/ }).waitFor();
     // The page of the game names the skills that went into it, and no other.
-    await page.getByText("With these skills: Game feel, Level design,").waitFor();
+    await page.getByText("With these skills: Game feel, Level design. Turn").waitFor();
     // What the game says past its shell is heard by nobody.
     expect(await page.getByText("forged").count()).toBe(0);
     expect(await page.getByRole("list", { name: "Attached files" }).count()).toBe(0);

@@ -7,8 +7,8 @@ import { askJson, type MindChoice } from "../runtime/minds.js";
 import type { Openness } from "../play/talk.js";
 import { surfacesFor } from "../world/draw.js";
 import type { OwnThing, Stock } from "./models.js";
-import { recipesFor } from "./recipes.js";
-import { ENGINE_SKILLS, skillText, STUDIO_SKILL, type Skill } from "./skills.js";
+import { recipesOf } from "./recipes.js";
+import { ENGINE_SKILLS, SCANS, skillText, STUDIO_SKILL, type Skill } from "./skills.js";
 import { studioIndex, StudioPickSchema, studioText } from "./studio.js";
 
 export interface ArcadeGame {
@@ -30,12 +30,12 @@ const ChangeSchema = z.object({
 
 export const LIGHT: Openness = {
   of: "this light game",
-  can: "The game can be anything in two or three dimensions with quick rounds for one player, alone, without a network: hypercasual, arcade, puzzle, platformer, runner, shooter, racing, tower defence, idle, cards, board games, word and quiz games, roguelikes, small strategy. It runs on phones and computers. Flat games are drawn by code. Deep games are built of ready scans of real things, ground and skies, so they can look lifelike, though people and animals stay simple unless the owner made them in Create. No online play, no purchases or advertisements.",
+  can: "The game can be anything in two or three dimensions for one player, alone, without a network: arcade, puzzle, platformer, runner, shooter, racing, tower defence, idle, cards, board games, word and quiz games, roguelikes, small strategy, calm toys, short tales. It runs on phones and computers. Flat games are drawn by code. Deep games can be built of ready scans of real things, ground and skies, so they can look lifelike, though people and animals stay simple unless the owner made them in Create. No online play, no purchases or advertisements.",
   about: "what the hand does, how a round is won or lost, upright or lying screen, look and mood, how hard, levels or endless",
 };
 
 /** What the script has to work with. The shell keeps every promise made here: templates/web-game/shell.js. */
-const RULES = `You make small games that people cannot put down, at the level of the best studios for light games. You write one JavaScript file for a shell that is already there.
+const RULES = `You make games for one player at the level of the best studios. The wish decides what kind of game it is, how long, how hard, how it looks and what is in it; everything below is what you have to make it with. You write one JavaScript file for a shell that is already there.
 
 THE SHELL gives: title screen with a menu, settings, choice of levels, score, level, hearts, pause, end screen with best score and stars, sound button, music, full screen, gamepad (it holds the same keys), and any screen size. Never draw those yourself, and write no words that the shell already shows.
 Your file calls Zoawu.game({ gravity, create, update, observe, bot }) once. create(...) runs anew for every round, so set every variable of the round there. At the top of the file stand only plain values and functions: nothing there may touch Z, Phaser, THREE or CANNON. No import, no network, no files, no HTML, no localStorage, no timers of the browser: Z.every and Z.after do that.
@@ -46,7 +46,7 @@ Z, for every game:
 - Z.on("tap"|"press"|"release"|"move", (x,y)=>…), Z.on("drag", (dx,dy,x,y)=>…), Z.on("swipe", (dir)=>…) with "left" "right" "up" "down", Z.on("key"|"keyup", (name)=>…). Names of keys: left right up down action other (arrows or WASD, Space, X). Z.keys.left and so on while held. Z.pointer {x,y,down}. Z.pad(["left","right","action"]) shows thumb buttons on phones for them.
   EVERY game must work wholly by finger AND wholly by keys or mouse.
 - Z.add(points), Z.tell({score, level, lives}). Z.win(stars), Z.lose() end the round.
-- With "levels": n in the design, the game has n levels: Z.stage says which one is played (1 to n), Z.win(1 to 3 stars) opens the next. Lay out each level from Z.stage by hand or by a rule that never repeats itself: every one can be won in 30 to 90 seconds, each brings something the ones before had not, the last is the great one. Say in a word at the start what is new. Stars are for skill, never for luck. Z.say(text) shows a short line. Z.best.
+- With "levels": n in the design, the game has n levels: Z.stage says which one is played (1 to n), Z.win(1 to 3 stars) opens the next. Lay out each level from Z.stage by hand or by a rule that never repeats itself: every one can be won, by a good hand in 30 to 90 seconds since each is tried that long, and each brings something the ones before had not. Say in a word at the start what is new. Stars are for skill, never for luck. Z.say(text) shows a short line. Z.best.
 - Z.sound(name, pitch): ${ARCADE_READY_SOUNDS.join(" ")}. Z.tone(n) plays the n-th tone of the scale. Sounds and music share one key, so n counting up is a melody that fits. Music grows by itself with the round; Z.heat(0..1) lifts it at once for a big moment. Z.pulse goes from 1 to 0 with each beat: let scenery and pickups breathe with it.
   Optional design.sounds: up to six {id, caption (English), seconds (0.2–3), fallback (a ready name)}. Use Z.sound(id); the fallback plays until its take is made.
 - Z.streak() one more in a row: it sounds a tone higher each time, shows ×2, ×3… and answers what a point is worth now; Z.streak(0) breaks it.
@@ -56,7 +56,7 @@ Z, for every game:
 - Z.random(),  Z.between(a,b), Z.pick(list), Z.save(key,value), Z.load(key).
 - observe(Z) and bot(look, memory) are the game's own player, and they live apart. observe(Z) runs in the game and returns what a player sees, as plain data (numbers, words, lists, under 20000 letters): return { me: { x: hero.x, y: hero.y }, gaps: gaps.map((g) => ({ x: g.x, y: g.y })) }. It changes nothing.
   bot(look, memory) runs outside the game, where no variable that create or update sets has a value and Z does not exist. It is asked up to twelve times a second and knows only look: { W, H, time, round, stage, score, best, level, lives, goals, keys, pointer, seen }, where seen is the last answer of observe. look is read-only: copy a list before you sort it. memory is an empty object that lasts for one round. It may use functions and fixed values from the top of the file.
-  It returns what a hand would do now, and nothing else: {tap:[x,y]}, {press:[x,y]} to hold and move, {press:false} to let go, {move:[x,y]} (the mouse goes there; on a phone a finger lies there), {drag:[x1,y1,x2,y2]}, {swipe:"left"}, {key:"action"}, {hold:["right"]}, or {}. These become real touches, clicks and keys, so aim inside the picture and not at the buttons of the shell. It must play well enough to score within ten seconds and to come far in thirty. The game is tested with it, and with levels it must win every single one, so teach it whatever a later level brings, and let observe show it.
+  It returns what a hand would do now, and nothing else: {tap:[x,y]}, {press:[x,y]} to hold and move, {press:false} to let go, {move:[x,y]} (the mouse goes there; on a phone a finger lies there), {drag:[x1,y1,x2,y2]}, {swipe:"left"}, {key:"action"}, {hold:["right"]}, or {}. These become real touches, clicks and keys, so aim inside the picture and not at the buttons of the shell. It must play well enough to get on within ten seconds and to come far in thirty. A game without points, levels or an end tells how far one has come with Z.tell({level}), so that this can be seen. The game is tested with it, and with levels it must win every single one, so teach it whatever a later level brings, and let observe show it.
 - The same game is also tried with nobody at it. Whoever does nothing must not win, and must not get nearly as many points as the player.
 
 2d (Phaser 4, arcade physics): create(scene, Z), update(scene, Z, dt), dt in seconds. gravity is the pull downwards for bodies.
@@ -65,18 +65,17 @@ Z, for every game:
 - Z.body(x,y,name,{round,still}). With "physics": "solid" (Matter) also {bounce,grip,weight}; there gravity 1000 is that of the earth, and scene.matter gives joints and springs.
 - Z.backdrop("hills"|"sky"|"forest"|"desert"|"city"|"space"|"sea"|"cave"|"grid") paints scenery in three depths in the colours of the design; its answer has move(dx,dy) for going along. Z.trail(thing, color) leaves a trail.
 - Z.burst(x,y,color,count), Z.popup(x,y,text,color). scene.add, scene.physics.add, scene.tweens are Phaser's. Draw no Graphics anew each frame. No camera zoom.
-3d (three.js): create(world, Z), update(world, Z, dt); world = {THREE, scene, camera, sun, sky, renderer}. Sky, sun with shadow and fog are there; set castShadow and receiveShadow, the camera, and scene.background and fog if you want others. Z.light(x,y,z) keeps the shadow with whoever is followed. Z.burst(x,y,z,color,count), Z.screen(x,y,z) gives [x,y] in the picture. Do not render yourself. Z.toy(kind, color, size) gives ready things that stand on the ground (y 0 is their foot, about one unit wide): box ball crate barrel tree pine rock house tower car coin gem ring spike person cloud flag. Z.sprite(name, size) shows a picture of "art" upright. Z.mat(color, shine) is a shared material. Where READY ASSETS are listed below, the place is built of those and toys are only marks of play; without them, build what is missing from several simple shapes, and use InstancedMesh for many. Take things out with Z.gone(thing).
+3d (three.js): create(world, Z), update(world, Z, dt); world = {THREE, scene, camera, sun, sky, renderer}. Sky, sun with shadow and fog are there; set castShadow and receiveShadow, the camera, and scene.background and fog if you want others. Z.light(x,y,z) keeps the shadow with whoever is followed. Z.burst(x,y,z,color,count), Z.screen(x,y,z) gives [x,y] in the picture. Do not render yourself. Z.toy(kind, color, size) gives ready things that stand on the ground (y 0 is their foot, about one unit wide): box ball crate barrel tree pine rock house tower car coin gem ring spike person cloud flag. Z.sprite(name, size) shows a picture of "art" upright. Z.mat(color, shine) is a shared material. Build what is missing from several simple shapes, and use InstancedMesh for many. Where READY ASSETS are listed below, they are finer than both. Take things out with Z.gone(thing).
 - With "physics": "solid": Z.solid(thing, {weight, still, bounce, grip, hit:(other, speed)=>…}) gives it a true body and answers it: body.applyImpulse(new CANNON.Vec3(x,y,z)), body.velocity.set(x,y,z), body.angularVelocity. gravity is about 20. Then move the body, not the thing. The ground is a still body too. Under 150 draws a picture.
 
-WHAT MAKES IT GOOD, and what it is judged by:
-- One clear idea that is understood in three seconds without reading. The first point comes within five seconds, and the first ten seconds are easy.
-- It grows harder steadily, and something new comes in about every twenty seconds: another kind of enemy, piece, gap or rule. No two rounds are alike, and none is unfair: everything can be seen coming and be answered.
-- It answers the hand in the same picture. Everything that happens is felt: squash and stretch, small overshoot, sparks, a short shake, a sound; big moments bigger than small ones.
-- Risk pays: a harder way brings more, a streak counts up and can be lost.
-- The picture is composed: a background with depth in two or three layers that move or breathe, a clear difference between what helps, what harms and what is only scenery, never by colour alone. Nothing important under a finger or outside the picture.
+WHAT MAKES IT GOOD. Serve the game that was wished for: a tense shooter, a slow puzzle, a sad tale and a toy for a child want different things, and none of them wants a habit of another. Take from Z and from what follows only what this one gains from.
+- The person understands what to do without a manual, at the pace that this game wants.
+- What was wished for is what one feels and does most of the time, and it holds as long as the game lasts: by growing harder, by something new, by a tale that goes on, or by a calm that nothing breaks. Nothing is unfair: what harms can be seen coming and be answered.
+- It answers the hand in the same picture, in the measure of the game: sparks and shakes for blows, a soft sound and a slow ease for calm.
+- The picture is composed: a background with depth, a clear difference between what helps, what harms and what is only scenery, never by colour alone. Nothing important under a finger or outside the picture.
 - Clean work: what left the picture is destroyed or used again; movement by dt, the same at 30 and 240 pictures a second; no endless loops.`;
 
-const DESIGN = `The design: colors that fit together with strong contrast between back and the things played with; ink readable on back, onAccent readable on accent. shape portrait for what one thumb plays, landscape for what needs width. words and all texts in the language of the wish. If the wish gives no title, find a short, original one; never the name or the figures of an existing game. art: names from Microsoft's Fluent emoji set in English with hyphens (fox, gem-stone, rocket, red-apple), only those that the script shows. levels: 6 to 30 when the game is one of levels, stages, courses or puzzles, else leave it out; an endless game has none. The first three names in art stand large on the title screen: put the hero first or second. goals: 3 to 6 small aims over many rounds, the first reached in the first round; the script counts them. Keep players by a good game, never by tricks: no fake timers, no guilt, no chance that is sold.`;
+const DESIGN = `The design: colors that fit together with strong contrast between back and the things played with; ink readable on back, onAccent readable on accent. shape portrait for what one thumb plays, landscape for what needs width. words and all texts in the language of the wish. If the wish gives no title, find a short, original one; never the name or the figures of an existing game. art: names from Microsoft's Fluent emoji set in English with hyphens (fox, gem-stone, rocket, red-apple), only those that the script shows. levels: as many as this game needs when it is one of levels, stages, courses, chapters or puzzles (2 to 60), else leave it out. The first three names in art stand large on the title screen. goals: aims over many rounds where they suit the game, up to nine, else none; the script counts them. Keep players by a good game, never by tricks: no fake timers, no guilt, no chance that is sold.`;
 
 /** The script with its replacements, or what does not fit. */
 export function edited(code: string, edits: readonly Edit[]): { code: string; wrong: string[] } {
@@ -139,6 +138,8 @@ export interface ArcadeAsk {
   models?: readonly OwnThing[];
   /** The ready scans that a deep game is built of. */
   stock?: Stock | undefined;
+  /** What the plan takes along, by id. Without one, everything is offered and nothing is asked for. */
+  takes?: readonly string[] | undefined;
 }
 const ownText = (models: readonly OwnThing[]) => models.length ? `\n\nTHE OWNER'S OWN MODELS, made in Create. A deep game ("depth": "3d") shows them wherever the wish fits one: whoever made a fox wants to see that fox and not another. Those that the script shows stand by their id in "models" of the design, and only those, at most twelve; a flat game has none.
 - Z.model(id, height) gives a new THREE.Group with its foot at its place, looking along +z, height units high (without height: as many units as metres below). Use it like a Z.toy: scene.add, Z.solid, Z.walker, Z.mover, Z.gone. Turn it with rotation.y = Math.atan2(vx, vz) where nothing else turns it.
@@ -148,18 +149,17 @@ const metres = ([w = 0, d = 0, h = 0]: readonly number[]) => [w, h, d].map((cm) 
 const HOURS = ["clear", "partly cloudy", "overcast", "midday", "morning-afternoon", "sunrise-sunset", "night", "indoor", "urban", "nature"];
 /** So many skies with nothing below them, and so many with a land around. */
 const SKIES = 60;
-const NEED = { things: 6, surfaces: 1 };
 export function stockText({ things, surfaces, skies }: Stock): string {
   const pure = (card: Stock["skies"][number]) => card.tags.includes("pure skies"), sky = (card: Stock["skies"][number]) => `${card.id}(${HOURS.filter((h) => card.tags.includes(h)).join(",")})`;
-  return `\n\nREADY ASSETS. This is a MUST for every deep game ("depth": "3d"), and it is how the studios work whose games fill seventy gigabytes and still run smoothly: nobody there builds a rock, a wall or a crate from boxes and balls. Ground, walls, rocks, plants, buildings, furniture, vehicles, tools, food and weapons are photographed and measured in the world, and maps are put together from them. You do the same, with the scans below. "assets" of the design names what the game takes along: {"things": [${NEED.things} to 24 names], "surfaces": [${NEED.surfaces} to 6 names], "sky": one name}, only what the script shows, each letter by letter as in the lists. A shape of your own or a Z.toy is allowed only for what no list has: marks of play such as coins, gems, goals, beams, and moving parts of a machine. Whoever has no scan and no model of the owner's, such as a person or an animal, may be a Z.toy.
+  return `\n\nREADY ASSETS for deep games ("depth": "3d"). They are how the studios work whose games fill seventy gigabytes and still run smoothly: ground, walls, rocks, plants, buildings, furniture, vehicles, tools, food and weapons are photographed and measured in the world, and maps are put together from them. Whenever the game shall look real, they are the first choice for all that they have, and a shape of your own or a Z.toy is for what no list has: marks of play, moving parts of a machine, a person or an animal. A game that shall look drawn, toy-like or abstract does without them. "assets" of the design names what the game takes along: {"things": [up to 24 names], "surfaces": [up to 6 names], "sky": one name}, only what the script shows, each letter by letter as in the lists.
 What they give, all in metres (one unit is one metre; a person is 1.8 high):
 - Z.model("name", height) one thing with its foot at its place, as it was measured; give height only to make it larger or smaller than it truly is. "name#2" is the third thing of a set. Scale by at most a third: a scan is true to size.
 - Z.scatter("name", [[x, y, z, turn, size], …], {height, until}) many of one kind at once: grass, stones, trees, fence posts, crates. It is one thing for scene.add, Z.gone and Z.solid(it, {still: true}). Take it for everything that stands there more than three times, and turn and size (0.8 to 1.25) each one differently. It draws the near ones fully, the far ones with a tenth, and those out of sight not at all; until is how many metres away it ends, by its size when you leave it out.
 - Z.land("surface", {size: [w, d], height: (x, z) => y, over: "surface", mix: (x, z) => 0 to 1}) the ground, with its middle at 0, 0. over with mix lays a second surface where paths, shores and slopes are. Write one function for the height and ask it for everything that you set down, so that nothing floats or sinks.
 - Z.block("surface", w, h, d) a wall, floor, step, kerb or platform on its foot. Z.surface("surface", across, up) the same as a material for a shape of your own. world.sun, sky, fog and what shines come from the photographed sky by themselves: change them only a little. Z.light(x, y, z) keeps the shadows with the hero.
 - Bodies and ways are made of these by themselves: Z.solid(thing, {still: true}), then Z.ways(). Leaves are passed through.
-How a map is made, in this order:
-1. A plan before any beauty: where it begins, where it leads, the ways between, three places that differ, and one landmark that is seen from almost everywhere. Lengths come from the walk: a person runs 5 metres a second, so 100 metres are twenty seconds.
+How a large map is made, as far as this game has one:
+1. A plan before any beauty: where it begins, where it leads, the ways between, places that differ, and a landmark that is seen from almost everywhere. Lengths come from the walk: a person runs 5 metres a second, so 100 metres are twenty seconds.
 2. The land: height in large calm shapes, edges closed by what would close them in the world (cliffs, walls, water, thick wood), never by an invisible wall or the end of the ground.
 3. The large things, few kinds, each used often: turned, sunk a little into the ground, leaning together in groups of three and five. From one kit build walls and houses edge to edge.
 4. The middle things tell what happens here: who lives, works or fought there, and why each thing lies where it lies. Thick near the ways and the places, thin between. Nothing in a grid, nothing evenly spread.
@@ -176,14 +176,12 @@ ${surfacesFor(surfaces)}
 Skies with nothing below: ${skies.filter(pure).slice(0, SKIES).map(sky).join(" ")}
 Skies with a land or a room around, for a game that is played there: ${skies.filter((c) => !pure(c)).slice(0, SKIES).map(sky).join(" ")}`;
 }
-/** What a deep game lacks of ready things. `must`: it is new, and has to be built of them. */
+/** What is wrong with the ready things of a deep game. `must`: the plan that the person agreed to builds it of them. */
 export function stockProblems({ design: { depth, assets }, code }: ArcadeGame, stock: Stock | undefined, must: boolean): string[] {
   if (depth === "2d") return assets ? [`"assets" are for deep games. A flat game leaves them out.`] : [];
-  if (!assets) return must && stock ? [`This deep game is built of shapes. It must be built of the READY ASSETS: name at least ${NEED.things} things, ${NEED.surfaces} surface and the sky in "assets" of the design, and make its ground, walls and all that stands there of them.`] : [];
+  if (!assets) return must && stock ? [`It was agreed that this game is built of ready scans, and it is built of shapes. Name things, surfaces and the sky in "assets" of the design, and make its ground, walls and what stands there of the READY ASSETS.`] : [];
   const names = [...assets.things, ...assets.surfaces], toys = [...new Set([...code.matchAll(/\bZ\s*\.\s*toy\s*\(\s*["'`](crate|barrel|tree|pine|rock|house|tower|car|cloud)["'`]/g)].map(([, kind]) => kind))];
   return [
-    ...(must && assets.things.length < NEED.things ? [`Only ${assets.things.length} ready things: a place needs at least ${NEED.things} kinds.`] : []),
-    ...(must && !assets.surfaces.length ? ["The ground has no ready surface."] : []),
     ...(must && toys.length ? [`Z.toy shows ${toys.join(", ")}: take ready things for these.`] : []),
     ...names.filter((id) => !code.includes(id)).map((id) => `"${id}" is in the assets of the design, but the script never shows it.`),
     ...[...code.matchAll(/\bZ\s*\.\s*(model|scatter|surface|block|land)\s*\(\s*["'`]([^"'`]+)["'`]/g)].filter(([, , id]) => !id!.startsWith("own_") && !names.includes(id!)).map(([, how, id]) => `Z.${how} shows "${id}", which is not in the "assets" of the design.`),
@@ -209,8 +207,8 @@ const shown = ({ design, code }: ArcadeGame) => `The design:\n${JSON.stringify(d
 /** A whole new game from a wish. */
 export async function writeArcade(services: LocalRuntimeServices, mind: MindChoice, wish: string, input: ArcadeAsk): Promise<ArcadeGame> {
   const ask = asker(services, mind, input);
-  const known = recipesFor(wish), sheets = input.skills?.some(({ id }) => id === STUDIO_SKILL) ? await studio(services, mind, wish, input) : "";
-  const game = await ask(z.object({ design: DesignSchema, code: z.string().min(200) }), `${DESIGN}\n\nThe wish:\n${wish}${leaveOut(wish, "web")}${known.length ? `\n\nWhat is known to work in such games. Take what fits the wish, and add one idea of your own that nobody has seen:\n${known.map((r) => `- ${r.kind}: ${r.how}`).join("\n")}` : ""}${sheets}\n\nThink first about what makes exactly this game a pleasure, then write the design and the whole script.`, "Writes the game");
+  const known = recipesOf(input.takes), sheets = input.skills?.some(({ id }) => id === STUDIO_SKILL) ? await studio(services, mind, wish, input) : "";
+  const game = await ask(z.object({ design: DesignSchema, code: z.string().min(200) }), `${DESIGN}\n\nThe wish:\n${wish}${leaveOut(wish, "web")}${known.length ? `\n\nWhat is known to work in such games. Take what fits the wish; its numbers are a start and no law:\n${known.map((r) => `- ${r.kind}: ${r.how}`).join("\n")}` : ""}${sheets}\n\nThink first about what makes exactly this game a pleasure, then write the design and the whole script.`, "Writes the game");
   // What a flat game cannot take is not read once more with every repair.
   return sound(game.design.depth === "2d" ? asker(services, mind, { ...input, stock: undefined, models: [] }) : ask, game, input);
 }
@@ -245,10 +243,10 @@ async function sound(ask: Ask, game: ArcadeGame & { wrong?: string[] }, input: A
   let now = game;
   const off = ENGINE_SKILLS.filter((skill) => !input.skills?.includes(skill) && !has.includes(skill.engine!));
   // A deep game from before keeps the physics that it was written for.
-  const jolt = was !== "3d" && input.skills?.find(({ engine }) => engine === "jolt");
+  const jolt = was !== "3d" && input.skills?.some(({ id, engine }) => engine === "jolt" && input.takes?.includes(id));
   for (let i = 0; ; i++) {
-    const wrong = [...(now.wrong ?? []), ...(await codeProblems(now)), ...stockProblems(now, input.stock, was !== "3d" || Boolean(assets)), ...off.filter(({ engine }) => now.design.engines?.includes(engine!)).map(({ name, engine }) => `${name} is turned off. Do without "${engine}" in the "engines" of the design and without what it brings.`),
-      ...(jolt && now.design.depth === "3d" && !now.design.engines?.includes("jolt") ? [`The owner wants Jolt in every deep game: name "jolt" in the "engines" of the design and give what moves and what it stands on its bodies.`] : []),
+    const wrong = [...(now.wrong ?? []), ...(await codeProblems(now)), ...stockProblems(now, input.stock, Boolean(assets) || (was !== "3d" && Boolean(input.takes?.includes(SCANS)))), ...off.filter(({ engine }) => now.design.engines?.includes(engine!)).map(({ name, engine }) => `${name} is turned off, or the plan does without it. Do without "${engine}" in the "engines" of the design and without what it brings.`),
+      ...(jolt && now.design.depth === "3d" && !now.design.engines?.includes("jolt") ? [`It was agreed that this game moves with Jolt: name "jolt" in the "engines" of the design and give what moves and what it stands on its bodies.`] : []),
       ...(now.design.models ?? []).filter((id) => !had.includes(id) && !input.models?.some((own) => own.id === id)).map((id) => `The owner has no model "${id}".`)];
     if (!wrong.length) return { design: now.design, code: now.code };
     if (i === REPAIRS) throw new Error(`The script of the game does not hold together:\n${wrong.slice(0, 4).join("\n")}`);
@@ -259,4 +257,4 @@ async function sound(ask: Ask, game: ArcadeGame & { wrong?: string[] }, input: A
 }
 
 export const FAULTS = (faults: readonly string[]) => `The game was played by its own player on a phone and on a computer. This was found:\n${faults.map((f) => `- ${f}`).join("\n")}\n\nFind the cause of each and put it right there. Change nothing else.`;
-export const LOOK = (names: readonly string[]) => `These pictures were taken while the game played itself, in this order: ${names.join(", ")}. Look at them as somebody who just downloaded it and gives it ten seconds. What looks unfinished, empty, unclear, cut off, too small, or hard to tell apart? What would make them keep playing? Put right the few things that change most, at most five, with edits that fit the script exactly. If it already is as good as the best of its kind, send no edits.`;
+export const LOOK = (names: readonly string[]) => `These pictures were taken while the game played itself, in this order: ${names.join(", ")}. Look at them as somebody who just downloaded it and gives it ten seconds. Is it the game that was wished for, in its look and mood? What looks unfinished, unclear, cut off, too small, or hard to tell apart? Put right what changes most, with edits that fit the script exactly. If it already is as good as the best of its kind, send no edits.`;

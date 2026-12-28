@@ -19,6 +19,7 @@ const HANDS = 2;
 export class Easel {
   private readonly sketches = new Map<string, Sketch>();
   private readonly ends = new Map<Sketch, AbortController>();
+  private readonly heard = new Map<string, Array<(sketch: Sketch | null) => void>>();
   private readonly queue: Array<() => Promise<void>> = [];
   private busy = 0;
 
@@ -39,9 +40,16 @@ export class Easel {
         sketch.problem = hidePaths(error instanceof Error ? error.message : String(error));
       } finally {
         this.ends.delete(sketch);
+        if (this.sketches.get(key) === sketch) this.tell(key, sketch);
       }
     });
     this.next();
+  }
+
+  /** What came of it, once it is done. Nothing when it was taken back. */
+  async done(key: string): Promise<Sketch | null> {
+    if (!this.works(key)) return this.of(key);
+    return new Promise((resolve) => this.heard.set(key, [...(this.heard.get(key) ?? []), resolve]));
   }
 
   works(key: string): boolean {
@@ -58,6 +66,7 @@ export class Easel {
     const sketch = this.sketches.get(key);
     if (sketch) this.ends.get(sketch)?.abort();
     this.sketches.delete(key);
+    this.tell(key, null);
   }
 
   /** Stops every running or queued sketch that belongs to one project. */
@@ -70,6 +79,12 @@ export class Easel {
   close(): void {
     this.queue.length = 0;
     for (const key of [...this.sketches.keys()]) this.drop(key);
+  }
+
+  private tell(key: string, sketch: Sketch | null): void {
+    const waiting = this.heard.get(key) ?? [];
+    this.heard.delete(key);
+    for (const hear of waiting) hear(sketch);
   }
 
   private next(): void {

@@ -18,6 +18,8 @@ export interface Skill {
 const AWESOME = "https://github.com/gamedev-skills/awesome-gamedev-agent-skills";
 const CCGS = "https://github.com/Donchitos/Claude-Code-Game-Studios";
 export const STUDIO_SKILL = "skill-studio";
+/** The ready scans of the libraries, by the name under which a plan takes them along. */
+export const SCANS = "scans";
 
 export const SKILLS: readonly Skill[] = [
   {
@@ -129,5 +131,5 @@ export const skillTools = (): Tool[] =>
 export function skillText(on: readonly Skill[], has: readonly ArcadeEngine[] = []): string {
   const crafts = on.filter(({ engine, text }) => !engine && text), engines = ENGINE_SKILLS.filter((skill) => on.includes(skill) || has.includes(skill.engine!));
   const told = (skills: readonly Skill[]) => skills.map(({ name, text }) => `# ${name}\n${text}`).join("\n");
-  return `${crafts.length ? `\n\nCRAFTS that the owner turned on. Follow them where they bear on this game; where they differ from THE SHELL or from the wish, those win:\n${told(crafts)}` : ""}${engines.length ? `\n\nENGINES for deep games ("depth": "3d"), beside what Z has. They share one world. Name in "engines" of the design those that the game uses and no others, since each makes the page larger:\n${told(engines)}` : ""}`;
+  return `${crafts.length ? `\n\nCRAFTS. Take from them what this game gains from; where they differ from THE SHELL or from the wish, those win:\n${told(crafts)}` : ""}${engines.length ? `\n\nENGINES for deep games ("depth": "3d"), beside what Z has. They share one world. Name in "engines" of the design those that the game uses and no others, since each makes the page larger:\n${told(engines)}` : ""}`;
 }

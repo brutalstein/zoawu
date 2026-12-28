@@ -22,6 +22,44 @@
 .talk-understood > .btn {
   justify-self: start;
 }
+.talk-plan {
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding-left: 22px;
+}
+.talk-plan small,
+.made small {
+  color: var(--muted);
+}
+.talk-plan span {
+  display: block;
+  line-height: 1.45;
+}
+
+/* ---------- what came of the plan ---------- */
+.made > ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.made > ul li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+.made > ul li > svg {
+  color: var(--muted);
+}
+.made > ul li[data-is="done"] > svg {
+  color: var(--ok);
+}
+.made > ul span > small:not(strong + small) {
+  display: block;
+}
 .talk figure {
   display: grid;
   gap: 6px;
