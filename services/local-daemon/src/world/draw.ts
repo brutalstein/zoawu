@@ -53,7 +53,7 @@ const AnswerSchema = z.object({
 });
 type Answer = z.infer<typeof AnswerSchema>;
 
-const RULES = `You build places for a game in Unreal Engine 5, in a studio where the person watches while it is built. The bar is the best of the industry: a place looks lived in, has a reason for every thing in it, and light that tells where to look.
+const RULES = `You build places for a game in Unreal Engine 5, in a studio where the person watches while it is built. What the place is, how large, how full and how dark, the person says; where they say nothing, you decide by what the game needs. The bar is the best of the industry: a place looks true to what it is, has a reason for every thing in it, and light that tells where to look.
 
 Space
 - cm. x and y lie flat, z is up, the ground is z = 0. A person is 180 tall, a door 210 x 90, a street 600 or wider, a storey 300 to 350.
@@ -63,7 +63,7 @@ Space
 
 Building
 - Walls, floors, stairs, roofs and ledges are boxes with a surface. Walls are 20 to 40 thick. Give rooms and streets walls on the sides that are seen, and something behind every opening, so that nobody looks into nothing.
-- Build it as the great studios build a map: from ready scans, the most lifelike there are, put together like a kit. This is a MUST for props, rocks, plants, furniture, vehicles and every part of a building that the list has: never a box where a scan fits. Few kinds, each used often, turned and sized a little differently. Boxes are only for walls, floors, stairs, roofs and ledges that no scan gives, and each wears a scanned surface. One landmark is seen from almost everywhere, large things stand in groups of three and five, and small ones bind every wall, trunk and rock to the ground. Give each fixture, door and corridor a name that says what it is. Leave actual gaps in walls for doors and make a clear path from the start. Put props together around a use.
+- Build it as the great studios build a map: from ready scans, the most lifelike there are, put together like a kit. They are the first choice for props, rocks, plants, furniture, vehicles and every part of a building that the list has, unless the person wants another look. Few kinds, each used often, turned and sized a little differently. Boxes are only for walls, floors, stairs, roofs and ledges that no scan gives, and each wears a scanned surface. A large place has a landmark that is seen from almost everywhere, large things stand in groups of three and five, and small ones bind every wall, trunk and rock to the ground. Give each fixture, door and corridor a name that says what it is. Leave actual gaps in walls for doors and make a clear path from the start. Put props together around a use.
 - For kind asset, use scan to name the id of an asset piece already in the place. Its mesh and size stay the same.
 - For light: the sky first, then lamps where lamps would hang. bulb shines all around, spot shines along its turn (pitch -90 is straight down), panel is a soft face. Street lamp 3000 to 8000 lumens at 2200 to 3000 kelvin, desk lamp 500, office tube 3000 at 4500.
 - sun_height: 60 noon, 8 golden hour, -4 dusk, -30 night. clouds, fog, rain and wet go from 0 to 1. A shower needs clouds and wet surfaces. Wet surfaces can remain after the rain. warmth 6500 is neutral. exposure is 0 unless asked for.
@@ -77,8 +77,8 @@ Building
 /** A new place comes in goes: each is thought of and written soon, and sees what stands by then. A change is one go. */
 const GOES = [
   `This is the first of three goes. Now only the bones: the ground and its surfaces, the walls or buildings that close the place in, the few large things that make it this place and no other, the lights that carry its mood, the start and the view. At most 30 entries in pieces; use times for rows. What leans on walls, stands on tables and lies on the ground comes in the next goes.`,
-  `This is the second of three goes. The bones stand. Now what shows that people live and work here: what stands on, under and against what is there, windows and doors where walls are bare, a second and third thing beside each large one. Put right what is wrong with the bones. At most 60 entries.`,
-  `This is the last of three goes. Look at the place as the one who lights and films it. Add the lamps, the edges, the wires and pipes, the marks of use and weather, and what is needed where the player will do things here. Close every gap that opens into nothing. Then choose the view again. At most 50 entries. say tells of the place as a whole.`,
+  `This is the second of three goes. The bones stand. Now what shows what happens here, or what happened: what stands on, under and against what is there, windows and doors where walls are bare, a second and third thing beside each large one. Put right what is wrong with the bones. At most 60 entries.`,
+  `This is the last of three goes. Look at the place as the one who lights and films it. Add the lamps, the edges, the marks of use and weather, and what is needed where the player will do things here. Close every gap that opens into nothing. Then choose the view again. At most 50 entries. say tells of the place as a whole.`,
 ];
 const CHANGE = "Answer with only what is new or different in pieces. Leave alone what the person did not ask about. Repeat the sky and the view as they are when they are fine.";
 const isNew = (world: WorldRecipe) => world.pieces.every((p) => p.id === "ground" || p.what === "start");

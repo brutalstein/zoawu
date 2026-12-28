@@ -20,7 +20,7 @@ A layer uses only the layers above it in this table.
 
 | Department | Core | Daemon | Studio | Tests |
 |---|---|---|---|---|
-| `plan` | brief, layout, production bible | reading, drafting, the talk before a game | in `game` | `tests/plan` |
+| `plan` | brief, layout, production bible | reading, drafting, the talk before a game, the tools, the making of a plan | in `game` | `tests/plan` |
 | `script`, `sound` | subtitles, languages, synthesis, score | in `film` | in `game` | `tests/plan`, `tests/film` |
 | `cast` | crowds, who wears what | people of the game | `cast` | `tests/cast` |
 | `world` | land, `site` (plan to place and mission) | places | `world` | `tests/world` |
@@ -30,6 +30,8 @@ A layer uses only the layers above it in this table.
 | `library` | | scans, own models, objects designed by words | `create` | `tests/providers` |
 
 What serves every department has its own folders: `storage` and `orchestration` in the core, `server` and `runtime` in the daemon, `app` and `shared` in the Studio, `tests/platform` and `tests/engines`. `season` in the Studio holds the seasonal scenery.
+
+No code decides which tools a game needs. `plan/toolbox.ts` is the one catalogue: what each tool does, which games it is for, which it is not for, and what a step gives it. The model reads it in the talk (`plan/talk.ts`) and writes the steps of its own plan. `planFaults` only checks that the plan can be carried out, and gives what is wrong back to the model. After the person's yes, `plan/making.ts` runs the steps, side by side where none waits for another, lets the model look at what came out, and lets it plan anew when a step fails. `plan/hands.ts` joins the tools to the rooms. A new tool needs an entry in the catalogue and its hand.
 
 The script of a light game and its player are written by a model and are not trusted. The shell, the closed frame, the player's worker and the tester are kept apart as [arcade-isolation.md](arcade-isolation.md) says.
 

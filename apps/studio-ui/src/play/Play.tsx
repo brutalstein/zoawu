@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { playApi, retryLoad, type PlayState, type PlayStep, type TokenSum } from "../shared/api";
 import { missionActs } from "../shared/acts";
 import { More } from "../shared/Menu";
-import { handOver } from "../shared/papers";
+import { handOver, type Paper } from "../shared/papers";
 import { usePicture } from "../shared/useRecipe";
-import { nameOfTool, useWords, type Mind } from "../shared/words";
+import { nameOfTool, useWords, type askOf, type Mind } from "../shared/words";
 import { Building } from "../shared/Building";
 import { Workspace } from "../shared/Workspace";
 import { Chat, type ChatAbout } from "./Chat";
@@ -14,7 +14,7 @@ import { STEPS, time, USUAL } from "./steps";
 
 const MISSION: ChatAbout = {
   labels: Object.fromEntries(STEPS.map(([step, label]) => [step, label])),
-  hello: "Say it once. I ask what is still open, then you watch every tool at work until the game was played to its end.",
+  hello: "Tell me what you want to play. We talk it over, and I make it when you say yes.",
   examples: [
     ["Private island", "One target on a private island in the Maldives. He leaves at sunset. Many ways to get to him, and nobody may know I was there."],
     ["Diving station", "A smuggler hides behind a diving school on a small reef. Tonight he sells his last secret. I arrive as one of the divers."],
@@ -41,6 +41,8 @@ interface PlayProps {
   minds: readonly Mind[];
   picked: string | undefined;
   notify: (message: string) => void;
+  /** A new mission is talked about before anything is made. */
+  talkFirst: (ask: string, mind: ReturnType<typeof askOf>, papers: readonly Paper[]) => Promise<void>;
   /** The mission that another room sent the person to. */
   open: string | undefined;
 }
@@ -120,9 +122,10 @@ export function Play(props: PlayProps) {
 
   const hasPlan = planned || Boolean(plan) || missions.some((m) => m.id === id && m.people > 0);
   const words = useWords({ ...props, work: async (ask, mind, papers) => {
-    // A new mission is asked about first. A change of one that is there says what it wants.
+    // A change of one that is there says what it wants.
+    if (!hasPlan && !now && !state?.wish) return props.talkFirst(missions.length ? `One more mission for this game: ${ask}` : ask, mind, papers);
     const names = await handOver((name, data) => playApi.bring(projectId, id!, name, data), papers);
-    const next = await (hasPlan || now ? playApi.make : playApi.ask)(projectId, id!, { ask, ...mind, ...(names.length > 0 && { papers: names }) });
+    const next = await playApi.make(projectId, id!, { ask, ...mind, ...(names.length > 0 && { papers: names }) });
     if (selected.current === id) {
       stateVersion.current++;
       setState((old) => ({ ...next, pictures: old?.pictures ?? [] }));

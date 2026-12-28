@@ -1,5 +1,5 @@
-import type { ForgeKit, GameReading, Toolset } from "@zoawu/contracts";
-import { asksForRoom, chooseTools, lacking, readFeatures, readGame, tellLacking } from "@zoawu/core/studio";
+import type { GameReading, Toolset } from "@zoawu/contracts";
+import { chooseTools, lacking, readFeatures, readGame, tellLacking } from "@zoawu/core/studio";
 import { ArrowLeft, ArrowUp, CircleNotch, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { playApi, studioApi, talkApi, type LocalModel, type ProjectSummary } from "../shared/api";
@@ -34,7 +34,7 @@ const nameFrom = (brief: string) => {
 };
 
 /** From one sentence to a talk about the game, and then to the game. Whoever wants to can look over the tools before. */
-export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: ForgeKit[]; first: boolean; onCreated: (project: ProjectSummary, room: "game" | "play") => void; onBack: () => void; onRestored: () => unknown }) {
+export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: boolean; onCreated: (project: ProjectSummary, room: "game" | "play") => void; onBack: () => void; onRestored: () => unknown }) {
   const { desk } = props;
   const papers = usePapers();
   const [brief, setBrief] = useState("");
@@ -55,10 +55,10 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
   const reader = mind?.state === "ready" && (mind.tool !== "ollama" || model) ? mind.tool : undefined;
   const readerName = tools.find((t) => t.id === reader)?.name;
 
-  const unreal = tools.find((t) => t.id === "unreal")?.state === "ready";
   const light = chosen.find((p) => p.craft === "engine")?.tool === "web";
-  // A closed room with valves and terminals is Unity's. Everything else becomes a mission that is talked about while it is made.
-  const straight = Boolean(reader && reader !== "zoawu" && (light || (unreal && picks.engine !== "unity" && (picks.engine === "unreal" || papers.papers.length || !asksForRoom(brief, props.kits)))));
+  // Whoever reads the brief also says what the game is made with, unless the person has picked it.
+  const engines = ["unreal", "unity", "web"].filter((id) => (!picks.engine || id === picks.engine) && (id === "web" || tools.find((t) => t.id === id)?.state === "ready"));
+  const straight = Boolean(reader && reader !== "zoawu" && engines.length);
   const canGo = brief.trim().length > 2 && !busy && !papers.reading;
 
   /** Enter: the talk about the game opens. */
@@ -72,8 +72,9 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
     setError(undefined);
     setBusy("creating");
     try {
-      const wanted = { ...picks, engine: light ? "web" : "unreal" };
-      const { title, folder, reading } = await studioApi.readBrief(brief);
+      const by = reader === "ollama" ? { tool: reader, model } : { tool: reader! };
+      const { title, folder, reading, engine } = await (engines.length > 1 ? studioApi.readBrief(brief, by, engines) : studioApi.readBrief(brief));
+      const wanted = { ...picks, engine: engine ?? engines[0]! };
       const { project } = await studioApi.createProject({
         name: title === "New game" ? nameFrom(brief) || title : title,
         root_path: title === "New game" ? undefined : folder,
@@ -93,7 +94,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
     const id = project.project_id;
     const by = reader === "ollama" ? { tool: reader, model } : { tool: reader! };
     const light = project.engine.id === "web";
-    const existing = light ? [] : await playApi.list(id).catch(() => []);
+    const existing = project.engine.id === "unreal" ? await playApi.list(id).catch(() => []) : [];
     if (existing.length === 0) {
       const names = await handOver((name, data) => talkApi.bring(id, name, data), papers.papers);
       await talkApi.begin(id, { ask: light && device ? `${brief}\n\nIt is mainly for ${device}.` : brief, ...by, ...(names.length > 0 && { papers: names }) });
@@ -128,7 +129,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
         brief,
         toolset: { reading: read.reading, picks: Object.fromEntries(chosen.map((p) => [p.craft, p.tool])) },
       });
-      if ((project.engine.id === "web" || project.engine.id === "unreal") && reader && reader !== "zoawu") return await hand(project);
+      if (reader && reader !== "zoawu") return await hand(project);
       props.onCreated(project, "game");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -169,7 +170,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
           />
           <div className="ask-bar">
             <AttachButton from={papers} disabled={busy !== undefined} />
-            <small>{busy === "creating" ? "Opens your game…" : busy ? `${readerName ?? "Zoawu"} is reading…` : "Pictures, PDF, Word and text can go along. Shift+Enter for a new line"}</small>
+            <small>{busy === "creating" ? `${readerName ?? "Zoawu"} reads it and opens your game…` : busy ? `${readerName ?? "Zoawu"} is reading…` : "Pictures, PDF, Word and text can go along. Shift+Enter for a new line"}</small>
             <button type="submit" className="chat-send" aria-label="Make the game" title="Make the game" disabled={!canGo}>
               {busy ? <CircleNotch className="spin" aria-hidden /> : <ArrowUp aria-hidden weight="bold" />}
             </button>

@@ -16,7 +16,7 @@ import {
 } from "@zoawu/core";
 import { runSystemDoctor, type drawnBy } from "@zoawu/engine-adapters";
 import { loadForgeKits, parseForgeSpec } from "@zoawu/providers";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import { drawPerson } from "../cast/person.js";
 import { Easel } from "../runtime/easel.js";
 import { Trash } from "../runtime/trash.js";
@@ -41,11 +41,13 @@ import { BodyTooLarge, briefOf, mindOf, readJsonBody, sendJson } from "./http.js
 import { Library } from "../library/library.js";
 import { Live } from "./live.js";
 import type { MindChoice } from "../runtime/minds.js";
-import { readBrief } from "../plan/read.js";
+import { EngineSchema, readBrief } from "../plan/read.js";
 import { Maker, type RunProgram } from "../library/maker.js";
 import { Designs } from "../library/designs.js";
 import { artistBy, phraseBy } from "../library/phrase.js";
-import { exampleBy, sayIn, UNREAL_CAN } from "../plan/ask.js";
+import { exampleBy, sayIn } from "../plan/ask.js";
+import { handsOf } from "../plan/hands.js";
+import { Makings } from "../plan/making.js";
 import { Talks } from "../plan/talk.js";
 import { talkRoute } from "../routes/talk.js";
 import { Models } from "../library/models.js";
@@ -65,6 +67,7 @@ import { filmRoute } from "../routes/film.js";
 import { playRoute } from "../routes/play.js";
 import { designRoute } from "../routes/designs.js";
 import { modelsRoute } from "../routes/models.js";
+import { makingRoute } from "../routes/making.js";
 import { storyRoute, storyteller } from "../routes/story.js";
 import { tasksRoute } from "../routes/tasks.js";
 import { toolsRoute } from "../routes/tools.js";
@@ -444,6 +447,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           plays.stopAll(projectId),
           arcade.stop(projectId),
           talks.stop(projectId),
+          makings.stop(projectId),
           maker.stopAll(projectId),
           designs.stopAll(projectId),
           recordings.stopAll(folder),
@@ -465,6 +469,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           tokens: engine.tokensOf(project.project_id),
           gdd,
           talking: talks.open(project.project_id),
+          making: makings.open(project.project_id),
           brief: words?.kind === "brief" ? words.text : null,
           toolset: tools?.kind === "tools" ? { reading: tools.reading, picks: tools.picks } : null,
         });
@@ -500,7 +505,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       // A game before it has a project: how the Studio understands it, and where its folder would go.
       if (method === "POST" && url.pathname === "/v1/read") {
         const body = await readJsonBody(req);
-        sendJson(res, 200, await readBrief(services, briefOf(body), body.tool ? mindOf(body) : undefined));
+        sendJson(res, 200, await readBrief(services, briefOf(body), body.tool ? mindOf(body) : undefined, z.array(EngineSchema).max(3).default([]).parse(body.engines)));
         return;
       }
       if (method === "POST" && url.pathname === "/v1/pick-folder") {
@@ -695,23 +700,18 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
   }, line);
   const around = { engine, services, easel, world, cast, briefIn, sketch };
   const teller = storyteller(around);
+  const hands = handsOf({ engine, services, easel, world, cast, films, models, maker, plays, arcade, departments, sketch, tell: teller.tell });
+  const makings = new Makings(engine, hands);
   const talks = new Talks(engine, {
     think: (project, { mind }, prompt, signal) => sayIn(services, mind, project, prompt, signal),
     read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: "this game" }),
     draw: (project, words, signal) => exampleBy(services, project, words, signal, { program: () => program(options.homeDir, "pictures"), line, run: programs.make, drawn: programs.artist }),
-    can: (project) => (project.engine.id === "web" ? LIGHT.can : UNREAL_CAN),
-    begin: (projectId, route, wish, said) => {
-      if (route === "light") {
-        arcade.hear(projectId, { ...wish, ask: said });
-        inBackground(projectId, arcade.wish(projectId, { ...wish, agreed: true }));
-      } else if (route === "mission") {
-        plays.hear(projectId, "mission", said);
-        inBackground(projectId, plays.make(projectId, "mission", "plan", wish));
-      } else teller.tell(projectId, wish.mind, { all: true });
-    },
+    box: hands.box,
+    begin: (projectId, title, steps, wish) => makings.begin(projectId, title, steps, wish),
   });
   const rooms = [
     talkRoute(talks),
+    makingRoute(makings),
     toolsRoute(services.tools, stock),
     modelsRoute(engine, library, models, maker),
     storyRoute(around, teller),
@@ -762,7 +762,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         live.close();
         easel.close();
         library.stop();
-        await Promise.all([departments.stopAll(), services.tools.stopAll(), plays.stopAll(), arcade.stop(), talks.stop(), maker.stopAll(), designs.stopAll(), recordings.stopAll()]);
+        await Promise.all([departments.stopAll(), services.tools.stopAll(), plays.stopAll(), arcade.stop(), makings.stop(), talks.stop(), maker.stopAll(), designs.stopAll(), recordings.stopAll()]);
         await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
           // Whoever began to ask and never ends would hold the whole Studio open.
           const cut = setTimeout(() => server.closeAllConnections(), 2_000);

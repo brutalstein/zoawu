@@ -34,15 +34,13 @@ export const storyteller = ({ engine, services, easel, world, cast, briefIn, ske
       sketch("world", projectId, id, placeAsk(story, id), mind);
     }
   };
-  /** With `all`, what is in it is made right after. */
-  const tell = (projectId: string, mind: MindChoice, { ask, all = false }: { ask?: string | undefined; all?: boolean } = {}) => {
+  const tell = (projectId: string, mind: MindChoice, { ask }: { ask?: string | undefined } = {}) => {
     const root = engine.getProjectPathBroker(projectId);
     easel.begin(`${projectId}/story`, mind.tool, async (signal) => {
       const before = readStory(root);
       const story = await tellStory(services, mind, { project: engine.getProject(projectId), brief: briefIn(projectId) ?? "", story: before.story, ask, signal });
       if (!easel.works(`${projectId}/story`)) return;
       saveStory(root, before.revision, story);
-      if (all) make(projectId, story, () => true, mind);
     });
   };
   return { make, tell };

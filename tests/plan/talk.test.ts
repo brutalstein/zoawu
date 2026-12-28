@@ -7,11 +7,14 @@ import { ZoawuEngine } from "@zoawu/core";
 import { howFar, type Step } from "../../apps/studio-ui/src/shared/howfar.js";
 import { whole } from "../../services/local-daemon/src/film/story.js";
 import { SaySchema, Talks, type TalkHands, type Turn } from "../../services/local-daemon/src/plan/talk.js";
+import type { PlanStep, Toolbox } from "../../services/local-daemon/src/plan/toolbox.js";
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(16)]);
 const mind = { tool: "claude" };
 const asks: Turn = { say: "Two things first.", understood: null, questions: [{ ask: "Hangi tarz?", options: [{ text: "Çizgi film", picture: "a toon door" }, { text: "Gerçekçi", picture: "a real door" }] }, { ask: "Kaç kişi?", options: [{ text: "Hiç", picture: "" }, { text: "Bir", picture: "" }] }] };
-const got = (route: "light" | "mission" | "story" = "story"): Turn => ({ say: "", questions: [], understood: { title: "Kapı", route, summary: "Bir kapıyı açmaya çalışıyorsun.", points: ["Kimse yok"], mine: ["Gece geçer"], picture: "" } });
+const room: PlanStep = { id: "room", tool: "room", of: "room", name: "Oda", ask: "A locked door", takes: [], after: [], why: "Kapı burada açılır." };
+const box: Toolbox = { engine: "unreal", missing: {}, crafts: [], holds: { story: false, places: [], people: [], scenes: [], missions: [], models: [], room: false, game: null } };
+const got = (steps: PlanStep[] = [room]): Turn => ({ say: "", questions: [], understood: { title: "Kapı", steps, summary: "Bir kapıyı açmaya çalışıyorsun.", points: ["Kimse yok"], mine: ["Gece geçer"], picture: "" } });
 
 let home: string, engine: ZoawuEngine, id: string, turns: Array<Turn | Error>, prompts: string[], begin: ReturnType<typeof vi.fn<TalkHands["begin"]>>, draw: TalkHands["draw"];
 const talks = () => new Talks(engine, {
@@ -23,7 +26,7 @@ const talks = () => new Talks(engine, {
   },
   read: async () => "Kırmızı kapı.",
   draw: (...of) => draw!(...of),
-  can: () => "It can be a room.",
+  box: () => box,
   begin,
 });
 const rests = (all: Talks) => expect.poll(() => all.state(id)?.now).toBeNull();
@@ -57,15 +60,15 @@ it("asks, says how it understood, is put right, and begins only after the yes", 
   all.say(id, say({ answers: [{ ask: "Hangi tarz?", answer: "Gerçekçi" }, { ask: "Kaç kişi?", answer: "Hiç" }] }));
   await rests(all);
   expect(prompts[1]).toContain("You: Hangi tarz?\nPerson: Gerçekçi\nYou: Kaç kişi?\nPerson: Hiç");
-  expect(all.state(id)!.understood).toMatchObject({ title: "Kapı", route: "story" });
+  expect(all.state(id)!.understood).toMatchObject({ title: "Kapı", steps: [room] });
   expect(begin).not.toHaveBeenCalled();
   expect(all.agreed(id)).toBeUndefined();
 
   all.say(id, say({ text: "Gündüz olsun" }));
   await rests(all);
   expect(prompts[2]).toContain("How you understood it last");
-  expect(all.agree(id)).toBe("story");
-  expect(begin).toHaveBeenCalledWith(id, "story", { mind, ask: expect.stringMatching(/^Bir kapı oyunu[^]*- Gündüz geçer[^]*Add no people, names, story or film scenes/) }, "Bir kapıyı açmaya çalışıyorsun.");
+  expect(all.agree(id)).toEqual({ room: "pipeline", of: "room" });
+  expect(begin).toHaveBeenCalledWith(id, "Kapı", [room], { mind, ask: expect.stringMatching(/^Bir kapı oyunu[^]*- Gündüz geçer[^]*Add no people, names, story or film scenes/) });
   expect(all.open(id)).toBe(false);
   expect(all.agreed(id)).toContain("- Gündüz geçer");
   expect(() => all.agree(id)).toThrow(/Nothing is being talked/);
@@ -110,12 +113,37 @@ it("goes on without a picture that did not come, and after a restart", async () 
 });
 
 it("stops, and a stopped talk can go on", async () => {
-  const all = new Talks(engine, { think: (_p, _w, _t, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))), read: async () => "", can: () => "", begin });
+  const all = new Talks(engine, { think: (_p, _w, _t, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))), read: async () => "", box: () => box, begin });
   all.begin(id, { ask: "Bir kapı oyunu", mind });
   await all.stop(id);
   expect(all.state(id)).toMatchObject({ now: null, problem: "Stopped." });
   expect(JSON.parse(readFileSync(path.join(home, "game", "talk", "state.json"), "utf8"))).toMatchObject({ now: null });
   expect(existsSync(path.join(home, "game", "talk", "pictures"))).toBe(false);
+});
+
+it("has a plan that cannot be carried out put right, and keeps what was agreed to before", async () => {
+  const scene: PlanStep = { ...room, id: "end", tool: "scene", of: "end", takes: ["nowhere"] };
+  turns = [got([scene]), got(), got(), asks, got([room, { ...room, id: "hall", tool: "place", of: "hall" }])];
+  const all = talks();
+  all.begin(id, { ask: "Bir kapı oyunu", mind });
+  await rests(all);
+  expect(prompts[1]).toMatch(/cannot be carried out:\n- Step end: it takes "nowhere"/);
+  all.agree(id);
+  const first = all.agreed(id)!;
+  // The next talk about the same game knows of it, and one that is left changes nothing.
+  all.begin(id, { ask: "Bir de avlu", mind });
+  await rests(all);
+  expect(prompts[2]).toContain(first);
+  await all.leave(id);
+  expect([all.open(id), all.agreed(id)]).toEqual([false, first]);
+  expect(() => all.agree(id)).toThrow(/Nothing is being talked/);
+  all.begin(id, { ask: "Bir de bahçe", mind });
+  await rests(all);
+  all.say(id, say({ enough: true }));
+  await rests(all);
+  // Several tools are at it, so no single room shows it.
+  expect(all.agree(id)).toBeNull();
+  expect(all.agreed(id)).toMatch(/^Bir de bahçe[^]*Agreed to earlier[^]*Bir kapı oyunu/);
 });
 
 it("lets a game be without anybody in it", () => {

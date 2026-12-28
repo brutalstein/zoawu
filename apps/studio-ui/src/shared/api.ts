@@ -374,7 +374,7 @@ export const studioApi = {
   doctor: () => request<DoctorData>("/v1/doctor"),
   listProjects: () => request<{ projects: ProjectSummary[] }>("/v1/projects"),
   getProject: (id: string) =>
-    request<{ project: ProjectSummary; budget: BudgetSummary; tokens: TokenSum; gdd: GddItem | null; brief: string | null; talking: boolean; toolset: Toolset | null }>(
+    request<{ project: ProjectSummary; budget: BudgetSummary; tokens: TokenSum; gdd: GddItem | null; brief: string | null; talking: boolean; making: boolean; toolset: Toolset | null }>(
       `/v1/projects/${encodeURIComponent(id)}`,
     ),
   removedProjects: () => request<{ projects: Array<ProjectSummary & { folder: string }> }>("/v1/projects?removed=1"),
@@ -389,8 +389,9 @@ export const studioApi = {
   removeTool: (id: string) => request<{ tools: ToolStatus[] }>(`/v1/tools/${id}/remove`, { method: "POST" }),
   stock: () => request<Stock>("/v1/stock"),
   removeStock: (id: string) => request<Stock>(`/v1/stock/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  readBrief: (brief: string, mind?: { tool: string; model?: string | undefined }) =>
-    request<{ title: string; reading: GameReading; folder: string }>("/v1/read", { method: "POST", body: JSON.stringify({ brief, ...mind }) }),
+  /** `engines`: those to choose from. Whoever reads says which one fits the game. */
+  readBrief: (brief: string, mind?: { tool: string; model?: string | undefined }, engines?: readonly string[]) =>
+    request<{ title: string; reading: GameReading; folder: string; engine?: string }>("/v1/read", { method: "POST", body: JSON.stringify({ brief, ...mind, engines }) }),
   pickFolder: () => request<{ folder: string | null }>("/v1/pick-folder", { method: "POST" }),
   createProject: (input: { name: string; root_path?: string | undefined; engine: string; brief: string; toolset: Toolset }) =>
     request<{ project: ProjectSummary }>("/v1/projects/create", {
@@ -515,8 +516,31 @@ export interface TalkState {
   wish: { ask: string; mind: Drawer };
   said: Array<{ at: number; who: "you" | "zoawu"; text: string; papers?: string[] }>;
   asks: Array<{ ask: string; options: Array<{ text: string; example?: TalkExample }> }>;
-  understood: { title: string; summary: string; points: string[]; mine: string[]; example?: TalkExample } | null;
+  understood: { title: string; summary: string; points: string[]; mine: string[]; example?: TalkExample; /** The plan: which tool is taken for what, and why. */ steps: Array<{ id: string; tool: string; does: string; name: string; why: string }> } | null;
 }
+/** The plan that was agreed to, while it is carried out and after. */
+export interface MakingState {
+  now: "works" | "looks" | null;
+  problem: string | null;
+  title: string;
+  mind: string;
+  said: string[];
+  steps: Array<{
+    id: string; tool: string; of: string; name: string; why: string; does: string;
+    room: "game" | "world" | "cast" | "film" | "play" | "create" | "pipeline";
+    is: "waits" | "works" | "done" | "failed" | "left";
+    /** Its room shows it while it is made as well. */
+    minds: boolean;
+    usual: number; since?: number; seconds?: number; note?: string; made?: string;
+  }>;
+}
+const makingRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/making${action}`;
+export const makingApi = {
+  state: (projectId: string) => request<MakingState | null>(makingRoute(projectId)),
+  again: (projectId: string) => request<MakingState>(makingRoute(projectId, "/again"), { method: "POST" }),
+  stop: (projectId: string) => request<MakingState>(makingRoute(projectId, "/stop"), { method: "POST" }),
+  leave: (projectId: string) => request<MakingState>(makingRoute(projectId, "/leave"), { method: "POST" }),
+};
 const talkRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/talk${action}`;
 export const talkApi = {
   state: (projectId: string) => request<TalkState | null>(talkRoute(projectId)),
@@ -524,7 +548,8 @@ export const talkApi = {
   say: (projectId: string, what: { text?: string; answers?: Array<{ ask: string; answer: string }>; enough?: boolean }) => request<TalkState>(talkRoute(projectId, "/say"), { method: "POST", body: JSON.stringify(what) }),
   again: (projectId: string) => request<TalkState>(talkRoute(projectId, "/again"), { method: "POST" }),
   stop: (projectId: string) => request<TalkState>(talkRoute(projectId, "/stop"), { method: "POST" }),
-  yes: (projectId: string) => request<{ route: "light" | "mission" | "story" }>(talkRoute(projectId, "/yes"), { method: "POST" }),
+  yes: (projectId: string) => request<{ goes: { room: MakingState["steps"][number]["room"]; of: string } | null }>(talkRoute(projectId, "/yes"), { method: "POST" }),
+  leave: (projectId: string) => request<TalkState>(talkRoute(projectId, "/leave"), { method: "POST" }),
   picture: (projectId: string, n: string) => fileOf(talkRoute(projectId, `/pictures/${n}`), n),
   bring: (projectId: string, name: string, data: Blob) =>
     request<{ name: string }>(`${talkRoute(projectId, "/papers")}?name=${encodeURIComponent(name)}`, { method: "POST", body: data, headers: { "content-type": data.type } }),

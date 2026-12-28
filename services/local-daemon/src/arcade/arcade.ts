@@ -16,7 +16,7 @@ import type { Line } from "../runtime/line.js";
 import { Runs } from "../runtime/runs.js";
 import { program } from "../runtime/tools.js";
 import { copied, goodsOf, type GameModels } from "./models.js";
-import type { Skill } from "./skills.js";
+import { SCANS, type Skill } from "./skills.js";
 import { arcadeSounds, makeArcadeSounds, soundsForPage } from "./sounds.js";
 import type { ArcadeTrial } from "./tester.js";
 import { FAULTS, LOOK, type ArcadeAsk, type ArcadeGame } from "./writer.js";
@@ -487,9 +487,9 @@ export class Arcade {
     const input = (tell: (said: string) => void): ArcadeAsk => ({ project, signal, tell, models: this.hands.models?.offered(projectId) ?? [] });
     /** For work on the game itself. Putting a fault right needs no craft, and shall change nothing else. */
     const skilled = async (tell: (said: string) => void): Promise<ArcadeAsk> => {
-      const skills = this.hands.skills?.() ?? [];
+      const { takes } = state.wish!, skills = (this.hands.skills?.() ?? []).filter(({ id }) => !takes || takes.includes(id));
       told = skills.map(({ name }) => name);
-      return { ...input(tell), skills, stock: await stock(tell) };
+      return { ...input(tell), skills, takes, stock: takes && !takes.includes(SCANS) && !game?.design.assets ? undefined : await stock(tell) };
     };
     /** Without a library a game is still made, of shapes, and the person knows why. */
     const stock = async (tell: (said: string) => void) => {

@@ -10,7 +10,7 @@ import { MemorySecretVault, SafePathBroker, type RunEnd, type SecretVault, type 
 import { arcadeRuntime, packageOf, webGame } from "@zoawu/engine-adapters";
 import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
 import { Line } from "../../services/local-daemon/src/runtime/line.js";
-import { RECIPES, recipesFor } from "../../services/local-daemon/src/arcade/recipes.js";
+import { recipeId, RECIPES } from "../../services/local-daemon/src/arcade/recipes.js";
 import { bestAt, judged, tryArcade, type ArcadeTrial, type Idle, type Played } from "../../services/local-daemon/src/arcade/tester.js";
 import { SKILLS } from "../../services/local-daemon/src/arcade/skills.js";
 import { changeArcade, codeProblems, edited, writeArcade, type ArcadeGame } from "../../services/local-daemon/src/arcade/writer.js";
@@ -1194,27 +1194,23 @@ describe("the script of a light game", () => {
       expect.stringContaining("never called"), expect.stringContaining("no bot"), expect.stringContaining("no observe(Z)"), expect.stringContaining("no ready picture"), expect.stringContaining("never shows it"), expect.stringContaining('Z.count("stars")'),
     ]);
   });
-  it("begins from what is known of its kind, in English and Turkish", () => {
-    const first = (wish: string) => recipesFor(wish)[0]?.kind;
-    expect(first("An endless runner in a neon city")).toBe("endless runner");
-    expect(first("Şeker eşleştirme oyunu")).toBe("match and merge puzzle");
-    expect(first("Kule savunma oyunu")).toBe("tower defence");
-    expect(first("Yılan oyunu yap")).toBe("snake, grow and eat");
-    expect(recipesFor("Something quiet")).toEqual([]);
-    expect(recipesFor(RECIPES.map((r) => r.kind).join(" ")).length).toBe(2);
-  });
-  it("has Jolt in every new deep game while that is on", async () => {
+  it("is written with what the plan took along, and with nothing that it did not take", async () => {
     const asked: string[] = [], deep = design({ depth: "3d" }), bare = `${FLAT}\n`;
     const ask = vi.spyOn(minds, "askJson").mockImplementation(async (_services, _mind, { prompt }) => {
       asked.push(prompt);
       return (asked.length === 1 ? { design: deep, code: bare } : { edits: [], design: { engines: ["jolt"] } }) as never;
     });
-    const input = { project: {} as never, signal: new AbortController().signal, tell: () => undefined }, jolt = SKILLS.filter(({ engine }) => engine === "jolt");
+    const input = { project: {} as never, signal: new AbortController().signal, tell: () => undefined }, jolt = SKILLS.filter(({ engine }) => engine === "jolt"), runner = RECIPES.find((r) => r.kind === "endless runner")!;
+    const write = async (more: object) => { asked.length = 0; return (await writeArcade({} as never, mind, "A tower and an endless runner", { ...input, ...more })).design.engines; };
     try {
-      expect((await writeArcade({} as never, mind, "A tower", { ...input, skills: jolt })).design.engines).toEqual(["jolt"]);
-      expect(asked[1]).toContain("wants Jolt in every deep game");
-      asked.length = 0;
-      expect((await writeArcade({} as never, mind, "A tower", input)).design.engines).toBeUndefined();
+      expect(await write({ skills: jolt, takes: [jolt[0]!.id, recipeId(runner)] })).toEqual(["jolt"]);
+      expect(asked[1]).toContain("agreed that this game moves with Jolt");
+      expect(asked[0]).toContain(runner.how);
+      // It is offered, and whoever writes does without it.
+      expect(await write({ skills: jolt })).toBeUndefined();
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain(jolt[0]!.text);
+      expect(asked[0]).not.toContain(runner.how);
     } finally {
       ask.mockRestore();
     }

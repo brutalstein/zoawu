@@ -29,6 +29,7 @@ import { latestRevisions, useThumb } from "../shared/parts";
 import { SeasonPicker, useSeason, Weather } from "../season/Season";
 import { Start } from "./Start";
 import { Story } from "../game/Story";
+import { Making, type MadeIn } from "../game/Making";
 import { Talk } from "../game/Talk";
 import { handOver, type Paper } from "../shared/papers";
 import { artistsOf, mindsOf, ToolsRoom, useTools } from "./Tools";
@@ -72,6 +73,7 @@ interface ProjectData {
   assets: AssetRevision[];
   /** The game is still talked about, and nothing is made. */
   talking: boolean;
+  making: boolean;
   tasks: TaskItem[];
   events: JobEventItem[];
   bible: BibleEntryItem[];
@@ -147,6 +149,7 @@ export function App() {
         tokens: project.tokens,
         brief: project.brief,
         talking: project.talking,
+        making: project.making,
         toolset: project.toolset,
         gdd: project.gdd,
         assets: assets.assets,
@@ -174,14 +177,14 @@ export function App() {
     if (route.view === "new") go(room);
   }
 
-  /** Goes to a place or a person of the story. */
-  function openIn(room: "world" | "cast" | "create", id?: string) {
-    if (room === "create") return go(room, id);
+  /** Goes to something that was made. */
+  function openIn(room: MadeIn, id?: string) {
+    if (room !== "world" && room !== "cast" && room !== "film") return go(room, id);
     if (id) localStorage.setItem(`zoawu.${room}.${projectId}`, id);
     go(room);
   }
 
-  /** A game that nothing was made of yet is talked about first, in whichever room it is asked for. */
+  /** What is new is talked about first, in whichever room it is asked for. */
   const talkFirst = async (ask: string, mind: { tool: string; model?: string | undefined }, papers: readonly Paper[]) => {
     if (!projectId) return;
     const names = await handOver((name, data) => talkApi.bring(projectId, name, data), papers);
@@ -291,7 +294,6 @@ export function App() {
             <Start
               desk={desk}
               models={models}
-              kits={kits}
               first={projects?.length === 0}
               onBack={() => history.back()}
               onRestored={loadProjects}
@@ -311,11 +313,14 @@ export function App() {
               projectId={ready.id}
               minds={minds}
               notify={setNotice}
-              agreed={async (route) => {
+              agreed={async (goes) => {
                 await refresh();
-                go(route === "story" ? "game" : "play");
+                if (goes) go(goes.room, goes.of);
               }}
+              left={refresh}
             />
+          ) : ready?.making && (view === "play" || view === "game") ? (
+            <Making key={ready.id} projectId={ready.id} minds={minds} notify={setNotice} left={refresh} open={openIn} />
           ) : ready && light ? (
             <Arcade key={ready.id} talkFirst={talkFirst} tokens={ready.tokens} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : !ready || kits.length === 0 ? (
@@ -344,7 +349,7 @@ export function App() {
           ) : view === "film" ? (
             <Film key={ready.id} projectId={ready.id} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : view === "play" ? (
-            <Play key={ready.id} tokens={ready.tokens} open={route.assetId} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
+            <Play key={ready.id} talkFirst={talkFirst} tokens={ready.tokens} open={route.assetId} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : view === "create" ? (
             <Create
               key={ready.id}

@@ -62,15 +62,15 @@ const triangles = ({ index }: { index: string }) => Buffer.from(index, "base64")
 const asked = design({ depth: "3d", shape: "landscape", assets: { things: ["bush", "boulder_01"], surfaces: ["gravel", "bricks"], sky: "noon_puresky" } });
 
 describe("what a deep game is built of", () => {
-  it("is told with its names and sizes, and has to be taken", () => {
+  it("is told with its names and sizes, and has to be taken when the plan says so", () => {
     const text = stockText(stock), problems = (code: string, assets: typeof asked.assets, must = true) => stockProblems({ code, design: design({ depth: "3d", ...(assets && { assets }) }) }, stock, must);
-    for (const word of ["This is a MUST", "bush 2x2x2", "wall_kit: #0 1x3x0.2, #1 2x3x0.2", "gravel", "noon_puresky(clear)", "harbour(urban)"]) expect(text).toContain(word);
+    for (const word of ["bush 2x2x2", "wall_kit: #0 1x3x0.2, #1 2x3x0.2", "gravel", "noon_puresky(clear)", "harbour(urban)"]) expect(text).toContain(word);
     const things = stock.things.map(({ id }) => id), all = `Z.land("gravel"); ${things.map((id) => `Z.model("${id}")`).join("; ")}`, good = { things, surfaces: ["gravel"], sky: "harbour" };
     expect(problems(all, good)).toEqual([]);
-    expect(problems("Z.toy('box')", undefined)).toEqual([expect.stringContaining("must be built of the READY ASSETS")]);
-    expect(problems("Z.toy('box')", undefined, false)).toEqual([]); // one from before stays as it is
+    expect(problems("Z.toy('box')", undefined)).toEqual([expect.stringContaining("agreed that this game is built of ready scans")]);
+    expect(problems("Z.toy('box')", undefined, false)).toEqual([]); // nobody took them
     expect(problems(`${all}; Z.toy("tree"); Z.toy("coin")`, good)).toEqual([expect.stringMatching(/shows tree:/)]);
-    expect(problems(`Z.land("gravel"); Z.model("bush")`, { ...good, things: ["bush"] })).toEqual([expect.stringContaining("Only 1 ready things")]);
+    expect(problems(`Z.land("gravel"); Z.model("bush")`, { ...good, things: ["bush"] })).toEqual([]); // how many is up to whoever writes
     expect(problems(`${all}; Z.scatter("grass", [])`, good)).toEqual([expect.stringContaining(`"grass", which is not in the "assets"`)]);
     expect(problems(`${all}; Z.model("boulder_09"); Z.model("wall_kit#7")`, { ...good, things: [...things, "boulder_09", "wall_kit#7"], sky: "nowhere" }).join("\n")).toMatch(/boulder_09[^\n]*boulder_01[\s\S]*wall_kit#7[\s\S]*nowhere/);
     expect(stockProblems({ code: "", design: design({ assets: good }) }, stock, true)).toEqual([expect.stringContaining("flat game")]);

@@ -52,6 +52,7 @@ export async function draftWithMind(
   project: Project,
   brief: string,
   mind: MindChoice,
+  signal?: AbortSignal,
 ): Promise<Draft> {
   const found = services.planner.draft(brief, project.name);
   const named = Object.keys(found.idea.door).length > 1;
@@ -61,6 +62,7 @@ export async function draftWithMind(
   const answer = await askJson(services, mind, {
     project,
     schema: ModelAnswerSchema,
+    signal,
     prompt: `Turn the brief into a plan for a very small first-person 3D game.
 
 The game is always: one closed room, one to five goals, and an exit door that opens when all goals are done. The player walks and presses one key to use things. There are no enemies, weapons, other characters, sounds, vehicles or outdoor areas.

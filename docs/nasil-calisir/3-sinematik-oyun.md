@@ -16,22 +16,25 @@ sequenceDiagram
   S->>D: Proje oluştur, dosyaları koy
   D->>Z: Dosyaları bir kez oku
   Z-->>D: Kısa notlar
-  loop En çok 5 tur
+  loop Sen onaylayana kadar
     D->>Z: Şimdiye kadarki sohbet
     Z-->>D: 1-3 soru, gerekirse örnek görsel tarifi
     D-->>Sen: Sorular, seçenekler, örnek görseller
     Sen->>D: Cevaplar ya da "Enough questions"
   end
-  Z-->>Sen: "Seni böyle anladım"
+  Z-->>Sen: "Seni böyle anladım" ve araçlarıyla kendi planı
   Sen->>D: Düzeltme ya da "Yes, make it like this"
-  D->>Z: Planı yaz
+  D->>D: Planın adımlarını yürüt
+  D->>Z: Çıkan sonuca bak, eksik varsa ekle
 ```
 
 Uzun belge yalnızca bir kez okunur. Sonraki bütün adımlar çıkan notlarla çalışır, böylece aynı belgeye tekrar token harcanmaz.
 
 Sen onay vermeden hiçbir şey yapılmaz. İstemediğin kişi, isim, hikâye ya da film sahnesi eklenmez; açık bıraktığın her şey onaydan önce "bunu şöyle yapardım" diye yazılır. Aynı sohbet hafif oyunlarda da vardır. Örnek görselleri açıksa ChatGPT ya da Antigravity, yoksa *Pictures* paketi çizer; hiçbiri yoksa sohbet görselsiz sürer. Onaydan sonra canlı bir ekran hangi adımda olunduğunu, geçen süreyi ve yaklaşık yüzdeyi gösterir. Yüzde, adımların alışılmış sürelerinden tahmindir.
 
-Onaylanan istek bir suikast görevi değilse Unreal'de görev yerine hikâye yolu izlenir: önce oyunun ne olduğu yazılır, sonra yerleri ve varsa kişileri yapılır. Var olan bir oyuna sonradan eklenen yeni görevde ise hâlâ yalnızca bir kez, en çok 4 soru sorulur.
+Hiçbir oyun türünün sabit bir yolu yoktur. Model bütün araçları, ne işe yaradıklarını ve hangi oyunlara uyduklarını bilir: hikâye, yer, kişi, film sahnesi, seslendirme, görev, hedefli oda, hafif oyun, 3B model. İsteğine göre hangilerini alacağını kendi seçer ve planını yazar; planı onaydan önce nedenleriyle görürsün. Bir adım olmazsa plan yeniden yazılır, bitince model sonuca bakıp eksik kalanı ekleyebilir. Liste tek yerdedir: `services/local-daemon/src/plan/toolbox.ts`.
+
+Var olan bir oyuna yeni görev eklerken de aynı sohbet yapılır ve onayın istenir. *Leave the talk* ile vazgeçebilirsin; önceki işler durur.
 
 ## Dokuz adım
 

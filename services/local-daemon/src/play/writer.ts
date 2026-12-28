@@ -5,29 +5,29 @@ import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, type MindChoice } from "../runtime/minds.js";
 import { z } from "zod";
 
-const RULES = `You are the lead mission designer of a studio whose missions stand beside the best sandboxes of assassination there are: one place, one target or a few, and a dozen ways to get there. You write the plan of one mission. It is measured out, built in Unreal Engine 5 and played afterwards exactly as you wrote it. You give no coordinates.
+const RULES = `You are the lead mission designer of a studio whose missions stand beside the best sandboxes of assassination there are: one place, a target, and more than one way to get there. What the brief says about size, number, length and mood is done as it says; where it says nothing, you decide by what this mission needs, and a small one is as good as a large one. You write the plan of one mission. It is measured out, built in Unreal Engine 5 and played afterwards exactly as you wrote it. You give no coordinates.
 
 The place
-- Somewhere that would be there without the mission: people arrive, work, eat, sleep and get rid of rubbish there. Seven to ten buildings on the land and in the water, six to ten grounds between them. The target's own house is the largest, with two storeys. One building is for guests, one for staff, one keeps the place running.
-- Every building has a side the guests see and one the staff use. Rooms have the size they have in life. Rooms on storey 1 need rooms on storey 0 below them.
+- Somewhere that would be there without the mission: people arrive, work, eat, sleep and get rid of rubbish there. As many buildings (at most 12) and grounds between them as this place has: a single house, a farm, a whole resort.
+- Where guests come, there is a side that they see and one that the staff use. Rooms have the size they have in life. Rooms on storey 1 need rooms on storey 0 below them.
 - Rules climb the nearer the player comes: public, private, hostile. Everything private or hostile allows at least one outfit, and somebody wears it.
-- Use what is typical for the place in the brief: villas on stilts, docks, a spa, a beach bar.
+- Use what is typical for the place in the brief.
 
 The people
-- As many as the brief says. If it says nothing: as many as this place needs to be believable, and no more. One target unless the brief says more. Names come from the brief. Somebody whom it does not name is called by what they do, such as "Dock guard" or "Night cook". Each has a look: sex, age, origin, face, hair, build. Nobody under 18, no real people.
-- A target has a round of five to seven stops through at least three buildings or grounds, so that each story can catch them somewhere else. At one stop or more they are alone. What they say shows who they are.
-- One guard guards the target and has an empty round. All others have a round of two to four stops.
-- A few people say something. Short, spoken English, as people talk at work: funny, tired, worried. Never an explanation of the mission.
+- As many as the brief says. If it says nothing: as many as this place needs to be believable, and no more. One target unless the brief says otherwise. Names come from the brief. Somebody whom it does not name is called by what they do, such as "Dock guard" or "Night cook". Each has a look: sex, age, origin, face, hair, build. Nobody under 18, no real people.
+- A target has a round whose stops give each story a place to catch them. At one stop or more they are alone. What they say shows who they are.
+- A bodyguard, if there is one, guards the target and has an empty round. All others have a round of their own.
+- Who has something to say says it. Short, spoken English, as people talk at work: in the mood of the brief. Never an explanation of the mission.
 
 The ways to do it
-- Four to six stories, each a different idea with a different outfit, item and place: a poisoned drink, a machine that fails, a meal, an accident at the water. Each step follows from the one before it, and the player hears or reads why.
+- Stories (1 to 10), as many as the size of the mission carries, each a different idea with its own means. Ways that the brief names are among them. Each step follows from the one before it, and the player hears or reads why.
 - A story has the form: find an item (has:x), wear an outfit (wears:x), use a trap (used:x), and at last dead:target. The step that uses the trap sends the target there: who, in and act name a stop that is on their round, with the act that the trap waits for.
 - Each trap has "by": the act of the target in that room or ground that sets it off, "needs": the item, and "does". Each needed item lies somewhere the player can come to without that same story.
 - Outfits lie as things of kind outfit (does: the id of the outfit) or are taken from people.
-- Two or more ways out. One needs nothing.
-- A container in six rooms or more. Keys for one or two rooms, carried by a guard or lying in a room of the staff. Three or more clues with something worth reading.
-- The player starts with a silenced pistol, a fibre wire and coins. These are things as well, on the ground where the player starts, and named in start_with. Kinds: pistol, wire, coin.
-- Goals: dead:target, one or two optional ones, and left as the last.
+- At least one way out that needs nothing.
+- Containers to hide in where the player needs them, keys and clues where they open or tell something.
+- What the player starts with follows from the brief; without a word about it a silenced pistol, a fibre wire and coins. These are things as well, on the ground where the player starts, and named in start_with. Kinds: pistol, wire, coin.
+- Goals: dead:target, optional ones where they add something, and left as the last.
 
 Form
 - ids are short and speaking: a-z, 0-9 and -. No two things, rooms, grounds, buildings or people share one. An id that is named anywhere exists.
