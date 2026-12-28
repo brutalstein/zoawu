@@ -48,6 +48,9 @@ export function onlyGiven(answer: unknown, ...schemas: unknown[]): unknown {
 /** Asks one program one question. Tests answer in its place. */
 export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; used?: ((tokens: TokenUse) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
 
+/** The whole script of a long game takes the best of them more than a quarter of an hour of thought alone. */
+const LONGEST_MS = 60 * 60_000;
+
 /** The program runs in an empty folder of its own, so it sees nothing of the computer but the question. */
 export const askMind: AskMind = async (mind, prompt, schema, { heard, used, signal, quick, pictures = [] } = {}) => {
   const call = launch(mind.program, mind.script);
@@ -67,13 +70,13 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, used, sign
       const more = lines.map((line) => mind.adds!(line)).join("");
       if (more) heard!((soFar += more));
     };
-    // A whole street takes the best of them several minutes to write down.
-    const { ok, out, err } = await run(call, mind.args(ask), { input: pictures.length && mind.input ? mind.input(prompt, pictures) : prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: 900_000, signal, ...(heard && mind.adds && { heard: listen }) });
+    const from = Date.now();
+    const { ok, out, err } = await run(call, mind.args(ask), { input: pictures.length && mind.input ? mind.input(prompt, pictures) : prompt, cwd: folder, env: withoutPaidKeys(), timeoutMs: LONGEST_MS, signal, ...(heard && mind.adds && { heard: listen }) });
     const tokens = mind.used?.(out);
     if (tokens) used?.(tokens);
     const answer = ok ? mind.answer(out, existsSync(ask.answerFile) ? readFileSync(ask.answerFile, "utf8") : "") : "";
     if (!ok || !answer) {
-      const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no use left for now" : /\b503\b|overloaded/i.test(err + out) ? "its service is busy" : ok ? "it gave no answer" : "it stopped";
+      const reason = /limit|quota|\b429\b/i.test(err + out) ? "its plan has no use left for now" : /\b503\b|overloaded/i.test(err + out) ? "its service is busy" : ok ? "it gave no answer" : Date.now() - from >= LONGEST_MS ? `it was not done after ${LONGEST_MS / 60_000} minutes` : "it stopped";
       throw new ProviderAdapterError("transient", `${mind.tool} did not answer: ${reason}.`, true);
     }
     if (!mind.wantsAll) return answer;

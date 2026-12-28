@@ -196,11 +196,13 @@ function near(id: string, cards: Stock["things"]): string {
   return found.length ? ` Near it: ${found.join(", ")}.` : "";
 }
 type Ask = <S extends z.ZodType>(schema: S, prompt: string, told: string, pictures?: readonly Buffer[]) => Promise<z.infer<S>>;
-const asker = (services: LocalRuntimeServices, mind: MindChoice, { project, signal, tell, skills = [], models = [], stock }: ArcadeAsk, has?: readonly ArcadeEngine[]): Ask => (schema, prompt, told, pictures) =>
-  askJson(services, mind, { project, schema, signal, prompt: `${RULES}${skillText(skills, has)}${stock ? stockText(stock) : ""}${ownText(models)}\n\n${prompt}`, ...(pictures?.length && { pictures }), heard: (part) => {
+const asker = (services: LocalRuntimeServices, mind: MindChoice, { project, signal, tell, skills = [], models = [], stock }: ArcadeAsk, has?: readonly ArcadeEngine[]): Ask => (schema, prompt, told, pictures) => {
+  tell(`${told}: thinks it through`);
+  return askJson(services, mind, { project, schema, signal, prompt: `${RULES}${skillText(skills, has)}${stock ? stockText(stock) : ""}${ownText(models)}\n\n${prompt}`, ...(pictures?.length && { pictures }), heard: (part) => {
     const code = (part as { code?: unknown } | undefined)?.code;
     tell(typeof code === "string" ? `${told}: ${code.split("\n").length} lines` : told);
   } });
+};
 const shown = ({ design, code }: ArcadeGame) => `The design:\n${JSON.stringify(design)}\n\nThe script:\n${code}`;
 
 /** A whole new game from a wish. */
