@@ -175,7 +175,8 @@ export async function tryArcade(
   deadline.signal.addEventListener("abort", stop, { once: true });
   // A frozen game never answers its shell.
   const watch = <T>(work: Promise<T>): Promise<T> => {
-    const hang = setTimeout(() => deadline.abort(new Error("The game froze and stopped answering (possible infinite loop in create, update, or observe).")), Math.min(limit, hangMs * Math.min(MOST_PATIENCE, slowness))).unref();
+    const from = new Error().stack?.split("\n").slice(2, 5).join(" | "), asked = Date.now();
+    const hang = setTimeout(() => (console.log("HUNG", from, "slowness", slowness, "asked", new Date(asked).toISOString()), deadline).abort(new Error("The game froze and stopped answering (possible infinite loop in create, update, or observe).")), Math.min(limit, hangMs * Math.min(MOST_PATIENCE, slowness))).unref();
     return work.finally(() => clearTimeout(hang));
   };
   const faults: string[] = [], pictures: ArcadeTrial["pictures"] = [];
