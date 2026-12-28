@@ -83,7 +83,7 @@ export const PLAIN_QUESTIONS: Question[] = [
 ];
 
 /** What a game can hold today, so that nobody is offered what they will not get. */
-const CAN = `The game can only have: ${SitePlanSchema.shape.land.shape.look.options.join(", ")} land by the sea, at any hour, clear to cloudy, no rain or snow; houses of one or two storeys; guards on foot with pistols, a bodyguard; disguises, a silenced pistol, a wire, coins; poison and staged accidents (crushed, electrocuted, drowned, blown up); escape by boat or on foot. No animals, vehicles to drive, cameras, rifles, dialogue to choose.`;
+export const CAN = `The game can only have: ${SitePlanSchema.shape.land.shape.look.options.join(", ")} land by the sea, at any hour, clear to cloudy, no rain or snow; houses of one or two storeys; guards on foot with pistols, a bodyguard; disguises, a silenced pistol, a wire, coins; poison and staged accidents (crushed, electrocuted, drowned, blown up); escape by boat or on foot. No animals, vehicles to drive, cameras, rifles, dialogue to choose.`;
 
 /** Cleans a mind's raw questions so one overlong option does not waste a retry or throw away the whole answer. */
 export function parseQuestions(raw: unknown): Question[] | undefined {

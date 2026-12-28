@@ -1,0 +1,167 @@
+/* ---------- a game while it is made ---------- */
+.building {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(150px, auto);
+  gap: 18px 26px;
+  align-items: center;
+  width: min(860px, 100%);
+  padding: 24px 28px;
+  border-radius: 24px;
+  background: radial-gradient(120% 90% at 10% 0%, rgb(255 130 66 / 0.3), transparent 60%), radial-gradient(110% 90% at 95% 100%, rgb(120 110 255 / 0.28), transparent 60%), rgb(22 22 24 / 0.86);
+  box-shadow: var(--rim);
+  overflow: hidden;
+  transition: --percent 0.9s ease-out;
+  container-type: inline-size;
+}
+.building > * {
+  position: relative;
+}
+.building > .dots {
+  position: absolute;
+  inset: -20% 30% -20% -10%;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.8) 1.2px, transparent 1.7px) 0 0 / 20px 20px;
+  mask: radial-gradient(closest-side, #000, transparent);
+  opacity: 0.3;
+}
+.building-ring {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(22 22 24) 87%, transparent 88%), conic-gradient(var(--accent) calc(var(--percent) * 1%), rgb(255 255 255 / 0.12) 0);
+}
+.building-ring::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(transparent 70%, rgb(255 255 255 / 0.7));
+  mask: radial-gradient(closest-side, transparent 87%, #000 88%);
+  content: "";
+}
+.building-ring strong {
+  font-size: 1.9rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.building-ring strong::after {
+  counter-reset: percent var(--percent);
+  content: counter(percent) "%";
+}
+.building-ring small,
+.building-now > small,
+.building-now ul {
+  color: var(--muted);
+}
+.building-ring small {
+  order: -1;
+}
+.building-now {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+}
+.building-now h2 {
+  font-size: 1.35rem;
+  overflow-wrap: anywhere;
+}
+.building-now time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.building-now ul {
+  display: grid;
+  align-content: end;
+  width: 100%;
+  min-height: 3.6em;
+  margin: 0;
+  padding: 0;
+  font-size: 0.8rem;
+  list-style: none;
+}
+.building-now li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.building-now li:not(:last-child) {
+  opacity: 0.5;
+}
+.building > ol {
+  display: grid;
+  gap: 7px;
+  max-height: 210px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  color: var(--muted);
+  list-style: none;
+}
+.building > ol li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.building > ol li[data-is="now"] {
+  color: var(--text);
+  font-weight: 600;
+}
+.building > ol li[data-is="done"] svg {
+  color: var(--ok);
+}
+.building > ol li[data-is="bad"] svg {
+  color: var(--bad);
+}
+.building .pulse {
+  display: block;
+  justify-self: center;
+}
+.play-first:has(.building) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.stage > .building {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(860px, calc(100% - var(--shift, 0px) * 2 - 48px));
+  transform: translate(calc(var(--shift, 0px) - 50%), -50%);
+}
+.empty > .building {
+  text-align: left;
+}
+@media (max-width: 760px) {
+  .building {
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 18px;
+  }
+  .building > ol {
+    grid-column: 1 / -1;
+    max-height: 120px;
+  }
+  .building-ring {
+    width: 92px;
+    height: 92px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .building > .dots {
+    animation: making-drift 8s ease-in-out infinite alternate;
+  }
+  .building-ring::before {
+    animation: building-turn 2.4s linear infinite;
+  }
+  .building-now h2,
+  .building-now li {
+    animation: chat-line 0.4s ease-out;
+  }
+  @keyframes building-turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+}

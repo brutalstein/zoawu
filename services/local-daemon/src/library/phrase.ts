@@ -20,7 +20,7 @@ export const phraseBy = (services: LocalRuntimeServices, mind: MindChoice, proje
 };
 
 /** Has the subscription `tool` draw. What its maker allows with the pictures is for the person to look up, so nothing is claimed for a release. */
-export function artistBy(services: LocalRuntimeServices, tool: string, project: Project, draw: typeof drawnBy = drawnBy): Draws {
+export function artistBy(services: LocalRuntimeServices, tool: string, project: Project, draw: typeof drawnBy = drawnBy, as = portrait): Draws {
   const artist = ARTISTS.find((a) => a.tool === tool);
   if (!artist) throw new OrchestratorError("ARTIST_UNKNOWN", `There is nobody called '${tool}' who draws.`);
   mayAsk(services, { tool }, project);
@@ -29,7 +29,7 @@ export function artistBy(services: LocalRuntimeServices, tool: string, project: 
     by: { name: artist.name, license: "unknown" },
     draw: (words, signal) => {
       services.engine.noteTokens(project.project_id, { tool });
-      return draw(artist, `Draw exactly one picture with your own image tool, square, 1024 x 1024. Your own helper for pictures may do it, but no connected service and nothing that costs credits. Only draw: run no commands, and read, copy or change no files. The picture:\n\n${portrait(words)}`, signal);
+      return draw(artist, `Draw exactly one picture with your own image tool, square, 1024 x 1024. Your own helper for pictures may do it, but no connected service and nothing that costs credits. Only draw: run no commands, and read, copy or change no files. The picture:\n\n${as(words)}`, signal);
     },
   };
 }

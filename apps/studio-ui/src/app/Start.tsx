@@ -2,7 +2,7 @@ import type { ForgeKit, GameReading, Toolset } from "@zoawu/contracts";
 import { asksForRoom, chooseTools, lacking, readFeatures, readGame, tellLacking } from "@zoawu/core/studio";
 import { ArrowLeft, ArrowUp, CircleNotch, FolderOpen } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { arcadeApi, playApi, storyApi, studioApi, type LocalModel, type ProjectSummary } from "../shared/api";
+import { playApi, studioApi, talkApi, type LocalModel, type ProjectSummary } from "../shared/api";
 import { ReadingFields, ToolsetPicker, type ToolDesk } from "./Tools";
 import { complain } from "../shared/Menu";
 import { AttachButton, handOver, PaperShelf, usePapers } from "../shared/papers";
@@ -10,7 +10,7 @@ import { Segments } from "../shared/parts";
 import { Sign } from "../shared/Sign";
 
 const EXAMPLES = [
-  ["Rain over the harbour", "A tired field agent follows a courier through a harbour city at night in the rain. Third person, realistic, with a pistol, cover and acted scenes. Called Cold Water."],
+  ["Rain over the harbour", "A field agent follows a courier through a harbour city at night in the rain. Third person, realistic, with a pistol and cover."],
   ["Submarine", "A flooded submarine has lost power. Turn two valves, restart the power and escape through the rusty red door within 3 minutes."],
   ["Frontier town", "An old sheriff walks through a dusty frontier town at sunset and talks to people about a missing horse. Realistic, third person."],
   ["Neon runner", "A quick 3D runner through a neon city at night. Three lanes, coins, jumps, and it gets faster and faster."],
@@ -33,7 +33,7 @@ const nameFrom = (brief: string) => {
   return words.length > 40 ? `${words.slice(0, 40).replace(/\s\S*$/, "")}` : words;
 };
 
-/** From one sentence to a game that is being made. Whoever wants to can look over the tools before. */
+/** From one sentence to a talk about the game, and then to the game. Whoever wants to can look over the tools before. */
 export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: ForgeKit[]; first: boolean; onCreated: (project: ProjectSummary, room: "game" | "play") => void; onBack: () => void; onRestored: () => unknown }) {
   const { desk } = props;
   const papers = usePapers();
@@ -61,7 +61,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
   const straight = Boolean(reader && reader !== "zoawu" && (light || (unreal && picks.engine !== "unity" && (picks.engine === "unreal" || papers.papers.length || !asksForRoom(brief, props.kits)))));
   const canGo = brief.trim().length > 2 && !busy && !papers.reading;
 
-  /** Enter: the game is begun, and the talk about it opens. */
+  /** Enter: the talk about the game opens. */
   async function begin() {
     if (!canGo) return;
     if (!straight) {
@@ -88,19 +88,15 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
     }
   }
 
-  /** Gives the wish and its files to the room that makes the game, and goes there. */
+  /** Gives the wish and its files to the talk, and goes there. */
   async function hand(project: ProjectSummary) {
     const id = project.project_id;
     const by = reader === "ollama" ? { tool: reader, model } : { tool: reader! };
-    if (project.engine.id === "web") {
-      const names = await handOver((name, data) => arcadeApi.bring(id, name, data), papers.papers);
-      await arcadeApi.wish(id, { ask: device ? `${brief}\n\nIt is mainly for ${device}.` : brief, ...by, ...(names.length > 0 && { papers: names }) });
-      return props.onCreated(project, "play");
-    }
-    const existing = await playApi.list(id).catch(() => []);
+    const light = project.engine.id === "web";
+    const existing = light ? [] : await playApi.list(id).catch(() => []);
     if (existing.length === 0) {
-      const names = await handOver((name, data) => playApi.bring(id, "mission", name, data), papers.papers);
-      await playApi.ask(id, "mission", { ask: brief, ...by, ...(names.length > 0 && { papers: names }) });
+      const names = await handOver((name, data) => talkApi.bring(id, name, data), papers.papers);
+      await talkApi.begin(id, { ask: light && device ? `${brief}\n\nIt is mainly for ${device}.` : brief, ...by, ...(names.length > 0 && { papers: names }) });
     }
     props.onCreated(project, "play");
   }
@@ -132,13 +128,7 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; kits: Forge
         brief,
         toolset: { reading: read.reading, picks: Object.fromEntries(chosen.map((p) => [p.craft, p.tool])) },
       });
-      const able = project.engine.id === "unreal" && reader && reader !== "zoawu";
-      const chosenMind = reader === "ollama" ? { tool: reader, model } : { tool: reader! };
-      // A game of people and danger is made to the end from this one sentence. For any other, the story is told while the person looks around.
-      if (project.engine.id === "web" && reader && reader !== "zoawu") return await hand(project);
-      const plays = able && read.reading.people > 0 && read.reading.combat > 0;
-      if (plays) return await hand(project);
-      if (able) await storyApi.tell(project.project_id, chosenMind).catch(() => undefined);
+      if ((project.engine.id === "web" || project.engine.id === "unreal") && reader && reader !== "zoawu") return await hand(project);
       props.onCreated(project, "game");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

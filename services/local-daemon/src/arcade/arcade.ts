@@ -219,7 +219,7 @@ export class Arcade {
   async wish(projectId: string, wish: Wish): Promise<void> {
     if (this.busy(projectId)) return this.next.add(projectId, ID, wish);
     await this.run(projectId, async (signal) => {
-      if (this.game(this.root(projectId))) await this.make(projectId, "write", wish, signal);
+      if (wish.agreed || this.game(this.root(projectId))) await this.make(projectId, "write", wish, signal);
       else await this.ask(projectId, wish, signal);
     });
   }

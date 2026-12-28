@@ -20,7 +20,7 @@ A layer uses only the layers above it in this table.
 
 | Department | Core | Daemon | Studio | Tests |
 |---|---|---|---|---|
-| `plan` | brief, layout, production bible | reading and drafting | in `game` | `tests/plan` |
+| `plan` | brief, layout, production bible | reading, drafting, the talk before a game | in `game` | `tests/plan` |
 | `script`, `sound` | subtitles, languages, synthesis, score | in `film` | in `game` | `tests/plan`, `tests/film` |
 | `cast` | crowds, who wears what | people of the game | `cast` | `tests/cast` |
 | `world` | land, `site` (plan to place and mission) | places | `world` | `tests/world` |

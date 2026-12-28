@@ -45,6 +45,9 @@ import { readBrief } from "../plan/read.js";
 import { Maker, type RunProgram } from "../library/maker.js";
 import { Designs } from "../library/designs.js";
 import { artistBy, phraseBy } from "../library/phrase.js";
+import { exampleBy, sayIn, UNREAL_CAN } from "../plan/ask.js";
+import { Talks } from "../plan/talk.js";
+import { talkRoute } from "../routes/talk.js";
 import { Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
 import { openUnreal, Stage, type OpenEditor } from "../runtime/room.js";
@@ -62,7 +65,7 @@ import { filmRoute } from "../routes/film.js";
 import { playRoute } from "../routes/play.js";
 import { designRoute } from "../routes/designs.js";
 import { modelsRoute } from "../routes/models.js";
-import { storyRoute } from "../routes/story.js";
+import { storyRoute, storyteller } from "../routes/story.js";
 import { tasksRoute } from "../routes/tasks.js";
 import { toolsRoute } from "../routes/tools.js";
 import { drawingKey } from "../routes/rooms.js";
@@ -240,6 +243,8 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
 
   const easel = new Easel();
   const briefIn = (projectId: string) => {
+    const agreed = talks.agreed(projectId);
+    if (agreed) return agreed;
     const body = engine.bible.get(projectId, "brief.main")?.body;
     return body?.kind === "brief" ? body.text : undefined;
   };
@@ -438,6 +443,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           departments.stopAll(projectId),
           plays.stopAll(projectId),
           arcade.stop(projectId),
+          talks.stop(projectId),
           maker.stopAll(projectId),
           designs.stopAll(projectId),
           recordings.stopAll(folder),
@@ -458,6 +464,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
           budget,
           tokens: engine.tokensOf(project.project_id),
           gdd,
+          talking: talks.open(project.project_id),
           brief: words?.kind === "brief" ? words.text : null,
           toolset: tools?.kind === "tools" ? { reading: tools.reading, picks: tools.picks } : null,
         });
@@ -686,10 +693,28 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
     makeSounds,
     ...programs.arcade,
   }, line);
+  const around = { engine, services, easel, world, cast, briefIn, sketch };
+  const teller = storyteller(around);
+  const talks = new Talks(engine, {
+    think: (project, { mind }, prompt, signal) => sayIn(services, mind, project, prompt, signal),
+    read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: "this game" }),
+    draw: (project, words, signal) => exampleBy(services, project, words, signal, { program: () => program(options.homeDir, "pictures"), line, run: programs.make, drawn: programs.artist }),
+    can: (project) => (project.engine.id === "web" ? LIGHT.can : UNREAL_CAN),
+    begin: (projectId, route, wish, said) => {
+      if (route === "light") {
+        arcade.hear(projectId, { ...wish, ask: said });
+        inBackground(projectId, arcade.wish(projectId, { ...wish, agreed: true }));
+      } else if (route === "mission") {
+        plays.hear(projectId, "mission", said);
+        inBackground(projectId, plays.make(projectId, "mission", "plan", wish));
+      } else teller.tell(projectId, wish.mind, { all: true });
+    },
+  });
   const rooms = [
+    talkRoute(talks),
     toolsRoute(services.tools, stock),
     modelsRoute(engine, library, models, maker),
-    storyRoute({ engine, services, easel, world, cast, briefIn, sketch }),
+    storyRoute(around, teller),
     tasksRoute(engine, services),
     worldRoute(world, drawn("world")),
     castRoute(cast, drawn("cast"), inBackground),
@@ -737,7 +762,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
         live.close();
         easel.close();
         library.stop();
-        await Promise.all([departments.stopAll(), services.tools.stopAll(), plays.stopAll(), arcade.stop(), maker.stopAll(), designs.stopAll(), recordings.stopAll()]);
+        await Promise.all([departments.stopAll(), services.tools.stopAll(), plays.stopAll(), arcade.stop(), talks.stop(), maker.stopAll(), designs.stopAll(), recordings.stopAll()]);
         await Promise.all([stage.closeAll(), new Promise<void>((resolve, reject) => {
           // Whoever began to ask and never ends would hold the whole Studio open.
           const cut = setTimeout(() => server.closeAllConnections(), 2_000);

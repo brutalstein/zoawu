@@ -4,7 +4,7 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import {
   formatMicros,
   retryLoad,
-  studioApi,
+  studioApi, talkApi,
   type BibleEntryItem,
   type BudgetSummary,
   type GddItem,
@@ -29,6 +29,8 @@ import { latestRevisions, useThumb } from "../shared/parts";
 import { SeasonPicker, useSeason, Weather } from "../season/Season";
 import { Start } from "./Start";
 import { Story } from "../game/Story";
+import { Talk } from "../game/Talk";
+import { handOver, type Paper } from "../shared/papers";
 import { artistsOf, mindsOf, ToolsRoom, useTools } from "./Tools";
 import { World } from "../world/World";
 import { Sign } from "../shared/Sign";
@@ -68,6 +70,8 @@ interface ProjectData {
   toolset: Toolset | null;
   gdd: GddItem | null;
   assets: AssetRevision[];
+  /** The game is still talked about, and nothing is made. */
+  talking: boolean;
   tasks: TaskItem[];
   events: JobEventItem[];
   bible: BibleEntryItem[];
@@ -142,6 +146,7 @@ export function App() {
         budget: project.budget,
         tokens: project.tokens,
         brief: project.brief,
+        talking: project.talking,
         toolset: project.toolset,
         gdd: project.gdd,
         assets: assets.assets,
@@ -175,6 +180,14 @@ export function App() {
     if (id) localStorage.setItem(`zoawu.${room}.${projectId}`, id);
     go(room);
   }
+
+  /** A game that nothing was made of yet is talked about first, in whichever room it is asked for. */
+  const talkFirst = async (ask: string, mind: { tool: string; model?: string | undefined }, papers: readonly Paper[]) => {
+    if (!projectId) return;
+    const names = await handOver((name, data) => talkApi.bring(projectId, name, data), papers);
+    await talkApi.begin(projectId, { ask, ...mind, ...(names.length > 0 && { papers: names }) });
+    await refresh();
+  };
 
   const loadProjects = () => studioApi.listProjects().then((p) => setProjects(p.projects), (error: Error) => setNotice(error.message));
   const active = projects?.find((p) => p.project_id === projectId);
@@ -292,12 +305,23 @@ export function App() {
                 else open();
               }}
             />
+          ) : ready?.talking && (view === "play" || view === "game") ? (
+            <Talk
+              key={ready.id}
+              projectId={ready.id}
+              minds={minds}
+              notify={setNotice}
+              agreed={async (route) => {
+                await refresh();
+                go(route === "story" ? "game" : "play");
+              }}
+            />
           ) : ready && light ? (
-            <Arcade key={ready.id} tokens={ready.tokens} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
+            <Arcade key={ready.id} talkFirst={talkFirst} tokens={ready.tokens} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : !ready || kits.length === 0 ? (
             <div className="loading" role="status" aria-label="Loading" />
           ) : view === "game" && ready.project.engine.id === "unreal" && !ready.gdd ? (
-            <Story key={ready.id} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} open={openIn} />
+            <Story key={ready.id} talkFirst={talkFirst} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} open={openIn} />
           ) : view === "game" ? (
             <Game
               key={ready.id}

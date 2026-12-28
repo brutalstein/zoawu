@@ -54,6 +54,8 @@ export interface Wish {
   mind: MindChoice;
   /** Files that came with it and were not read yet. What they say goes into `ask`. */
   papers?: string[] | undefined;
+  /** It was talked over, and the person said yes: nothing is asked any more. */
+  agreed?: boolean | undefined;
 }
 const mindName = (wish: Wish | undefined) => (wish ? [wish.mind.tool, wish.mind.model].filter(Boolean).join(" ") : "by hand");
 /** Writes a plan, or changes the one there is. */

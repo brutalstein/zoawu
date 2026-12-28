@@ -111,6 +111,7 @@ export interface JobEventItem {
 export interface Sketch {
   by: string;
   waits: boolean;
+  since?: number;
   /** Which go of how many. */
   go?: [number, number];
   problem?: string;
@@ -373,7 +374,7 @@ export const studioApi = {
   doctor: () => request<DoctorData>("/v1/doctor"),
   listProjects: () => request<{ projects: ProjectSummary[] }>("/v1/projects"),
   getProject: (id: string) =>
-    request<{ project: ProjectSummary; budget: BudgetSummary; tokens: TokenSum; gdd: GddItem | null; brief: string | null; toolset: Toolset | null }>(
+    request<{ project: ProjectSummary; budget: BudgetSummary; tokens: TokenSum; gdd: GddItem | null; brief: string | null; talking: boolean; toolset: Toolset | null }>(
       `/v1/projects/${encodeURIComponent(id)}`,
     ),
   removedProjects: () => request<{ projects: Array<ProjectSummary & { folder: string }> }>("/v1/projects?removed=1"),
@@ -504,6 +505,31 @@ export interface PlayState {
   /** What the self-player saw, the newest last. */
   pictures: string[];
 }
+/** A picture that shows what is meant. It has a number as soon as it is drawn. */
+export type TalkExample = { n?: number; failed?: true };
+/** The talk before a game: questions, how it was understood, and the yes of the person. */
+export interface TalkState {
+  now: "reads" | "thinks" | null;
+  since: number;
+  problem: string | null;
+  wish: { ask: string; mind: Drawer };
+  said: Array<{ at: number; who: "you" | "zoawu"; text: string; papers?: string[] }>;
+  asks: Array<{ ask: string; options: Array<{ text: string; example?: TalkExample }> }>;
+  understood: { title: string; summary: string; points: string[]; mine: string[]; example?: TalkExample } | null;
+}
+const talkRoute = (projectId: string, action = "") => `/v1/projects/${encodeURIComponent(projectId)}/talk${action}`;
+export const talkApi = {
+  state: (projectId: string) => request<TalkState | null>(talkRoute(projectId)),
+  begin: (projectId: string, wish: Wish) => request<TalkState>(talkRoute(projectId), { method: "POST", body: JSON.stringify(wish) }),
+  say: (projectId: string, what: { text?: string; answers?: Array<{ ask: string; answer: string }>; enough?: boolean }) => request<TalkState>(talkRoute(projectId, "/say"), { method: "POST", body: JSON.stringify(what) }),
+  again: (projectId: string) => request<TalkState>(talkRoute(projectId, "/again"), { method: "POST" }),
+  stop: (projectId: string) => request<TalkState>(talkRoute(projectId, "/stop"), { method: "POST" }),
+  yes: (projectId: string) => request<{ route: "light" | "mission" | "story" }>(talkRoute(projectId, "/yes"), { method: "POST" }),
+  picture: (projectId: string, n: string) => fileOf(talkRoute(projectId, `/pictures/${n}`), n),
+  bring: (projectId: string, name: string, data: Blob) =>
+    request<{ name: string }>(`${talkRoute(projectId, "/papers")}?name=${encodeURIComponent(name)}`, { method: "POST", body: data, headers: { "content-type": data.type } }),
+};
+
 const playRoute = roomRoute("play");
 /** A mission as the other rooms show it. */
 export interface PlayCard {

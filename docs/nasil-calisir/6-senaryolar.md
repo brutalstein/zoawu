@@ -7,7 +7,7 @@ Her senaryoda ne yazdığın, arkada ne olduğu ve elinde ne kaldığı anlatıl
 ```mermaid
 flowchart LR
   A[Cümle] --> B[Unreal, MetaHuman, Claude,<br>Voice studio, ACE-Step]
-  B --> C[En çok 4 soru]
+  B --> C[Sohbet, özet, onayın]
   C --> D[Plan] --> E[Yerleşim] --> F[Ses, müzik] --> G[Giydirme] --> H[Derleme] --> I[Dünya] --> J[Deneme]
   J --> K[Play düğmesi]
 ```

@@ -16,14 +16,22 @@ sequenceDiagram
   S->>D: Proje oluştur, dosyaları koy
   D->>Z: Dosyaları bir kez oku
   Z-->>D: Kısa notlar
-  D->>Z: Açık kalan ne var?
-  Z-->>D: En çok 4 soru
-  D-->>Sen: Sorular ve hazır seçenekler
-  Sen->>D: Cevaplar ya da "Begin now"
+  loop En çok 5 tur
+    D->>Z: Şimdiye kadarki sohbet
+    Z-->>D: 1-3 soru, gerekirse örnek görsel tarifi
+    D-->>Sen: Sorular, seçenekler, örnek görseller
+    Sen->>D: Cevaplar ya da "Enough questions"
+  end
+  Z-->>Sen: "Seni böyle anladım"
+  Sen->>D: Düzeltme ya da "Yes, make it like this"
   D->>Z: Planı yaz
 ```
 
-Uzun belge yalnızca bir kez okunur. Sonraki bütün adımlar çıkan notlarla çalışır, böylece aynı belgeye tekrar token harcanmaz. Model cevap veremezse her göreve uyan hazır sorular çıkar.
+Uzun belge yalnızca bir kez okunur. Sonraki bütün adımlar çıkan notlarla çalışır, böylece aynı belgeye tekrar token harcanmaz.
+
+Sen onay vermeden hiçbir şey yapılmaz. İstemediğin kişi, isim, hikâye ya da film sahnesi eklenmez; açık bıraktığın her şey onaydan önce "bunu şöyle yapardım" diye yazılır. Aynı sohbet hafif oyunlarda da vardır. Örnek görselleri açıksa ChatGPT ya da Antigravity, yoksa *Pictures* paketi çizer; hiçbiri yoksa sohbet görselsiz sürer. Onaydan sonra canlı bir ekran hangi adımda olunduğunu, geçen süreyi ve yaklaşık yüzdeyi gösterir. Yüzde, adımların alışılmış sürelerinden tahmindir.
+
+Onaylanan istek bir suikast görevi değilse Unreal'de görev yerine hikâye yolu izlenir: önce oyunun ne olduğu yazılır, sonra yerleri ve varsa kişileri yapılır. Var olan bir oyuna sonradan eklenen yeni görevde ise hâlâ yalnızca bir kez, en çok 4 soru sorulur.
 
 ## Dokuz adım
 

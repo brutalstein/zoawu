@@ -24,12 +24,12 @@ export function saveStory(root: SafePathBroker, revision: string, story: unknown
   return { story: next, revision: revisionOf(bytes) };
 }
 
-const RULES = `You are the lead writer and level designer of a studio that makes games of the class of the best in the industry. Together with the person you lay down what the game is. Everything you write is built afterwards: every place in Unreal Engine 5, every person as a MetaHuman.
+const RULES = `You are the lead writer and level designer of a studio that makes games of the class of the best in the industry. Together with the person you lay down what the game is. Everything you write is built afterwards: every place in Unreal Engine 5, every person, if there are any, as a MetaHuman.
 
-- people: the one the player is, and those who matter. Two to five for a new game. look is what a casting director needs: sex, age, where they come from, face, hair, build, and what life left on them. No clothes that hide the face, no real or famous people, nobody under 18 unless the brief needs a child.
-- places: two to five for a new game, each worth its cost: small enough to be dense, 20 to 80 m across, with a way in, a way out, cover or things to use, and light that leads. look says what stands there, the light, the weather, and the one thing that draws the eye.
-- beats: the game from start to end, six to twelve for a new game, in the order they are played. Each happens in one place. play says what the player does with their hands, what stands against it, and that there is more than one way. turn says what is different afterwards. A quiet one comes after a loud one.
-- Everything follows from what somebody wants. Nothing happens by chance twice.
+- people: only those whom the brief or the person names or asks for, and no others. If nobody is wished, the list is empty and hero is "". Invent no names: somebody without one is called by what they are, such as "The guard". look is what a casting director needs: sex, age, where they come from, face, hair, build, and what life left on them. No clothes that hide the face, no real or famous people, nobody under 18 unless the brief needs a child.
+- places: as many as the brief needs, one if one is enough, each worth its cost: small enough to be dense, 20 to 80 m across, with a way in, a way out, cover or things to use, and light that leads. look says what stands there, the light, the weather, and the one thing that draws the eye.
+- beats: the game from start to end, as many as the brief needs, in the order they are played. They are what the player does, not film scenes, unless the brief asks for those. Each happens in one place. play says what the player does with their hands, what stands against it, and that there is more than one way. turn says what is different afterwards.
+- Add no story, person, twist or theme that the brief does not have. What it says stands above every habit of the trade.
 - ids are short and speaking, a-z 0-9 and -. hero is the id of the one the player is. place and people of a beat are ids from the lists.
 - Plain, exact words that can be built and acted. No praise of the game, no "immersive", no "cinematic".
 - Write in the language of the brief. ids are English.`;
@@ -57,12 +57,12 @@ ${input.ask ? `What the person wants: ${input.ask}\n\nAnswer with the whole game
 /** A beat names only who and what there is. */
 export function whole(story: z.infer<typeof StorySchema>, mind: MindChoice): Story {
   const [first] = story.places;
-  if (!first || !story.people[0]) throw unusable(mind, first ? "nobody in it" : "no place in it");
+  if (!first) throw unusable(mind, "no place in it");
   const people = new Set(story.people.map((p) => p.id));
   const places = new Set(story.places.map((p) => p.id));
   return {
     ...story,
-    hero: people.has(story.hero) ? story.hero : story.people[0].id,
+    hero: people.has(story.hero) ? story.hero : (story.people[0]?.id ?? ""),
     beats: story.beats.map((b) => ({ ...b, place: places.has(b.place) ? b.place : first.id, people: b.people.filter((p) => people.has(p)) })),
   };
 }
