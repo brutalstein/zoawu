@@ -406,7 +406,7 @@ describe("the way of a light game", () => {
     expect(() => arcade.show("p")).toThrow("not packed");
     await arcade.again("p", "export");
     const folder = path.join(root, "Package"), names = ["Kule Son Çıkış.exe", "Kule Son Çıkış.apk", "Kule Son Çıkış.html", "Kule Son Çıkış.aab"];
-    expect(arcade.state("p").packed).toEqual({ folder: realpathSync(folder), names });
+    expect(arcade.state("p").packed).toEqual({ folder: realpathSync.native(folder), names });
     expect(readFileSync(path.join(folder, names[0]!), "utf8")).toBe("exe");
     arcade.show("p");
     expect(shown.map((file) => path.basename(file))).toEqual([names[0]]);

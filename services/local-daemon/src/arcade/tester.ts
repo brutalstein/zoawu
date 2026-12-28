@@ -39,9 +39,11 @@ const waited = (now: Lasted, won: Lasted) => now.seconds >= longer(won.seconds) 
 const SLOWEST = 3;
 /**
  * So long a question may stay without an answer. A script that hangs never answers, so it is found however long this is.
- * A computer without a graphics card, busy with three games, was seen to need more than ten seconds.
+ * A computer without a graphics card, busy with three games, was seen to need more than ten seconds, and one of two
+ * cores more than a minute. So one that was slow to start the game has up to twice as long.
  */
 const HANGS_MS = 60_000;
+const MOST_PATIENCE = 2;
 /** An idle computer starts a game in this time. One that needs longer is slower by as much, up to five times. */
 const STARTS_MS = 2_000;
 const MOST_SLOWNESS = 5;
@@ -173,7 +175,7 @@ export async function tryArcade(
   deadline.signal.addEventListener("abort", stop, { once: true });
   // A frozen game never answers its shell.
   const watch = <T>(work: Promise<T>): Promise<T> => {
-    const hang = setTimeout(() => deadline.abort(new Error("The game froze and stopped answering (possible infinite loop in create, update, or observe).")), hangMs).unref();
+    const hang = setTimeout(() => deadline.abort(new Error("The game froze and stopped answering (possible infinite loop in create, update, or observe).")), Math.min(limit, hangMs * Math.min(MOST_PATIENCE, slowness))).unref();
     return work.finally(() => clearTimeout(hang));
   };
   const faults: string[] = [], pictures: ArcadeTrial["pictures"] = [];
