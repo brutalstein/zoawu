@@ -3,8 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import type { ArcadeState, PlayState, Said, TokenSum } from "../shared/api";
 import { AttachButton, PaperNames, PaperShelf, usePapers } from "../shared/papers";
 import { Sign, SignPicker } from "../shared/Sign";
+import type { Step } from "../shared/howfar";
 import type { Words } from "../shared/words";
 import { time } from "./steps";
+import { WaitSteps } from "../shared/Wait";
 
 type ToolLine = Extract<Said, { who: "tool" }>;
 
@@ -36,6 +38,8 @@ interface ChatProps {
   tokens: TokenSum;
   /** Before anything was asked for: words to begin with. */
   brief: string | null;
+  /** The steps of the work, where the page does not show them large already. */
+  steps?: readonly Step[] | undefined;
   pending: boolean;
   /** The game can be played by the person. */
   ready: boolean;
@@ -48,7 +52,7 @@ interface ChatProps {
  * The talk about a game: what the person wants, and every tool at its work while it works.
  * What the tools tell comes from the tools, not from a mind. Only the plan and changes cost one something.
  */
-export function Chat({ about, mark, state, words, tokens, brief, pending, ready, start, stop, again }: ChatProps) {
+export function Chat({ about, mark, state, words, tokens, brief, steps, pending, ready, start, stop, again }: ChatProps) {
   const { now, problem, talk = [] } = state;
   const labelOf = (step: ToolLine["step"]) => (step === "papers" ? "Your files" : (about.labels[step] ?? step));
   const list = useRef<HTMLDivElement>(null);
@@ -95,6 +99,7 @@ export function Chat({ about, mark, state, words, tokens, brief, pending, ready,
           </button>
         )}
       </header>
+      {now && steps && <div className="chat-wait"><WaitSteps steps={steps} /></div>}
       <div
         ref={list}
         className="chat-log"

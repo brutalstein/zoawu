@@ -4,6 +4,7 @@ import { makingApi, retryLoad, type MakingState } from "../shared/api";
 import { Building } from "../shared/Building";
 import type { Step } from "../shared/howfar";
 import { nameOfTool, type Mind } from "../shared/words";
+import { Loading, Way } from "../shared/Wait";
 
 const LOOK_MS = 1000;
 const IS: Record<MakingState["steps"][number]["is"], Step["is"]> = { waits: "later", works: "now", done: "done", failed: "bad", left: "later" };
@@ -39,7 +40,7 @@ export function Making({ projectId, minds, notify, open, left }: MakingProps) {
     look();
     return () => end();
   }, [projectId, works]);
-  if (!state) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!state) return <Loading what="Looks how far your game is" />;
 
   const act = async (doing: () => Promise<unknown>) => {
     if (pending) return;
@@ -56,11 +57,12 @@ export function Making({ projectId, minds, notify, open, left }: MakingProps) {
   if (state.now) {
     return (
       <div className="page play-first">
+        <Way at={2} />
         <Building
           title={state.title}
           by={name}
           steps={[
-            ...steps.map((s) => ({ id: s.id, label: s.name, usual: s.usual, is: IS[s.is], note: s.note || s.does, since: s.since })),
+            ...steps.map((s) => ({ id: s.id, label: s.name, usual: s.usual, is: IS[s.is], after: s.after, note: s.note || s.does, since: s.since })),
             ...(state.now === "looks" ? [{ id: "/look", label: "Looks at the whole", usual: 60, is: "now" as const, note: `${name} looks at what was made, and whether something is missing` }] : []),
           ]}
           lines={state.said}
@@ -71,6 +73,7 @@ export function Making({ projectId, minds, notify, open, left }: MakingProps) {
   }
   return (
     <div className="page play-first">
+      <Way at={state.problem ? 2 : 3} />
       <section className="chat-ask made" aria-label="What was made">
         <small>{state.title}</small>
         <h2 role="status">{state.problem ? "It stands still and needs you" : "It is made"}</h2>

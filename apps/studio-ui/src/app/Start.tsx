@@ -8,6 +8,7 @@ import { complain } from "../shared/Menu";
 import { AttachButton, handOver, PaperShelf, usePapers } from "../shared/papers";
 import { Segments } from "../shared/parts";
 import { Sign } from "../shared/Sign";
+import { Wait } from "../shared/Wait";
 
 const EXAMPLES = [
   ["Rain over the harbour", "A field agent follows a courier through a harbour city at night in the rain. Third person, realistic, with a pistol and cover."],
@@ -170,12 +171,19 @@ export function Start(props: { desk: ToolDesk; models: LocalModel[]; first: bool
           />
           <div className="ask-bar">
             <AttachButton from={papers} disabled={busy !== undefined} />
-            <small>{busy === "creating" ? `${readerName ?? "Zoawu"} reads it and opens your game…` : busy ? `${readerName ?? "Zoawu"} is reading…` : "Pictures, PDF, Word and text can go along. Shift+Enter for a new line"}</small>
+            <small>Pictures, PDF, Word and text can go along. Shift+Enter for a new line</small>
             <button type="submit" className="chat-send" aria-label="Make the game" title="Make the game" disabled={!canGo}>
               {busy ? <CircleNotch className="spin" aria-hidden /> : <ArrowUp aria-hidden weight="bold" />}
             </button>
           </div>
         </div>
+        {busy && (
+          <div className="start-wait glass" role="status">
+            {busy === "creating" && straight
+              ? <Wait what={`${readerName ?? "Zoawu"} reads your idea and opens the game`} usual={20} note={`Then ${readerName ?? "Zoawu"} asks you what is open. Nothing is made before you say yes`} />
+              : <Wait what={busy === "reading" ? `${readerName ?? "Zoawu"} reads your idea` : "Opens the game"} usual={20} note="Then you see what was understood" />}
+          </div>
+        )}
         <div className="start-kind">
           <Segments label="Kind of game" options={KINDS} value={(picks.engine ?? "") as (typeof KINDS)[number][0]} onChange={(engine) => setPicks(({ engine: _, ...rest }) => (engine ? { ...rest, engine } : rest))} />
           {light && <Segments label="Made for" options={DEVICES} value={device} onChange={setDevice} />}

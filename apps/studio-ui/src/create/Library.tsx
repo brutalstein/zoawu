@@ -8,6 +8,7 @@ import { OwnPicture } from "./Models";
 import { latestRevisions, Thumb } from "../shared/parts";
 import { Cover, Face } from "../game/Story";
 import { Missions, MissionPicture } from "../play/Missions";
+import { Loading } from "../shared/Wait";
 
 interface Shelves {
   people: CastList["people"];
@@ -38,7 +39,7 @@ export function Library(props: {
   }, [projectId]);
   useEffect(() => void load(), [load]);
   const after = async () => void (await Promise.all([load(), props.refresh()]));
-  if (!has) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!has) return <Loading what="Opens your library" />;
 
   const made = latestRevisions(props.assets);
   const { people, places, models, removed, missions } = has;

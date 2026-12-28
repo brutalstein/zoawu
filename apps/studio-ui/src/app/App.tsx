@@ -35,6 +35,7 @@ import { handOver, type Paper } from "../shared/papers";
 import { artistsOf, mindsOf, ToolsRoom, useTools } from "./Tools";
 import { World } from "../world/World";
 import { Sign } from "../shared/Sign";
+import { Loading } from "../shared/Wait";
 
 /** The rooms where something is made, in the order it is made in, and the one that is about this computer. */
 const VIEWS = [
@@ -324,7 +325,7 @@ export function App() {
           ) : ready && light ? (
             <Arcade key={ready.id} talkFirst={talkFirst} tokens={ready.tokens} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} />
           ) : !ready || kits.length === 0 ? (
-            <div className="loading" role="status" aria-label="Loading" />
+            <Loading what="Opens your game" />
           ) : view === "game" && ready.project.engine.id === "unreal" && !ready.gdd ? (
             <Story key={ready.id} talkFirst={talkFirst} projectId={ready.id} name={ready.project.name} brief={ready.brief} minds={minds} picked={ready.toolset?.picks.writing} notify={setNotice} open={openIn} />
           ) : view === "game" ? (

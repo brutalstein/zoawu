@@ -48,6 +48,7 @@ import { exampleBy, sayIn } from "../plan/ask.js";
 import { handsOf } from "../plan/hands.js";
 import { Makings } from "../plan/making.js";
 import { Talks } from "../plan/talk.js";
+import { toolOf } from "../plan/toolbox.js";
 import { talkRoute } from "../routes/talk.js";
 import { Models } from "../library/models.js";
 import { Recordings, type Recorder } from "../film/recordings.js";
@@ -283,7 +284,7 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       const { say, recipe, unknown } = await drawPerson(services, mind, { project, person: () => cast.read(projectId, id).recipe, wardrobe: cast.wardrobe(), ask, brief, signal });
       lay(recipe);
       return withUnknown(say, unknown);
-    });
+    }, toolOf({ world: "place", cast: "person", film: "scene" }[kind])?.usual);
   };
 
   const trash = new Trash();

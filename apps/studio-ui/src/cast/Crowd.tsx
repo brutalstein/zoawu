@@ -6,6 +6,7 @@ import { idOf } from "../shared/eyeline";
 import { settled, tell } from "../shared/Menu";
 import { Segments, Slider } from "../shared/parts";
 import { Face } from "../game/Story";
+import { Loading } from "../shared/Wait";
 
 type Tag = Pick<NonNullable<CreateCrowd["garments"]>[number], "slot" | "warmth" | "formality">;
 interface Piece {
@@ -74,7 +75,7 @@ function Crowds(props: Parameters<typeof CrowdDialog>[0]) {
         </p>
       )}
       {!stock ? (
-        !error && <div className="loading small" role="status" aria-label="Loading" />
+        !error && <Loading small what="Looks for crowds on this computer" />
       ) : stock.length === 0 ? (
         <p className="hint">There is none yet. Mix the first one below, and it is ready for every game on this computer.</p>
       ) : (

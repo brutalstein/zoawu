@@ -45,14 +45,14 @@ export const GAME_TOOLS = [
     of: "id of the place", ask: "what stands there, size, light, hour, weather, what draws the eye, what the player does there", takes: "ids of own models that shall stand in it",
   },
   {
-    id: "person", name: "Person", engines: ["unreal"], usual: 150, room: "cast",
+    id: "person", name: "Person", engines: ["unreal"], usual: 240, room: "cast",
     does: "Makes one MetaHuman: face, age, hair, build, clothes. They hold up in close-up and can speak.",
     good: "Games in which somebody is seen: a hero in third person, the people of a tale, whoever acts in a scene.",
     not: "Games without people, a hero who is never seen, crowds, animals. The people of a mission come with the mission.",
     of: "id of the person", ask: "sex, age, origin, face, hair, build, clothes, what life left on them",
   },
   {
-    id: "scene", name: "Film scene", engines: ["unreal"], usual: 180, room: "film",
+    id: "scene", name: "Film scene", engines: ["unreal"], usual: 90, room: "film",
     does: "Writes and stages an acted scene with one or more people in a place: who stands where, what they do and say. A director then sets cameras, lenses, cuts and light by the genre.",
     good: "Cinematic games: an opening, a turn, a dialogue, an ending. Several scenes tell a tale.",
     not: "Games that want to be played and not watched. Never as an ornament that nobody asked for.",

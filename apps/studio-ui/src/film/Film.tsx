@@ -28,6 +28,7 @@ import { useFilm, useMoment, useStills, type FilmHandle } from "./useFilm";
 import { usePicture } from "../shared/useRecipe";
 import { askOf, nameOfTool, Say, useMind, useWords, type Mind, type Words } from "../shared/words";
 import { Workspace } from "../shared/Workspace";
+import { drawingWait, Loading, Wait, type Waited } from "../shared/Wait";
 
 const PARTS = [
   ["script", "Script", TextAlignLeft],
@@ -66,7 +67,7 @@ export function Film(props: FilmProps) {
   const load = () => look(projectId).then(setAround, (error: Error) => props.notify(error.message));
   useEffect(() => void load(), [projectId]);
 
-  if (!around) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!around) return <Loading what="Opens your scenes" />;
   if (!around.stage) {
     return (
       <Empty title="Film needs an Unreal project">
@@ -356,7 +357,7 @@ function Scene(props: FilmProps & { id: string; around: Around; bar: ReactNode; 
     return () => removeEventListener("keydown", listen);
   }, []);
 
-  if (!recipe || !state) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!recipe || !state) return <Loading what="Opens the scene" />;
   const { sheet } = state;
   const partProps = { film, recipe, sheet, names, problems, chosen, hands: handed.current, unspoken: state.unspoken };
   const start = async () => (await worldApi.read(projectId, recipe.place).catch(() => undefined))?.recipe.pieces.find((p) => p.what === "start")?.at as Vector | undefined;
@@ -520,7 +521,7 @@ function Finished(props: { projectId: string; id: string; made: number | null; n
       </a>
     </>
   ) : (
-    <div className="loading" role="status" aria-label="Loading the film" />
+    <Loading what="Loads the film" />
   );
 }
 
@@ -529,16 +530,16 @@ function Finished(props: { projectId: string; id: string; made: number | null; n
 function News(props: { film: FilmHandle; state: FilmState; name: string; names: Names; words: Words; hush: () => unknown }) {
   const { film, state, names, words } = props;
   const drawing = atWork(state.drawing);
-  const says = drawing
-    ? `${nameOfTool(words.minds, state.drawing!.by)} ${state.drawing!.waits ? "writes the scene after the ones before it" : "is writing the scene. Go on working meanwhile"}`
-    : (working(state, film, props.name, names) ?? (state.recording ? (state.recording_waits ? "The recording waits until the computer is done with something else" : "Recording the voices. Go on meanwhile") : undefined));
+  const says: Waited | undefined = drawing
+    ? drawingWait(state.drawing!, `${nameOfTool(words.minds, state.drawing!.by)} writes the scene`)
+    : (working(state, film, props.name, names) ?? (state.recording ? (state.recording_waits ? { what: "The recording waits its turn", note: "The computer does something else first" } : { what: "Records the voices", usual: 240, note: "You can go on meanwhile" }) : undefined));
   const failure = state.status === "failed" ? state.log?.at(-1)?.trim().split("\n").at(-1) : (state.problem ?? state.drawing?.problem);
   const said = state.drawing?.said;
   return (
     <Island busy={says !== undefined} tone={failure && !says ? "bad" : undefined}>
       {(says || failure || said) && (
         <>
-          <span>{says ?? failure ?? said}</span>
+          {says ? <Wait {...says} /> : <span>{failure ?? said}</span>}
           {drawing && (
             <button type="button" className="btn" onClick={() => void props.hush()}>
               <Stop aria-hidden weight="fill" /> Stop
@@ -575,20 +576,20 @@ function News(props: { film: FilmHandle; state: FilmState; name: string; names: 
   );
 }
 
-function working(state: FilmState, film: FilmHandle, name: string, names: Names): string | undefined {
+function working(state: FilmState, film: FilmHandle, name: string, names: Names): Waited | undefined {
   switch (state.status) {
     case "opening":
-      return "Opening Unreal in the background. This takes about a minute";
+      return { what: "Opens Unreal in the background", usual: 60, note: "Then the scene is laid out" };
     case "closing":
-      return `Putting ${name} away`;
+      return { what: `Puts ${name} away`, usual: 10 };
     case "working": {
       const part = state.part ?? "";
       if (part === "film") return undefined; // the timeline says how far it is
-      if (part === "stage") return "Setting up the stage";
-      if (part === "place") return state.built ? `Building the place, ${state.built[0]} of ${state.built[1]}` : "Building the place";
-      if (film.recipe?.people.some((p) => p.who === part)) return `${nameOf(names, part)} comes to the set`;
-      if (film.recipe?.beats.some((b) => b.id === part)) return "Giving the lines their faces";
-      return "Laying out the scene";
+      if (part === "stage") return { what: "Sets up the stage", usual: 15 };
+      if (part === "place") return state.built ? { what: "Builds the place", of: state.built, note: `${state.built[0]} of ${state.built[1]} things stand` } : { what: "Builds the place" };
+      if (film.recipe?.people.some((p) => p.who === part)) return { what: `${nameOf(names, part)} comes to the set`, usual: 30 };
+      if (film.recipe?.beats.some((b) => b.id === part)) return { what: "Gives the lines their faces", usual: 60 };
+      return { what: "Lays out the scene", usual: 30 };
     }
   }
   return undefined;

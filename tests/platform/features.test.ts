@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chooseTools, FEATURES, lacking, leaveOut, readFeatures, readGame, tellLacking } from "@zoawu/core";
-import { sayLacking, type Said } from "../../services/local-daemon/src/play/talk.js";
+import { turnPrompt } from "../../services/local-daemon/src/plan/talk.js";
 
 const ready = (...ids: string[]) => ids.map((id) => ({ id, state: "ready" as const }));
 const asked = (brief: string) => readFeatures(brief, readGame(brief)).map((f) => f.id);
@@ -71,11 +71,11 @@ describe("choosing by what an engine can do", () => {
     expect(leaveOut("A quiet mission on an island", "unreal")).toBe("");
   });
 
-  it("says it once in the chat", () => {
-    const talk: Said[] = [];
-    sayLacking(talk, "A co-op mission", "unreal");
-    sayLacking(talk, "A co-op mission", "unreal");
-    sayLacking(talk, "A quiet mission on an island", "unreal");
-    expect(talk).toHaveLength(1);
+  it("is told to whoever talks the game over, also when it only comes up in the talk", () => {
+    const box = { engine: "unreal", missing: {}, crafts: [], holds: { places: [], people: [], scenes: [], missions: [], models: [] } };
+    const told = (ask: string, ...said: string[]) => turnPrompt(box as never, { wish: { ask } as never, said: [ask, ...said].map((text) => ({ who: "you", text })) as never, enough: false, rounds: 1, understood: null });
+    expect(told("A co-op mission")).toContain("Not possible yet:");
+    expect(told("A mission on an island", "I want to play it in co-op")).toContain("Not possible yet:");
+    expect(told("A quiet mission on an island")).not.toContain("Not possible yet:");
   });
 });

@@ -8,6 +8,7 @@ import { menu } from "../shared/Menu";
 import { AttachButton, PaperShelf, usePapers } from "../shared/papers";
 import { Thumb } from "../shared/parts";
 import { usePicture } from "../shared/useRecipe";
+import { Wait } from "../shared/Wait";
 
 /** The models that somebody brought into this game. `bring` takes a .glb in and hands it over. */
 export function useModels(projectId: string, notify: (message: string) => void) {
@@ -175,7 +176,7 @@ export function OwnShelf(props: { projectId: string; models: ModelsHandle; made:
       {makings.now?.making.map((m) => (
         <li key={m.id} className="making" data-busy={m.problem ? undefined : ""}>
           <span>{m.name}</span>
-          <small role="status">{m.problem ?? STEPS[m.now]}</small>
+          {m.problem ? <small role="status">{m.problem}</small> : <Wait what={STEPS[m.now]} usual={{ waits: undefined, picture: 90, shape: 480 }[m.now]} />}
           <button type="button" className="btn icon" aria-label={m.problem ? `Put away: ${m.name}` : `Stop: ${m.name}`} onClick={() => void worldApi.dropMaking(projectId, m.id).then(makings.take, (e: Error) => notify(e.message))}>
             <X aria-hidden />
           </button>

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Project } from "@zoawu/contracts";
-import { OrchestratorError, writeFileAtomicSync, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
+import { lacking, OrchestratorError, readFeatures, tellLacking, writeFileAtomicSync, type SafePathBroker, type ZoawuEngine } from "@zoawu/core";
 import { z } from "zod";
 import { kindOf } from "../library/maker.js";
 import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
@@ -90,10 +90,12 @@ const RULES = `You talk with a person about the game they want, before anything 
 /** What the mind is told in one turn. */
 export function turnPrompt(box: Toolbox, state: Pick<TalkState, "wish" | "said" | "enough" | "rounds" | "understood" | "before">, faults: readonly string[] = []): string {
   const { wish, said, understood } = state;
+  const gaps = tellLacking(lacking(readFeatures([wish.ask, ...said.filter((l) => l.who === "you").map((l) => l.text)].join("\n")), box.engine));
   const last = state.enough || state.rounds >= MOST_ROUNDS;
   return [
     RULES,
     toolboxText(box),
+    gaps && `Read from the words of the person by a list of what this engine can do. Tell them, unless they did not mean it: ${gaps}`,
     state.before && `What was agreed to about this game in earlier talks, and holds as long as they say nothing else:\n${state.before}`,
     `The wish of the person:\n${wish.ask}`,
     said.length > 1 && `The talk so far:\n${said.slice(1).map((l) => `${l.who === "you" ? "Person" : "You"}: ${l.text}`).join("\n")}`,

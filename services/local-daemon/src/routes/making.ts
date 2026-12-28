@@ -1,6 +1,6 @@
 import { SafeIdSchema } from "@zoawu/contracts";
 import type { Makings } from "../plan/making.js";
-import { toolOf } from "../plan/toolbox.js";
+import { toolOf, waitsFor } from "../plan/toolbox.js";
 import { sendJson } from "../server/http.js";
 import type { Route } from "./rooms.js";
 
@@ -16,9 +16,9 @@ export const makingRoute = (makings: Makings): Route => async (req, res, url) =>
     // The order for each tool is long, and nobody reads it here.
     sendJson(res, status, state && {
       now: state.now, problem: state.problem, title: state.title, said: state.said, mind: state.wish.mind.tool,
-      steps: state.steps.map(({ ask: _, takes: __, ...step }) => {
-        const { name, room, usual, minds = false } = toolOf(step.tool)!;
-        return { ...step, note: step.is === "works" ? makings.doing(projectId, step.id) : step.note, does: name, room, usual, minds };
+      steps: state.steps.map((whole) => {
+        const { ask: _, takes: __, ...step } = whole, { name, room, usual, minds = false } = toolOf(step.tool)!;
+        return { ...step, after: waitsFor(whole, state.steps), note: step.is === "works" ? makings.doing(projectId, step.id) : step.note, does: name, room, usual, minds };
       }),
     });
     return true;

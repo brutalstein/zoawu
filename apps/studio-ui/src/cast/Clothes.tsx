@@ -6,6 +6,7 @@ import { Group, Portrait, type PartProps } from "./CastParts";
 import { complain, menu, type Acts } from "../shared/Menu";
 import { Slider } from "../shared/parts";
 import { Sign } from "../shared/Sign";
+import { Loading } from "../shared/Wait";
 
 /** The clothes that the engine brings along. */
 const BROUGHT = "/MetaHumanCharacter/Optional/Clothing/";
@@ -203,7 +204,7 @@ export function ClothesPart(props: PartProps) {
                 {fab.problem}
               </p>
             )}
-            {fab?.looking && found.length === 0 && <div className="loading small" role="status" aria-label="Loading" />}
+            {fab?.looking && found.length === 0 && <Loading small what="Looks for clothes" />}
             {!fab?.looking && !none && found.length === 0 && !wardrobe?.found?.more && <p className="hint">Nothing free by that name. Try one word, in English.</p>}
             <ul className="cards" aria-busy={fab?.looking}>
               {found.map((card) => (

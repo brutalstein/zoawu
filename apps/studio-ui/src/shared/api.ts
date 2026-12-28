@@ -112,6 +112,8 @@ export interface Sketch {
   by: string;
   waits: boolean;
   since?: number;
+  /** Seconds that it takes as a rule. */
+  usual?: number;
   /** Which go of how many. */
   go?: [number, number];
   problem?: string;
@@ -511,6 +513,8 @@ export interface TalkState {
   now: "reads" | "thinks" | null;
   since: number;
   problem: string | null;
+  /** Nothing more is asked. */
+  enough: boolean;
   wish: { ask: string; mind: Drawer };
   said: Array<{ at: number; who: "you" | "zoawu"; text: string; papers?: string[] }>;
   asks: Array<{ ask: string; options: Array<{ text: string; example?: TalkExample }> }>;
@@ -524,7 +528,7 @@ export interface MakingState {
   mind: string;
   said: string[];
   steps: Array<{
-    id: string; tool: string; of: string; name: string; why: string; does: string;
+    id: string; /** Those that have to be done first. */ after: string[]; tool: string; of: string; name: string; why: string; does: string;
     room: "game" | "world" | "cast" | "film" | "play" | "create" | "pipeline";
     is: "waits" | "works" | "done" | "failed" | "left";
     /** Its room shows it while it is made as well. */
