@@ -112,7 +112,7 @@ export interface Mind {
   /** Is the owner signed in with a subscription? Reads the program's own answer, never its keys. */
   signedIn(call: { exe: string; args: string[] }): Promise<{ yes: boolean; plan?: string }>;
   /** What to call it with. The question comes in on standard input; `folder` is empty and only for this call. */
-  args(ask: { schema: string; schemaFile: string; answerFile: string; /** Little thought beforehand: somebody is watching. */ quick?: boolean | undefined; /** JPEG files that belong to the question. */ pictures?: readonly string[] }): string[];
+  args(ask: { schema: string; schemaFile: string; answerFile: string; /** One of its models by name; else the one that the program itself takes. */ model?: string | undefined; /** Little thought beforehand: somebody is watching. */ quick?: boolean | undefined; /** JPEG files that belong to the question. */ pictures?: readonly string[] }): string[];
   /** What goes in on standard input when there are pictures, for a program that takes them there. Else it is the question alone. */
   input?(prompt: string, pictures: readonly Buffer[]): string;
   /** Its answer as JSON text, from what it printed or wrote. */
@@ -137,7 +137,7 @@ export const MINDS: Mind[] = [
       const plan = typeof status?.subscriptionType === "string" ? status.subscriptionType.trim() : "";
       return { yes: Boolean(status?.loggedIn && plan), ...(plan && { plan }) };
     },
-    args: ({ schema, quick, pictures }) => ["-p", ...(quick ? ["--effort", "low"] : []), ...(pictures?.length ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--json-schema", schema, "--tools", "", "--setting-sources", "", "--no-session-persistence", "--system-prompt", "You plan games. Answer only with the structure asked for."],
+    args: ({ schema, model, quick, pictures }) => ["-p", ...(model ? ["--model", model] : []), ...(quick ? ["--effort", "low"] : []), ...(pictures?.length ? ["--input-format", "stream-json"] : []), "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--json-schema", schema, "--tools", "", "--setting-sources", "", "--no-session-persistence", "--system-prompt", "You plan games. Answer only with the structure asked for."],
     input: (prompt, pictures) => `${JSON.stringify({ type: "user", message: { role: "user", content: [...pictures.map((p) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: p.toString("base64") } })), { type: "text", text: prompt }] } })}\n`,
     answer: (printed) => {
       const reply = parsed(printed.trimEnd().split("\n").findLast((line) => line.includes('"type":"result"')) ?? "") as { is_error?: boolean; structured_output?: unknown; result?: string } | undefined;
@@ -161,7 +161,8 @@ export const MINDS: Mind[] = [
       const { out, err } = await run(call, ["login", "status"], { env: withoutPaidKeys() });
       return { yes: /logged in using chatgpt/i.test(out + err), plan: "ChatGPT" };
     },
-    args: ({ schemaFile, answerFile, quick, pictures = [] }) => ["exec", ...pictures.map((p) => `--image=${p}`), ...(quick ? ["-c", "model_reasoning_effort=low"] : []), "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--json", "--output-schema", schemaFile, "-o", answerFile, "-"],
+    // Some of its models think little unless they are told to.
+    args: ({ schemaFile, answerFile, model, quick, pictures = [] }) => ["exec", ...pictures.map((p) => `--image=${p}`), ...(model ? ["-m", model] : []), "-c", `model_reasoning_effort=${quick ? "low" : "medium"}`, "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--json", "--output-schema", schemaFile, "-o", answerFile, "-"],
     answer: (_printed, written) => written,
     used: (printed) => {
       const turns = printed.split("\n").flatMap((line) => (line.includes('"turn.completed"') ? [(parsed(line) as { usage?: Record<string, unknown> } | undefined)?.usage] : []));

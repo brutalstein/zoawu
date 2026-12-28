@@ -46,13 +46,13 @@ export function onlyGiven(answer: unknown, ...schemas: unknown[]): unknown {
 }
 
 /** Asks one program one question. Tests answer in its place. */
-export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; used?: ((tokens: TokenUse) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
+export type AskMind = (mind: Mind, prompt: string, schema: unknown, listener?: { heard?: ((soFar: string) => void) | undefined; used?: ((tokens: TokenUse) => void) | undefined; signal?: AbortSignal | undefined; quick?: boolean | undefined; model?: string | undefined; pictures?: readonly Buffer[] | undefined }) => Promise<string>;
 
 /** The whole script of a long game takes the best of them more than a quarter of an hour of thought alone. */
 const LONGEST_MS = 60 * 60_000;
 
 /** The program runs in an empty folder of its own, so it sees nothing of the computer but the question. */
-export const askMind: AskMind = async (mind, prompt, schema, { heard, used, signal, quick, pictures = [] } = {}) => {
+export const askMind: AskMind = async (mind, prompt, schema, { heard, used, signal, quick, model, pictures = [] } = {}) => {
   const call = launch(mind.program, mind.script);
   if (!call) throw new ProviderAdapterError("permanent", `${mind.tool} is not installed on this computer.`);
   if (!(await mind.signedIn(call)).yes) {
@@ -60,7 +60,7 @@ export const askMind: AskMind = async (mind, prompt, schema, { heard, used, sign
   }
   const folder = mkdtempSync(path.join(os.tmpdir(), "zoawu-mind-"));
   try {
-    const ask = { schema: JSON.stringify(mind.wantsAll ? allAsked(schema) : schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick, pictures: pictures.map((_, i) => path.join(folder, `picture-${i + 1}.jpg`)) };
+    const ask = { schema: JSON.stringify(mind.wantsAll ? allAsked(schema) : schema), schemaFile: path.join(folder, "schema.json"), answerFile: path.join(folder, "answer.json"), quick, model, pictures: pictures.map((_, i) => path.join(folder, `picture-${i + 1}.jpg`)) };
     writeFileSync(ask.schemaFile, ask.schema);
     pictures.forEach((bytes, i) => writeFileSync(ask.pictures[i]!, bytes));
     let [rest, soFar] = ["", ""];
@@ -142,7 +142,7 @@ export class MindProvider implements ProviderAdapter {
   }
 
   async submit(req: ProviderSubmitRequest): Promise<ProviderJobHandle> {
-    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, used: req.used, signal: req.signal, quick: req.quick, pictures: req.pictures });
+    const response = await this.ask(this.mind, String(req.params.prompt ?? ""), req.params.schema, { heard: req.heard, used: req.used, signal: req.signal, quick: req.quick, model: typeof req.params.model === "string" ? req.params.model : undefined, pictures: req.pictures });
     const providerJobId = `${this.mind.tool}_${randomUUID().slice(0, 8)}`;
     this.answers.set(providerJobId, Buffer.from(JSON.stringify({ response })));
     return { providerJobId, status: "succeeded", actualMicros: 0 };

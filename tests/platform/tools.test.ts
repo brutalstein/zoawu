@@ -81,6 +81,10 @@ describe("tool set", () => {
     expect(claude!.args({ ...ask, pictures: ["p.jpg"] })).toContain("--input-format");
     expect(JSON.parse(claude!.input!("What is it?", [Buffer.from("x")])).message.content).toMatchObject([{ type: "image", source: { data: "eA==" } }, { text: "What is it?" }]);
     expect(codex!.args({ ...ask, pictures: ["p.jpg"] })).toContain("--image=p.jpg");
+    expect(claude!.args({ ...ask, model: "one" }).join(" ")).toContain("--model one");
+    expect(codex!.args({ ...ask, model: "one" }).join(" ")).toContain("-m one -c model_reasoning_effort=medium");
+    expect(codex!.args({ ...ask, quick: true }).join(" ")).toContain("model_reasoning_effort=low");
+    expect([...claude!.args(ask), ...codex!.args(ask)]).not.toContain("-m");
   });
 });
 
