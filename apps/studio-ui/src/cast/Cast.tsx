@@ -59,6 +59,7 @@ import { Tabs } from "../shared/Tabs";
 import { useRoom, Workspace } from "../shared/Workspace";
 import { Sign } from "../shared/Sign";
 import { askOf, nameOfTool, Say, useMind, useWords, type Mind, type Words } from "../shared/words";
+import { drawingWait, Loading, Wait, type Waited } from "../shared/Wait";
 
 const PARTS = [
   ["face", "Face", Smiley, FacePart],
@@ -110,7 +111,7 @@ export function Cast(props: CastProps) {
   const load = () => castApi.list(props.projectId).then(setList, (error: Error) => props.notify(error.message));
   useEffect(() => void load(), [props.projectId]);
 
-  if (!list) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!list) return <Loading what="Opens the people of your game" />;
   const id = (list.people.find((p) => p.id === chosen) ?? list.people.find((p) => p.open) ?? list.people[0])?.id;
   const choose = (next: string) => {
     localStorage.setItem(`zoawu.cast.${props.projectId}`, next);
@@ -243,7 +244,7 @@ function Person(props: CastProps & {
     if (live && wanted) void cast.look?.(JSON.parse(wanted));
   }, [live, wanted]);
 
-  if (!recipe || !eyeline) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!recipe || !eyeline) return <Loading what="Opens this person" />;
 
   const shot = recipe.shots.find((s) => s.name === take);
   const showPart = (next: PartId) => {
@@ -532,13 +533,13 @@ function Stage(props: {
   const drawing = atWork(state?.drawing);
   const said = state?.drawing?.said;
   const hush = () => cast.after(() => castApi.hush(props.projectId, props.id));
-  const says =
-    drawing ? `${nameOfTool(words.minds, state!.drawing!.by)} ${state!.drawing!.waits ? `works on ${props.id} after the ones before` : `is working on ${props.id}. Go on meanwhile`}`
-    : state?.recording ? (state.recording_waits ? "The recording waits until the computer is done with something else" : "Recording the line")
-    : status === "opening" ? "Opening Unreal in the background. This takes about a minute"
-    : status === "closing" ? `Putting ${props.id} away`
-    : status === "working" ? (live?.of && making ? `Filming ${state?.part}: picture ${live.of[0]} of ${live.of[1]}` : (WORK[state?.part ?? ""] ?? `Photographing ${state?.part ?? ""}`))
-    : state?.coming?.length ? "Finer skin is on its way. Go on meanwhile"
+  const says: Waited | undefined =
+    drawing ? drawingWait(state!.drawing!, `${nameOfTool(words.minds, state!.drawing!.by)} works on ${props.id}`)
+    : state?.recording ? (state.recording_waits ? { what: "The recording waits its turn", note: "The computer does something else first" } : { what: "Records the line", usual: 30 })
+    : status === "opening" ? { what: "Opens Unreal in the background", usual: 60, note: `Then ${props.id} comes to the stage` }
+    : status === "closing" ? { what: `Puts ${props.id} away`, usual: 10 }
+    : status === "working" ? (live?.of && making ? { what: `Films ${state?.part}`, of: live.of, note: `Picture ${live.of[0]} of ${live.of[1]}` } : { what: WORK[state?.part ?? ""] ?? `Photographs ${state?.part ?? ""}`, usual: 30 })
+    : state?.coming?.length ? { what: "Finer skin is on its way", note: "You can go on meanwhile" }
     : undefined;
   const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : (state?.problem ?? state?.drawing?.problem);
   const framing = FRAMINGS.find(([, , f]) => Math.abs(f.tall - eyeline.tall) < 0.5 && Math.abs(f.aim - eyeline.aim) < 0.5)?.[0] ?? heading ?? "";
@@ -587,7 +588,7 @@ function Stage(props: {
       <Island busy={says !== undefined} tone={failure && !says ? "bad" : undefined}>
         {(says || failure || said) && (
           <>
-            <span>{says ?? failure ?? said}</span>
+            {says ? <Wait {...says} /> : <span>{failure ?? said}</span>}
             {drawing && (
               <button type="button" className="btn" onClick={() => void hush()}>
                 <Stop aria-hidden weight="fill" /> Stop

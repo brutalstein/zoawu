@@ -8,9 +8,11 @@ import { handOver, type Paper } from "../shared/papers";
 import { usePicture } from "../shared/useRecipe";
 import { nameOfTool, useWords, type askOf, type Mind } from "../shared/words";
 import { Building } from "../shared/Building";
+import type { Step } from "../shared/howfar";
 import { Workspace } from "../shared/Workspace";
 import { Chat, type ChatAbout } from "./Chat";
 import { STEPS, time, USUAL } from "./steps";
+import { Loading } from "../shared/Wait";
 
 const MISSION: ChatAbout = {
   labels: Object.fromEntries(STEPS.map(([step, label]) => [step, label])),
@@ -68,8 +70,7 @@ export function Play(props: PlayProps) {
       () => playApi.list(projectId),
       (all) => {
         setMissions(all);
-        const asking = (m: (typeof all)[number]) => "asks" in m && Array.isArray(m.asks) && m.asks.length > 0;
-        setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now || asking(m)) ?? all[0])?.id ?? "mission");
+        setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now) ?? all[0])?.id ?? "mission");
       },
       LOOK_MS,
       say,
@@ -123,7 +124,7 @@ export function Play(props: PlayProps) {
   const hasPlan = planned || Boolean(plan) || missions.some((m) => m.id === id && m.people > 0);
   const words = useWords({ ...props, work: async (ask, mind, papers) => {
     // A change of one that is there says what it wants.
-    if (!hasPlan && !now && !state?.wish) return props.talkFirst(missions.length ? `One more mission for this game: ${ask}` : ask, mind, papers);
+    if (!hasPlan && !now) return props.talkFirst(missions.some((m) => m.id !== id) ? `One more mission for this game: ${ask}` : ask, mind, papers);
     const names = await handOver((name, data) => playApi.bring(projectId, id!, name, data), papers);
     const next = await playApi.make(projectId, id!, { ask, ...mind, ...(names.length > 0 && { papers: names }) });
     if (selected.current === id) {
@@ -163,9 +164,12 @@ export function Play(props: PlayProps) {
   const shown = held && pictures.includes(held) ? held : pictures.at(-1);
   const picture = usePicture(useCallback((name: string) => playApi.picture(projectId, id!, name), [projectId, id]), `play/${id}`, shown);
 
-  if (!id || !state) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!id || !state) return <Loading what="Opens the mission" />;
   const won = !now && !state.problem && state.went.some((w) => w.step === "test");
   const begun = Boolean(now || state.went.length || state.problem);
+  const at = STEPS.findIndex(([step]) => step === now), card = state.talk?.findLast((s) => s.who === "tool");
+  // The build for others is only made when somebody asks for it.
+  const steps: Step[] = STEPS.filter(([step]) => step !== "pack" || now === "pack").map(([id, label]) => ({ id, label, usual: USUAL[id], is: id === now ? "now" : state.went.some((w) => w.step === id) ? "done" : "later", note: id === now ? state.doing : undefined, since: card?.at }));
   const chat = (
     <Chat
       key={id}
@@ -174,27 +178,23 @@ export function Play(props: PlayProps) {
       words={words}
       tokens={props.tokens}
       brief={missions.length ? null : props.brief}
+      steps={shown ? steps : undefined}
       pending={pending}
       ready={won}
-      answer={(answers) => void act(() => playApi.make(projectId, id, { answers }))}
       start={() => void act(() => playApi.start(projectId, id), START_COOLDOWN_MS)}
       stop={() => void act(() => playApi.stop(projectId, id))}
       again={() => void act(() => {
-        const lastTool = state.talk?.findLast((s) => s.who === "tool");
-        if (!planned && state.wish && (lastTool?.step === "ask" || lastTool?.step === "papers") && lastTool.ok !== true) return playApi.askAgain(projectId, id);
         const stuck = STEPS.find(([s]) => !state.went.some((w) => w.step === s) && (s !== "plan" || state.wish))?.[0];
         return playApi.make(projectId, id, { from: stuck ?? "place" });
       })}
     />
   );
 
-  const at = STEPS.findIndex(([step]) => step === now), card = state.talk?.findLast((s) => s.who === "tool");
-  // The build for others is only made when somebody asks for it.
   const building = at >= 0 && !shown && (
     <Building
       title={plan?.title ?? props.name}
       by={now === "plan" ? nameOfTool(props.minds, state.wish?.mind.tool ?? "") : undefined}
-      steps={STEPS.filter(([step]) => step !== "pack" || now === "pack").map(([id, label]) => ({ id, label, usual: USUAL[id], is: id === now ? "now" : state.went.some((w) => w.step === id) ? "done" : "later", note: id === now ? state.doing : undefined, since: card?.at }))}
+      steps={steps}
       lines={card?.lines ?? []}
       stop={() => void act(() => playApi.stop(projectId, id))}
     />
@@ -206,7 +206,7 @@ export function Play(props: PlayProps) {
       <div className="page play-first">
         {building}
         {chat}
-        {other && !begun && !state.asks && (
+        {other && !begun && (
           <button type="button" className="btn" onClick={() => choose(other.id)}>
             Back to {other.title}
           </button>

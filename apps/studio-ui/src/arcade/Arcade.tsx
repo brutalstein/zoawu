@@ -10,8 +10,10 @@ import { Segments, Slider } from "../shared/parts";
 import { latest, usePicture } from "../shared/useRecipe";
 import { askOf, nameOfTool, useWords, type Mind } from "../shared/words";
 import { Building } from "../shared/Building";
+import type { Step } from "../shared/howfar";
 import type { Paper } from "../shared/papers";
 import { Workspace } from "../shared/Workspace";
+import { Loading } from "../shared/Wait";
 
 const LOOK_MS = 1200;
 const STEPS = [["write", "Game"], ["try", "Play test"], ["look", "Polish"], ["export", "Files"]] as const;
@@ -193,7 +195,7 @@ export function Arcade(props: ArcadeProps) {
   const words = useWords({
     ...props,
     work: async (ask, mind, papers) => {
-      if (!design && !state?.wish) return props.talkFirst(ask, mind, papers);
+      if (!design && !now) return props.talkFirst(ask, mind, papers);
       const names = await handOver((name, data) => arcadeApi.bring(projectId, name, data), papers);
       take(await arcadeApi.wish(projectId, { ask, ...mind, ...(names.length > 0 && { papers: names }) }));
     },
@@ -202,8 +204,10 @@ export function Arcade(props: ArcadeProps) {
   const shot = state?.pictures.find((name) => /^phone-[234]-play/.test(name)) ?? state?.pictures[0];
   const picture = usePicture(useCallback((name: string) => arcadeApi.picture(projectId, name), [projectId]), `arcade/${version}`, page ? undefined : shot);
 
-  if (!state) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!state) return <Loading what="Opens your game" />;
   const holds = !now && !state.problem && state.went.some((w) => w.step === "try");
+  const at = STEPS.findIndex(([step]) => step === now), card = state.talk?.findLast((s) => s.who === "tool");
+  const steps: Step[] = now === "sounds" ? [{ id: now, label: "Makes the sounds of the game", usual: 120, is: "now", since: card?.at }] : STEPS.map(([id], i) => ({ id, label: DOES[id], usual: USUAL[id], is: i < at ? "done" : i === at ? "now" : "later", since: card?.at }));
   const chat = (
     <Chat
       about={ABOUT}
@@ -212,23 +216,22 @@ export function Arcade(props: ArcadeProps) {
       words={words}
       tokens={props.tokens}
       brief={state.wish ? null : props.brief}
+      steps={design ? steps : undefined}
       pending={pending}
       ready={holds}
-      answer={(answers) => void act(() => arcadeApi.make(projectId, { answers }))}
       start={() => { frame.current?.focus(); frame.current?.contentWindow?.focus(); }}
       stop={() => void act(() => arcadeApi.stop(projectId))}
       again={() => void act(() => arcadeApi.make(projectId, {}))}
     />
   );
   if (!design || !shown) {
-    const at = STEPS.findIndex(([step]) => step === now), card = state.talk?.findLast((s) => s.who === "tool");
     return (
       <div className="page play-first">
         {at >= 0 && (
           <Building
             title={props.name}
             by={nameOfTool(props.minds, state.wish?.mind.tool ?? "")}
-            steps={STEPS.map(([id], i) => ({ id, label: DOES[id], usual: USUAL[id], is: i < at ? "done" : i === at ? "now" : "later", since: card?.at }))}
+            steps={steps}
             lines={card?.lines ?? []}
             stop={() => void act(() => arcadeApi.stop(projectId))}
           />

@@ -8,7 +8,7 @@ import type { Browser } from "playwright-core";
 import { ArcadeDesignSchema, ArcadeEvidenceSchema } from "@zoawu/contracts";
 import { MemorySecretVault, SafePathBroker, type RunEnd, type SecretVault, type ZoawuEngine } from "@zoawu/core";
 import { arcadeRuntime, packageOf, webGame } from "@zoawu/engine-adapters";
-import { Arcade, LIGHT_QUESTIONS, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
+import { Arcade, type ArcadeHands } from "../../services/local-daemon/src/arcade/arcade.js";
 import { Line } from "../../services/local-daemon/src/runtime/line.js";
 import { recipeId, RECIPES } from "../../services/local-daemon/src/arcade/recipes.js";
 import { bestAt, judged, tryArcade, type ArcadeTrial, type Idle, type Played } from "../../services/local-daemon/src/arcade/tester.js";
@@ -93,7 +93,6 @@ function make(hands: Partial<ArcadeHands> = {}, vault: SecretVault = new MemoryS
     endRun: (task: string, end: RunEnd) => void runs.push([task, end.state, end.by]),
   } as unknown as ZoawuEngine;
   const all = {
-    ask: vi.fn(async () => LIGHT_QUESTIONS.slice(0, 1)),
     read: vi.fn(async () => "notes"),
     write: vi.fn(async () => game),
     change: vi.fn(async (_: unknown, old: ArcadeGame) => old),
@@ -169,19 +168,16 @@ describe("the way of a light game", () => {
     expect(await webGame(look, FLAT, home, takes)).not.toContain("window.TAKES=");
   });
 
-  it("asks first, then writes, plays, looks and packs, and tells all of it", async () => {
+  it("writes, plays, looks and packs, and tells all of it", async () => {
     const { arcade, hands, runs } = make();
     arcade.hear("p", { ask: "A jumper", mind });
     await arcade.wish("p", { ask: "A jumper", mind });
-    expect(arcade.state("p")).toMatchObject({ now: null, problem: null, asks: [{ ask: LIGHT_QUESTIONS[0]!.ask }], files: [] });
-    await arcade.answered("p", [{ ask: LIGHT_QUESTIONS[0]!.ask, answer: "Level by level" }]);
-    expect(hands.write.mock.calls[0]).toMatchObject([{ ask: expect.stringContaining("Level by level") }, {}]);
+    expect(hands.write.mock.calls[0]).toMatchObject([{ ask: "A jumper" }, {}]);
     const state = arcade.state("p");
     expect(state.went.map((w) => w.step)).toEqual(["write", "try", "look", "export"]);
     expect(runs).toEqual([["arcade.write", "SUCCEEDED", mind.tool], ["arcade.try", "SUCCEEDED", "zoawu"], ["arcade.look", "SUCCEEDED", mind.tool], ["arcade.export", "SUCCEEDED", "zoawu"]]);
     expect(state).toMatchObject({ now: null, problem: null, design: { title: "Sky Hop" }, files: [{ kind: "html", name: "sky-hop.html" }] });
-    expect(state.asks).toBeUndefined();
-    expect(state.talk!.filter((s) => s.who === "tool").map((s) => s.who === "tool" && [s.step, s.ok])).toEqual([["ask", true], ["write", true], ["try", true], ["look", true], ["export", true]]);
+    expect(state.talk!.filter((s) => s.who === "tool").map((s) => s.who === "tool" && [s.step, s.ok])).toEqual([["write", true], ["try", true], ["look", true], ["export", true]]);
     expect(state.went.at(-1)!.said).toContain("Android SDK");
     // The look is given what a player sees, not the title alone.
     expect(hands.change.mock.calls[0]).toHaveLength(5);
@@ -195,7 +191,6 @@ describe("the way of a light game", () => {
     const further = "computer-6-play-level-8";
     const { arcade, hands } = make({ play: vi.fn(async () => ({ ...holds, pictures: [...holds.pictures, { name: further, jpeg: Buffer.from([8]) }] })) });
     await arcade.wish("p", { ask: "A frog that jumps", mind });
-    await arcade.answered("p", []);
     expect(arcade.pictures("p")).toContain(`${further}.jpg`);
     expect(arcade.picture("p", `${further}.jpg`).bytes).toEqual(Buffer.from([8]));
     expect(hands.change.mock.calls[0]![2]).toContain(further);
@@ -204,7 +199,7 @@ describe("the way of a light game", () => {
   it("keeps which skills went into a game, and puts faults right without them", async () => {
     let on = SKILLS.slice(0, 2), tries = 0;
     const { arcade, hands } = make({
-      ask: vi.fn(async () => []), skills: () => on, play: vi.fn(async () => (++tries === 1 ? breaks("On a phone: it fell") : holds)),
+      skills: () => on, play: vi.fn(async () => (++tries === 1 ? breaks("On a phone: it fell") : holds)),
       change: vi.fn<ArcadeHands["change"]>(async (_, old, why) => (/it fell|bigger/.test(why) ? say(why.slice(-9)) : old)),
     });
     await arcade.wish("p", { ask: "A jumper", mind });
@@ -223,7 +218,7 @@ describe("the way of a light game", () => {
 
   it("has faults put right until it holds, and says so when it does not", async () => {
     let tries = 0;
-    const { arcade, hands } = make({ ask: vi.fn(async () => []), play: vi.fn(async () => (++tries < 3 ? breaks("On a phone: it fell") : holds)), change: vi.fn<ArcadeHands["change"]>(async (_, old, why) => why.includes("it fell") ? say(`${tries}`) : old) });
+    const { arcade, hands } = make({ play: vi.fn(async () => (++tries < 3 ? breaks("On a phone: it fell") : holds)), change: vi.fn<ArcadeHands["change"]>(async (_, old, why) => why.includes("it fell") ? say(`${tries}`) : old) });
     await arcade.wish("p", { ask: "A jumper", mind });
     expect(arcade.state("p").problem).toBeNull();
     expect(hands.change.mock.calls[0]![2]).toContain("it fell");
@@ -248,29 +243,27 @@ describe("the way of a light game", () => {
 
   it("gives up a finer look that does not hold, never the game that did", async () => {
     let tries = 0;
-    const { arcade } = make({ ask: vi.fn(async () => []), play: vi.fn(async () => (++tries === 1 ? holds : breaks("worse"))), change: vi.fn(async () => say("finer")) });
+    const { arcade } = make({ play: vi.fn(async () => (++tries === 1 ? holds : breaks("worse"))), change: vi.fn(async () => say("finer")) });
     await arcade.wish("p", { ask: "A jumper", mind });
     expect(arcade.state("p").problem).toBeNull();
     expect(readFileSync(path.join(root, "arcade", "game.js"), "utf8")).toBe(FLAT);
     expect(arcade.state("p").files).toHaveLength(1);
   });
 
-  it("goes on when nobody can look at pictures, and with plain questions when nobody can ask", async () => {
-    const { arcade } = make({ ask: vi.fn(async () => Promise.reject(new Error("quota"))), change: vi.fn(async () => Promise.reject(new Error("no eyes"))) });
+  it("goes on when nobody can look at pictures", async () => {
+    const { arcade } = make({ change: vi.fn(async () => Promise.reject(new Error("no eyes"))) });
     await arcade.wish("p", { ask: "A jumper", mind });
-    expect(arcade.state("p").asks).toEqual(LIGHT_QUESTIONS);
-    await arcade.answered("p", []);
     expect(arcade.state("p")).toMatchObject({ problem: null, went: [{}, {}, { said: expect.stringContaining("no eyes") }, {}] });
   });
 
   it("does what was said meanwhile right after, as a change of the game", async () => {
     let go!: () => void;
-    const { arcade, hands } = make({ ask: vi.fn(async () => []), write: vi.fn(() => new Promise<ArcadeGame>((done) => (go = () => done(game)))) });
+    const { arcade, hands } = make({ write: vi.fn(() => new Promise<ArcadeGame>((done) => (go = () => done(game)))) });
     const first = arcade.wish("p", { ask: "A jumper", mind });
     await vi.waitFor(() => expect(go).toBeDefined());
     await arcade.wish("p", { ask: "Make it blue", mind });
     await arcade.wish("p", { ask: "And faster", mind });
-    await expect(arcade.answered("p", [])).rejects.toThrow("being made already");
+    await expect(arcade.again("p")).rejects.toThrow("being made already");
     go();
     await first;
     expect(hands.write).toHaveBeenCalledTimes(1);
@@ -281,7 +274,7 @@ describe("the way of a light game", () => {
   it("shows a pointed place to whoever changes the game, also at a second try, and never writes it anew", async () => {
     const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]);
     let quota = true;
-    const { arcade, hands } = make({ ask: vi.fn(async () => []), change: vi.fn(async (_: unknown, old: ArcadeGame, why: string) => { if (why.includes("bigger") && quota) throw new Error("quota"); return old; }) });
+    const { arcade, hands } = make({ change: vi.fn(async (_: unknown, old: ArcadeGame, why: string) => { if (why.includes("bigger") && quota) throw new Error("quota"); return old; }) });
     await arcade.wish("p", { ask: "A jumper", mind });
     const names = [arcade.bring("p", "here.jpg", JPEG), arcade.bring("p", "rules.txt", Buffer.from("Slow"))];
     await arcade.wish("p", { ask: "Make it bigger", mind, papers: names });
@@ -343,7 +336,7 @@ describe("the way of a light game", () => {
 
   it("stops at a word, keeps what there is, and goes on from there", async () => {
     let playing = false;
-    const { arcade, hands } = make({ ask: vi.fn(async () => []), play: vi.fn((_: string, __: unknown, signal: AbortSignal) => new Promise<ArcadeTrial>((_, no) => ((playing = true), signal.addEventListener("abort", () => no(signal.reason))))) });
+    const { arcade, hands } = make({ play: vi.fn((_: string, __: unknown, signal: AbortSignal) => new Promise<ArcadeTrial>((_, no) => ((playing = true), signal.addEventListener("abort", () => no(signal.reason))))) });
     const work = arcade.wish("p", { ask: "A jumper", mind });
     await vi.waitFor(() => expect(playing).toBe(true));
     await arcade.stop("p");
@@ -509,7 +502,6 @@ describe("the way of a light game", () => {
   it("goes on with the game when a file beside it cannot be read any more", async () => {
     const { arcade } = make();
     await arcade.wish("p", { ask: "A frog that jumps", mind });
-    await arcade.answered("p", []);
     const at = path.join(root, "arcade");
     const { design: made } = arcade.state("p");
     expect(made).toBeDefined();
@@ -524,14 +516,12 @@ describe("the way of a light game", () => {
   it("stays open and says so when nothing of the game can be read any more", async () => {
     const { arcade } = make();
     await arcade.wish("p", { ask: "A frog that jumps", mind });
-    await arcade.answered("p", []);
     for (const file of ["game.json", "design.json"]) writeFileSync(path.join(root, "arcade", file), "{");
     writeFileSync(path.join(root, "arcade", "state.json"), JSON.stringify({ state: {}, version: 3 }));
     const { arcade: again } = make();
     expect(again.state("p")).toMatchObject({ design: undefined, files: [], problem: expect.stringContaining("makes a new game in their place") });
     await expect(again.page("p")).rejects.toThrow("no game here yet");
     await again.wish("p", { ask: "A frog that jumps", mind });
-    await again.answered("p", []);
     expect(again.state("p")).toMatchObject({ problem: null, design: { title: "Sky Hop" } });
   });
 
@@ -603,7 +593,6 @@ describe("the way of a light game", () => {
   it("blocks concurrent hand tuning and runs a wish queued during tune on the tuned design", async () => {
     let seenMain: string | undefined;
     const { arcade } = make({
-      ask: vi.fn(async () => []),
       change: vi.fn(async (_: unknown, old: ArcadeGame, why: string) => {
         if (why.includes("Make it faster")) seenMain = old.design.colors.main;
         return old;
@@ -626,21 +615,8 @@ describe("the way of a light game", () => {
     expect(arcade.state("p").design?.music.bpm).toBe(originalBpm);
   });
 
-  it("keeps interrupted tool cards, joins wishes queued during ask, and resumes interrupted sounds after a restart", async () => {
-    // A wish queued during ask joins the first draft, even when there are no questions.
-    const askGate = Promise.withResolvers<typeof LIGHT_QUESTIONS>();
-    const first = make({ ask: vi.fn(() => askGate.promise), write: vi.fn(async () => game) });
-    const pendingAsk = first.arcade.wish("p", { ask: "A jumper", mind });
-    await vi.waitFor(() => expect(first.hands.ask).toHaveBeenCalledTimes(1));
-    // The started ask card is already persisted on disk in case the daemon stops mid-step.
-    const midDisk = JSON.parse(readFileSync(path.join(root, "arcade", "state.json"), "utf8")) as { state: { talk?: Array<{ who: string; step?: string; ok?: boolean }> } };
-    expect(midDisk.state.talk?.at(-1)).toMatchObject({ who: "tool", step: "ask" });
-    expect(midDisk.state.talk?.at(-1)?.ok).toBeUndefined();
-    await first.arcade.wish("p", { ask: "With clouds", mind });
-    askGate.resolve([]);
-    await pendingAsk;
-    expect(first.hands.write.mock.calls[0]?.[0].ask).toContain("A jumper");
-    expect(first.hands.write.mock.calls[0]?.[0].ask).toContain("With clouds");
+  it("keeps interrupted tool cards, and resumes interrupted sounds after a restart", async () => {
+    await make().arcade.wish("p", { ask: "A jumper", mind });
 
     // After a daemon restart, an unfinished card shows where work stopped.
     const interruptedCard = { at: Date.now(), who: "tool", step: "sounds", tool: "Sound effects", command: "makes the game's own sounds", lines: ["0 of 1 sounds"] };

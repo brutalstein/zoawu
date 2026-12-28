@@ -17,8 +17,8 @@ describe("what is drawn from words", () => {
     const easel = new Easel();
     const ends: Array<() => void> = [];
     const work = () => new Promise<string>((done) => ends.push(() => done("done")));
-    for (const key of ["a", "b", "c"]) easel.begin(key, "claude", work);
-    expect(easel.of("b")).toMatchObject({ by: "claude", waits: false });
+    for (const key of ["a", "b", "c"]) easel.begin(key, "claude", work, 90);
+    expect(easel.of("b")).toMatchObject({ by: "claude", waits: false, usual: 90 });
     expect(easel.of("c")).toMatchObject({ waits: true });
     ends[0]!();
     await soon();

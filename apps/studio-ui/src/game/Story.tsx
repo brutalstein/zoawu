@@ -13,6 +13,7 @@ import { usePicture, useRecipe } from "../shared/useRecipe";
 import { askOf, nameOfTool, Say, useWords, type Mind } from "../shared/words";
 import { Missions } from "../play/Missions";
 import { Workspace } from "../shared/Workspace";
+import { Loading, Wait } from "../shared/Wait";
 
 interface StoryProps {
   projectId: string;
@@ -61,7 +62,7 @@ export function Story(props: StoryProps) {
       return undefined;
     },
   });
-  if (!state) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!state) return <Loading what="Opens the story" />;
 
   const telling = atWork(state.telling);
   const teller = nameOfTool(props.minds, state.telling?.by ?? "");
@@ -148,7 +149,6 @@ export function Story(props: StoryProps) {
     onClick: () => setChosen({ kind, id }),
     ...menu(story[kind].find((x) => x.id === id)?.name ?? id, () => actsOf(kind, id)),
   });
-  const says = telling ? `${teller} is writing. Go on meanwhile` : undefined;
 
   return (
     <Workspace
@@ -229,10 +229,10 @@ export function Story(props: StoryProps) {
             </button>
           </div>
         </div>
-        <Island busy={telling} tone={state.telling?.problem ? "bad" : undefined}>
-          {(says ?? state.telling?.problem) && (
+        <Island busy={Boolean(telling)} tone={state.telling?.problem ? "bad" : undefined}>
+          {(telling || state.telling?.problem) && (
             <>
-              <span>{says ?? state.telling?.problem}</span>
+              {telling ? <Wait what={`${teller} writes the story`} since={state.telling?.since} usual={state.telling?.usual} note="You can go on meanwhile" /> : <span>{state.telling?.problem}</span>}
               <button type="button" className="btn" onClick={() => void desk.after(() => answer(storyApi.hush(projectId)))}>
                 {telling ? "Stop" : "Dismiss"}
               </button>

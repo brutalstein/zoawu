@@ -31,6 +31,7 @@ import { Segments, Slider, WARMTH } from "../shared/parts";
 import { ScriptEditor, ScriptPanel, type Selected } from "./Script";
 import { Workspace } from "../shared/Workspace";
 import { SignPicker } from "../shared/Sign";
+import { Wait } from "../shared/Wait";
 
 const SIDES = [6, 8, 10, 12, 14] as const;
 const PROP_KITS = ["supply_crate", "fuel_barrel", "valve_pipe", "power_terminal", "bulkhead_light"];
@@ -236,7 +237,7 @@ export function Game(props: {
           <button type="submit" form="brief" className={`btn big${idea ? "" : " primary"}`} disabled={busy !== undefined}>
             {busy === "reading" ? "Reading…" : idea ? "Plan again" : "Make a plan"}
           </button>
-          {idea && <p className="hint">Replaces your edits to the plan.</p>}
+          {busy === "reading" ? <Wait what="Reads your brief and writes the plan" usual={60} note="Then you see the plan and can change it" /> : idea && <p className="hint">Replaces your edits to the plan.</p>}
         </div>
     </>
   );

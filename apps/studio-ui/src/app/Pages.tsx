@@ -14,6 +14,7 @@ import { formatBytes, Frame, Island, latestRevisions, Recording, Segments, Thumb
 import { Missions } from "../play/Missions";
 import { timeline } from "./timeline";
 import { Workspace } from "../shared/Workspace";
+import { Wait } from "../shared/Wait";
 
 const STEP_NAMES: Record<string, string> = {
   "engine.prepare_project": "Game code",
@@ -553,7 +554,7 @@ export function Pipeline(props: {
         </Canvas>
         <Island busy={running} tone={!running && failed.length > 0 ? "bad" : undefined}>
           {running ? (
-            <span>{tasks.filter((t) => t.state === "RUNNING").map(stepName).join(", ")}</span>
+            <Wait what={tasks.filter((t) => t.state === "RUNNING").map(stepName).join(", ")} of={[tasks.filter((t) => t.state === "SUCCEEDED").length, tasks.length]} note={`${tasks.filter((t) => t.state === "SUCCEEDED").length} of ${tasks.length} steps are done`} />
           ) : (
             failed[0] && (
               <span>

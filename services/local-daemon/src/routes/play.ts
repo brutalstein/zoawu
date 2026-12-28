@@ -1,7 +1,6 @@
 import { CastIdSchema, SafeIdSchema, SitePlanSchema } from "@zoawu/contracts";
 import { OrchestratorError } from "@zoawu/core";
 import { z } from "zod";
-import { AnswersSchema } from "../play/talk.js";
 import { PLAY_STEPS, type Plays, type PlayStep, type Wish } from "../play/play.js";
 import { MAX_PAPER_BYTES, PapersSchema } from "../play/papers.js";
 import { briefOf, mindOf, readBytes, readJsonBody, sendFile, sendJson } from "../server/http.js";
@@ -13,7 +12,7 @@ export const wishOf = (body: Record<string, unknown>): Wish => ({ ask: briefOf({
 
 /**
  * `/v1/projects/<project>/play`: the missions, and a new one from a plan, or from a brief (`ask`) that is then made to the end.
- * `/v1/projects/<project>/play/<id>`: its plan and mission; `/state`, `/file/<way>/<picture>`, `/papers` (a file for the next wish), `/ask`, `/make`, `/back` (to the plan before), `/stop` and `/start` below it.
+ * `/v1/projects/<project>/play/<id>`: its plan and mission; `/state`, `/file/<way>/<picture>`, `/papers` (a file for the next wish), `/make`, `/back` (to the plan before), `/stop` and `/start` below it.
  */
 export const playRoute = (plays: Plays, inBackground: (projectId: string, work: Promise<unknown>) => void): Route => async (req, res, url) => {
   const [, projectId, id, action = "", file] = ADDRESS.exec(url.pathname) ?? [];
@@ -33,12 +32,8 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
       return inBackground(projectId, plays.make(projectId, id, "plan", wish));
     }
     if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
-    if (body.answers !== undefined) {
-      inBackground(projectId, plays.make(projectId, id, "plan", plays.answered(projectId, id, AnswersSchema.parse(body.answers))));
-    } else {
-      if (from !== "plan") plays.read(projectId, id);
-      inBackground(projectId, plays.make(projectId, id, from));
-    }
+    if (from !== "plan") plays.read(projectId, id);
+    inBackground(projectId, plays.make(projectId, id, from));
   };
   if (!id) {
     if (wish === "GET") return answer(200, plays.list(projectId));
@@ -62,17 +57,6 @@ export const playRoute = (plays: Plays, inBackground: (projectId: string, work: 
       const body = await readJsonBody(req);
       const { from } = z.object({ from: z.enum(PLAY_STEPS).optional() }).parse(body);
       make(id, body, from);
-      return answer(202, plays.state(projectId, id));
-    }
-    case "POST ask": {
-      const body = await readJsonBody(req);
-      if (plays.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
-      plays.notLeaving(projectId, id);
-      // Without words it goes on with the wish that stands already.
-      const wish = body.ask === undefined ? plays.state(projectId, id).wish : wishOf(body);
-      if (!wish) throw new OrchestratorError("PLAY_NO_WISH", "Nothing was asked for yet.");
-      if (body.ask !== undefined) plays.hear(projectId, id, wish.ask, wish.papers);
-      inBackground(projectId, plays.ask(projectId, id, wish));
       return answer(202, plays.state(projectId, id));
     }
     case "POST papers":

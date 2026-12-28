@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Story } from "@zoawu/contracts";
 import { ZoawuEngine } from "@zoawu/core";
-import { howFar, type Step } from "../../apps/studio-ui/src/shared/howfar.js";
+import { howFar, leftOf, sayLeft, type Step } from "../../apps/studio-ui/src/shared/howfar.js";
 import { whole } from "../../services/local-daemon/src/film/story.js";
 import { SaySchema, Talks, type TalkHands, type Turn } from "../../services/local-daemon/src/plan/talk.js";
 import type { PlanStep, Toolbox } from "../../services/local-daemon/src/plan/toolbox.js";
@@ -159,4 +159,16 @@ it("tells how far a game is, and never that it is done before it is", () => {
   expect(later).toEqual([...later].sort((a, b) => a - b));
   expect(later.at(-1)).toBeLessThan(25);
   expect(howFar([step("done", 100), step("done", 300)], 0)).toBe(99);
+});
+
+it("tells how long is left: what goes on together counts once, and a count tells its own pace", () => {
+  const step = (id: string, is: Step["is"], more: Partial<Step> = {}): Step => ({ id, label: "", is, usual: 300, since: is === "now" ? 0 : undefined, ...more });
+  const both = [step("a", "now"), step("b", "now"), step("c", "later", { after: ["a", "b"], usual: 120 })];
+  expect(leftOf(both, 0)).toBe(420);
+  expect(sayLeft(both, 0)).toBe("about 7 min left");
+  expect(leftOf([step("a", "now"), step("b", "later", { after: [] })], 60_000)).toBe(300);
+  expect(leftOf([step("a", "later", { after: ["b"] }), step("b", "later", { after: ["a"] })], 0)).toBeGreaterThan(0);
+  const counted = [step("a", "now", { part: 0.5 })];
+  expect([howFar(counted, 1_000_000), leftOf(counted, 1_000_000)]).toEqual([50, 1000]);
+  expect(sayLeft([step("a", "now")], 1_000_000)).toMatch(/longer than usual/);
 });

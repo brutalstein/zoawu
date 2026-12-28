@@ -7,6 +7,8 @@ export interface Sketch {
   waits: boolean;
   /** When it was begun. */
   since?: number;
+  /** Seconds that it takes as a rule. */
+  usual?: number;
   /** Which go of how many, for what is not drawn at once. */
   go?: [number, number];
   problem?: string;
@@ -24,9 +26,9 @@ export class Easel {
   private busy = 0;
 
   /** Nothing is begun twice at the same time. `work` answers with what there is to say about it. */
-  begin(key: string, by: string, work: (signal: AbortSignal, goes: (go: number, of: number) => void) => Promise<string | void>): void {
+  begin(key: string, by: string, work: (signal: AbortSignal, goes: (go: number, of: number) => void) => Promise<string | void>, usual?: number): void {
     if (this.works(key)) return;
-    const sketch: Sketch = { by, waits: true };
+    const sketch: Sketch = { by, waits: true, ...(usual && { usual }) };
     this.sketches.set(key, sketch);
     this.queue.push(async () => {
       if (this.sketches.get(key) !== sketch) return; // taken back while it waited

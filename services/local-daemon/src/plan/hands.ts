@@ -170,7 +170,7 @@ export function handsOf(rooms: Rooms): MakingHands {
         if (again && before.wish) await arcade.again(id);
         else {
           arcade.hear(id, { mind: wish.mind, ask });
-          await arcade.wish(id, { mind: wish.mind, ask: orderOf(wish, `${ask}${own.length ? `\nThese models of the owner are in it: ${own.join(", ")}.` : ""}`), agreed: true, takes });
+          await arcade.wish(id, { mind: wish.mind, ask: orderOf(wish, `${ask}${own.length ? `\nThese models of the owner are in it: ${own.join(", ")}.` : ""}`), takes });
         }
         signal.throwIfAborted();
         const { problem, went } = arcade.state(id);

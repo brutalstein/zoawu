@@ -2,6 +2,7 @@ import type { Story } from "@zoawu/contracts";
 import type { ZoawuEngine } from "@zoawu/core";
 import type { Cast } from "../cast/cast.js";
 import { personAsk, placeAsk, readStory, saveStory, tellStory } from "../film/story.js";
+import { toolOf } from "../plan/toolbox.js";
 import type { Easel } from "../runtime/easel.js";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import type { MindChoice } from "../runtime/minds.js";
@@ -41,7 +42,7 @@ export const storyteller = ({ engine, services, easel, world, cast, briefIn, ske
       const story = await tellStory(services, mind, { project: engine.getProject(projectId), brief: briefIn(projectId) ?? "", story: before.story, ask, signal });
       if (!easel.works(`${projectId}/story`)) return;
       saveStory(root, before.revision, story);
-    });
+    }, toolOf("story")?.usual);
   };
   return { make, tell };
 };

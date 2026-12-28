@@ -4,6 +4,7 @@ import { retryLoad, talkApi, type TalkExample, type TalkState } from "../shared/
 import { PaperNames } from "../shared/papers";
 import { usePicture } from "../shared/useRecipe";
 import { nameOfTool, type Mind } from "../shared/words";
+import { Loading, Wait, Way } from "../shared/Wait";
 
 const LOOK_MS = 1000;
 type Given = Array<string | undefined>;
@@ -64,7 +65,7 @@ export function Talk({ projectId, minds, notify, agreed, left }: TalkProps) {
       setPending(false);
     }
   };
-  if (!state) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!state) return <Loading what="Opens the talk" />;
 
   const { now, asks, understood, problem, said } = state;
   const name = nameOfTool(minds, state.wish.mind.tool);
@@ -121,6 +122,7 @@ export function Talk({ projectId, minds, notify, agreed, left }: TalkProps) {
             <X aria-hidden />
           </button>
         </header>
+        <Way at={understood && !now ? 1 : 0} />
         <div ref={list} className="chat-log" role="log" aria-label="Chat" tabIndex={0}>
           {said.map((line, i) => (
             <p key={i} className="chat-said" data-who={line.who}>
@@ -136,9 +138,15 @@ export function Talk({ projectId, minds, notify, agreed, left }: TalkProps) {
             </div>
           ))}
           {(now || (pending && !understood)) && (
-            <p className="talk-thinks" aria-hidden>
-              <i /><i /><i />
-            </p>
+            <div className="talk-thinks">
+              <Wait
+                key={state.since}
+                what={now === "reads" ? `${name} reads your files` : state.enough ? `${name} writes down how it understood you, and its plan` : `${name} thinks about what you said`}
+                since={now ? state.since : undefined}
+                usual={state.enough || now === "reads" ? 40 : 20}
+                note={now === "reads" ? "Then it asks what is still open" : state.enough ? "Then you read it, and say yes or what should differ" : "Then it asks what is open, or shows how it understood you"}
+              />
+            </div>
           )}
           {question && !pending && (
             <section className="chat-ask" aria-label={`Question ${given.length + 1} of ${asks.length}: ${question.ask}`}>
@@ -238,5 +246,5 @@ export function Talk({ projectId, minds, notify, agreed, left }: TalkProps) {
 /** A picture that shows what is meant. Until it is drawn, its place is held. */
 function Example({ projectId, of }: { projectId: string; of: TalkExample }) {
   const shown = usePicture(useCallback((n: string) => talkApi.picture(projectId, n), [projectId]), `talk/${projectId}`, of.n === undefined ? undefined : String(of.n));
-  return <span className="talk-example">{shown ? <img src={shown.url} alt="" /> : <small>Draws an example…</small>}</span>;
+  return <span className="talk-example">{shown ? <img src={shown.url} alt="" /> : <><span className="loading-ring" aria-hidden /><small>Draws an example. You can answer already</small></>}</span>;
 }

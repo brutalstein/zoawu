@@ -20,6 +20,7 @@ import { Sign } from "../shared/Sign";
 import { Design, type DesignProps } from "./Design";
 import { Own } from "./Own";
 import { Fact, LookTools, saveAs, useLook, VIEW_MODES } from "./stage";
+import { Wait } from "../shared/Wait";
 
 const AXES = ["Width", "Depth", "Height"] as const;
 
@@ -468,22 +469,13 @@ function MadeWith({ provider }: { provider: string }) {
 }
 
 function JobStatus({ task, busy, onCancel }: { task: TaskItem | undefined; busy: boolean; onCancel: (taskId: string) => void }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!busy) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [busy]);
-  const seconds = task ? Math.max(0, Math.round((now - Date.parse(task.created_at)) / 1000)) : 0;
   return (
     <Island busy={busy}>
       {busy && (
         <>
-          <span>
-            {task?.state === "RUNNING" ? "Building the mesh and baking its textures" : "Waiting for Blender"}
-            {seconds > 25 && <small>The first run prepares your graphics card and can take about two minutes.</small>}
-          </span>
-          <span className="num">{seconds}&nbsp;s</span>
+          {task?.state === "RUNNING"
+            ? <Wait what="Builds the mesh and bakes its textures" since={Date.parse(task.created_at)} usual={25} note="The first run prepares your graphics card and can take about two minutes" />
+            : <Wait what="Waits for Blender" note="It begins by itself as soon as Blender is free" />}
           {task && (
             <button type="button" className="btn" onClick={() => onCancel(task.task_id)}>
               Cancel

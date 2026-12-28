@@ -30,6 +30,7 @@ import { Workspace } from "../shared/Workspace";
 import { Tabs } from "../shared/Tabs";
 import { Sign } from "../shared/Sign";
 import { askOf, nameOfTool, Say, useMind, useWords, type Mind, type Words } from "../shared/words";
+import { drawingWait, Loading, Wait, type Waited } from "../shared/Wait";
 
 const PARTS = [
   ["things", "Things", Tree],
@@ -59,7 +60,7 @@ export function World(props: WorldProps) {
   const load = () => worldApi.list(props.projectId).then(setList, (error: Error) => props.notify(error.message));
   useEffect(() => void load(), [props.projectId]);
 
-  if (!list) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!list) return <Loading what="Opens your places" />;
   if (!list.stage) {
     return (
       <div className="page">
@@ -313,7 +314,7 @@ function Place(props: WorldProps & { id: string; places: ReactNode; named: () =>
     return () => removeEventListener("keydown", listen);
   }, []);
 
-  if (!recipe) return <div className="loading" role="status" aria-label="Loading" />;
+  if (!recipe) return <Loading what="Opens the place" />;
   const partProps = { world, recipe, state, chosen, choose, open, actsOf, ...acts };
   const sheet = (
     <>
@@ -350,17 +351,17 @@ function Place(props: WorldProps & { id: string; places: ReactNode; named: () =>
   );
 }
 
-function working(state: WorldState | undefined, recipe: WorldRecipe): string | undefined {
+function working(state: WorldState | undefined, recipe: WorldRecipe): Waited | undefined {
   switch (state?.status) {
     case "opening":
-      return "Opening Unreal in the background. This takes about a minute";
+      return { what: "Opens Unreal in the background", usual: 60, note: "Then the place is built" };
     case "closing":
-      return `Putting ${recipe.name} away`;
+      return { what: `Puts ${recipe.name} away`, usual: 10 };
     case "working":
-      if (recipe.shots?.some((s) => s.name === state.part)) return `Photographing ${state.part}`;
-      return state.built ? `Building ${state.built[0]} of ${state.built[1]}` : "Setting up the stage";
+      if (recipe.shots?.some((s) => s.name === state.part)) return { what: `Photographs ${state.part}`, usual: 20 };
+      return state.built ? { what: "Builds the place", of: state.built, note: `${state.built[0]} of ${state.built[1]} things stand` } : { what: "Sets up the stage", usual: 15 };
     case "ready":
-      if (state.coming.length) return `Fetching ${state.coming.length === 1 ? state.coming[0]!.replaceAll("_", " ") : `${state.coming.length} things`} from the library`;
+      if (state.coming.length) return { what: "Fetches from the library", note: state.coming.length === 1 ? state.coming[0]!.replaceAll("_", " ") : `${state.coming.length} things are still to come` };
   }
   return undefined;
 }
@@ -398,7 +399,9 @@ function Stage(props: {
     const { chosen, acts, recipe } = latest.current;
     openMenu(chosen.length > 1 ? `${chosen.length} things` : (chosen[0]?.replaceAll("-", " ") ?? recipe.name), acts(chosen), x, y);
   };
-  const says = drawing ? `${nameOfTool(words.minds, state!.drawing!.by)} ${state!.drawing!.waits ? "draws the place after the ones before it" : `is drawing the place${(state!.drawing!.go?.[1] ?? 1) > 1 ? `, ${["the bones first", "now what stands in it", "now light and detail"][state!.drawing!.go![0] - 1]}` : ""}. Go on working meanwhile`}` : props.taking ? `Taking in ${props.taking}` : working(state, recipe);
+  const says: Waited | undefined = drawing
+    ? drawingWait(state!.drawing!, `${nameOfTool(words.minds, state!.drawing!.by)} draws the place${(state!.drawing!.go?.[1] ?? 1) > 1 ? `: ${["the bones first", "what stands in it", "light and detail"][state!.drawing!.go![0] - 1]}` : ""}`)
+    : props.taking ? { what: `Takes in ${props.taking}` } : working(state, recipe);
   const said = state?.drawing?.said;
   const hush = () => world.after(() => worldApi.hush(props.projectId, props.id));
   const failure = status === "failed" ? state?.log?.at(-1)?.trim().split("\n").at(-1) : (state?.problem ?? state?.drawing?.problem);
@@ -451,7 +454,7 @@ function Stage(props: {
       <Island busy={says !== undefined} tone={failure && !says ? "bad" : undefined}>
         {(says || failure || said) && (
           <>
-            <span>{says ?? failure ?? said}</span>
+            {says ? <Wait {...says} /> : <span>{failure ?? said}</span>}
             {drawing && (
               <button type="button" className="btn" onClick={() => void hush()}>
                 <Stop aria-hidden weight="fill" /> Stop

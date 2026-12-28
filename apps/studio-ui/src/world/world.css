@@ -443,10 +443,6 @@
 .cards small {
   font-size: 0.703rem;
 }
-.loading.small {
-  position: static;
-  height: 60px;
-}
 .shots li {
   position: relative;
 }

@@ -4,7 +4,6 @@ import { leaveOut } from "@zoawu/core";
 import { z } from "zod";
 import type { LocalRuntimeServices } from "../runtime/executor.js";
 import { askJson, type MindChoice } from "../runtime/minds.js";
-import type { Openness } from "../play/talk.js";
 import { surfacesFor } from "../world/draw.js";
 import type { OwnThing, Stock } from "./models.js";
 import { recipesOf } from "./recipes.js";
@@ -27,12 +26,6 @@ const ChangeSchema = z.object({
   edits: z.array(EditSchema).max(40).describe("Replacements in the script, in order. `find` is copied from it letter by letter and stands in it exactly once."),
   design: DesignSchema.partial().nullable().describe("Only what changes in the design, or null"),
 });
-
-export const LIGHT: Openness = {
-  of: "this light game",
-  can: "The game can be anything in two or three dimensions for one player, alone, without a network: arcade, puzzle, platformer, runner, shooter, racing, tower defence, idle, cards, board games, word and quiz games, roguelikes, small strategy, calm toys, short tales. It runs on phones and computers. Flat games are drawn by code. Deep games can be built of ready scans of real things, ground and skies, so they can look lifelike, though people and animals stay simple unless the owner made them in Create. No online play, no purchases or advertisements.",
-  about: "what the hand does, how a round is won or lost, upright or lying screen, look and mood, how hard, levels or endless",
-};
 
 /** What the script has to work with. The shell keeps every promise made here: templates/web-game/shell.js. */
 const RULES = `You make games for one player at the level of the best studios. The wish decides what kind of game it is, how long, how hard, how it looks and what is in it; everything below is what you have to make it with. You write one JavaScript file for a shell that is already there.

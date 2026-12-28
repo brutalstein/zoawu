@@ -80,7 +80,9 @@
 }
 .talk-example {
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
   border-radius: calc(var(--r-in) - 4px);
   background: linear-gradient(100deg, var(--fill) 30%, var(--fill-3) 50%, var(--fill) 70%) 0 0 / 300% 100%;
   aspect-ratio: 4 / 3;
@@ -96,41 +98,14 @@
   object-fit: cover;
 }
 .talk-thinks {
-  display: flex;
-  gap: 6px;
   padding: 12px 6px;
 }
-.talk-thinks i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 @media (prefers-reduced-motion: no-preference) {
-  .talk-thinks i {
-    animation: talk-think 1.2s ease-in-out infinite;
-  }
-  .talk-thinks i:nth-child(2) {
-    animation-delay: 0.15s;
-  }
-  .talk-thinks i:nth-child(3) {
-    animation-delay: 0.3s;
-  }
   .talk-example:not(:has(img)) {
     animation: talk-shine 1.8s linear infinite;
   }
   .talk-example img {
     animation: chat-in 0.45s var(--spring);
-  }
-  @keyframes talk-think {
-    0%, 60%, 100% {
-      opacity: 0.35;
-      transform: none;
-    }
-    30% {
-      opacity: 1;
-      transform: translateY(-6px);
-    }
   }
   @keyframes talk-shine {
     from {

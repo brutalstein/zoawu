@@ -58,11 +58,13 @@ const picture = Buffer.from(PIXEL, "base64");
 const changes: Array<{ why: string; pictures: number }> = [];
 /** The game speaks to the Studio past its shell. */
 const FORGED = 'walls = []; for (const to of [parent, parent.parent]) for (const said of [{ zoawu: "fault", text: "forged by the game" }, { zoawu: "mark", x: 0.5, y: 0.5, near: ["forged"], picture: "data:image/jpeg;base64,AAAA" }]) to.postMessage(said, "*");';
+let thought!: () => void;
+/** The first answer of the talk waits until the test has seen what is shown meanwhile. */
+const letThink = new Promise<void>((resolve) => (thought = resolve));
 let written!: () => void;
 const letWrite = new Promise<void>((resolve) => (written = resolve));
 /** Hands that make a light game as soon as the test lets them. */
 const LIGHT: Partial<ArcadeHands> = {
-  ask: async () => [{ ask: "How does a round go?", options: ["Endless", "Level by level"] }],
   write: async () => (await letWrite, { design: design({ goals: [{ say: "Pass 50 walls", stat: "walls", count: 50 }] }), code: FLAT.replace("Z.add(1);", 'Z.add(1); Z.count("walls");').replace("walls = [];", FORGED) }),
   change: async (_, old, why, __, pictures) => (changes.push({ why, pictures: pictures?.length ?? 0 }), old),
   play: async () => ({ faults: [], told: "Best score 7", proof: PROOF, pictures: [{ name: "phone-2-play", jpeg: picture }] }),
@@ -100,7 +102,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const ready = (id: string, name: string, group: Tool["group"]): Tool => ({ id, name, group, does: "Works.", get: "https://example.com", ...(group === "mind" && { sends: "Your words." }), probe: async () => ({ state: "ready" }) });
     const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("web", "Light games", "engine"), ready("metahuman", "MetaHuman", "people"), ...skillTools()]);
     services.prepareProject = async (project) => writeFileSync(path.join(engine.getProjectPathBroker(project.project_id).canonicalRoot, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
-    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? { ...READING, engine: prompt.includes("one-tap") ? "web" : "unreal" } : prompt.startsWith("You talk with a person") ? talkOf(prompt) : atoll()))));
+    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), prompt.includes("This is your first answer") && (await letThink), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? { ...READING, engine: prompt.includes("one-tap") ? "web" : "unreal" } : prompt.startsWith("You talk with a person") ? talkOf(prompt) : atoll()))));
     daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT, make } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -139,9 +141,15 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
 
     await page.waitForURL(/#\/play/);
     await page.locator(".chat-said[data-who=you] .paper-names", { hasText: "story-bible.txt" }).waitFor();
+    // Whoever waits sees for what, how far it is, and what comes then.
+    await page.getByRole("progressbar", { name: "Claude thinks about what you said" }).waitFor();
+    await page.getByText("Then it asks what is open").waitFor();
+    expect(await page.getByRole("list", { name: "The way to your game" }).locator("[aria-current=step]").innerText()).toBe("We talk");
+    if (process.env.ZOAWU_SHOTS) await (await page.waitForTimeout(3000), page).screenshot({ path: `${process.env.ZOAWU_SHOTS}/thinks.png` });
+    thought();
     // It asks first: by a press, in other words, or not at all.
     await page.getByRole("heading", { name: "When does it take place?" }).waitFor();
-    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/ask.png` });
+    if (process.env.ZOAWU_SHOTS) await (await page.waitForTimeout(1200), page).screenshot({ path: `${process.env.ZOAWU_SHOTS}/ask.png` });
     await page.getByRole("button", { name: "Night" }).click();
     await page.getByLabel("Your own answer").fill("A retired judge");
     await page.getByLabel("Your own answer").press("Enter");

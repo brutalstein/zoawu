@@ -6,6 +6,7 @@ import { menu, type Acts } from "../shared/Menu";
 import { Slider, WARMTH } from "../shared/parts";
 import type { WorldHandle } from "./useWorld";
 import { Sign } from "../shared/Sign";
+import { Loading } from "../shared/Wait";
 
 export interface WorldPartProps {
   world: WorldHandle;
@@ -360,7 +361,7 @@ function Shelf({ kind, chosen, onPick }: { kind: Kind; chosen?: string | undefin
         />
       </label>
       {!cards ? (
-        <div className="loading small" role="status" aria-label="Loading" />
+        <Loading small what="Opens the library of scans" />
       ) : found.length === 0 ? (
         <p className="hint">Nothing by that name. Try one word, in English.</p>
       ) : (
