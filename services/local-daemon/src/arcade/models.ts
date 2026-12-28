@@ -20,6 +20,16 @@ const SMALLER = `async ([data, side, holes]) => {
   return "data:image/webp;base64," + btoa(text);
 }`;
 
+/** A picture as an address that a page can carry in itself, its longer side at most `side`. */
+export async function smaller(picture: Buffer, side: number): Promise<string> {
+  const browser = await openBrowser();
+  try {
+    return await (await browser.newPage()).evaluate(`(${SMALLER})(${JSON.stringify([`data:image/png;base64,${picture.toString("base64")}`, side])})`);
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
 /** What somebody who writes a game is told of a model. Sides in metres: width, height, depth. */
 export interface OwnThing { id: string; name: string; size: readonly number[]; moves: string[] }
 /** The ready things that a deep game is built of, the best liked skies first. */

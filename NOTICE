@@ -66,6 +66,7 @@ Bundled or Referenced Dependencies
 - Playwright, playwright-core (Apache-2.0), plays light games in the Chrome or Edge of the computer.
 - PDF.js, pdfjs-dist (Apache-2.0), bundled in the Studio UI.
 - Phosphor Icons, @phosphor-icons/react (MIT), bundled in the Studio UI.
+- Letters for the titles of light games: Baloo 2, Anton, Oswald, Cinzel, Rajdhani, Caveat Brush, Rubik Distressed and Press Start 2P (SIL Open Font License 1.1), from Fontsource, vendored in packages/engine-adapters/vendor/letters with their licenses.
 - Instrument Sans via Fontsource (SIL Open Font License 1.1), bundled in the Studio UI.
 - audio.cpp, stable-diffusion.cpp and trellis.cpp, with the models VoxCPM2, MOSS-SoundEffect 2, Z-Image Turbo, FLUX.2 klein 4B, Qwen3 4B (Apache-2.0) and TRELLIS.2 (MIT). The kit for shapes also holds BiRefNet (MIT) and DINOv3 (DINOv3 License of Meta). Fetched from their makers when the user installs a kit, not vendored.
 - Unity glTFast, com.unity.cloud.gltfast (Apache-2.0), referenced from generated Unity projects, not vendored.

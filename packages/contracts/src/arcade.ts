@@ -13,6 +13,8 @@ const OwnSound = z.object({
   fallback: z.enum(ARCADE_READY_SOUNDS),
 });
 
+/** Letters for titles, each a file of its name under vendor/letters of the engine adapters. */
+export const ARCADE_LETTERS = ["round", "heavy", "narrow", "serif", "tech", "hand", "worn", "pixel"] as const;
 /** Engines that a deep game can take along: true bodies and somebody who walks, ways over the ground, and light and smoke. */
 export const ARCADE_ENGINES = ["jolt", "recast", "effekseer"] as const;
 export type ArcadeEngine = (typeof ARCADE_ENGINES)[number];
@@ -29,8 +31,12 @@ export const ArcadeDesignSchema = z.object({
   shape: z.enum(["portrait", "landscape"]),
   /** Seen through the eyes of whoever is played: the mouse looks round, and there are keys to run, to duck and to use. */
   view: z.literal("first").optional(),
-  /** Opens as the large games do: out of the dark, the title, any key, and a menu before the living world of the game. */
-  front: z.literal("cinema").optional(),
+  /** The way in, after the name of the studio and the title out of the dark. `cinema`: any key, then a menu at the left before the living world of the game. `poster`: the title over its cover and one large button. */
+  front: z.enum(["cinema", "poster"]).optional(),
+  /** What the cover shows, in English. Whoever draws here draws it once; it stands behind the title. */
+  cover: z.string().trim().min(1).max(500).optional(),
+  /** The letters of the title. */
+  letters: z.enum(ARCADE_LETTERS).optional(),
   /** Made for a computer with keys and mouse, and for no phone. */
   only: z.literal("computer").optional(),
   /** How it is played, for a finger and for keys, in one or two short sentences. */

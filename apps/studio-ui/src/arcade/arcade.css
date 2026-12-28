@@ -145,3 +145,13 @@
   align-items: center;
   gap: 10px 14px;
 }
+
+.arcade-packed {
+  display: grid;
+  gap: 10px;
+}
+.arcade-packed code {
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 12px;
+}

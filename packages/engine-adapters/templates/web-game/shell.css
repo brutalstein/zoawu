@@ -82,6 +82,19 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; backgrou
 .wide #card[data-of="title"] #crest { grid-area: crest; align-self: end; } .wide #card[data-of="title"] h1 { grid-area: name; }
 .wide #card[data-of="title"] p { grid-area: text; align-self: start; } .wide #card[data-of="title"] #aims { grid-area: aims; align-self: end; width: 100%; }
 .wide #card[data-of="title"] #go { grid-area: go; } .wide #card[data-of="title"] #menu { grid-area: menu; align-self: start; }
+/* The way in: the cover, slowly nearing, and the title in its own letters. */
+#card[data-of="title"] h1, #opening h1, #chapter b { font-family: var(--title, var(--type)); }
+#cover { position: fixed; inset: 0; overflow: hidden; visibility: hidden; opacity: 0; transition: opacity .5s, visibility 0s .5s; }
+.covered.front #cover { visibility: visible; opacity: 1; transition: none; }
+#cover::before, #opening::before { content: ""; position: absolute; inset: 0; background: var(--cover, none) center 38% / cover; animation: near 40s ease-in-out infinite alternate; }
+.poster #card[data-of="title"] { display: flex; flex-direction: column; align-items: center; justify-content: safe start; gap: .7em; padding-top: 11vh; padding-bottom: 8vh; background: linear-gradient(0deg, color-mix(in srgb, var(--back) 88%, transparent), transparent 55%), linear-gradient(180deg, color-mix(in srgb, var(--back) 55%, transparent), transparent 45%); }
+.poster #card[data-of="title"][hidden] { display: flex; }
+.poster #card[data-of="title"] > * { align-self: center !important; text-align: center; }
+.poster #card[data-of="title"] h1 { font-size: 5em; line-height: .95; font-weight: 400; letter-spacing: 0; color: #fff; -webkit-text-stroke: .07em color-mix(in srgb, var(--back) 80%, #000); paint-order: stroke fill; text-shadow: 0 .07em 0 var(--accent), 0 .16em .4em rgb(0 0 0 / .6); animation: drop .9s cubic-bezier(.2, 1.5, .4, 1) both; }
+.poster #card[data-of="title"] p { text-shadow: 0 .1em .5em rgb(0 0 0 / .8); }
+.poster #card[data-of="title"] #go { margin-top: auto; font-size: 1.6em !important; }
+.covered.poster #crest { display: none; }
+.poster.front #bar #score { visibility: hidden; }
 /* Opens as the large games do. */
 .cinema #card, .cinema #panel { font-stretch: condensed; }
 .cinema #card { grid-template: none !important; justify-content: start !important; justify-items: start; align-content: end; gap: .9em; padding: 0 0 9% 7%; text-align: start; background: linear-gradient(90deg, rgb(0 0 0 / .82), rgb(0 0 0 / .45) 38%, transparent 70%), linear-gradient(0deg, rgb(0 0 0 / .6), transparent 45%); color: #f4f1ea; }
@@ -99,6 +112,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; backgrou
 .cinema #back { border-radius: 0; }
 .cinema.front #bar { visibility: hidden; }
 #opening { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 1.4em; padding: 6vw; background: #000; color: #f4f1ea; text-align: center; cursor: pointer; transition: opacity .8s; font-size: clamp(14px, 2.4vmin, 26px); }
+#opening::before { opacity: 0; animation: open-cover 3s 1.6s ease both; }
+#opening > * { position: relative; }
 #opening.gone { opacity: 0; pointer-events: none; }
 #opening small { letter-spacing: .5em; text-indent: .5em; text-transform: uppercase; opacity: 0; animation: open-name 2.2s ease both; }
 #opening h1 { font-size: 4.4em; line-height: 1.05; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; animation: open-title 2.4s 1.7s cubic-bezier(.2, .7, .2, 1) both; }
@@ -111,10 +126,13 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; backgrou
 #chapter b { font-size: 3em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 #chapter small { max-width: 40em; opacity: .75; }
 .mark :is(#opening, #chapter) { display: none; }
+@keyframes near { from { scale: 1.02; } to { scale: 1.12; } }
+@keyframes drop { from { opacity: 0; translate: 0 -.4em; scale: .9; } }
+@keyframes open-cover { from { opacity: 0; scale: 1.12; } to { opacity: .45; scale: 1; } }
 @keyframes open-name { 30%, 70% { opacity: .85; } }
 @keyframes open-title { from { opacity: 0; letter-spacing: .3em; filter: blur(12px); } }
 @keyframes open-load { from { translate: -100%; } to { translate: 250%; } }
 @keyframes open-press { from { opacity: .25; } to { opacity: 1; } }
 @keyframes open-chapter { 45% { background: #000; opacity: 1; } 65% { background: transparent; opacity: 1; } 100% { background: transparent; opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { #opening * { animation-duration: .01s !important; animation-delay: 0s !important; } #opening b { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #cover::before { animation: none; } #opening *, #opening::before { animation-duration: .01s !important; animation-delay: 0s !important; } #opening b { opacity: 1; } }
 @media (max-height: 460px) { #crest { font-size: .7em; } #card[data-of="title"] h1 { font-size: 3em; } #card { gap: .7em; } }

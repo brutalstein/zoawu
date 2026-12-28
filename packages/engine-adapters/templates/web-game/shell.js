@@ -23,8 +23,13 @@
   const K = wantK();
   if (D.pixel) root.classList?.add("pixel");
   if (!tall) root.classList?.add("wide");
-  const CINEMA = D.front === "cinema";
-  if (CINEMA) root.classList?.add("cinema");
+  const CINEMA = D.front === "cinema", FRONT = Boolean(D.front);
+  if (FRONT) root.classList?.add(D.front);
+  if (window.COVER) {
+    root.style.setProperty("--cover", `url("${window.COVER}")`);
+    // A deep game that shows its living world behind the menu needs the cover only before it.
+    if (!(D.depth === "3d" && /\bfront\s*\(/.test($("game-code").textContent))) root.classList?.add("covered");
+  }
   for (const [name, value] of Object.entries({ back: D.colors.back, ink: D.colors.ink, accent: D.colors.accent, "on-accent": D.colors.onAccent })) root.style.setProperty(`--${name}`, value);
   root.style.setProperty("--type", D.font || "ui-rounded, 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif");
   document.title = D.title;
@@ -207,7 +212,7 @@
   const number = (v) => typeof v === "number" && Number.isFinite(v), text = (v, most) => typeof v === "string" && v.length <= most;
   /** What the game may say, each with what it must look like. Everything else is refused and counted. */
   const HEARD = {
-    ready: () => { if (ready) return; ready = true; started(true); if (parent !== window) parent.postMessage({ zoawu: "ready" }, "*"); host.includes("go") ? begin() : (CINEMA ? risen() : setTimeout(() => phase === "title" && order("hold"), 400)); },
+    ready: () => { if (ready) return; ready = true; started(true); if (parent !== window) parent.postMessage({ zoawu: "ready" }, "*"); host.includes("go") ? begin() : (FRONT ? risen() : setTimeout(() => phase === "title" && order("hold"), 400)); },
     fault: (m) => text(m.text, 1200) && (fault(m.text), true),
     news(m) {
       if (!Array.isArray(m.frames) || m.frames.length > 1000 || !m.frames.every(number) || !number(m.things) || !number(m.calls) || !number(m.heat)) return false;
@@ -462,13 +467,13 @@
   $("go").onclick = go; $("back").onclick = closePanel;
   /* As the large games open: dark while the world loads, then its title, and with any key the menu before that world. */
   let opening = null, mayEnter = false;
-  if (CINEMA) {
-    opening = el("div", { id: "opening" }, el("small", { textContent: "Zoawu" }), el("h1", { textContent: D.title }), el("i"), el("b", { textContent: T.press }));
+  if (FRONT) {
+    opening = el("div", { id: "opening" }, el("small", { textContent: "Zoawu" }), el("h1", { textContent: D.title }), el("i"), ...(CINEMA ? [el("b", { textContent: T.press })] : []));
     document.body.append(opening); $("card").inert = true;
     opening.addEventListener("pointerdown", () => { wake(); enter(); });
   }
-  function risen() { setTimeout(() => { mayEnter = true; opening?.classList.add("ready"); }, 2600); }
-  function enter() { if (!opening || !mayEnter) return; sound("tap"); music(true); shut(); $("card").inert = false; $("go").focus?.({ preventScroll: true }); }
+  function risen() { setTimeout(() => { mayEnter = true; opening?.classList.add("ready"); if (!CINEMA) enter(); }, window.COVER ? 3800 : 2600); }
+  function enter() { if (!opening || !mayEnter) return; if (CINEMA) { sound("tap"); music(true); } shut(); $("card").inert = false; $("go").focus?.({ preventScroll: true }); }
   function shut() { const old = opening; opening = null; old?.classList.add("gone"); setTimeout(() => old?.remove(), 900); }
   const chapter = () => { if (!CINEMA) return; $("chapter")?.remove(); const e = el("div", { id: "chapter" }, el("b", { textContent: LEVELS ? `${T.level} ${chosen}` : D.title }), el("small", { textContent: D.controls })); document.body.append(e); setTimeout(() => e.remove(), 3400); };
   /* A gamepad is a third pair of hands: it holds the same keys, and walks through the menus. */
@@ -567,6 +572,7 @@
   addEventListener("zoawu:try", (e) => e.detail(control));
 
   stage.append(frame);
+  if (window.COVER) stage.after(el("div", { id: "cover" }));
   if (!wishes.full) app?.postMessage("window");
   front(); show(); size(); requestAnimationFrame(eachFrame);
 })();

@@ -218,9 +218,9 @@ export async function tryArcade(
     if (!ready) return void (await page.context().close());
     await page.waitForTimeout(500);
     if (design.front) {
-      // Out of the dark comes the title, and any key opens the menu.
+      // Out of the dark comes the title. Then the menu, for a large game after any key.
       await page.locator("#opening.ready").waitFor({ timeout: hangMs }).catch(() => faults.push(`On a ${device.name}, the opening never came to its end.`));
-      await page.keyboard.press("Space");
+      if (design.front === "cinema") await page.keyboard.press("Space");
       await page.waitForTimeout(1200);
     }
     await picture(page, `${device.name}-1-title`);

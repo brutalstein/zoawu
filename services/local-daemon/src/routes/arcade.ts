@@ -11,7 +11,7 @@ const ADDRESS = /^\/v1\/projects\/([^/]+)\/arcade(?:\/([a-z]+)(?:\/([\w.-]+))?)?
 
 /**
  * `/v1/projects/<project>/arcade`: how the light game stands; `/page` (the game itself), `/shots/<picture>`, `/out/<html|apk|aab|exe>`,
- * `/sounds/<id>` (a take), `/sounds` (make them again), `/papers`, `/wish`, `/make`, `/design` and `/stop` below it.
+ * `/sounds/<id>` (a take), `/sounds` (make them again), `/papers`, `/wish`, `/make`, `/design`, `/show` (the packed game in its folder) and `/stop` below it.
  */
 export const arcadeRoute = (arcade: Arcade, inBackground: (projectId: string, work: Promise<unknown>) => void): Route => async (req, res, url) => {
   const [, projectId, action = "", file = ""] = ADDRESS.exec(url.pathname) ?? [];
@@ -60,6 +60,9 @@ export const arcadeRoute = (arcade: Arcade, inBackground: (projectId: string, wo
       if (arcade.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being changed already.");
       inBackground(projectId, arcade.soundsAgain(projectId));
       return answer(202, now());
+    case "POST show":
+      arcade.show(projectId);
+      return answer(200, now());
     case "POST stop":
       void arcade.stop(projectId);
       return answer(202, now());

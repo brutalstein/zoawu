@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ARCADE_PLAYER_VERSION, BotActionSchema, BotObservationSchema, type ArcadeDesign, type BotObservation } from "@zoawu/contracts";
+import { ARCADE_KEYS, ARCADE_PLAYER_VERSION, BotActionSchema, BotObservationSchema, type ArcadeDesign, type BotObservation } from "@zoawu/contracts";
 import { webGame } from "@zoawu/engine-adapters";
 import type { Browser, Page } from "playwright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -18,7 +18,7 @@ const cache = mkdtempSync(path.join(os.tmpdir(), "zoawu-apart-"));
 afterAll(() => rmSync(cache, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 const there = await openBrowser().then((b) => b.close().then(() => true), () => false);
 
-const LOOK: BotObservation = { v: ARCADE_PLAYER_VERSION, W: 720, H: 1280, round: 1, stage: 0, time: 1, score: 0, best: 0, level: 0, lives: null, goals: [], keys: { left: false, right: false, up: false, down: false, action: false, other: false }, pointer: { x: 0, y: 0, down: false }, seen: { x: 1, list: [1, 2] } };
+const LOOK: BotObservation = { v: ARCADE_PLAYER_VERSION, W: 720, H: 1280, round: 1, stage: 0, time: 1, score: 0, best: 0, level: 0, lives: null, goals: [], keys: { left: false, right: false, up: false, down: false, action: false, other: false, run: false, low: false, use: false }, pointer: { x: 0, y: 0, down: false }, seen: { x: 1, list: [1, 2] } };
 /** A game that stands there, with whatever more it does. */
 const game = (create: string, more = "observe() { return {}; }, bot() { return {}; }") => `Zoawu.game({ create(scene, Z) { ${create} }, update() {}, ${more} });`;
 
@@ -29,7 +29,7 @@ describe("what the player of a game sees and answers", () => {
   });
   it.each<[string, unknown]>([
     ["nothing", null], ["words", "win"], ["a list", [1]], ["a deed that no hand can do", { win: true }], ["a code to run", { eval: "Z.win()" }], ["a point without y", { tap: [1] }], ["a point of words", { tap: ["1", "2"] }],
-    ["a point with more", { tap: [1, 2, 3] }], ["no number", { move: [Number.NaN, 1] }], ["no end", { press: [Infinity, 0] }], ["a press of true", { press: true }], ["an unknown key", { key: "F12" }], ["unknown keys", { hold: ["left", "Escape"] }], ["too many keys", { hold: Array(7).fill("left") }],
+    ["a point with more", { tap: [1, 2, 3] }], ["no number", { move: [Number.NaN, 1] }], ["no end", { press: [Infinity, 0] }], ["a press of true", { press: true }], ["an unknown key", { key: "F12" }], ["unknown keys", { hold: ["left", "Escape"] }], ["too many keys", { hold: Array(ARCADE_KEYS.length + 1).fill("left") }],
     ["a wrong way", { swipe: "in" }], ["half a drag", { drag: [1, 2] }],
   ])("refuses %s", (_, act) => expect(BotActionSchema.safeParse(act).success).toBe(false));
   it("takes what a hand can do", () => {
