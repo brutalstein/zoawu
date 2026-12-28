@@ -5,6 +5,8 @@ export interface Sketch {
   /** Who draws it. */
   by: string;
   waits: boolean;
+  /** When it was begun. */
+  since?: number;
   /** Which go of how many, for what is not drawn at once. */
   go?: [number, number];
   problem?: string;
@@ -28,6 +30,7 @@ export class Easel {
     this.queue.push(async () => {
       if (this.sketches.get(key) !== sketch) return; // taken back while it waited
       sketch.waits = false;
+      sketch.since = Date.now();
       const end = new AbortController();
       this.ends.set(sketch, end);
       try {

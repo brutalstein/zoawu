@@ -8,11 +8,16 @@ import { settled } from "../shared/Menu";
 import { handOver } from "../shared/papers";
 import { Segments, Slider } from "../shared/parts";
 import { latest, usePicture } from "../shared/useRecipe";
-import { useWords, type Mind } from "../shared/words";
+import { askOf, nameOfTool, useWords, type Mind } from "../shared/words";
+import { Building } from "../shared/Building";
+import type { Paper } from "../shared/papers";
 import { Workspace } from "../shared/Workspace";
 
 const LOOK_MS = 1200;
 const STEPS = [["write", "Game"], ["try", "Play test"], ["look", "Polish"], ["export", "Files"]] as const;
+/** Seconds that a step takes as a rule, for how far the whole is. */
+const USUAL = { write: 420, try: 60, look: 240, export: 90 } as const;
+const DOES = { write: "Writes the game", try: "Plays it by itself", look: "Polishes it", export: "Packs the files" } as const;
 const ABOUT: ChatAbout = {
   labels: { ...Object.fromEntries(STEPS), sounds: "Sound effects" },
   hello: "Say it once. I ask what is still open, write the game, play it on a phone and a computer, and put right what I find.",
@@ -49,6 +54,8 @@ interface ArcadeProps {
   minds: readonly Mind[];
   picked: string | undefined;
   notify: (message: string) => void;
+  /** Before there is anything, the game is talked about. */
+  talkFirst: (ask: string, mind: ReturnType<typeof askOf>, papers: readonly Paper[]) => Promise<void>;
 }
 
 /** A light game from words: the talk about it, the game itself to play at once, and the files to take along. */
@@ -186,6 +193,7 @@ export function Arcade(props: ArcadeProps) {
   const words = useWords({
     ...props,
     work: async (ask, mind, papers) => {
+      if (!design && !state?.wish) return props.talkFirst(ask, mind, papers);
       const names = await handOver((name, data) => arcadeApi.bring(projectId, name, data), papers);
       take(await arcadeApi.wish(projectId, { ask, ...mind, ...(names.length > 0 && { papers: names }) }));
     },
@@ -212,7 +220,23 @@ export function Arcade(props: ArcadeProps) {
       again={() => void act(() => arcadeApi.make(projectId, {}))}
     />
   );
-  if (!design || !shown) return <div className="page play-first">{chat}</div>;
+  if (!design || !shown) {
+    const at = STEPS.findIndex(([step]) => step === now), card = state.talk?.findLast((s) => s.who === "tool");
+    return (
+      <div className="page play-first">
+        {at >= 0 && (
+          <Building
+            title={props.name}
+            by={nameOfTool(props.minds, state.wish?.mind.tool ?? "")}
+            steps={STEPS.map(([id], i) => ({ id, label: DOES[id], usual: USUAL[id], is: i < at ? "done" : i === at ? "now" : "later", since: card?.at }))}
+            lines={card?.lines ?? []}
+            stop={() => void act(() => arcadeApi.stop(projectId))}
+          />
+        )}
+        {chat}
+      </div>
+    );
+  }
   const save = async (kind: ArcadeFileKind, name: string) => {
     try {
       const url = URL.createObjectURL(await arcadeApi.file(projectId, kind, name));

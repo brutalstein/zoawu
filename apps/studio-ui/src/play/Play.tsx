@@ -7,9 +7,10 @@ import { More } from "../shared/Menu";
 import { handOver } from "../shared/papers";
 import { usePicture } from "../shared/useRecipe";
 import { nameOfTool, useWords, type Mind } from "../shared/words";
+import { Building } from "../shared/Building";
 import { Workspace } from "../shared/Workspace";
 import { Chat, type ChatAbout } from "./Chat";
-import { STEPS, time } from "./steps";
+import { STEPS, time, USUAL } from "./steps";
 
 const MISSION: ChatAbout = {
   labels: Object.fromEntries(STEPS.map(([step, label]) => [step, label])),
@@ -184,10 +185,23 @@ export function Play(props: PlayProps) {
     />
   );
 
+  const at = STEPS.findIndex(([step]) => step === now), card = state.talk?.findLast((s) => s.who === "tool");
+  // The build for others is only made when somebody asks for it.
+  const building = at >= 0 && !shown && (
+    <Building
+      title={plan?.title ?? props.name}
+      by={now === "plan" ? nameOfTool(props.minds, state.wish?.mind.tool ?? "") : undefined}
+      steps={STEPS.filter(([step]) => step !== "pack" || now === "pack").map(([id, label]) => ({ id, label, usual: USUAL[id], is: id === now ? "now" : state.went.some((w) => w.step === id) ? "done" : "later", note: id === now ? state.doing : undefined, since: card?.at }))}
+      lines={card?.lines ?? []}
+      stop={() => void act(() => playApi.stop(projectId, id))}
+    />
+  );
+
   const other = missions.find((m) => m.id !== id && m.people > 0) ?? missions.find((m) => m.id !== id);
   if (!hasPlan && now !== "place") {
     return (
       <div className="page play-first">
+        {building}
         {chat}
         {other && !begun && !state.asks && (
           <button type="button" className="btn" onClick={() => choose(other.id)}>
@@ -277,7 +291,7 @@ export function Play(props: PlayProps) {
     <Workspace name="play" sheets={[{ id: "chat", label: "Chat", side: "left", width: 384, children: chat }, { id: "steps", label: "Making of", side: "right", width: 372, children: sheet }]}>
       <section className="stage dark play" aria-label="The game">
         {picture && <img src={picture.url} alt="What the play test sees" />}
-        {now && !shown && <p className="play-wait">The first pictures come when the game plays itself.</p>}
+        {building}
         <h1 className="only-heard">{plan?.title ?? props.name}</h1>
         {pictures.length > 1 && <Reel pictures={pictures} shown={shown} hold={(name) => setHeld(name === pictures.at(-1) ? undefined : name)} />}
       </section>

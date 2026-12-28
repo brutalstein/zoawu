@@ -24,7 +24,17 @@ const dist = path.resolve("apps", "studio-ui", "dist");
 const wanted = process.env.ZOAWU_TEST_BUILT_UI === "1";
 const WISH = "A quiet killer reaches a private island in the Maldives. One target, guards with pistols, many ways to get to him. Third person, realistic.";
 const READING = { title: "Low Tide", kind: "Stealth", view: "third", space: "open", people: 3, realism: 3, speech: 2, film: 1, combat: 3 };
-const OPEN = [{ ask: "When does it take place?", options: ["Midday", "Night"] }, { ask: "Who is the target?", options: ["A broker", "A film star"] }, { ask: "How tense is it?", options: ["Calm", "Tense"] }];
+const plain = (text: string) => ({ text, picture: "" });
+/** What the mind says in the talk: it asks first, then it says how it understood, and once more after a correction. */
+const talkOf = (prompt: string) => {
+  const light = prompt.includes("one-tap");
+  if (prompt.includes("This is your first answer")) {
+    return { say: "I have a few questions first.", understood: null, questions: light ? [{ ask: "How does a round go?", options: [plain("Endless"), plain("Level by level")] }]
+      : [{ ask: "When does it take place?", options: [{ text: "Midday", picture: "an island at noon" }, { text: "Night", picture: "an island at night" }] }, { ask: "Who is the target?", options: [plain("A broker"), plain("A film star")] }, { ask: "How tense is it?", options: [plain("Calm"), plain("Tense")] }] };
+  }
+  const shutters = prompt.includes("Person: The shutters are blue.");
+  return { say: "", questions: [], understood: { title: light ? "Hop" : "Low Tide", route: light ? "light" : "mission", summary: light ? "A bird flies through gaps, by one tap." : "You reach the island and get to one target.", points: [light ? "Nobody else is in it" : `The shutters are ${shutters ? "blue" : "red"}`], mine: ["No film scenes"], picture: "" } };
+};
 const NOTES = "Red shutters, evening light.";
 /** Epic's player says it when its own keep-alive finds the stream closed. */
 const SOCKET = /^WebSocket is already in CLOSING/;
@@ -48,10 +58,12 @@ const picture = Buffer.from(PIXEL, "base64");
 const changes: Array<{ why: string; pictures: number }> = [];
 /** The game speaks to the Studio past its shell. */
 const FORGED = 'walls = []; for (const to of [parent, parent.parent]) for (const said of [{ zoawu: "fault", text: "forged by the game" }, { zoawu: "mark", x: 0.5, y: 0.5, near: ["forged"], picture: "data:image/jpeg;base64,AAAA" }]) to.postMessage(said, "*");';
-/** Hands that make a light game at once. */
+let written!: () => void;
+const letWrite = new Promise<void>((resolve) => (written = resolve));
+/** Hands that make a light game as soon as the test lets them. */
 const LIGHT: Partial<ArcadeHands> = {
   ask: async () => [{ ask: "How does a round go?", options: ["Endless", "Level by level"] }],
-  write: async () => ({ design: design({ goals: [{ say: "Pass 50 walls", stat: "walls", count: 50 }] }), code: FLAT.replace("Z.add(1);", 'Z.add(1); Z.count("walls");').replace("walls = [];", FORGED) }),
+  write: async () => (await letWrite, { design: design({ goals: [{ say: "Pass 50 walls", stat: "walls", count: 50 }] }), code: FLAT.replace("Z.add(1);", 'Z.add(1); Z.count("walls");').replace("walls = [];", FORGED) }),
   change: async (_, old, why, __, pictures) => (changes.push({ why, pictures: pictures?.length ?? 0 }), old),
   play: async () => ({ faults: [], told: "Best score 7", proof: PROOF, pictures: [{ name: "phone-2-play", jpeg: picture }] }),
   android: () => ({ missing: "the Android SDK" }),
@@ -88,7 +100,7 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     const ready = (id: string, name: string, group: Tool["group"]): Tool => ({ id, name, group, does: "Works.", get: "https://example.com", ...(group === "mind" && { sends: "Your words." }), probe: async () => ({ state: "ready" }) });
     const services = testServices(engine, home, [ready("claude", "Claude", "mind"), ready("unreal", "Unreal Engine", "engine"), ready("web", "Light games", "engine"), ready("metahuman", "MetaHuman", "people"), ...skillTools()]);
     services.prepareProject = async (project) => writeFileSync(path.join(engine.getProjectPathBroker(project.project_id).canonicalRoot, "Game.uproject"), JSON.stringify({ EngineAssociation: "5.9" }));
-    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? READING : /Ask up to 4 questions/.test(prompt) ? { questions: OPEN } : atoll()))));
+    services.providers.register(new MindProvider(MINDS.find((m) => m.tool === "claude")!, async (_mind, prompt, schema, { pictures = [] } = {}) => (prompts.push(prompt), seen.push(pictures.length), JSON.stringify(prompt.includes("They attached files") ? { notes: NOTES } : JSON.stringify(schema).includes('"realism"') ? READING : prompt.startsWith("You talk with a person") ? talkOf(prompt) : atoll()))));
     daemon = await startLocalDaemon({ homeDir: home, engine, services, uiDistDir: dist, programs: { openEditor: fakeEditor, bringPlayer: () => undefined, arcade: LIGHT, make } });
 
     page = await browser!.newPage({ viewport: { width: 1600, height: 1000 } });
@@ -127,13 +139,21 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
 
     await page.waitForURL(/#\/play/);
     await page.locator(".chat-said[data-who=you] .paper-names", { hasText: "story-bible.txt" }).waitFor();
-    await page.locator(".chat-work[data-is=done]", { hasText: "Your files" }).waitFor();
-    // It asks once what the wish leaves open: by a press, in other words, or not at all.
+    // It asks first: by a press, in other words, or not at all.
+    await page.getByRole("heading", { name: "When does it take place?" }).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/ask.png` });
     await page.getByRole("button", { name: "Night" }).click();
     await page.getByLabel("Your own answer").fill("A retired judge");
-    await page.getByRole("button", { name: "Answer", exact: true }).click();
-    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/ask.png` });
-    await page.getByRole("button", { name: "Begin now" }).click();
+    await page.getByLabel("Your own answer").press("Enter");
+    await page.getByRole("button", { name: "Enough questions" }).click();
+    // Then it says how it understood, is put right, and makes nothing before the yes.
+    await page.getByText("The shutters are red").waitFor();
+    await page.getByLabel("Your words").fill("The shutters are blue.");
+    await page.getByLabel("Your words").press("Enter");
+    await page.getByText("The shutters are blue", { exact: true }).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/understood.png` });
+    expect(existsSync(path.join(home, "low-tide", "play", "mission.json"))).toBe(false);
+    await page.getByRole("button", { name: "Yes, make it like this" }).click();
     await page.locator(".play-steps li[data-is=done]", { hasText: "Layout" }).waitFor();
     // Nothing was downloaded for this computer: the step that needs it says so, in the place where it stopped.
     await page.locator(".play-steps li[data-is=bad]").waitFor();
@@ -143,12 +163,13 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     // The chat shows each tool that worked, and what went wrong, and none of it asked a mind.
     await page.locator(".chat-work[data-is=done]", { hasText: "Layout" }).waitFor();
     await page.locator(".chat-work[data-is=bad]").waitFor();
-    await page.locator(".chat").getByText("The rest is up to you.").waitFor();
-    expect(prompts).toHaveLength(3);
+    expect(prompts).toHaveLength(5);
     expect(prompts[0]).toContain("The villa has red shutters.");
-    expect(seen).toEqual([1, 0, 0]);
-    expect(prompts[2]).toContain(NOTES);
-    expect(prompts[2]).toContain("- When does it take place? Night\n- Who is the target? A retired judge");
+    expect(seen).toEqual([1, 0, 0, 0, 0]);
+    expect(prompts[2]).toContain("You: When does it take place?\nPerson: Night\nYou: Who is the target?\nPerson: A retired judge");
+    expect(prompts[2]).toContain("Ask nothing more");
+    expect(prompts[4]).toContain(NOTES);
+    expect(prompts[4]).toContain("Settled:\n- The shutters are blue");
     if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/work.png` });
   }, SLOW);
 
@@ -454,6 +475,11 @@ describe.skipIf(!browser)("the Studio in a browser", () => {
     await page.route("**/v1/projects/create", (route) => route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), root_path: path.join(home, "hop") }) }));
     await page.getByLabel("Describe the game").press("Enter");
     await page.getByRole("button", { name: "Endless" }).click();
+    await page.getByText("Nobody else is in it").waitFor();
+    await page.getByRole("button", { name: "Yes, make it like this" }).click();
+    await page.getByRole("region", { name: "The game is being made" }).waitFor();
+    if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/building.png` });
+    written();
     const frame = page.frameLocator("iframe[title='Sky Hop']");
     await frame.getByRole("button", { name: "Play", exact: true }).click();
     await frame.locator("#card").waitFor({ state: "hidden" });

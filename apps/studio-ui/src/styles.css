@@ -27,3 +27,5 @@
 @import "./play/chat.css";
 @import "./arcade/arcade.css";
 @import "./shared/styles/papers.css";
+@import "./game/talk.css";
+@import "./shared/styles/building.css";

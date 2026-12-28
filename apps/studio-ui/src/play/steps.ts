@@ -11,4 +11,6 @@ export const STEPS: ReadonlyArray<[PlayStep, string, string]> = [
   ["test", "Play test", "The game plays itself, by every way"],
   ["pack", "Windows build", "A game that runs without Unreal, when you ask for it"],
 ];
+/** Seconds that a step takes as a rule, for how far the whole is. */
+export const USUAL: Record<PlayStep, number> = { plan: 420, place: 5, voices: 240, music: 240, packs: 90, plugin: 180, world: 300, test: 420, pack: 900 };
 export const time = (seconds: number) => (seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`);

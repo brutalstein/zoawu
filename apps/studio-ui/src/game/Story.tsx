@@ -2,10 +2,12 @@ import type { Story as Tale, StoryBeat, StoryPerson, StoryPlace } from "@zoawu/c
 import { ArrowDown, ArrowSquareOut, ArrowUp, ArrowUUpLeft, ArrowUUpRight, GameController, MagicWand, MapPin, Plus, Trash, User } from "@phosphor-icons/react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { atWork, castApi, storyApi, trashApi, type Sketch, type StoryAnswer } from "../shared/api";
+import { Building } from "../shared/Building";
 import { useCover } from "../shared/cover";
 import { freeName } from "../shared/eyeline";
 import { complain, menu, tell, type Acts } from "../shared/Menu";
 import { Island, Writing } from "../shared/parts";
+import type { Paper } from "../shared/papers";
 import { SignPicker } from "../shared/Sign";
 import { usePicture, useRecipe } from "../shared/useRecipe";
 import { askOf, nameOfTool, Say, useWords, type Mind } from "../shared/words";
@@ -19,6 +21,8 @@ interface StoryProps {
   minds: readonly Mind[];
   picked: string | undefined;
   notify: (message: string) => void;
+  /** Before there is anything, the game is talked about. */
+  talkFirst: (ask: string, mind: ReturnType<typeof askOf>, papers: readonly Paper[]) => Promise<void>;
   /** Goes to the place or the person, where they are made. */
   open: (room: "world" | "cast", id: string) => void;
 }
@@ -52,6 +56,7 @@ export function Story(props: StoryProps) {
   const words = useWords({
     ...props,
     work: async (ask, mind) => {
+      if (!story) return props.talkFirst([props.brief, ask].filter(Boolean).join("\n\n"), mind, []);
       await desk.after(() => answer(storyApi.tell(projectId, mind, ask)));
       return undefined;
     },
@@ -66,6 +71,8 @@ export function Story(props: StoryProps) {
         {...props}
         words={words}
         telling={telling ? teller : undefined}
+        since={state.telling?.since}
+        stop={() => void desk.after(() => answer(storyApi.hush(projectId)))}
         problem={state.telling?.problem}
         blank={(brief) => void storyApi.save(projectId, state.revision, blank(props.name, brief)).catch((e: Error) => props.notify(e.message))}
       />
@@ -75,11 +82,19 @@ export function Story(props: StoryProps) {
   const change = (next: Partial<Tale>) => desk.change({ ...story, ...next });
   const make = (ids: string[]) => words.mind && void desk.after(() => answer(storyApi.make(projectId, askOf(words.mind!), ids)));
   const [people, places] = [state.people, state.places];
+  const stepOf = (made: { drawing: Sketch | null } | undefined) => ({ is: atWork(made?.drawing) && !made!.drawing!.waits ? ("now" as const) : made?.drawing?.problem ? ("bad" as const) : made && !atWork(made.drawing) ? ("done" as const) : ("later" as const), since: made?.drawing?.since });
+  const working = [...Object.values(places), ...Object.values(people)].some((made) => atWork(made.drawing));
+  const making = [
+    { id: "story", label: "What the game is", is: telling ? ("now" as const) : ("done" as const), since: state.telling?.since, usual: 90 },
+    ...story.people.map((p) => ({ id: `cast/${p.id}`, label: p.name, usual: 150, ...stepOf(people[p.id]) })),
+    ...story.places.map((p) => ({ id: `world/${p.id}`, label: p.name, usual: 420, ...stepOf(places[p.id]) })),
+  ];
   const missing = [...story.places.filter((p) => !places[p.id]).map((p) => `world/${p.id}`), ...story.people.filter((p) => !people[p.id]).map((p) => `cast/${p.id}`)];
+  /** Somebody new is played at once when nobody was there. */
   const add = {
     people: () => {
       const id = freeName(story.people.map((p) => p.id), "person", true);
-      change({ people: [...story.people, { id, name: "Somebody new", role: "", look: "" }] });
+      change({ people: [...story.people, { id, name: "Somebody new", role: "", look: "" }], ...(!story.hero && { hero: id }) });
       setChosen({ kind: "people", id });
     },
     places: () => {
@@ -89,7 +104,7 @@ export function Story(props: StoryProps) {
     },
     beats: () => {
       const id = freeName(story.beats.map((b) => b.id), "scene", true);
-      change({ beats: [...story.beats, { id, name: "New scene", place: story.places[0]?.id ?? "", people: [story.hero], play: "", turn: "" }] });
+      change({ beats: [...story.beats, { id, name: "New scene", place: story.places[0]?.id ?? "", people: story.hero ? [story.hero] : [], play: "", turn: "" }] });
       setChosen({ kind: "beats", id });
     },
   };
@@ -102,7 +117,7 @@ export function Story(props: StoryProps) {
     const thing = kind !== "beats" && state[kind][id] ? { what: kind === "people" ? ("person" as const) : ("place" as const), of: id } : undefined;
     try {
       const gone = thing && (await trashApi.put(projectId, thing)).removed;
-      change({ [kind]: story[kind].filter((x) => x.id !== id), ...(id === hero && { hero: story.people.find((p) => p.id !== id)!.id }) });
+      change({ [kind]: story[kind].filter((x) => x.id !== id), ...(id === hero && { hero: story.people.find((p) => p.id !== id)?.id ?? "" }) });
       setChosen({ kind: "game" });
       tell({
         text: `${item.name} is removed.`,
@@ -117,7 +132,7 @@ export function Story(props: StoryProps) {
     }
   };
   const actsOf = (kind: "people" | "places" | "beats", id: string): Acts => {
-    const removal = { label: "Remove", icon: Trash, removes: true, off: kind !== "beats" && story[kind].length === 1, do: () => remove(kind, id) };
+    const removal = { label: "Remove", icon: Trash, removes: true, off: kind === "places" && story.places.length === 1, do: () => remove(kind, id) };
     if (kind === "beats") return [removal];
     const made = state[kind][id];
     const busy = atWork(made?.drawing);
@@ -148,7 +163,10 @@ export function Story(props: StoryProps) {
             <p className="hint">{story.mood}</p>
           </button>
 
+          {working && <Building title={story.title} by={teller} steps={making} />}
+
           <Part title="People" add={add.people} what="a person">
+            {story.people.length === 0 && <p className="hint">Nobody is in this game.</p>}
             <ul className="faces">
               {story.people.map((p) => (
                 <li key={p.id}>
@@ -244,7 +262,7 @@ const blank = (title: string, brief: string): Tale => ({
   beats: [],
 });
 
-function Begin(props: StoryProps & { words: ReturnType<typeof useWords>; telling: string | undefined; problem: string | undefined; blank: (brief: string) => void }) {
+function Begin(props: StoryProps & { words: ReturnType<typeof useWords>; telling: string | undefined; since: number | undefined; stop: () => void; problem: string | undefined; blank: (brief: string) => void }) {
   const { words, telling } = props;
   const [ask, setAsk] = useState("");
   const send = (event: FormEvent) => {
@@ -255,11 +273,18 @@ function Begin(props: StoryProps & { words: ReturnType<typeof useWords>; telling
     <div className="page">
       <div className="empty wide">
         <h1>{telling ? `${telling} is writing the game` : props.name}</h1>
-        <p>{telling ? "Who is in it, where it happens, and what is played there. This takes about a minute, and goes on when you look at something else." : (props.brief ?? "What is the game about?")}</p>
+        <p>{telling ? "Exactly what you agreed to. After that its places, and its people if there are any, are made. It goes on when you look at something else." : (props.brief ?? "What is the game about?")}</p>
         {telling ? (
-          <span className="waiting" role="status">
-            <span className="pulse" aria-hidden /> {props.brief}
-          </span>
+          <Building
+            title={props.name}
+            by={telling}
+            stop={props.stop}
+            steps={[
+              { id: "story", label: "What the game is", is: "now", since: props.since, usual: 90 },
+              { id: "people", label: "People, if you want any", is: "later", usual: 150 },
+              { id: "places", label: "Places", is: "later", usual: 840 },
+            ]}
+          />
         ) : (
           <form onSubmit={send}>
             {words.mind && (
@@ -282,7 +307,7 @@ function Begin(props: StoryProps & { words: ReturnType<typeof useWords>; telling
               </button>
               {words.mind ? (
                 <button type="submit" className="btn primary" disabled={words.busy}>
-                  Write the game
+                  Talk it over
                 </button>
               ) : (
                 <a className="btn primary" href="#/tools">
@@ -414,7 +439,7 @@ function Detail(props: {
     const busy = atWork(drawing);
     const set = (next: Partial<StoryPerson>) => change({ [kind]: story[kind].map((p) => (p.id === id ? { ...p, ...next } : p)) });
     const person = kind === "people";
-    const last = story[kind].length === 1;
+    const last = !person && story.places.length === 1;
     return (
       <>
         <div className="scroll group" key={id}>
@@ -461,6 +486,7 @@ function Detail(props: {
       <label className="field">
         <span>The player is</span>
         <select name="hero" value={story.hero} onChange={(e) => change({ hero: e.target.value })}>
+          {!story.hero && <option value="">Nobody in particular</option>}
           {story.people.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}

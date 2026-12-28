@@ -14,7 +14,7 @@ The place
 - Use what is typical for the place in the brief: villas on stilts, docks, a spa, a beach bar.
 
 The people
-- Twenty to forty. One target unless the brief says more. Guards 6 to 10, staff 6 to 10, guests 8 to 16. Each has a full name that fits where they come from, and a look: sex, age, origin, face, hair, build. Nobody under 18, no real people.
+- As many as the brief says. If it says nothing: as many as this place needs to be believable, and no more. One target unless the brief says more. Names come from the brief. Somebody whom it does not name is called by what they do, such as "Dock guard" or "Night cook". Each has a look: sex, age, origin, face, hair, build. Nobody under 18, no real people.
 - A target has a round of five to seven stops through at least three buildings or grounds, so that each story can catch them somewhere else. At one stop or more they are alone. What they say shows who they are.
 - One guard guards the target and has an empty round. All others have a round of two to four stops.
 - A few people say something. Short, spoken English, as people talk at work: funny, tired, worried. Never an explanation of the mission.

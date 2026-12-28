@@ -66,6 +66,9 @@ const seed = () => String(randomInt(2 ** 31));
 export const portrait = (words: string) =>
   `${words}. A single object, complete and centred with space around it, seen from the front at a slight three-quarter angle and a little from above, soft even studio light, plain light grey background, no shadow on the ground, sharp detail, realistic materials. No text, no other objects.`;
 
+/** The game itself, as its player would see it. */
+export const scene = (words: string) => `${words}. One picture from inside a finished video game, exactly in the style that is described. No text, no logo, no buttons, no frame.`;
+
 /** Whether what these programs made may be sold. Of nobody at all, nothing is known. */
 export const free = (by: ReadonlyArray<{ license: string }>) => by.length > 0 && by.every(({ license }) => license === "mit" || license === "apache_2_0");
 
@@ -81,9 +84,9 @@ export const canChange = (pictures: VoiceProgram | null): pictures is VoiceProgr
  */
 const MEMORY = ["--offload-to-cpu", "--max-vram", "-3"];
 
-export async function drawPicture(run: RunProgram, kit: VoiceProgram, words: string, to: string, signal: AbortSignal, hear?: Hear): Promise<void> {
+export async function drawPicture(run: RunProgram, kit: VoiceProgram, words: string, to: string, signal: AbortSignal, hear?: Hear, as = portrait): Promise<void> {
   await run(kit.cli, [
-    "--diffusion-model", kit.model, "--vae", beside(kit, "ae.safetensors"), "--llm", beside(kit, "words.gguf"), "--prompt", portrait(words),
+    "--diffusion-model", kit.model, "--vae", beside(kit, "ae.safetensors"), "--llm", beside(kit, "words.gguf"), "--prompt", as(words),
     "--cfg-scale", "1.0", "--steps", "8", "--width", "1024", "--height", "1024", "--seed", seed(), ...MEMORY, "--diffusion-fa", "--output", to,
   ], signal, hear);
   if (!existsSync(to)) throw new Error("No picture came out. Say it in other words and try again.");
