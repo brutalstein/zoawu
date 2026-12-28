@@ -15,7 +15,7 @@ import { unreal, WORKERS } from "../runtime/room.js";
 import type { MusicProgram, VoiceProgram } from "../runtime/tools.js";
 import type { World } from "../world/world.js";
 import { recordVoices, spokenLines, type Speaker } from "./voices.js";
-import { HANDS, PLAIN_QUESTIONS, report, say, sayLacking, settled, type Answer, type Question, type Said, type ToolLine } from "./talk.js";
+import { HANDS, report, say, type Said, type ToolLine } from "./talk.js";
 import { keepPaper, noted, openPapers, papersFolder, type Paper } from "./papers.js";
 import { recordMusic, stagedMusic, type Composer } from "./music.js";
 import { hidePaths } from "./takes.js";
@@ -54,20 +54,16 @@ export interface Wish {
   mind: MindChoice;
   /** Files that came with it and were not read yet. What they say goes into `ask`. */
   papers?: string[] | undefined;
-  /** It was talked over, and the person said yes: nothing is asked any more. */
-  agreed?: boolean | undefined;
   /** What the plan takes along for a light game, by id. Without a plan everything is offered, and nothing is asked for. */
   takes?: readonly string[] | undefined;
 }
 const mindName = (wish: Wish | undefined) => (wish ? [wish.mind.tool, wish.mind.model].filter(Boolean).join(" ") : "by hand");
 /** Writes a plan, or changes the one there is. */
 export type Writer = (projectId: string, wish: Wish, plan: SitePlan | undefined, signal: AbortSignal, tell: (said: string) => void) => Promise<SitePlan>;
-/** What is still open about a wish. */
-export type Asker = (projectId: string, wish: Wish, signal: AbortSignal) => Promise<Question[]>;
 /** What the files of a wish say about it. */
 export type PaperReader = (projectId: string, wish: Wish, papers: readonly Paper[], signal: AbortSignal) => Promise<string>;
 export interface PlayState {
-  now: PlayStep | "ask" | null;
+  now: PlayStep | null;
   went: Went[];
   problem: string | null;
   /** How far the step is that is being done. */
@@ -76,8 +72,6 @@ export interface PlayState {
   wish?: Wish | undefined;
   /** Which recipe the place was last built from. */
   built?: string | undefined;
-  /** Waits for the person to answer. */
-  asks?: Question[] | undefined;
   /** What was said and done so far. */
   talk?: Said[] | undefined;
 }
@@ -124,7 +118,6 @@ export class Plays {
     private readonly play: Player = playUnreal,
     private readonly adapter = () => new RealUnrealEngineAdapter(),
     private readonly launch = openUnreal,
-    private readonly asker: Asker = () => Promise.resolve(PLAIN_QUESTIONS),
     private readonly reader: PaperReader = (_projectId, _wish, papers) => Promise.resolve(papers.map((p) => ("text" in p ? p.text : p.name)).join("\n")),
     /** Those who have the computer for a heavy step, or wait for it, one behind the other. */
     private readonly line = new Line(),
@@ -326,80 +319,6 @@ export class Plays {
     const run = { end: new AbortController(), over: () => over() };
     this.running.set(key, { get end() { return run.end; }, over: new Promise<void>((resolve) => (over = resolve)) });
     return run;
-  }
-
-  /** Finds out what a wish leaves open, and waits for the answers. When nothing is open, it begins. */
-  async ask(projectId: string, id: string, wish: Wish): Promise<PlayState> {
-    const key = this.key(projectId, id);
-    if (this.running.has(key)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
-    const root = this.root(projectId);
-    this.notLeaving(projectId, id);
-    const before = this.state(projectId, id);
-    const talk = this.talkOf(projectId, id);
-    sayLacking(talk, wish.ask, "unreal");
-    const run = this.beginRun(key);
-    const state: PlayState = { ...before, now: "ask", problem: null, wish, asks: undefined, talk };
-    let card: ToolLine | undefined;
-    let asks: Question[] = [];
-    try {
-      try {
-        this.keep(root, id, state);
-        wish = await this.readPapers(projectId, id, wish, talk, run.end.signal);
-        state.wish = wish;
-        card = this.begin(talk, "ask", wish.mind.tool, "asks what is open");
-        this.keep(root, id, state);
-        asks = await this.asker(projectId, wish, run.end.signal);
-        run.end.signal.throwIfAborted();
-        this.finish(card, true, asks.length ? `${asks.length} ${asks.length === 1 ? "question" : "questions"}` : "Everything is said");
-      } catch (error) {
-        const stopped = run.end.signal.aborted, wrong = stopped ? "Stopped." : this.plain(root, error);
-        if (card) this.finish(card, false, wrong);
-        // The person can still be asked: the questions that always fit cost nothing. But files that were not read are not passed over.
-        if (stopped || !card) state.problem = wrong;
-        else asks = PLAIN_QUESTIONS;
-      }
-      const queued = this.next.take(projectId, id);
-      if (queued && !run.end.signal.aborted) {
-        wish = joined(wish, queued);
-        state.wish = wish;
-      }
-      state.asks = asks.length ? asks : undefined;
-      if (!state.asks && !state.problem) {
-        this.keep(root, id, state);
-        return await this.makeLoop(projectId, id, "plan", wish, run, state);
-      }
-      state.now = null;
-      this.keep(root, id, state);
-      if (queued && run.end.signal.aborted) {
-        // Sent after stop while asking was still winding down.
-        run.end = new AbortController();
-        return await this.makeLoop(projectId, id, "plan", queued, run, state);
-      }
-      return state;
-    } finally {
-      this.running.delete(key);
-      this.doing.delete(key);
-      this.next.drop(projectId, id);
-      run.over();
-    }
-  }
-
-  /** The wish that was asked about, with the answers. Those that were left out are up to the writer. */
-  answered(projectId: string, id: string, answers: readonly Answer[]): Wish {
-    if (this.busy(projectId, id)) throw new OrchestratorError("PLAY_BUSY", `${id} is being made already.`);
-    this.notLeaving(projectId, id);
-    const before = this.state(projectId, id);
-    if (!before.wish || !before.asks) throw new OrchestratorError("PLAY_NO_QUESTION", "Nothing is asked at the moment.");
-    const talk = this.talkOf(projectId, id);
-    for (const { ask, answer } of answers) {
-      say(talk, { at: Date.now(), who: "zoawu", text: ask });
-      say(talk, { at: Date.now(), who: "you", text: answer });
-    }
-    if (answers.length < before.asks.length) say(talk, { at: Date.now(), who: "you", text: answers.length ? "The rest is up to you." : "Decide for me." });
-    const next = { ...before.wish, ask: settled(before.wish.ask, answers) };
-    // Clear asks on disk right away so a duplicate submit cannot replay them or lose answers across a restart.
-    this.keep(this.root(projectId), id, { ...before, wish: next, asks: undefined, talk });
-    return next;
   }
 
   /** Words of the person, as they stand in the chat. */

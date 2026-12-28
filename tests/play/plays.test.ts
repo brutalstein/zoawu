@@ -12,7 +12,7 @@ import type { MusicCue, WorldRecipe } from "@zoawu/contracts";
 import { SafePathBroker, SecurityPathError, ZoawuEngine, type ThingSound } from "@zoawu/core";
 import { bringPacks, bringPlay, memoryFull, packsOf, playBook, settle, RealUnrealEngineAdapter } from "@zoawu/engine-adapters";
 import { recordLines } from "../../services/local-daemon/src/film/recordings.js";
-import { Plays, type Asker, type PaperReader, type Writer } from "../../services/local-daemon/src/play/play.js";
+import { Plays, type PaperReader, type Writer } from "../../services/local-daemon/src/play/play.js";
 import { readTrial, type Player } from "../../services/local-daemon/src/play/trial.js";
 import { playRoute } from "../../services/local-daemon/src/routes/play.js";
 import { Trash } from "../../services/local-daemon/src/runtime/trash.js";
@@ -198,7 +198,7 @@ describe("a mission on its way from a plan to a game", () => {
       done();
     }
   };
-  const plays = (player?: Player | null, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter, asker?: Asker, reader?: PaperReader) => {
+  const plays = (player?: Player | null, write: Writer = async () => atoll(), compose: Composer = async () => undefined, compiler?: RealUnrealEngineAdapter, reader?: PaperReader) => {
     const world = {
       list: () => ({ places: [...recipes.keys()].map((id) => ({ id })) }),
       create: (_: string, id: string, recipe: WorldRecipe) => recipes.set(id, recipe),
@@ -213,7 +213,7 @@ describe("a mission on its way from a plan to a game", () => {
     } as unknown as World;
     const adapter = { bringPlayer: () => undefined, buildCppEditor: async () => ({ errors }), packageWindowsBuild: async () => ({ passed: !errors.length, outputTail: `Cooking\n${errors.join("\n")}` }) } as unknown as RealUnrealEngineAdapter;
     const winner: Player = async ({ way }) => (asked.push(way), { won: true, told: ["end won=1"], seconds: 1 });
-    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose, effects: () => program(home, "effects"), make: foley }, player === null ? undefined : player ?? winner, () => compiler ?? adapter, undefined, asker, reader);
+    return new Plays(engine, world, store, write, { program: () => (speaks ? { voice: { name: "Test", cli: "v", model: "m", license: "MIT" }, ear: null } : null), speak }, { program: () => musicProgram(home), compose, effects: () => program(home, "effects"), make: foley }, player === null ? undefined : player ?? winner, () => compiler ?? adapter, undefined, reader);
   };
   const stock = () => {
     packsOf(playBook("goods"), playBook("looks")).forEach(pack);
@@ -405,23 +405,18 @@ describe("a mission on its way from a plan to a game", () => {
     expect(things().find((t) => t.Id === traps[0]!.Id)).toMatchObject({ UseSound: "", WorkSound: `atoll/sounds/${traps[0]!.Id}-works.wav` });
   });
 
-  it("asks what is open, begins with the answers, and does afterwards what was wished for meanwhile", async () => {
+  it("begins with the wish, and does afterwards what was wished for meanwhile", async () => {
     stock();
     const wished: string[] = [], mind = { tool: "claude" };
     const all: Plays = plays(undefined, async (_, { ask }) => {
       if (wished.push(ask) === 1) all.later(projectId, "atoll", { ask: "Make it night", mind });
       return atoll();
     });
-    const asked = await all.ask(projectId, "atoll", { ask: "An island", mind });
-    expect(asked).toMatchObject({ now: null, went: [], problem: null, wish: { ask: "An island" } });
-    expect(asked.asks!.length).toBeGreaterThan(1);
-    expect(all.state(projectId, "atoll").asks).toEqual(asked.asks);
-    const state = await all.make(projectId, "atoll", "plan", all.answered(projectId, "atoll", [{ ask: "When?", answer: "At dusk" }]));
-    expect(wished).toEqual(["An island\n\nSettled with the person:\n- When? At dusk", "Make it night"]);
+    const state = await all.make(projectId, "atoll", "plan", { ask: "An island", mind });
+    expect(wished).toEqual(["An island", "Make it night"]);
     expect(state.problem).toBeNull();
-    expect(() => all.answered(projectId, "atoll", [])).toThrow(/Nothing is asked/);
     const { talk } = all.state(projectId, "atoll");
-    expect(talk!.filter((t) => t.who === "tool").map((t) => t.who === "tool" && [t.step, t.ok])).toEqual(expect.arrayContaining([["ask", true], ["plan", true], ["test", true]]));
+    expect(talk!.filter((t) => t.who === "tool").map((t) => t.who === "tool" && [t.step, t.ok])).toEqual(expect.arrayContaining([["plan", true], ["test", true]]));
   });
   it("begins with a wish, and changes the plan that is there with the next one", async () => {
     stock();
@@ -901,57 +896,27 @@ describe("a mission on its way from a plan to a game", () => {
     expect(() => all.read(projectId, "../x")).toThrow();
   });
 
-  it("lists missions being asked about, recovers them after a restart, and blocks duplicate answers", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    const mind = { tool: "claude" };
-    const all = plays(undefined, undefined, undefined, undefined, async () => {
-      await gate;
-      return [{ ask: "When?", options: ["Day", "Night"] }];
-    });
+  it("lists a mission while its plan is written, and knows it after a restart", async () => {
+    const gate = Promise.withResolvers<void>(), mind = { tool: "claude" };
+    const all = plays(undefined, async () => (await gate.promise, Promise.reject(new Error("no use left"))));
     all.hear(projectId, "harbour", "A harbour at night");
-    const asking = all.ask(projectId, "harbour", { ask: "A harbour at night", mind });
-    expect(all.list(projectId)).toMatchObject([{ id: "harbour", title: "A harbour at night", people: 0, now: "ask" }]);
-    // A fresh Plays sees the daemon restart while asking, with wish and talk preserved.
+    const making = all.make(projectId, "harbour", "plan", { ask: "A harbour at night", mind });
+    expect(all.list(projectId)).toMatchObject([{ id: "harbour", title: "A harbour at night", people: 0, now: "plan" }]);
+    // A fresh Plays sees the daemon restart in the middle, with wish and talk preserved.
     expect(plays().list(projectId)).toMatchObject([{ id: "harbour", now: null, problem: "It was stopped before it was done." }]);
     expect(plays().state(projectId, "harbour")).toMatchObject({ now: null, wish: { ask: "A harbour at night" }, problem: "It was stopped before it was done." });
-    release();
-    await asking;
-    expect(all.list(projectId)).toMatchObject([{ id: "harbour", now: null, asks: [{ ask: "When?", options: ["Day", "Night"] }] }]);
-    // Answers clear asks on disk immediately so a second submit fails even before make() runs, and survive a restart.
-    const wish = all.answered(projectId, "harbour", [{ ask: "When?", answer: "Night" }]);
-    expect(wish.ask).toContain("- When? Night");
-    expect(() => all.answered(projectId, "harbour", [{ ask: "When?", answer: "Day" }])).toThrow(/Nothing is asked/);
-    expect(plays().state(projectId, "harbour")).toMatchObject({ wish });
-    expect(plays().state(projectId, "harbour").asks).toBeUndefined();
+    gate.resolve();
+    expect((await making).problem).toBe("no use left");
     const trash = new Trash();
     all.remove(projectId, "harbour", trash);
     expect(all.list(projectId)).toEqual([]);
     await trash.settled();
   });
 
-  it("empties queued wishes during ask, holds busy across chained runs, and scopes stopAll queues to one project", async () => {
+  it("holds busy until a stopped run is over, and scopes stopAll queues to one project", async () => {
     stock();
     const mind = { tool: "claude" };
-    // 1. Queued wish while asking folds into state.wish and empties the queue when questions come back.
-    let finishAsk!: () => void;
-    const askGate = new Promise<void>((resolve) => (finishAsk = resolve));
-    const withQuestions = plays(undefined, undefined, undefined, undefined, async () => {
-      await askGate;
-      return [{ ask: "Guards?", options: ["Light", "Heavy"] }];
-    });
-    const pendingAsk = withQuestions.ask(projectId, "dock", { ask: "Old dock", mind });
-    withQuestions.later(projectId, "dock", { ask: "In the rain", mind });
-    finishAsk();
-    const askedState = await pendingAsk;
-    expect(askedState.wish?.ask).toBe("Old dock\nIn the rain");
-    // Answering runs plan once — the queued wish was already folded in and emptied.
-    const runs: string[] = [];
-    const afterRestart = plays(undefined, async (_, { ask }) => (runs.push(ask), atoll()));
-    await afterRestart.make(projectId, "dock", "plan", afterRestart.answered(projectId, "dock", [{ ask: "Guards?", answer: "Heavy" }]));
-    expect(runs).toEqual(["Old dock\nIn the rain\n\nSettled with the person:\n- Guards? Heavy"]);
-
-    // 2. When ask returns no questions, stopAll waits through the chained make without a busy gap.
+    // stopAll waits until the writer has let go.
     let planStarted!: () => void, planDone!: () => void;
     const inPlan = new Promise<void>((resolve) => (planStarted = resolve));
     const holdPlan = new Promise<void>((resolve) => (planDone = resolve));
@@ -963,11 +928,8 @@ describe("a mission on its way from a plan to a game", () => {
         signal.throwIfAborted();
         return atoll();
       },
-      undefined,
-      undefined,
-      async () => [],
     );
-    const work = direct.ask(projectId, "pier", { ask: "Everything is settled", mind });
+    const work = direct.make(projectId, "pier", "plan", { ask: "Everything is settled", mind });
     await inPlan;
     expect(direct.busy(projectId, "pier")).toBe(true);
     const stopping = direct.stopAll(projectId);
@@ -976,7 +938,7 @@ describe("a mission on its way from a plan to a game", () => {
     expect((await work).problem).toBe("Stopped.");
     expect(direct.busy(projectId, "pier")).toBe(false);
 
-    // 3. stopAll for another project does not wipe this project's queued follow-up.
+    // stopAll for another project does not wipe this project's queued follow-up.
     let firstStarted!: () => void, releaseFirst!: () => void;
     const started = new Promise<void>((resolve) => (firstStarted = resolve));
     const hold = new Promise<void>((resolve) => (releaseFirst = resolve));
@@ -1008,13 +970,10 @@ describe("a mission on its way from a plan to a game", () => {
     expect(all.state(projectId, "villa").talk?.findLast((s) => s.who === "tool")?.lines).not.toContain("Should not stick");
 
     // playRoute: POST /make { from: "plan" } works on a mission whose plan failed before play/<id>.json existed,
-    // and POST /ask without words goes on with the wish that stands, and does not duplicate the user's message.
+    // goes on with the wish that stands, and does not duplicate the user's message.
     const jobs: Promise<unknown>[] = [];
-    const failOnce = vi.fn<Asker>().mockImplementationOnce(async (_, __, signal) => {
-      await new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-      return [];
-    }).mockResolvedValueOnce([{ ask: "When?", options: ["Day", "Night"] }]);
-    const routed = plays(undefined, undefined, undefined, undefined, failOnce);
+    const hangsOnce = vi.fn<Writer>(async () => atoll()).mockImplementationOnce((_, __, ___, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))));
+    const routed = plays(undefined, hangsOnce);
     const route = playRoute(routed, (_p, work) => { jobs.push(work.catch(() => undefined)); });
     const call = async (method: string, pathname: string, body?: unknown) => {
       const stream = new PassThrough();
@@ -1024,15 +983,13 @@ describe("a mission on its way from a plan to a game", () => {
       await route(Object.assign(stream, { method, headers: {} }) as unknown as IncomingMessage, res, new URL(`http://127.0.0.1${pathname}`));
       return { status, body: text ? JSON.parse(text) : undefined };
     };
-    await call("POST", `/v1/projects/${projectId}/play/cliff/ask`, { ask: "A cliff house", tool: "claude" });
+    await call("POST", `/v1/projects/${projectId}/play/cliff/make`, { ask: "A cliff house", tool: "claude" });
     await call("POST", `/v1/projects/${projectId}/play/cliff/stop`);
     await Promise.all(jobs.splice(0));
-    await call("POST", `/v1/projects/${projectId}/play/cliff/ask`, {});
-    await Promise.all(jobs.splice(0));
-    expect(routed.state(projectId, "cliff").talk?.filter((s) => s.who === "you")).toHaveLength(1);
     const makeRes = await call("POST", `/v1/projects/${projectId}/play/cliff/make`, { from: "plan" });
     await Promise.all(jobs.splice(0));
     expect(makeRes.status).toBe(202);
+    expect(routed.state(projectId, "cliff").talk?.filter((s) => s.who === "you")).toHaveLength(1);
     expect(routed.read(projectId, "cliff").plan.title).toBe("Still Water");
   });
 
@@ -1040,17 +997,17 @@ describe("a mission on its way from a plan to a game", () => {
     stock();
     const wishes: string[] = [];
     const read = vi.fn<PaperReader>().mockRejectedValueOnce(new Error("no use left")).mockResolvedValue("The villa is red.");
-    const all = plays(undefined, async (_, wish) => (wishes.push(wish.ask), atoll()), undefined, undefined, async (_, wish) => (wishes.push(wish.ask), []), read);
+    const all = plays(undefined, async (_, wish) => (wishes.push(wish.ask), atoll()), undefined, undefined, read);
     const name = all.bring(projectId, "villa", "Görev Tanımı.pdf", Buffer.from("Red villa."));
     expect(name).toBe("gorev-tanimi.txt");
     const wish = { ask: "A villa", mind: { tool: "claude" }, papers: [name] };
 
-    // What was not read is not passed over: nothing is asked and nothing is planned without it.
-    await all.ask(projectId, "villa", wish).catch(() => undefined);
+    // What was not read is not passed over: nothing is planned without it.
+    await all.make(projectId, "villa", "plan", wish);
     expect(all.state(projectId, "villa")).toMatchObject({ problem: "no use left", wish: { papers: [name] } });
     expect(wishes).toEqual([]);
 
-    await all.ask(projectId, "villa", all.state(projectId, "villa").wish!);
+    await all.make(projectId, "villa", "plan");
     const { talk, wish: now } = all.state(projectId, "villa");
     expect(now?.papers).toBeUndefined();
     expect(talk?.filter((s) => s.who === "tool" && s.step === "papers")).toHaveLength(2);

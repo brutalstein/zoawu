@@ -33,7 +33,6 @@ import { speakLines } from "../play/voices.js";
 import { composeMusic } from "../play/music.js";
 import { makeSounds } from "../play/things.js";
 import { notePapers } from "../play/papers.js";
-import { openQuestions } from "../play/talk.js";
 import { writePlan } from "../play/writer.js";
 import { Line } from "../runtime/line.js";
 import { freeFolder, pickFolder } from "../runtime/folders.js";
@@ -61,7 +60,7 @@ import { arcadeRoute } from "../routes/arcade.js";
 import { Arcade, type ArcadeHands } from "../arcade/arcade.js";
 import { GameModels } from "../arcade/models.js";
 import { tryArcade } from "../arcade/tester.js";
-import { changeArcade, LIGHT, writeArcade } from "../arcade/writer.js";
+import { changeArcade, writeArcade } from "../arcade/writer.js";
 import { crowdRoute } from "../routes/crowd.js";
 import { filmRoute } from "../routes/film.js";
 import { playRoute } from "../routes/play.js";
@@ -683,13 +682,12 @@ export async function startLocalDaemon(options: DaemonOptions): Promise<StartedD
       return voice && { voice, ear: earProgram(options.homeDir) };
     },
     speak: speakLines,
-  }, { program: () => musicProgram(options.homeDir), compose: composeMusic, effects: () => program(options.homeDir, "effects"), make: makeSounds }, undefined, undefined, undefined, (projectId, { ask, mind }, signal) => openQuestions(services, mind, { project: engine.getProject(projectId), ask, signal }),
+  }, { program: () => musicProgram(options.homeDir), compose: composeMusic, effects: () => program(options.homeDir, "effects"), make: makeSounds }, undefined, undefined, undefined,
     (projectId, { ask, mind }, papers, signal) => notePapers(services, mind, { project: engine.getProject(projectId), ask, papers, signal }), line);
   const maker = new Maker(models, (kind) => program(options.homeDir, kind), line, programs.make);
   const designs = new Designs(engine, models, (kind) => program(options.homeDir, kind), line, programs.make);
   const arcade = new Arcade(engine, options.homeDir, {
-    ask: (project, { ask, mind }, signal) => openQuestions(services, mind, { project, ask, signal }, LIGHT),
-    read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: LIGHT.of }),
+    read: (project, { ask, mind }, papers, signal) => notePapers(services, mind, { project, ask, papers, signal, of: "this light game" }),
     write: ({ ask, mind }, input) => writeArcade(services, mind, ask, input),
     change: ({ mind }, game, why, input, pictures) => changeArcade(services, mind, game, why, input, pictures),
     play: tryArcade,

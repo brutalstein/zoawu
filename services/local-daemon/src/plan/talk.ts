@@ -7,7 +7,6 @@ import { kindOf } from "../library/maker.js";
 import { keepPaper, noted, openPapers, type Paper } from "../play/papers.js";
 import type { Wish } from "../play/play.js";
 import { hidePaths } from "../play/takes.js";
-import { AnswersSchema } from "../play/talk.js";
 import { planFaults, StepSchema, toolboxText, toolOf, type PlanStep, type Toolbox } from "./toolbox.js";
 
 const Text = (max: number) => z.string().trim().max(max);
@@ -30,6 +29,7 @@ export const TurnSchema = z.object({
 export type Turn = z.infer<typeof TurnSchema>;
 
 /** Answers to what was asked, words of one's own, or that it is enough. */
+const AnswersSchema = z.array(z.object({ ask: z.string().min(1).max(240), answer: z.string().trim().min(1).max(400) })).max(6);
 export const SaySchema = z.object({ text: Text(2000).default(""), answers: AnswersSchema.default([]), enough: z.boolean().default(false) })
   .refine((s) => s.text || s.answers.length || s.enough, "Say something first.");
 

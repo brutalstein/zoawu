@@ -3,7 +3,6 @@ import { OrchestratorError } from "@zoawu/core";
 import { z } from "zod";
 import { ARCADE_STEPS, type Arcade } from "../arcade/arcade.js";
 import { MAX_PAPER_BYTES } from "../play/papers.js";
-import { AnswersSchema } from "../play/talk.js";
 import { readBytes, readJsonBody, sendFile, sendJson } from "../server/http.js";
 import { wishOf } from "./play.js";
 import type { Route } from "./rooms.js";
@@ -48,11 +47,10 @@ export const arcadeRoute = (arcade: Arcade, inBackground: (projectId: string, wo
       return answer(202, now());
     }
     case "POST make": {
-      const { from, answers } = z.object({ from: z.enum(ARCADE_STEPS).optional(), answers: AnswersSchema.optional() }).parse(await readJsonBody(req));
+      const { from } = z.object({ from: z.enum(ARCADE_STEPS).optional() }).parse(await readJsonBody(req));
       if (arcade.busy(projectId)) throw new OrchestratorError("PLAY_BUSY", "The game is being made already.");
-      const { asks, wish } = arcade.state(projectId);
-      if (answers ? !asks : !wish) throw new OrchestratorError("PLAY_NO_WISH", answers ? "Nothing is asked at the moment." : "Nothing was asked for yet.");
-      inBackground(projectId, answers ? arcade.answered(projectId, answers) : arcade.again(projectId, from));
+      if (!arcade.state(projectId).wish) throw new OrchestratorError("PLAY_NO_WISH", "Nothing was asked for yet.");
+      inBackground(projectId, arcade.again(projectId, from));
       return answer(202, now());
     }
     case "PUT design":

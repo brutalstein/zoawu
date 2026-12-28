@@ -193,7 +193,7 @@ export function Arcade(props: ArcadeProps) {
   const words = useWords({
     ...props,
     work: async (ask, mind, papers) => {
-      if (!design && !state?.wish) return props.talkFirst(ask, mind, papers);
+      if (!design && !now) return props.talkFirst(ask, mind, papers);
       const names = await handOver((name, data) => arcadeApi.bring(projectId, name, data), papers);
       take(await arcadeApi.wish(projectId, { ask, ...mind, ...(names.length > 0 && { papers: names }) }));
     },
@@ -214,7 +214,6 @@ export function Arcade(props: ArcadeProps) {
       brief={state.wish ? null : props.brief}
       pending={pending}
       ready={holds}
-      answer={(answers) => void act(() => arcadeApi.make(projectId, { answers }))}
       start={() => { frame.current?.focus(); frame.current?.contentWindow?.focus(); }}
       stop={() => void act(() => arcadeApi.stop(projectId))}
       again={() => void act(() => arcadeApi.make(projectId, {}))}

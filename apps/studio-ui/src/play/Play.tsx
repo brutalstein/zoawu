@@ -68,8 +68,7 @@ export function Play(props: PlayProps) {
       () => playApi.list(projectId),
       (all) => {
         setMissions(all);
-        const asking = (m: (typeof all)[number]) => "asks" in m && Array.isArray(m.asks) && m.asks.length > 0;
-        setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now || asking(m)) ?? all[0])?.id ?? "mission");
+        setId((all.find((m) => m.id === props.open) ?? all.find((m) => m.now) ?? all[0])?.id ?? "mission");
       },
       LOOK_MS,
       say,
@@ -123,7 +122,7 @@ export function Play(props: PlayProps) {
   const hasPlan = planned || Boolean(plan) || missions.some((m) => m.id === id && m.people > 0);
   const words = useWords({ ...props, work: async (ask, mind, papers) => {
     // A change of one that is there says what it wants.
-    if (!hasPlan && !now && !state?.wish) return props.talkFirst(missions.length ? `One more mission for this game: ${ask}` : ask, mind, papers);
+    if (!hasPlan && !now) return props.talkFirst(missions.some((m) => m.id !== id) ? `One more mission for this game: ${ask}` : ask, mind, papers);
     const names = await handOver((name, data) => playApi.bring(projectId, id!, name, data), papers);
     const next = await playApi.make(projectId, id!, { ask, ...mind, ...(names.length > 0 && { papers: names }) });
     if (selected.current === id) {
@@ -176,12 +175,9 @@ export function Play(props: PlayProps) {
       brief={missions.length ? null : props.brief}
       pending={pending}
       ready={won}
-      answer={(answers) => void act(() => playApi.make(projectId, id, { answers }))}
       start={() => void act(() => playApi.start(projectId, id), START_COOLDOWN_MS)}
       stop={() => void act(() => playApi.stop(projectId, id))}
       again={() => void act(() => {
-        const lastTool = state.talk?.findLast((s) => s.who === "tool");
-        if (!planned && state.wish && (lastTool?.step === "ask" || lastTool?.step === "papers") && lastTool.ok !== true) return playApi.askAgain(projectId, id);
         const stuck = STEPS.find(([s]) => !state.went.some((w) => w.step === s) && (s !== "plan" || state.wish))?.[0];
         return playApi.make(projectId, id, { from: stuck ?? "place" });
       })}
@@ -206,7 +202,7 @@ export function Play(props: PlayProps) {
       <div className="page play-first">
         {building}
         {chat}
-        {other && !begun && !state.asks && (
+        {other && !begun && (
           <button type="button" className="btn" onClick={() => choose(other.id)}>
             Back to {other.title}
           </button>
