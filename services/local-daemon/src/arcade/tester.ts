@@ -22,8 +22,11 @@ const DESK = { name: "computer", viewport: { width: 1280, height: 800 }, deviceS
 /** So long the game plays itself. What works shows itself in this time, and nobody waits minutes for it. */
 const PLAYS_MS = 28_000;
 const IDLES_MS = 12_000;
-/** A level is won in 30 to 90 seconds, and a busy computer gets a little more. So many are tried, spread from the first to the last, two at a time, each next to one that nobody touches. */
-const LEVEL_MS = 110_000;
+/** How long a level takes says its design, and a busy computer gets a little more. So many are tried, spread from the first to the last, two at a time, each next to one that nobody touches. */
+const LEVEL_S = 90;
+const LEVEL_MORE_MS = 20_000;
+/** The first minute cannot say that nobody gets anywhere in levels that take longer. Each of them is tried by itself. */
+const long = ({ levels, levelSeconds = 0 }: ArcadeDesign) => Boolean(levels) && levelSeconds > LEVEL_S;
 const MOST_LEVELS = 12;
 const LEVELS_AT_ONCE = 2;
 /** How long a round lasted: by the clock of the game, and as seconds went by. On a busy computer the first runs behind. */
@@ -121,7 +124,7 @@ export function judged(design: ArcadeDesign, played: { phone?: Played | undefine
     if (trial.drawChecks > 0 && !trial.drew) faults.push(`On a ${name}, the game drew nothing on the screen.`);
     if (trial.untouched) faults.push(`On a ${name}, the game says that it was won before any hand had touched it. Z.win may only follow from what the player does.`);
     if (trial.refused > 0) faults.push(`On a ${name}, the game sent ${trial.refused} messages that are not in Z, or more at once than anybody sees. Use only what Z gives, and only when something changes.`);
-    if (trial.bestScore <= 0 && trial.bestLevel <= 1 && !trial.won && !trial.rounds) faults.push(`On a ${name}, the game's own player got nowhere in ${seconds} seconds: no point, no level, no end. Either bot(look, memory) does not play well, observe(Z) does not show it enough, or the game does not answer to hands.`);
+    if (!long(design) && trial.bestScore <= 0 && trial.bestLevel <= 1 && !trial.won && !trial.rounds) faults.push(`On a ${name}, the game's own player got nowhere in ${seconds} seconds: no point, no level, no end. Either bot(look, memory) does not play well, observe(Z) does not show it enough, or the game does not answer to hands.`);
     if (design.scored && trial.bestScore <= 0) faults.push(`On a ${name}, the game's own player made no point in ${trial.rounds + 1} rounds. The start is too hard, bot(look, memory) plays badly or sees too little, or the score is never told with Z.add or Z.tell.`);
     if (!design.scored && trial.rounds > 0 && trial.bestLevel <= 1 && !trial.won) faults.push(`On a ${name}, the game's own player never won or passed the first level in ${trial.rounds} rounds.`);
     if (trial.most > MOST_THINGS) faults.push(`On a ${name}, ${trial.most} things are in the scene at once. Things that left the screen must be destroyed or used again.`);
@@ -178,6 +181,8 @@ export async function tryArcade(
   const openPage = async ({ name, ...device }: typeof PHONE | typeof DESK, seed: number) => {
     const context = await browser.newContext(device), page = await context.newPage(), opened = Date.now();
     page.setDefaultTimeout(0); // watch() has the only limit
+    // A held mouse answers to how far it moved, which no hand of a trial controls. So the head is turned by strokes, as with a finger.
+    if (design.view) await page.addInitScript("Element.prototype.requestPointerLock = undefined");
     // The shell plays the sounds. That this computer has no time or device for them says nothing about the game.
     page.on("console", (said) => said.type() === "error" && !/audio device/.test(said.text()) && faults.push(`On a ${name}, the console says: ${said.text().slice(0, 400)}`));
     page.on("pageerror", (error) => faults.push(`On a ${name}: ${String(error.message || error).slice(0, 400)}`));
@@ -212,6 +217,12 @@ export async function tryArcade(
     const { page, control, ready } = await openPage(device, 7);
     if (!ready) return void (await page.context().close());
     await page.waitForTimeout(500);
+    if (design.front) {
+      // Out of the dark comes the title, and any key opens the menu.
+      await page.locator("#opening.ready").waitFor({ timeout: hangMs }).catch(() => faults.push(`On a ${device.name}, the opening never came to its end.`));
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(1200);
+    }
     await picture(page, `${device.name}-1-title`);
     // A person begins with the button. That it can be reached is a part of the trial.
     const first = (await press(page)) ? await look(control) : undefined;
@@ -233,7 +244,7 @@ export async function tryArcade(
     const course: Array<Course[number]> = [];
     const started = Date.now(), until = started + spans.plays, step = spans.plays / 4;
     // On a busy computer the clock of a game runs behind. One that got nowhere yet has three times as long, and its player at least five turns, to show that it can.
-    const nowhere = () => !seen.rounds && (design.scored ? seen.bestScore <= 0 : seen.bestLevel <= 1 && !seen.won);
+    const nowhere = () => !long(design) && !seen.rounds && (design.scored ? seen.bestScore <= 0 : seen.bestLevel <= 1 && !seen.won);
     const ran = () => course.at(-1)?.[0] ?? 0, most = started + Math.max(spans.plays, spans.idles) * SLOWEST;
     while (Date.now() < until || (nowhere() && (Date.now() < most || ((ran() < spans.plays / 1000 || its.turns() < 5) && Date.now() < started + hangMs))) || (design.scored && ran() < spans.idles / 1000 && Date.now() < most)) {
       await page.waitForTimeout(400);
@@ -312,7 +323,7 @@ export async function tryArcade(
   /** The first minute shows the first level only. What cannot be won further on, or wins itself there, would be found by the person. */
   const levelled = async (levels: number) => {
     const count = Math.min(levels, MOST_LEVELS), left = Array.from({ length: count }, (_, i) => 1 + Math.round((i * (levels - 1)) / (count - 1)));
-    const most = spans.level ?? LEVEL_MS;
+    const most = spans.level ?? (design.levelSeconds ?? LEVEL_S) * 1000 + LEVEL_MORE_MS;
     within(Math.ceil(count / LEVELS_AT_ONCE) * (longer(most / 1000) * 1000 * SLOWEST + 30_000) * MOST_SLOWNESS);
     const play = async (level: number) => {
       levelsTried.push(level);
@@ -340,7 +351,7 @@ export async function tryArcade(
         }
         await its.end();
         for (const text of broken) faults.push(`In level ${level}: ${text}`);
-        if (!won && !broken.length) faults.push(`Level ${level}: the game's own player lost ${lost} times and never won it in ${Math.round(most / 1000)} seconds, with ${score} points at best. Either the level cannot be won in 30 to 90 seconds, or bot(look, memory) gets stuck in what is new there, or observe(Z) does not show it.`);
+        if (!won && !broken.length) faults.push(`Level ${level}: the game's own player lost ${lost} times and never won it in ${Math.round(most / 1000)} seconds, with ${score} points at best. Either the level cannot be won in that time, or bot(look, memory) gets stuck in what is new there, or observe(Z) does not show it.`);
         let nobody = await watch(alone.control.evaluate((c) => c.see()));
         while (won && nobody.phase === "play" && !waited(nobody, wonIn)) {
           await alone.page.waitForTimeout(400);
@@ -373,7 +384,7 @@ export async function tryArcade(
   void aborted.catch(() => undefined);
 
   try {
-    const both = Promise.all([played(design.shape === "portrait" ? PHONE : FLAT_PHONE), played(DESK)]);
+    const both = Promise.all([design.only ? undefined : played(design.shape === "portrait" ? PHONE : FLAT_PHONE), played(DESK)]);
     const [[phone, desk], idle] = await Promise.race([Promise.all([both, idled(both)]), aborted]);
     signal.throwIfAborted();
     let common = 0;
@@ -382,12 +393,12 @@ export async function tryArcade(
       if (common < Math.min(1, spans.idles / 2000)) faults.push("On a computer, the clock of the game hardly ran, so nobody can tell what comes without hands.");
       else [desk.atIdle, idle.score] = [bestAt(desk.course, common), bestAt(idle.course, common)];
     }
-    const whole = Boolean(phone?.drew && desk?.drew && idle) && faults.every((f) => /observe\(Z\)|bot\(look, memory\)/.test(f));
+    const whole = Boolean((design.only || phone?.drew) && desk?.drew && idle) && faults.every((f) => /observe\(Z\)|bot\(look, memory\)/.test(f));
     faults.push(...judged(design, { phone, computer: desk }, idle, spans.plays / 1000));
-    const usual = phone?.frames.length ? Math.round(1000 / Math.max(1, at(phone.frames, 0.5))) : 0;
+    const smooth = (design.only ? desk : phone)?.frames ?? [], usual = smooth.length ? Math.round(1000 / Math.max(1, at(smooth, 0.5))) : 0;
     const levels = !faults.length && (design.levels ?? 0) > 1 ? await Promise.race([levelled(design.levels!), aborted]) : 0;
     const good = !faults.length, best = Math.max(phone?.bestScore ?? 0, desk?.bestScore ?? 0), hands = (phone?.hands ?? 0) + (desk?.hands ?? 0) + levelHands;
-    const told = `${design.scored ? `Best score ${best}, ${idle?.score ?? 0} without a hand` : `Level ${Math.max(phone?.bestLevel ?? 0, desk?.bestLevel ?? 0)}`} in ${(phone?.rounds ?? 0) + (desk?.rounds ?? 0) + 2} rounds, ${usual} pictures a second on a slowed phone${levels && good ? `, ${levels === design.levels ? "all " : ""}${levels} levels won` : ""}. Its own player did this with ${hands} moves; whether it is fun, only a person can say`;
+    const told = `${design.scored ? `Best score ${best}, ${idle?.score ?? 0} without a hand` : `Level ${Math.max(phone?.bestLevel ?? 0, desk?.bestLevel ?? 0)}`} in ${(phone?.rounds ?? 0) + (desk?.rounds ?? 0) + 2} rounds, ${usual} pictures a second on a ${design.only ? "computer" : "slowed phone"}${levels && good ? `, ${levels === design.levels ? "all " : ""}${levels} levels won` : ""}. Its own player did this with ${hands} moves; whether it is fun, only a person can say`;
     const proof: ArcadeProof = {
       runs: whole && !faults.some((f) => f.startsWith("In level")), playedItself: good, hands,
       browser: browser.version(), devices: { ...(phone && { phone: deviceOf(phone) }), ...(desk && { computer: deviceOf(desk) }) },

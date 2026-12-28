@@ -125,6 +125,36 @@ describe.skipIf(!browser || Boolean(process.env.CI))("the trial of a light game"
       await chrome.close();
     }
   });
+  it("opens as the large games do, and turns the head with the mouse", async () => {
+    const code = 'Zoawu.game({ create(world, Z) { window.seen = { yaw: 0, front: 0 }; world.camera.rotation.order = "YXZ"; Z.on("look", (yaw) => { seen.yaw -= yaw; world.camera.rotation.y = seen.yaw; }); }, front() { seen.front++; }, update(world, Z) { seen.run = Z.keys.run; }, bot() { return {}; } });';
+    const chrome = await openBrowser();
+    try {
+      const page = await chrome.newPage();
+      await openAlone(page, await webGame(design({ depth: "3d", view: "first", only: "computer", front: "cinema", levels: 3 }), code, cache));
+      const control = await takeControl(page), seen = () => page.frames()[1]!.evaluate(() => (window as unknown as { seen: { yaw: number; front: number; run?: boolean } }).seen);
+      await control.evaluate((c) => c.started());
+      const opening = page.locator("#opening");
+      expect(await opening.textContent()).toContain("Press any key");
+      await page.locator("#opening.ready").waitFor();
+      if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/cinema-opening.png` });
+      await page.keyboard.press("KeyG");
+      await opening.waitFor({ state: "detached" });
+      expect((await control.evaluate((c) => c.look())).phase).toBe("title");
+      expect((await seen()).front).toBeGreaterThan(10); // the world moves behind the menu
+      if (process.env.ZOAWU_SHOTS) await page.screenshot({ path: `${process.env.ZOAWU_SHOTS}/cinema-menu.png` });
+      await page.getByRole("button", { name: "Play" }).click();
+      expect(await page.locator("#chapter").textContent()).toContain("Level 1");
+      await page.keyboard.down("ShiftLeft");
+      await page.mouse.move(400, 300);
+      await expect.poll(() => page.evaluate(() => document.pointerLockElement?.id)).toBe("stage");
+      const before = (await seen()).yaw;
+      await page.mouse.move(500, 300, { steps: 5 });
+      await expect.poll(async () => (await seen()).yaw - before).toBeCloseTo(-0.22);
+      expect((await seen()).run).toBe(true);
+    } finally {
+      await chrome.close();
+    }
+  });
   it("gives true bodies, ready things and pictures in depth", async () => {
     const { faults } = await trial(design({ depth: "3d", physics: "solid", art: ["fox"] }), TUMBLE, 6000);
     expect(faults.filter((f) => !/one picture in twenty|pictures a second/.test(f))).toEqual([]);
@@ -192,12 +222,12 @@ describe("the Windows game", () => {
   const hostile = design({ title: '"Hop"\n\\ */ 雪 🐦\u2028Again' });
   it("keeps the title in a C# string and gives the folder a safe name", () => {
     const source = windowsLauncher(hostile, '../"other"');
-    expect(source).toContain('MessageBox.Show(error.Message, "\\u0022Hop\\u0022\\u000a\\u005c */ \\u96ea \\ud83d\\udc26\\u2028Again",');
+    expect(source).toContain('Title = "\\u0022Hop\\u0022\\u000a\\u005c */ \\u96ea \\ud83d\\udc26\\u2028Again";');
     expect(source).toMatch(/Path\.Combine\(local, "Zoawu-sky-hop-[a-f0-9]{16}"\)/);
     expect(source).not.toContain('../"other"');
     expect(source).not.toBe(windowsLauncher(hostile, "other"));
-    expect(windowsLauncher({ ...hostile, shape: "portrait" }, "p")).toContain("--window-size=480,800");
-    expect(windowsLauncher({ ...hostile, shape: "landscape" }, "p")).toContain("--window-size=1000,620");
+    expect(windowsLauncher({ ...hostile, shape: "portrait" }, "p")).toContain("new Size(480, 800)");
+    expect(windowsLauncher({ ...hostile, shape: "landscape" }, "p")).toContain("new Size(1280, 720)");
   });
 
   const csc = findWindows();

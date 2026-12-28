@@ -49,6 +49,10 @@ The following open-source projects were audited during Phase -1 (see docs/eviden
    - License: MIT
    - Vendored under `packages/engine-adapters/vendor/effekseer`: the player as published (1.70e) and sample effects of Effekseer.
 
+9. Microsoft Edge WebView2 SDK 1.0.4370.26 (https://www.nuget.org/packages/Microsoft.Web.WebView2)
+   - License: BSD-3-Clause style, `packages/engine-adapters/vendor/webview2/LICENSE`
+   - Vendored unchanged under `packages/engine-adapters/vendor/webview2`: the two libraries and the loader that give a Windows game its own window. They and their license go into every Windows game.
+
 Bundled or Referenced Dependencies
 ==================================
 - three.js (MIT), bundled in the Studio UI.

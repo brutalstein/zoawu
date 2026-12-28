@@ -83,6 +83,8 @@ export interface ArcadeHands {
   pack?: typeof packAndroid;
   windows?: typeof findWindows;
   packWindows?: typeof packWindows;
+  /** A square picture from words. Nobody who draws is there: nothing. */
+  draw?(project: Project, words: string, signal: AbortSignal): Promise<Buffer> | undefined;
 }
 
 const { colors, music, title } = ArcadeDesignSchema.shape;
@@ -325,6 +327,22 @@ export class Arcade {
     writeFileAtomicSync(root.resolveRelative(`${HOME}/out/${game.design.id}.html`), html);
     this.keepMade(root, { v: 1, runtime: arcadeRuntime(), game: hashOf(root, game), files: { ...(same && before.files), html: page } });
   }
+  /** The icon on the desktop. It is drawn once and stays; whoever wants another one puts it in its place. */
+  private async icon(projectId: string, root: SafePathBroker, { kind, tagline }: ArcadeDesign, signal: AbortSignal, tell: (said: string) => void): Promise<Buffer | undefined> {
+    const file = root.resolveRelative(`${HOME}/icon.png`);
+    if (existsSync(file)) return readFileSync(file);
+    try {
+      const drawing = this.hands.draw?.(this.engine.getProject(projectId), `The app icon of a computer game: ${kind}. ${tagline} One strong subject, large and in the middle, readable at the size of a fingernail, filling the square to its edges. No words, no letters, no frame.`, signal);
+      if (!drawing) return undefined;
+      tell("Draws the icon");
+      const picture = await drawing;
+      writeFileAtomicSync(file, picture);
+      return picture;
+    } catch {
+      signal.throwIfAborted();
+      return undefined; // then it has the mark
+    }
+  }
   private keepApp(root: SafePathBroker, { id }: ArcadeDesign, kind: FileKind): void {
     const file = root.resolveRelative(`${HOME}/out/${id}.${kind}`), made = this.made(root);
     if (!made || !existsSync(file)) return;
@@ -532,14 +550,15 @@ export class Arcade {
         const html = await this.html(projectId, game!, true);
         const target = (kind: FileKind) => root.resolveRelative(`${HOME}/out/${design.id}.${kind}`);
         this.keepPage(root, game!, html);
-        const made = ["Web page for every phone and computer"];
+        const made = [design.only ? "Web page for every computer" : "Web page for every phone and computer"];
         const csc = (this.hands.windows ?? findWindows)();
         if (typeof csc === "string") {
           tell("Builds the unsigned Windows game");
-          await (this.hands.packWindows ?? packWindows)({ csc, design, projectId, html, out: target("exe"), signal });
+          await (this.hands.packWindows ?? packWindows)({ csc, design, projectId, html, icon: await this.icon(projectId, root, design, signal, tell), out: target("exe"), signal });
           this.keepApp(root, design, "exe");
           made.push("Windows game (unsigned)");
         } else made.push(`A Windows game needs ${csc.missing}`);
+        if (design.only) return made.join(". ");
         const kit = (this.hands.android ?? findAndroid)();
         if ("missing" in kit) return [...made, `An Android app and Play Store bundle need ${kit.missing}`].join(". ");
         tell("Builds and signs the Android app and Play Store bundle");

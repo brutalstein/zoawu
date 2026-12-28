@@ -82,4 +82,39 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; backgrou
 .wide #card[data-of="title"] #crest { grid-area: crest; align-self: end; } .wide #card[data-of="title"] h1 { grid-area: name; }
 .wide #card[data-of="title"] p { grid-area: text; align-self: start; } .wide #card[data-of="title"] #aims { grid-area: aims; align-self: end; width: 100%; }
 .wide #card[data-of="title"] #go { grid-area: go; } .wide #card[data-of="title"] #menu { grid-area: menu; align-self: start; }
+/* Opens as the large games do. */
+.cinema #card, .cinema #panel { font-stretch: condensed; }
+.cinema #card { grid-template: none !important; justify-content: start !important; justify-items: start; align-content: end; gap: .9em; padding: 0 0 9% 7%; text-align: start; background: linear-gradient(90deg, rgb(0 0 0 / .82), rgb(0 0 0 / .45) 38%, transparent 70%), linear-gradient(0deg, rgb(0 0 0 / .6), transparent 45%); color: #f4f1ea; }
+.cinema #card > * { grid-area: auto !important; align-self: auto !important; }
+.cinema #card:is([data-of="title"], [data-of="paused"], [data-of="over"]) h1 { font-size: 4.2em; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; text-shadow: 0 .04em .6em rgb(0 0 0 / .8); max-width: 12em; }
+.cinema #card p { max-width: 30em; opacity: .7; margin-bottom: .8em; }
+.cinema #crest, .cinema #aims { display: none; }
+.cinema #menu { flex-direction: column; align-items: start; gap: .1em; }
+.cinema :is(#go, #menu button) { position: relative; min-height: 44px; padding: .3em 1.4em .3em .9em; border-radius: 0; background: none; box-shadow: none; color: inherit !important; font-size: 1.35em !important; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; text-align: start; opacity: .72; transition: opacity .15s, padding .2s, background .2s; }
+.cinema :is(#go, #menu button)::before { content: ""; position: absolute; inset: .35em auto .35em 0; width: 3px; background: var(--accent); scale: 1 0; transition: scale .2s; }
+.cinema :is(#go, #menu button):is(:hover, :focus-visible) { opacity: 1; outline: 0; padding-left: 1.3em; background: linear-gradient(90deg, rgb(255 255 255 / .13), transparent); }
+.cinema :is(#go, #menu button):is(:hover, :focus-visible)::before { scale: 1; }
+.cinema #panel { justify-items: start; align-content: center; padding: 0 7%; background: rgb(6 6 8 / .93); color: #f4f1ea; }
+.cinema #panel h2 { text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+.cinema #back { border-radius: 0; }
+.cinema.front #bar { visibility: hidden; }
+#opening { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 1.4em; padding: 6vw; background: #000; color: #f4f1ea; text-align: center; cursor: pointer; transition: opacity .8s; font-size: clamp(14px, 2.4vmin, 26px); }
+#opening.gone { opacity: 0; pointer-events: none; }
+#opening small { letter-spacing: .5em; text-indent: .5em; text-transform: uppercase; opacity: 0; animation: open-name 2.2s ease both; }
+#opening h1 { font-size: 4.4em; line-height: 1.05; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; animation: open-title 2.4s 1.7s cubic-bezier(.2, .7, .2, 1) both; }
+#opening i { width: 12em; height: 2px; overflow: hidden; background: rgb(255 255 255 / .15); }
+#opening i::after { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); animation: open-load 1.3s ease-in-out infinite alternate; }
+#opening b { font-weight: 600; letter-spacing: .2em; text-transform: uppercase; opacity: 0; }
+#opening.ready i { visibility: hidden; }
+#opening.ready b { animation: open-press 1.8s ease-in-out infinite alternate; }
+#chapter { position: fixed; inset: 0; z-index: 5; display: grid; align-content: end; gap: .5em; padding: 0 7% 9%; background: #000; color: #f4f1ea; pointer-events: none; font-size: clamp(14px, 2.4vmin, 26px); animation: open-chapter 3.2s ease both; }
+#chapter b { font-size: 3em; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+#chapter small { max-width: 40em; opacity: .75; }
+.mark :is(#opening, #chapter) { display: none; }
+@keyframes open-name { 30%, 70% { opacity: .85; } }
+@keyframes open-title { from { opacity: 0; letter-spacing: .3em; filter: blur(12px); } }
+@keyframes open-load { from { translate: -100%; } to { translate: 250%; } }
+@keyframes open-press { from { opacity: .25; } to { opacity: 1; } }
+@keyframes open-chapter { 45% { background: #000; opacity: 1; } 65% { background: transparent; opacity: 1; } 100% { background: transparent; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #opening * { animation-duration: .01s !important; animation-delay: 0s !important; } #opening b { opacity: 1; } }
 @media (max-height: 460px) { #crest { font-size: .7em; } #card[data-of="title"] h1 { font-size: 3em; } #card { gap: .7em; } }

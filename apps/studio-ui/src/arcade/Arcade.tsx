@@ -39,7 +39,7 @@ const FILES: Record<ArcadeFileKind, readonly [string, string]> = {
   html: ["Web page", "One file for every browser, phone and computer"],
   apk: ["Android app", "For phones and tablets (.apk)"],
   aab: ["Play Store bundle", "For uploading to Google Play (.aab)"],
-  exe: ["Windows game", "Double-click to play (.exe, unsigned)"],
+  exe: ["Windows game", "A program with a window of its own. Double-click to play (.exe, unsigned)"],
 };
 
 const COLORS = [["back", "Behind"], ["main", "Main"], ["second", "Second"], ["accent", "Accent"], ["good", "Helps"], ["bad", "Harms"], ["ink", "Words"]] as const;
@@ -126,7 +126,7 @@ export function Arcade(props: ArcadeProps) {
     return retryLoad(() => arcadeApi.page(projectId), (html) => setPreview({ projectId, version, html }), LOOK_MS);
   }, [projectId, version]);
 
-  const shown = design ? (device ?? (design.shape === "portrait" ? "phone" : "computer")) : undefined;
+  const shown = design ? (design.only ?? device ?? (design.shape === "portrait" ? "phone" : "computer")) : undefined;
   useEffect(() => {
     setFault(undefined);
     setFrameReady(false);
@@ -318,7 +318,7 @@ export function Arcade(props: ArcadeProps) {
     <Workspace name="arcade" sheets={[{ id: "chat", label: "Chat", side: "left", width: 384, children: chat }, { id: "about", label: "Game", side: "right", width: 320, children: sheet }]}>
       <section className="stage dark arcade" aria-label="The game">
         <div className="arcade-bar glass" role="toolbar" aria-label="Game preview">
-          <Segments label="Shown on" options={DEVICES} value={shown} onChange={setDevice} />
+          {!design.only && <Segments label="Shown on" options={DEVICES} value={shown} onChange={setDevice} />}
           <button type="button" className="btn" aria-pressed={marking} disabled={!frameReady} title="Point at a place and say what should change there" onClick={() => (frame.current?.contentWindow?.postMessage({ zoawu: "mark", on: !marking }, "*"), setMarking(!marking))}>
             <Crosshair aria-hidden /> {marking ? "Press on the place" : "Point"}
           </button>
@@ -332,7 +332,7 @@ export function Arcade(props: ArcadeProps) {
         <div className="arcade-fit">
           <div className="arcade-device" data-on={shown} data-shape={design.shape}>
             {page ? (
-              <iframe key={`${preview?.version}-${round}-${shown}`} ref={frame} name={`zoawu:${[shown === "phone" && "touch", plays.current && "go"].filter(Boolean).join()}`} title={design.title} sandbox="allow-scripts" allow="autoplay; fullscreen; gamepad" srcDoc={page} />
+              <iframe key={`${preview?.version}-${round}-${shown}`} ref={frame} name={`zoawu:${[shown === "phone" && "touch", plays.current && "go"].filter(Boolean).join()}`} title={design.title} sandbox="allow-scripts allow-pointer-lock" allow="autoplay; fullscreen; gamepad" srcDoc={page} />
             ) : (
               <>
                 <span className="only-heard" role="status">Loading game preview</span>
